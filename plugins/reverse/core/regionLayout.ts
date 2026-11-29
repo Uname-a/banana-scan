@@ -520,9 +520,9 @@ class Drawing {
 
   /**
    * A cap on a rim, or a pole inside a fold — its nodes and sides round it
-   * with it on the left: a band
-   * of cells, one to each of the rim's curves, between the rim and a ring
-   * drawn inside it, and that ring closed as a pole's is (disk). Closed
+   * with it on the left: a band of cells, one to each of the ring's curves,
+   * between it and a ring drawn inside it, and that ring closed as a pole's
+   * is (disk). Closed
    * straight from the rim — one cell, or four round a node — each cell had a
    * corner on the rim between two of its curves, where a round rim runs
    * straight on: a corner of 180°, the patch's normal lost there and the
