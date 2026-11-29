@@ -10,6 +10,20 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **A freeform body laid out over a region no longer folds at its corners**
+  (Reverse engineer, 2026-11-29). Where the layout gave a patch a corner
+  whose two sides ran straight on or doubled back, the patch's normal was
+  lost there and it folded beside it — the last of a moulded grip's STL
+  slivers. Three places made such corners: a curve drawn across a cell came
+  into its node hooked along the cell's side, where the cell's map is
+  squeezed (a spoke at 35° to its ring); a cap on a round rim, or a pole
+  inside a fold, was closed straight from the ring, with a corner on it
+  where it runs straight on; and a branch laid out again inside a squeezed
+  cell could put its first ring along the cell's sides. Now each curve
+  comes into its nodes the way it runs a little further out, a cap is a band
+  of cells round an inner ring with every corner turning, and a branch with
+  a corner run straight on is let go. The grip and its fin mesh with 595
+  edges three triangles share once welded at a micron, where they had 4,301.
 - **A patch network's mesh export is closed, and a quarter the size**
   (Reverse engineer, 2026-11-29). Each patch was handed to the kernel as a
   grid of points sampled off it, and the kernel fitted a surface of its own

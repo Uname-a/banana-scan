@@ -97,6 +97,20 @@ const POLE_DEEP = 1.2
 const SQUARE = 0.577
 /** The points a curve between two nodes is drawn through. */
 const RUN = 64
+/** A curve drawn through a map leaves out its points within this many of
+ *  the region's edges of either end, and at most this share of its length:
+ *  the map is squeezed along the row of triangles at a cell's side, and a
+ *  straight run across it came into its node hooked along the side — a
+ *  pole's spoke at 35° to its ring 0.3 mm out, 84° at 2 mm. The fit reads
+ *  a curve's end off its last couple of millimetres, and two patches met
+ *  there at 19° and 161°, the one folded back on itself. */
+const END_EDGES = 2
+const END_SHARE = 0.25
+/** A cap's inner ring, as a share of the way from the middle of its square
+ *  to the rim (cap); and the points a curve across the cap is drawn
+ *  through. */
+const CAP_INSET = 0.5
+const CAP_RUN = 32
 /** A cell is squeezed where SQUEEZED_AREA of its area comes on less than
  *  this much of its square; it is laid out again if it has the triangles,
  *  and no deeper than this. */
@@ -104,6 +118,18 @@ const SQUEEZED_AREA = 0.15
 const SQUEEZED_SHARE = 0.02
 const BRANCH_TRIANGLES = 120
 const BRANCH_DEEP = 4
+/** A corner is lost where its two curves leave it within this many degrees
+ *  of each other, or of straight on, read as the fit reads a curve's end
+ *  (networkCurve leavingDirection): CORNER_EDGES of the region's edges
+ *  along it, CORNER_MM at the least, CORNER_SHARE of it at the most. The
+ *  patch's normal is lost there and it folds beside it. A branch laid out
+ *  with one is let go and the cell stays as it was: a fin's tip came out
+ *  with a corner 0.7° off straight on; the arms the branches are for are
+ *  5–16° at their tightest, and kept. */
+const LOST_DEG = 3
+const CORNER_EDGES = 10
+const CORNER_MM = 2
+const CORNER_SHARE = 0.3
 
 const DEG = 180 / Math.PI
 
@@ -151,6 +177,39 @@ interface End {
   pole?: number
   cut?: number[]
   given?: { nodes: number[]; sides: [number, boolean][]; lines: number[] }
+}
+
+/** The angle between two runs of points leaving one point, each read
+ *  `reach` along it or CORNER_SHARE of it, whichever is shorter, degrees. */
+function leavingAt(a: readonly Vec3[], b: readonly Vec3[], reach: number): number {
+  const dir = (pts: readonly Vec3[]): Vec3 => {
+    let total = 0
+    for (let i = 1; i < pts.length; i++) total += dist(pts[i], pts[i - 1])
+    const r = Math.min(reach, CORNER_SHARE * total)
+    let s = 0
+    let i = 1
+    for (; i < pts.length - 1; i++) {
+      s += dist(pts[i], pts[i - 1])
+      if (s >= r) break
+    }
+    return [pts[i][0] - pts[0][0], pts[i][1] - pts[0][1], pts[i][2] - pts[0][2]]
+  }
+  const x = dir(a)
+  const y = dir(b)
+  const c = (x[0] * y[0] + x[1] * y[1] + x[2] * y[2]) / (Math.hypot(...x) * Math.hypot(...y) || 1)
+  return Math.acos(Math.max(-1, Math.min(1, c))) * DEG
+}
+
+/** A curve's points without those within `reach` of either end, along it,
+ *  nor more than END_SHARE of its length: it then comes into its nodes
+ *  along the way it runs a little further out (END_EDGES). */
+function squareEnds(pts: readonly Vec3[], reach: number): Vec3[] {
+  const n = pts.length
+  if (n < 3) return [...pts]
+  const s = [0]
+  for (let i = 1; i < n; i++) s.push(s[i - 1] + dist(pts[i], pts[i - 1]))
+  const r = Math.min(reach, END_SHARE * s[n - 1])
+  return pts.filter((_, i) => i === 0 || i === n - 1 || (s[i] >= r && s[n - 1] - s[i] >= r))
 }
 
 function loopLength(p: ArrayLike<number>, loop: readonly number[]): number {
@@ -278,7 +337,7 @@ class Drawing {
         const q = places.at(...at(i / RUN))
         if (q) pts.push(q)
       }
-      return this.curve(from, to, [...pts, place(to)], crease)
+      return this.curve(from, to, squareEnds([...pts, place(to)], END_EDGES * this.m.edge), crease)
     }
     const ringSides = rings.map((r, j): [number, boolean][] => {
       const given = endOf(j)?.given
@@ -349,7 +408,8 @@ class Drawing {
       const onLeft = j === last
       if (e.pole !== undefined) {
         // Its triangles, with the pole's own ring the tube leaves out.
-        const said = this.disk(Uint32Array.from([...tri(inPole[onLeft ? 1 : 0]), ...e.cut!]), at3(p, e.pole), ringSides[j], ringNodes[j], onLeft, false, deep)
+        // Inside a fold the ring runs straight through its nodes: banded.
+        const said = this.disk(Uint32Array.from([...tri(inPole[onLeft ? 1 : 0]), ...e.cut!]), at3(p, e.pole), ringSides[j], ringNodes[j], onLeft, false, deep, rings[j].fold)
         if (said) return said
       }
       if (!e.rim) continue
@@ -395,16 +455,19 @@ class Drawing {
     }
     const cap: number[] = []
     for (let x = 0; x < this.m.cap.length; x++) if (this.m.cap[x] === rim.cap && this.m.of[x] === OF_CAP) cap.push(this.m.indices[x * 3], this.m.indices[x * 3 + 1], this.m.indices[x * 3 + 2])
-    return this.disk(Uint32Array.from(cap), middle(p, rim.foot), round, nodes, onLeft, true, BRANCH_DEEP)
+    return this.disk(Uint32Array.from(cap), middle(p, rim.foot), round, nodes, onLeft, true, BRANCH_DEEP, true)
   }
 
   /** A pole's patch, or a cap, inside a ring: one cell of four sides, or — in
-   *  a ring of eight curves — four, round a node in its middle. */
-  private disk(triangles: Uint32Array, seed: Vec3, edge: readonly [number, boolean][], ids: readonly number[], onLeft: boolean, crease: boolean, deep: number): string | null {
+   *  a ring of eight curves — four, round a node in its middle. Inside a ring
+   *  that is a crease — a rim, a fold — a band round an inner ring first
+   *  (`band`, cap). `crease`: the curves drawn inside are creases. */
+  private disk(triangles: Uint32Array, seed: Vec3, edge: readonly [number, boolean][], ids: readonly number[], onLeft: boolean, crease: boolean, deep: number, band = false): string | null {
     const L = ids.length
     // Round it with it on the left: the ring as it runs, or backwards.
     const nodes = onLeft ? [...ids] : ids.map((_, k) => ids[(L - k) % L])
     const sides = onLeft ? [...edge] : edge.map((_, k): [number, boolean] => [edge[L - 1 - k][0], !edge[L - 1 - k][1]])
+    if (band) return this.cap(triangles, seed, sides, nodes, crease, deep)
     if (L === 4) {
       this.cell({ seed, corners: nodes, sides, triangles }, deep)
       return null
@@ -429,7 +492,7 @@ class Drawing {
         const q = pointAtUv(mesh, map, 0.5 + ((evenUv[c][0] - 0.5) * i) / 32, 0.5 + ((evenUv[c][1] - 0.5) * i) / 32)
         if (q) pts.push(q)
       }
-      return this.curve(mid, n, [...pts, this.placeOf.get(n)!], crease)
+      return this.curve(mid, n, squareEnds([...pts, this.placeOf.get(n)!], END_EDGES * this.m.edge), crease)
     })
     const square: [number, number][] = [[0, 0], [1, 0], [1, 1], [0, 1]]
     for (let c = 0; c < 4; c++) {
@@ -453,6 +516,79 @@ class Drawing {
       this.cell({ seed: pointAtUv(mesh, map, at(0), at(1)) ?? seed, corners: [mid, evens[c], nodes[2 * c + 1], evens[c2]], sides: [[spokes[c], true], sides[2 * c], sides[2 * c + 1], [spokes[c2], false]], triangles: Uint32Array.from(mine) }, deep)
     }
     return null
+  }
+
+  /**
+   * A cap on a rim, or a pole inside a fold — its nodes and sides round it
+   * with it on the left: a band
+   * of cells, one to each of the rim's curves, between the rim and a ring
+   * drawn inside it, and that ring closed as a pole's is (disk). Closed
+   * straight from the rim — one cell, or four round a node — each cell had a
+   * corner on the rim between two of its curves, where a round rim runs
+   * straight on: a corner of 180°, the patch's normal lost there and the
+   * patch folded back beside it. Across the band each rim node has a curve
+   * of its own going in, square to the rim, and every corner turns. The cap
+   * is mapped onto the square by its corners — four nodes of four, the odd
+   * ones of eight — and the inner ring is the rim's nodes drawn CAP_INSET
+   * of the way in from the middle; its corners are the square's, as a
+   * pole's ring's are.
+   */
+  private cap(triangles: Uint32Array, seed: Vec3, sides: readonly [number, boolean][], nodes: readonly number[], crease: boolean, deep: number): string | null {
+    const L = nodes.length
+    const got = this.mapped(triangles, L === 4 ? nodes : [1, 3, 5, 7].map((k) => nodes[k]))
+    if (typeof got === 'string') return `An end of the region is not one face: ${got}.`
+    const { mesh, map } = got
+    const uvOf = (n: number): [number, number] => {
+      const q = this.placeOf.get(n)!
+      let best = mesh.loop[0]
+      for (const v of mesh.loop) if (dist(at3(mesh.positions, v), q) < dist(at3(mesh.positions, best), q)) best = v
+      return [map.uv[best * 2], map.uv[best * 2 + 1]]
+    }
+    const outer = nodes.map(uvOf)
+    const inner = outer.map(([u, v]): [number, number] => [0.5 + CAP_INSET * (u - 0.5), 0.5 + CAP_INSET * (v - 0.5)])
+    const ring = inner.map((q) => this.node(pointAtUv(mesh, map, q[0], q[1]) ?? seed))
+    /** A curve between two nodes, straight across the cap's square. */
+    const across = (from: number, to: number, a: [number, number], b: [number, number]): number => {
+      const pts: Vec3[] = [this.placeOf.get(from)!]
+      for (let i = 1; i < CAP_RUN; i++) {
+        const q = pointAtUv(mesh, map, a[0] + ((b[0] - a[0]) * i) / CAP_RUN, a[1] + ((b[1] - a[1]) * i) / CAP_RUN)
+        if (q) pts.push(q)
+      }
+      return this.curve(from, to, squareEnds([...pts, this.placeOf.get(to)!], END_EDGES * this.m.edge), crease)
+    }
+    const radials = nodes.map((n, k) => across(n, ring[k], outer[k], inner[k]))
+    const round = ring.map((n, k) => across(n, ring[(k + 1) % L], inner[k], inner[(k + 1) % L]))
+    const centre = (f: number) => {
+      let u = 0
+      let v = 0
+      for (let k = 0; k < 3; k++) {
+        u += map.uv[mesh.triangles[f * 3 + k] * 2] / 3
+        v += map.uv[mesh.triangles[f * 3 + k] * 2 + 1] / 3
+      }
+      return [u, v] as const
+    }
+    const band: number[][] = Array.from({ length: L }, () => [])
+    const middle: number[] = []
+    for (let f = 0; f < mesh.triangles.length / 3; f++) {
+      const vs = [0, 1, 2].map((k) => mesh.scanVertex[mesh.triangles[f * 3 + k]])
+      if (vs.some((v) => v < 0)) continue
+      const [u, v] = centre(f)
+      if (inPolygon(inner, u, v)) {
+        middle.push(...vs)
+        continue
+      }
+      for (let k = 0; k < L; k++) {
+        if (inQuad([outer[k], outer[(k + 1) % L], inner[(k + 1) % L], inner[k]], u, v) === null) continue
+        band[k].push(...vs)
+        break
+      }
+    }
+    for (let k = 0; k < L; k++) {
+      const k2 = (k + 1) % L
+      const mid: [number, number] = [0, 1].map((x) => (outer[k][x] + outer[k2][x] + inner[k2][x] + inner[k][x]) / 4) as [number, number]
+      this.cell({ seed: pointAtUv(mesh, map, mid[0], mid[1]) ?? seed, corners: [nodes[k], nodes[k2], ring[k2], ring[k]], sides: [sides[k], [radials[k2], true], [round[k], false], [radials[k], false]], triangles: Uint32Array.from(band[k]) }, deep)
+    }
+    return this.disk(Uint32Array.from(middle), pointAtUv(mesh, map, 0.5, 0.5) ?? seed, round.map((c): [number, boolean] => [c, true]), ring, true, crease, deep)
   }
 
   /** The triangles as one disk, mapped onto the square by four nodes. */
@@ -552,7 +688,27 @@ class Drawing {
     const t: Tube = { ...made, positions: this.p, triangles: back(made.triangles), h }
     this.branches++
     const said = this.tube(t, { ring: loop, given: { nodes: c.corners, sides: c.sides, lines } }, { ring: [...back(cut.ring)], pole: local[pole], cut: [...back(cut.cut)] }, 4, deep + 1)
-    return typeof said === 'string' ? undo() : true
+    // A branch squeezed in turn — its first ring along the cell's own sides,
+    // a corner there run straight on (LOST_DEG) — is let go: the cell as it
+    // was folds less than its patches would.
+    return typeof said === 'string' || this.cells.slice(had.cells).some((x) => this.lostCorner(x)) ? undo() : true
+  }
+
+  /** Whether a cell has a corner its curves leave within LOST_DEG of each
+   *  other or of straight on. */
+  private lostCorner(cell: LaidCell): boolean {
+    const n = cell.sides.length
+    const byId = (id: number) => this.curves.find((c) => c.id === id)
+    for (let k = 0; k < n; k++) {
+      const a = byId(cell.sides[(k + n - 1) % n][0])
+      const b = byId(cell.sides[k][0])
+      if (!a || !b) continue
+      const into = cell.sides[(k + n - 1) % n][1] ? [...a.points].reverse() : a.points
+      const out = cell.sides[k][1] ? b.points : [...b.points].reverse()
+      const d = leavingAt(into, out, Math.max(CORNER_EDGES * this.m.edge, CORNER_MM))
+      if (d < LOST_DEG || d > 180 - LOST_DEG) return true
+    }
+    return false
   }
 }
 
@@ -801,6 +957,15 @@ function inQuad(q: readonly (readonly [number, number])[], x: number, y: number)
     t += (ds(0) * ey - ex * ds(1)) / det
   }
   return s > 0.002 && s < 0.998 && t > 0.002 && t < 0.998 ? [s, t] : null
+}
+
+/** Whether (x, y) lies inside a polygon (even-odd). */
+function inPolygon(q: readonly (readonly [number, number])[], x: number, y: number): boolean {
+  let inside = false
+  for (let i = 0, j = q.length - 1; i < q.length; j = i++) {
+    if (q[i][1] > y !== q[j][1] > y && x < ((q[j][0] - q[i][0]) * (y - q[i][1])) / (q[j][1] - q[i][1]) + q[i][0]) inside = !inside
+  }
+  return inside
 }
 
 /** A cell's triangles with no vertex two of its fans meet at: the smaller
