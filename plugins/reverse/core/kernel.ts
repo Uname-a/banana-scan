@@ -27,7 +27,7 @@ import { patternPitch } from './features'
 import type { ThreadCut } from './thread'
 import { type FaceHistory, type KernelBounds, type KernelMesh, type LoopPiece, type Profile, type RawEdge, type RawFace, type Shape, type StepLabel, type StepPart, type Tracked, type WasmSource } from './kernelTypes'
 import { type OcctLike, type StepSchema, type XcafReader, type XYZ } from './occtTypes'
-import { circleThrough, edgeKindOf, faceKindOf, parseHistory, partName, stepColor, vec, xyz } from './kernelMath'
+import { circleThrough, distinctKnots, edgeKindOf, faceKindOf, parseHistory, partName, stepColor, vec, xyz } from './kernelMath'
 import { loopMiddle, rectangleLoop } from './loops'
 import { draftFaces, moveFace, offsetFacesTracked } from './kernelFaces'
 import { asSolid, booleanFuzz, bothFaceHashes, FUZZY_COARSE_MM, fuzzyBooleans, HASH_BOUND, isTrap, keepingSplits, KernelError, readFace, run, tracked, tracedHistory, withSubShapes } from './kernelOps'
@@ -577,6 +577,33 @@ export class ReKernel {
       for (let i = 0; i < rows * cols; i++) grid.push(xyz([points[i * 3], points[i * 3 + 1], points[i * 3 + 2]]))
       const face = this.occt.bsplineSurface(grid, rows, cols)
       if (this.occt.isNull(face)) throw new KernelError('the surface could not be made through the grid.')
+      return face as Shape
+    })
+  }
+
+  /** A face over a B-spline surface given exactly — `rows` × `cols` poles,
+   *  row-major and flat with u along the rows, and each direction's whole
+   *  knot vector, ends repeated. What surfaceThrough cannot be: it
+   *  approximates its grid afresh, at up to degree 8, and a patch network's
+   *  patch sampled onto a grid came back running up to 0.1 mm past its side
+   *  and folding back — a lip the mesher drew in slivers a micron wide. */
+  surfaceOfPoles(s: { degree: number; poles: ArrayLike<number>; rows: number; cols: number; knotsU: ArrayLike<number>; knotsV: ArrayLike<number> }): Shape {
+    return run('Making the surface', () => {
+      const { degree, rows, cols } = s
+      if (rows <= degree || cols <= degree || s.poles.length !== rows * cols * 3 || s.knotsU.length !== rows + degree + 1 || s.knotsV.length !== cols + degree + 1) throw new KernelError('the surface’s poles and knots do not agree.')
+      const poles: XYZ[][] = []
+      for (let i = 0; i < rows; i++) {
+        const row: XYZ[] = []
+        for (let j = 0; j < cols; j++) {
+          const at = (i * cols + j) * 3
+          row.push(xyz([s.poles[at], s.poles[at + 1], s.poles[at + 2]]))
+        }
+        poles.push(row)
+      }
+      const u = distinctKnots(s.knotsU)
+      const v = distinctKnots(s.knotsV)
+      const face = this.occt.nurbsSurface({ degreeU: degree, degreeV: degree, poles, knotsU: u.knots, knotsV: v.knots, multiplicitiesU: u.multiplicities, multiplicitiesV: v.multiplicities })
+      if (this.occt.isNull(face)) throw new KernelError('the surface could not be made of its poles.')
       return face as Shape
     })
   }

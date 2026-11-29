@@ -10,6 +10,27 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **A patch network's mesh export is closed, and a quarter the size**
+  (Reverse engineer, 2026-11-29). Each patch was handed to the kernel as a
+  grid of points sampled off it, and the kernel fitted a surface of its own
+  through them, at up to degree 8 — which on a 184-patch grip ran past the
+  sides of a quarter of the patches and folded back in a lip a tenth of a
+  millimetre wide. The mesher drew those lips in slivers down to a micron:
+  the normal-resolution STL had a million triangles and hundreds of open
+  edges where the mesher gave up on a face, and once welded at a micron
+  35 000 edges had three triangles or more. A patch is now made a face of
+  its own control net exactly, and the faces either side of a curve share
+  their edge: the same grip meshes to 300 000 triangles in seconds, every
+  edge between two, and builds several times faster.
+
+- **A freeform body's region no longer reads a negative number of holes**
+  (Reverse engineer, 2026-11-29). Where the scan touched itself inside the
+  region, closing its odd edges could cut the region into pieces, and their
+  holes were counted as one piece's: a region of 22 scraps had "−21". The
+  piece the seed is on is taken now, scraps of the scan let go; where more
+  than a scrap came off, the refusal says how many pieces and asks for the
+  scan to be repaired or the region cut by planes.
+
 - **Best fit no longer stops short on flat parts out of CAD** (from ScanRuler
   0.11.3, 2026-11-29). A plate, a lid or a panel compared with another CAD
   file of itself could come to rest up to a millimetre out along its own

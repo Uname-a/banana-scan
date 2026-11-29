@@ -101,6 +101,9 @@ const MAX_REFINED = 120_000
 const SKIRT_ROWS = 6
 /** Rounds of opening and closing a region's odd edges. */
 const MEND_ROUNDS = 4
+/** Pieces the mending cut off the seed's are let go up to this share of
+ *  the region's scan area, and the region refused past it. */
+const APART_SHARE = 0.02
 
 const key = (a: number, b: number) => (a < b ? a * 0x4000000 + b : b * 0x4000000 + a)
 
@@ -132,7 +135,44 @@ export function regionMesh(scan: ScanPaths, r: NetworkRegion): RegionMesh | stri
   if (!piece) return 'The scan has nothing at the seed.'
   const mended = mend(piece)
   if (typeof mended === 'string') return mended
-  return finish(refine(mended.mesh), cuts, Math.max(0, r.sink), mended.filled, mended.opened)
+  // Mending can cut the piece apart: an edge of three triangles opened, two
+  // fans that met at a vertex made two, and each part closed on its own.
+  // The handles are counted of one piece — of 22 balls, V − E + F said −21
+  // — so the seed's is taken again, and what came off it is let go when it
+  // is a scrap of the scan, said when it is more.
+  const whole = pieceAt(mended.mesh, r.seed)
+  if (!whole) return 'The scan has nothing at the seed.'
+  const before = scanArea(mended.mesh)
+  const kept = scanArea(whole)
+  if (before - kept > APART_SHARE * before) {
+    const pieces = piecesOf(mended.mesh)
+    return `The region comes apart in ${pieces} pieces where the scan's edges were mended — the seed's holds ${Math.round((100 * kept) / before)} % of it: the scan touches itself there. Repair it (mesh tools) first, or cut the region by planes.`
+  }
+  return finish(refine(whole), cuts, Math.max(0, r.sink), mended.filled, mended.opened)
+}
+
+/** The area of a mesh's triangles of the scan, mm². */
+function scanArea(w: Work): number {
+  let sum = 0
+  for (let i = 0; i < w.of.length; i++) if (w.of[i] === OF_SCAN) sum += triangleArea(w.p, w.t[i * 3], w.t[i * 3 + 1], w.t[i * 3 + 2])
+  return sum
+}
+
+/** How many pieces a mesh is in, joined by the vertices they share. */
+function piecesOf(w: Work): number {
+  const parent = new Int32Array(w.p.length / 3).map((_, i) => i)
+  const root = (i: number) => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]]
+    return i
+  }
+  for (let i = 0; i < w.t.length; i += 3) {
+    const a = root(w.t[i])
+    parent[root(w.t[i + 1])] = a
+    parent[root(w.t[i + 2])] = a
+  }
+  const roots = new Set<number>()
+  for (const v of w.t) roots.add(root(v))
+  return roots.size
 }
 
 /** The scan's triangles with a corner inside every plane, or that cross
