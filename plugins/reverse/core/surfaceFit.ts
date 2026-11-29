@@ -19,12 +19,12 @@
 // plane — more than half a cylinder — is not one surface over it. Those
 // are primitives, and Measure fits them; this is for the rest.
 //
-// The kernel does not take a control net. Its bsplineSurface is OCCT's
-// GeomAPI_PointsToBSplineSurface: a surface *through a regular grid of
-// points*, within a thousandth of a millimetre. So the fitted surface is
-// sampled on a grid a few times denser than its net (`gridOf`) and that
-// grid is what the kernel gets — the fit does the smoothing of the scan's
-// noise, the kernel makes the exact B-rep surface through the fit.
+// The fit does the smoothing of the scan's noise; the kernel makes the
+// face of its net exactly (`netOf`, kernel.ts surfaceOfPoles). It used to
+// be given a grid sampled off the fit and to refit it, at up to degree 8,
+// and on some grids that came back swinging between the samples: the
+// water pump's underside with twice the area and 50 mm off the fit, a
+// patch network's patches folded back past their sides.
 
 import { principalFrame } from '../../../src/core/deviation/prealign'
 import { choleskySolve, solveLinear, symmetricEigen3 } from '../../../src/core/fit/linalg'
@@ -36,21 +36,12 @@ export const NET_MIN = 3
 export const NET_MAX = 20
 /** The defaults a new Fit Surface opens with — the interview's numbers. */
 export const DEFAULT_SURFACE_FIT: SurfaceFitParams = { net: null, degree: 3, expandPct: 35, smoothness: 0.01 }
-/** How many grid samples per net span go to the kernel. Three per span
- *  puts the grid well inside what a cubic through it can carry without
- *  wobbling between the samples. */
+/** How many grid samples per net span gridOf takes: the fit's facets, to
+ *  read its extent and area by. */
 const GRID_PER_SPAN = 3
-/** The denser grids tried when the kernel's surface through the first
- *  does not follow it. The kernel approximates the grid, up to degree 8,
- *  and on some grids that comes back swinging between the samples: the
- *  water pump's underside at three a span came back with twice the area
- *  and 50 mm off the fit, meshed to 780 k triangles; at two a span, 320 m
- *  tall. Five a span and more followed it within a micron every time. */
-export const GRID_RETRIES = [6, 8]
-/** How much more area than the grid's own facets the kernel's surface
- *  through it may have and still follow it: a smooth fit sampled three a
- *  span has well under 0.1 % more; a surface swinging off it, from 50 %
- *  to a millionfold. */
+/** How much the area of a fit's grid facets may stand off the surface's
+ *  own: a smooth fit sampled three a span has well under 0.1 % less. A
+ *  sheet with less than its grid's by more than this was trimmed. */
 export const GRID_AREA_SLACK = 1.02
 /** How many more triangles the kernel's mesher lays than the fewest of
  *  the edge it may lay (meshTriangles). */
@@ -1080,10 +1071,9 @@ export function evalSurface(fit: SurfaceFitResult, uu: number, vv: number): Vec3
   ]
 }
 
-/** The fitted surface sampled on a regular grid for the kernel: `rows`
- *  along u, `cols` along v, the points row-major and flat — `perSpan`
- *  samples a net span, GRID_PER_SPAN unless the kernel's surface through
- *  those did not follow the fit (GRID_RETRIES). */
+/** The fitted surface sampled on a regular grid: `rows` along u, `cols`
+ *  along v, the points row-major and flat — `perSpan` samples a net
+ *  span. */
 export function gridOf(fit: SurfaceFitResult, perSpan = GRID_PER_SPAN): { points: Float64Array; rows: number; cols: number } {
   const rows = Math.max(4, (fit.nu - 1) * perSpan + 1)
   const cols = Math.max(4, (fit.nv - 1) * perSpan + 1)
@@ -1099,8 +1089,8 @@ export function gridOf(fit: SurfaceFitResult, perSpan = GRID_PER_SPAN): { points
   return { points, rows, cols }
 }
 
-/** The area of a grid's facets, two triangles a cell: what the kernel's
- *  surface through the grid should have, near enough. */
+/** The area of a grid's facets, two triangles a cell: the surface's own,
+ *  near enough. */
 export function gridArea(grid: { points: Float64Array; rows: number; cols: number }): number {
   const g = grid.points
   let area = 0
@@ -1145,54 +1135,131 @@ export function reachOver(fit: Pick<SurfaceFitResult, 'origin' | 'axisU' | 'axis
 }
 
 /** The height of a fitted surface at (u, v) as a split carries it on
- *  (reachingGridOf): the fit's own within its range; past its edge, flat
- *  along the slope it has there, read just inside it. */
+ *  (netOf with a reach): the fit's own within its range; past an edge,
+ *  straight on along the slope it has there; past a corner, along both
+ *  slopes and the twist between them, as the carried net is — the tensor
+ *  product of the two straight runs. */
 export function carriedHeight(fit: SurfaceFitResult, uu: number, vv: number): number {
-  const eu = (fit.uRange[1] - fit.uRange[0]) * 1e-4
-  const ev = (fit.vRange[1] - fit.vRange[0]) * 1e-4
-  const h = (a: number, b: number) => evalHeight(fit.knotsU, fit.knotsV, fit.nu, fit.nv, fit.degree, fit.heights, a, b)
-  const cu = Math.min(fit.uRange[1], Math.max(fit.uRange[0], uu))
-  const cv = Math.min(fit.vRange[1], Math.max(fit.vRange[0], vv))
-  const at = h(cu, cv)
-  if (cu === uu && cv === vv) return at
-  const du = cu === uu ? 0 : (cu === fit.uRange[1] ? at - h(cu - eu, cv) : h(cu + eu, cv) - at) / eu
-  const dv = cv === vv ? 0 : (cv === fit.vRange[1] ? at - h(cu, cv - ev) : h(cu, cv + ev) - at) / ev
-  return at + du * (uu - cu) + dv * (vv - cv)
+  const wu = carriedWeights(fit.knotsU, fit.nu, fit.degree, fit.uRange, uu)
+  const wv = carriedWeights(fit.knotsV, fit.nv, fit.degree, fit.vRange, vv)
+  let s = 0
+  for (let a = 0; a < fit.nu; a++) {
+    if (wu[a] === 0) continue
+    for (let b = 0; b < fit.nv; b++) if (wv[b] !== 0) s += wu[a] * wv[b] * fit.heights[a * fit.nv + b]
+  }
+  return s
 }
 
-/** How many samples a side the grid of a surface carried on takes at
- *  most. */
-const REACH_SAMPLES = 96
+/** What each pole of one direction of a clamped B-spline weighs at t, the
+ *  spline carried on straight past its ends: its basis within the range,
+ *  and past an end the basis there plus the end's slope — p over the end's
+ *  last span, on the two poles at that end — times how far past it t is. */
+function carriedWeights(knots: Float64Array, n: number, p: number, range: [number, number], t: number): Float64Array {
+  const w = new Float64Array(n)
+  const basis = new Float64Array(p + 1)
+  const tc = Math.min(range[1], Math.max(range[0], t))
+  const span = findSpan(knots, n, p, tc)
+  basisFunctions(knots, span, p, tc, basis)
+  for (let r = 0; r <= p; r++) w[span - p + r] = basis[r]
+  if (t > range[1]) {
+    const s = (p / (range[1] - knots[n - 1])) * (t - range[1])
+    w[n - 1] += s
+    w[n - 2] -= s
+  } else if (t < range[0]) {
+    const s = (p / (knots[p + 1] - range[0])) * (t - range[0])
+    w[1] += s
+    w[0] -= s
+  }
+  return w
+}
+
+/** A fitted surface's control net in the part's frame, for the kernel to
+ *  make the face of exactly (kernel.ts surfaceOfPoles): the poles at the
+ *  Greville abscissae, which carry (u, v) on as the plane's own, lifted by
+ *  the net's heights. Handed over as a grid sampled off the fit instead,
+ *  the kernel refitted it at up to degree 8, and such a refit of a patch
+ *  network's patches ran past their sides and folded back. With `reach`,
+ *  the net of the surface carried on to span it, as carriedHeight reads
+ *  it: past each edge the fit goes on straight, not as its polynomial,
+ *  which curls away from the data the further out it is taken — a span
+ *  more each side it is carried on, joined at the edge with its slope
+ *  (C1: OCCT will not offset or thicken a surface with a crease in it).
+ *  The surface within the fit's range is the fit's to the last bit. */
+export function netOf(fit: SurfaceFitResult, reach?: { u: [number, number]; v: [number, number] }): { degree: number; rows: number; cols: number; poles: Float64Array; knotsU: Float64Array; knotsV: Float64Array } {
+  const p = fit.degree
+  const u = carriedOn(fit.knotsU, fit.nu, p, fit.uRange, reach?.u)
+  const v = carriedOn(fit.knotsV, fit.nv, p, fit.vRange, reach?.v)
+  const gu = greville(u.knots, u.count, p)
+  const gv = greville(v.knots, v.count, p)
+  // The heights carried on: each row along v, then each column along u.
+  const across = new Float64Array(fit.nu * v.count)
+  for (let a = 0; a < fit.nu; a++) for (let j = 0; j < v.count; j++) {
+    let s = 0
+    for (let b = 0; b < fit.nv; b++) s += v.map[j * fit.nv + b] * fit.heights[a * fit.nv + b]
+    across[a * v.count + j] = s
+  }
+  const poles = new Float64Array(u.count * v.count * 3)
+  for (let i = 0; i < u.count; i++) for (let j = 0; j < v.count; j++) {
+    let hh = 0
+    for (let a = 0; a < fit.nu; a++) hh += u.map[i * fit.nu + a] * across[a * v.count + j]
+    const o = (i * v.count + j) * 3
+    for (let k = 0; k < 3; k++) poles[o + k] = fit.origin[k] + gu[i] * fit.axisU[k] + gv[j] * fit.axisV[k] + hh * fit.normal[k]
+  }
+  return { degree: p, rows: u.count, cols: v.count, poles, knotsU: u.knots, knotsV: v.knots }
+}
 
 /**
- * The fitted surface sampled for the kernel, carried on past its own range
- * to span `u` and `v`. Past its edge it does not go on as its polynomial —
- * that curls away from the data the further out it is taken — but flat,
- * along the slope it has at the edge: the plane tangent to it there,
- * carried out. What a split cuts a body with when the surface as fitted
- * stops short of the body's sides. The samples are evenly spaced, at
- * gridOf's spacing where REACH_SAMPLES allows: the kernel spaces its
- * parameters by the samples' count, not their distance, and a grid that
- * spreads out past the edge came back from it bulging between them.
- * `perSpan` as gridOf's: denser where the kernel's surface through the
- * first grid did not follow it.
+ * One direction of a clamped B-spline carried on straight past its ends to
+ * span `to`: the new knots — an end carried on is a knot p − 1 times, where
+ * the straight run meets the fit with its slope, and the run's own end is
+ * clamped — and the matrix (count × n, row-major) that takes the old
+ * poles' values to the new. Each old basis function carried on lies in the
+ * new spline space, so it is the new basis at the new Greville abscissae
+ * solved for, exactly. Without `to`, or one within the range, the same
+ * knots and the identity.
  */
-export function reachingGridOf(fit: SurfaceFitResult, u: [number, number], v: [number, number], perSpan = GRID_PER_SPAN): { points: Float64Array; rows: number; cols: number } {
-  const inner = gridOf(fit, perSpan)
-  const along = (range: [number, number], reach: [number, number], n: number): number[] => {
-    const step = (range[1] - range[0]) / (n - 1)
-    const count = Math.min(REACH_SAMPLES, Math.max(n, Math.ceil((reach[1] - reach[0]) / step) + 1))
-    return Array.from({ length: count }, (_, i) => reach[0] + ((reach[1] - reach[0]) * i) / (count - 1))
+function carriedOn(knots: Float64Array, n: number, p: number, range: [number, number], to?: [number, number]): { knots: Float64Array; count: number; map: Float64Array } {
+  const [a, b] = range
+  const lo = to !== undefined && to[0] < a
+  const hi = to !== undefined && to[1] > b
+  if (!lo && !hi) {
+    const map = new Float64Array(n * n)
+    for (let i = 0; i < n; i++) map[i * n + i] = 1
+    return { knots, count: n, map }
   }
-  const us = along(fit.uRange, u, inner.rows)
-  const vs = along(fit.vRange, v, inner.cols)
-  const points = new Float64Array(us.length * vs.length * 3)
-  us.forEach((uu, r) => {
-    vs.forEach((vv, c) => {
-      const hh = carriedHeight(fit, uu, vv)
-      const o = (r * vs.length + c) * 3
-      for (let k = 0; k < 3; k++) points[o + k] = fit.origin[k] + uu * fit.axisU[k] + vv * fit.axisV[k] + hh * fit.normal[k]
-    })
-  })
-  return { points, rows: us.length, cols: vs.length }
+  const out: number[] = []
+  const repeat = (x: number, times: number) => {
+    for (let i = 0; i < times; i++) out.push(x)
+  }
+  if (lo) {
+    repeat(to![0], p + 1)
+    repeat(a, p - 1)
+  } else repeat(a, p + 1)
+  for (let i = p + 1; i < n; i++) out.push(knots[i])
+  if (hi) {
+    repeat(b, p - 1)
+    repeat(to![1], p + 1)
+  } else repeat(b, p + 1)
+  const next = Float64Array.from(out)
+  const count = next.length - p - 1
+  const at = greville(next, count, p)
+  const basis = new Float64Array(p + 1)
+  const collocation = new Float64Array(count * count)
+  const values = new Float64Array(count * n)
+  for (let i = 0; i < count; i++) {
+    const t = at[i]
+    const span = findSpan(next, count, p, t)
+    basisFunctions(next, span, p, t, basis)
+    for (let r = 0; r <= p; r++) collocation[i * count + span - p + r] = basis[r]
+    values.set(carriedWeights(knots, n, p, range, t), i * n)
+  }
+  const map = new Float64Array(count * n)
+  const column = new Float64Array(count)
+  for (let k = 0; k < n; k++) {
+    for (let i = 0; i < count; i++) column[i] = values[i * n + k]
+    const solved = solveLinear(count, collocation.slice(), column)
+    if (!solved) throw new Error('The surface could not be carried on past its edge.')
+    for (let i = 0; i < count; i++) map[i * n + k] = solved[i]
+  }
+  return { knots: next, count, map }
 }

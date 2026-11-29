@@ -31,7 +31,7 @@ import { datumTraces } from './datums'
 import { projectEdge, projectSketchEntity, retake, retakeMoved } from './project'
 import { findRegions, lostPicks, matchRegions, type Region, regionsByPick, samePick } from './regions'
 import { solveSketch } from './solver'
-import { carriedHeight, DEFAULT_SURFACE_FIT, fitSurfaceReported, GRID_AREA_SLACK, GRID_RETRIES, gridArea, gridOf, meshTriangles, reachingGridOf, reachOver, StraysRefusal, type SurfaceFitResult } from './surfaceFit'
+import { carriedHeight, DEFAULT_SURFACE_FIT, fitSurfaceReported, GRID_AREA_SLACK, gridArea, gridOf, meshTriangles, netOf, reachOver, StraysRefusal, type SurfaceFitResult } from './surfaceFit'
 import { fieldAt, type NearScan, offPastRegion, PAST_REGION_MM, pastRegion, regionOutline } from './surfaceRegion'
 import { constrainCylinder, constrainPlane, cylinderPatch, planePatch, type ConstrainRef } from './autoConstrain'
 import { surfaceOfMeshes } from './liveMap'
@@ -539,17 +539,14 @@ export class Builder {
     return this.fitted.get(id)
   }
 
-  /** A split's sheets carried on to reach over the body (`shape`, named
-   *  `into`): a freeform surface along the slope at its edge (surfaceFit
-   *  reachingGridOf), a surface fitted as a plane as that plane, wide
-   *  enough — over the body's own points, not its box's corners
-   *  (reachOver). A sheet drawn from a sketch, or a cylinder, stays as it
-   *  is. A freeform carried on is held to its grid as faceThrough holds a
-   *  fitted one — its area within GRID_AREA_SLACK of the grid's — and
-   *  refused, named, where the kernel's surface through the grid swings
-   *  wild: the split by it would not come back. Null when none was carried
-   *  on; the shapes made are the caller's to release. */
-  private reachingTools(ids: readonly number[], shape: Shape, into: string): { tools: Shape[]; made: Shape[] } | null {
+  /** A split's sheets carried on to reach over the body (`shape`): a
+   *  freeform surface along the slope at its edge, its net
+   *  carried on exactly (surfaceFit netOf), a surface fitted as a plane as
+   *  that plane, wide enough — over the body's own points, not its box's
+   *  corners (reachOver). A sheet drawn from a sketch, or a cylinder, stays
+   *  as it is. Null when none was carried on; the shapes made are the
+   *  caller's to release. */
+  private reachingTools(ids: readonly number[], shape: Shape): { tools: Shape[]; made: Shape[] } | null {
     const k = this.kernel
     const box = k.extent(shape)
     const diagonal = Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2])
@@ -569,26 +566,8 @@ export class Builder {
           // the fit spans the body already.
           const whole = !reach && k.surfaceArea(b.shape) * GRID_AREA_SLACK < gridArea(gridOf(b.fit))
           if (reach || whole) {
-            // A denser grid where the kernel's surface through the first
-            // swings off it, as faceThrough tries: a band carried a few
-            // millimetres on to the outline of a split within its region
-            // came back with three times its area at three a span.
-            let area = 0
-            let want = 0
-            for (const perSpan of [undefined, ...GRID_RETRIES]) {
-              const grid = reach ? reachingGridOf(b.fit, reach.u, reach.v, perSpan) : gridOf(b.fit, perSpan)
-              const through = k.surfaceThrough(grid.points, grid.rows, grid.cols)
-              area = k.surfaceArea(through)
-              want = gridArea(grid)
-              if (!(area / want > GRID_AREA_SLACK)) {
-                carried = through
-                made.push(carried)
-                break
-              }
-              k.release(through)
-            }
-            // units-ok: build message, also the agent's answer.
-            if (!carried) throw new Error(`${b.name} carried on to ${into} comes out wild at every grid tried (${areaWords(area)} mm² against the ${areaWords(want)} it should have) — fit it with an expandPct that reaches, or trim ${into} to where the sheet is.`)
+            carried = k.surfaceOfPoles(netOf(b.fit, reach ?? undefined))
+            made.push(carried)
           }
         } else if (p?.kind === 'plane') {
           // The plane's rectangle over the body's points, in its own axes.
@@ -738,40 +717,21 @@ export class Builder {
     return out
   }
 
-  /** The kernel's face through a fitted surface, checked before anything
-   *  meshes it: that it follows the fit — its area within GRID_AREA_SLACK
-   *  of the grid's, a denser grid tried when not (surfaceFit
-   *  GRID_RETRIES) — and that it meshes to no more than SURFACE_TRIANGLES
-   *  at the finest chord it is meshed to. */
+  /** The kernel's face of a fitted surface — its net exactly (surfaceFit
+   *  netOf) — once the fit is known to mesh to no more than
+   *  SURFACE_TRIANGLES at the finest chord it is meshed to. */
   private faceThrough(fit: SurfaceFitResult): Shape {
-    const k = this.kernel
-    let area = 0
-    let off = 0
-    for (const perSpan of [undefined, ...GRID_RETRIES]) {
-      const grid = gridOf(fit, perSpan)
-      const face = k.surfaceThrough(grid.points, grid.rows, grid.cols)
-      area = gridArea(grid)
-      off = k.surfaceArea(face) / area
-      if (!(off > GRID_AREA_SLACK)) {
-        const min = [Infinity, Infinity, Infinity]
-        const max = [-Infinity, -Infinity, -Infinity]
-        grid.points.forEach((x, i) => {
-          min[i % 3] = Math.min(min[i % 3], x)
-          max[i % 3] = Math.max(max[i % 3], x)
-        })
-        const chord = meshDeflection(Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]))
-        const triangles = meshTriangles(fit, chord)
-        if (triangles > SURFACE_TRIANGLES) {
-          k.release(face)
-          // units-ok: build message, also the agent's answer
-          throw new Error(`The surface would mesh to about ${Math.round(triangles / 1000)} k triangles at its ${chord} mm chord, more than ${SURFACE_TRIANGLES / 1000} k — it bends too often for its size. Fit a coarser net, or smooth it more.`)
-        }
-        return face
-      }
-      k.release(face)
-    }
-    // units-ok: build message, also the agent's answer.
-    throw new Error(`The kernel's surface through the fit does not follow it: ${off > 100 ? `${Math.round(off)} times` : `${Math.round((off - 1) * 100)} % more than`} the fit's ${Math.round(area)} mm² of area, at every grid it was given. Fit another net, or keep the region to one surface.`)
+    const min = [Infinity, Infinity, Infinity]
+    const max = [-Infinity, -Infinity, -Infinity]
+    gridOf(fit).points.forEach((x, i) => {
+      min[i % 3] = Math.min(min[i % 3], x)
+      max[i % 3] = Math.max(max[i % 3], x)
+    })
+    const chord = meshDeflection(Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]))
+    const triangles = meshTriangles(fit, chord)
+    // units-ok: build message, also the agent's answer
+    if (triangles > SURFACE_TRIANGLES) throw new Error(`The surface would mesh to about ${Math.round(triangles / 1000)} k triangles at its ${chord} mm chord, more than ${SURFACE_TRIANGLES / 1000} k — it bends too often for its size. Fit a coarser net, or smooth it more.`)
+    return this.kernel.surfaceOfPoles(netOf(fit))
   }
 
   /** A plane or a cylinder through the region, held to the references
@@ -2647,7 +2607,7 @@ export class Builder {
             // A fitted surface ends where its region did, grown by a share:
             // short of the body's sides, it is carried on to them and the
             // cut tried again with it.
-            reaching = this.reachingTools(step.tools, target, body.name)
+            reaching = this.reachingTools(step.tools, target)
             if (reaching) {
               if (between) this.sheetsApart(step.tools, reaching.tools, body, true)
               for (const f of fragments.splice(0)) k.release(f)
@@ -3204,7 +3164,7 @@ export class Builder {
     try {
       pieces = k.sheetPieces(body.shape, tools, SHEET_SEW_MM)
       if (pieces.length < 2) {
-        reaching = this.reachingTools(step.tools, body.shape, body.name)
+        reaching = this.reachingTools(step.tools, body.shape)
         if (reaching) {
           for (const p of pieces.splice(0)) k.release(p)
           pieces = k.sheetPieces(body.shape, reaching.tools, SHEET_SEW_MM)
