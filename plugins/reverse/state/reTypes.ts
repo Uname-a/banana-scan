@@ -397,9 +397,12 @@ export type FeatureDraft = { exprs?: ExprMap } & (
    *  the size from a standard's table, taken for the face as it is clicked
    *  until a size is chosen or typed (`sized`). `length` and `start` stand
    *  while `fullLength` is off. */
-  | { kind: 'thread'; featureId?: number; name?: string; body: number | null; face: DraftFace | null; internal: boolean | null; standard: ThreadStandard; diameter: number; pitch: number; leftHanded: boolean; fullLength: boolean; length: number; start: number; flip: boolean; offset: number; chamfer: boolean; sized: boolean }
+  | { kind: 'thread'; featureId?: number; name?: string; body: number | null; face: DraftFace | null; internal: boolean | null; standard: ThreadStandard; diameter: number; pitch: number; leftHanded: boolean; fullLength: boolean; length: number; start: number; flip: boolean; offset: number; chamfer: boolean; phase?: number; sized: boolean }
   /** `element` or `section`: a measured element, or a shadow section. */
   | { kind: 'extract'; featureId?: number; name?: string; element: number | null; section: number | null; thickness: number; op: BodyOp }
+  /** An involute gear (GearFeature): its numbers as typed or read off the
+   *  scan, its axis a point, a direction and the zero of its angles. */
+  | { kind: 'gear'; featureId?: number; name?: string; origin: Vec3; dir: Vec3; zeroDir: Vec3; from: number; to: number; phaseDeg: number; teeth: number; module: number; pressureDeg: number; helixDeg: number; shift: number; tipDiameter: number; rootDiameter: number; bore: number; rootFillet: number; op: BodyOp; target?: number }
   | { kind: 'cutPlane'; featureId?: number; name?: string; body: number | null; plane: PlaneRef | null; keep: 1 | -1 }
   | { kind: 'mirror'; featureId?: number; name?: string; body: number | null; plane: MirrorPlane | null; join: boolean; symmetry: SymmetryFinding }
   /** `keep`: the tools stay bodies of their own (BooleanFeature).
@@ -413,7 +416,7 @@ export type FeatureDraft = { exprs?: ExprMap } & (
   /** A sketch wrapped onto a measured surface (WrapFeature): the sketch
    *  and its regions, the cylinder, cone or plane element, the depth, and
    *  whether it goes the other way (a bore's). */
-  | { kind: 'wrap'; featureId?: number; name?: string; sketchId: number | null; regions: string[]; regionPick?: RegionPick; surface: number | null; depth: number; flip: boolean; exprs?: Record<string, string>; op: BodyOp }
+  | { kind: 'wrap'; featureId?: number; name?: string; sketchId: number | null; regions: string[]; regionPick?: RegionPick; surface: number | null; region?: Uint32Array | null; floodDeg?: number; paint?: boolean; maxStretchPct?: number; depth: number; flip: boolean; exprs?: Record<string, string>; op: BodyOp }
   /** A sheet made a solid (ThickenFeature): the sheet, the thickness and
    *  the side it grows to, and what the solid does with the bodies. */
   | { kind: 'thicken'; featureId?: number; name?: string; sheet: number | null; thickness: number; side: ThickenSide; op: BodyOp }
@@ -462,7 +465,7 @@ export type FeatureDraft = { exprs?: ExprMap } & (
 )
 
 /** A patch network as the feature holds it. */
-export type NetworkData = Pick<NetworkFeature, 'nodes' | 'curves' | 'cells' | 'spans' | 'fit'>
+export type NetworkData = Pick<NetworkFeature, 'nodes' | 'curves' | 'cells' | 'spans' | 'fit' | 'region'>
 
 /** Where a curve starts or ends: a node of the network, or a point of the
  *  scan that becomes one when the curve is made. */

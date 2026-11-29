@@ -7,6 +7,7 @@ import type { StoreApi } from 'zustand'
 import { len, sub } from '../../../src/core/vec'
 import type { Vec3 } from '../../../src/core/types'
 import { movableFace, partialRound, type SketchFeature, toolsOf, type TrimTool, withKeptQueries } from '../core/features'
+import { exprsFollowingEdges } from '../core/parameters'
 import { findRegions } from '../core/regions'
 import { DEFAULT_SURFACE_FIT } from '../core/surfaceFit'
 import { emptyNetworkDraft, networkDraftOf } from './reNetworkDraft'
@@ -51,6 +52,20 @@ function withVarying(d: Extract<FeatureDraft, { kind: 'fillet' }>, varying: read
   return out
 }
 
+/** A fillet's box after a change, the expressions on its varying edges'
+ *  radii following the edges: an edge is the same by its hash, or — its
+ *  box opened from the feature, the edges not placed on the body yet — by
+ *  its place in a list as long. */
+function withVaryingExprs(before: FeatureDraft, after: FeatureDraft): FeatureDraft {
+  if (before.kind !== 'fillet' || after.kind !== 'fillet' || before.variable === after.variable || !after.exprs) return after
+  const [was, now] = [before.variable ?? [], after.variable ?? []]
+  const unplaced = was.length === now.length && was.some((v) => v.edge.hash < 0)
+  const from = now.map((v, i) => (unplaced ? i : was.findIndex((w) => w.edge.hash === v.edge.hash)))
+  const { exprs, ...rest } = after
+  const kept = exprsFollowingEdges(exprs, from)
+  return kept ? { ...rest, exprs: kept } : rest
+}
+
 type StoreSet = StoreApi<ReState>['setState']
 type StoreGet = StoreApi<ReState>['getState']
 
@@ -86,6 +101,11 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
           // than as a piece of the part — a cylinder to take a bore out of
           // the scan with would vanish into a body it overlaps.
           draft = { kind, element: null, section: null, thickness: DEFAULT_WALL_MM, op: 'new' }
+          break
+        case 'gear':
+          // A spur gear of 20 teeth, module 2, on Z: numbers to type over,
+          // or the ones scan.gear reads off the scan.
+          draft = { kind, origin: [0, 0, 0], dir: [0, 0, 1], zeroDir: [1, 0, 0], from: 0, to: 10, phaseDeg: 0, teeth: 20, module: 2, pressureDeg: 20, helixDeg: 0, shift: 0, tipDiameter: 44, rootDiameter: 35, bore: 0, rootFillet: 0, op: 'new' }
           break
         case 'cutPlane':
           draft = { kind, body, plane: null, keep: 1 }
@@ -201,10 +221,33 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
           draft = { kind: 'hole', ...head, body: f.body, axis: f.axis, radius: f.radius, depth: f.depth, insert: f.insert ?? null }
           break
         case 'thread':
-          draft = { kind: 'thread', ...head, body: f.body, face: { hash: -1, fingerprint: f.face }, internal: null, standard: f.standard, diameter: f.diameter, pitch: f.pitch, leftHanded: f.leftHanded, fullLength: f.length === null, length: f.length ?? roundFaceLength(f.face), start: f.start, flip: f.flip, offset: f.offset, chamfer: f.chamfer ?? false, sized: true }
+          draft = { kind: 'thread', ...head, body: f.body, face: { hash: -1, fingerprint: f.face }, internal: null, standard: f.standard, diameter: f.diameter, pitch: f.pitch, leftHanded: f.leftHanded, fullLength: f.length === null, length: f.length ?? roundFaceLength(f.face), start: f.start, flip: f.flip, offset: f.offset, chamfer: f.chamfer ?? false, ...(f.phase !== undefined ? { phase: f.phase } : {}), sized: true }
           break
         case 'extract':
           draft = { kind: 'extract', ...head, element: f.element ?? null, section: f.section ?? null, thickness: f.thickness, op: f.op }
+          break
+        case 'gear':
+          draft = {
+            kind: 'gear',
+            ...head,
+            origin: [...f.origin],
+            dir: [...f.dir],
+            zeroDir: [...f.zeroDir],
+            from: f.from,
+            to: f.to,
+            phaseDeg: f.phaseDeg,
+            teeth: f.teeth,
+            module: f.module,
+            pressureDeg: f.pressureDeg,
+            helixDeg: f.helixDeg,
+            shift: f.shift,
+            tipDiameter: f.tipDiameter,
+            rootDiameter: f.rootDiameter,
+            bore: f.bore ?? 0,
+            rootFillet: f.rootFillet ?? 0,
+            op: f.op,
+            ...(f.target !== undefined ? { target: f.target } : {}),
+          }
           break
         case 'cutPlane':
           draft = { kind: 'cutPlane', ...head, body: f.body, plane: f.plane, keep: f.keep }
@@ -231,7 +274,7 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
           draft = { kind: 'thicken', ...head, sheet: f.sheet, thickness: f.thickness, side: f.side, op: f.op }
           break
         case 'wrap':
-          draft = { kind: 'wrap', ...head, sketchId: f.sketchId, regions: [...f.regions], ...(f.regionPick ? { regionPick: f.regionPick } : {}), surface: f.surface, depth: f.depth, flip: Boolean(f.flip), op: f.op, ...(f.exprs ? { exprs: f.exprs } : {}) }
+          draft = { kind: 'wrap', ...head, sketchId: f.sketchId, regions: [...f.regions], ...(f.regionPick ? { regionPick: f.regionPick } : {}), surface: f.region ? null : f.surface, ...(f.region ? { region: f.region } : {}), ...(f.maxStretchPct !== undefined ? { maxStretchPct: f.maxStretchPct } : {}), depth: f.depth, flip: Boolean(f.flip), op: f.op, ...(f.exprs ? { exprs: f.exprs } : {}) }
           break
         case 'pattern':
           draft = { kind: 'pattern', ...head, body: f.body, mode: f.mode, axis: f.axis, count: f.count, step: f.step, axis2: f.axis2 ?? null, count2: f.count2 ?? 2, step2: f.step2 ?? 10 }
@@ -267,7 +310,7 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
       return { ...CLOSE_OTHERS, featureDraft: draft, buildVersion: s.buildVersion + 1 }
     }),
   setFeatureDraft: (patch) =>
-    set((s) => (s.featureDraft ? { featureDraft: { ...s.featureDraft, ...(patch as object) } as FeatureDraft } : {})),
+    set((s) => (s.featureDraft ? { featureDraft: withVaryingExprs(s.featureDraft, { ...s.featureDraft, ...(patch as object) } as FeatureDraft) } : {})),
   cancelFeature: () => set((s) => ({ featureDraft: null, preview: { status: 'idle' }, gripField: null, bodyPick: null, hint: null, ...(s.featureDraft?.featureId !== undefined ? { buildVersion: s.buildVersion + 1 } : {}) })),
   commitFeature: () => {
     const s = get()
@@ -328,6 +371,12 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
   addToRegion: (vertices, remove) =>
     set((s) => {
       const d = s.featureDraft
+      if (d?.kind === 'wrap' && d.region) {
+        const gone = remove ? new Set(vertices) : null
+        const have = new Set(d.region)
+        const region = gone ? d.region.filter((v) => !gone.has(v)) : Uint32Array.from([...d.region, ...Array.from(vertices).filter((v) => !have.has(v))])
+        return { featureDraft: { ...d, region } }
+      }
       if (!d || d.kind !== 'surface') return {}
       if (remove) {
         const gone = new Set(vertices)
@@ -343,7 +392,7 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
       return { featureDraft: { ...unboxed(d), region } }
     }),
   setRegion: (region) =>
-    set((s) => (s.featureDraft?.kind === 'surface' ? { featureDraft: { ...unboxed(s.featureDraft), region } } : {})),
+    set((s) => (s.featureDraft?.kind === 'surface' ? { featureDraft: { ...unboxed(s.featureDraft), region } } : s.featureDraft?.kind === 'wrap' && s.featureDraft.region ? { featureDraft: { ...s.featureDraft, region } } : {})),
   toggleDraftFace: (bodyId, face, group) =>
     set((s) => {
       const d = s.featureDraft
@@ -409,9 +458,9 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
       const varying = d.kind === 'fillet' && d.body === bodyId ? (d.variable ?? []) : []
       const fresh = added.filter((e) => !edges.some((x) => x.hash === e.hash) && !varying.some((v) => v.edge.hash === e.hash))
       if (fresh.length === 0) return {}
-      if (d.kind === 'fillet' && d.mode === 'variable') return { featureDraft: { ...d, body: bodyId, edges, variable: withVarying(d, varying, fresh) } }
+      if (d.kind === 'fillet' && d.mode === 'variable') return { featureDraft: withVaryingExprs(d, { ...d, body: bodyId, edges, variable: withVarying(d, varying, fresh) }) }
       const next = [...edges, ...fresh]
-      if (d.kind === 'fillet') return { featureDraft: { ...d, body: bodyId, edges: next, variable: varying.length > 0 ? varying : undefined, estimate: d.edges.length === 0 ? { status: 'idle' } : d.estimate } }
+      if (d.kind === 'fillet') return { featureDraft: withVaryingExprs(d, { ...d, body: bodyId, edges: next, variable: varying.length > 0 ? varying : undefined, estimate: d.edges.length === 0 ? { status: 'idle' } : d.estimate }) }
       return { featureDraft: { ...d, body: bodyId, edges: next } }
     }),
   addDraftFaces: (bodyId, added) =>
@@ -436,9 +485,9 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
         const varying = d.body === bodyId ? (d.variable ?? []) : []
         const varies = varying.some((v) => v.edge.hash === edge.hash)
         const rest = varying.filter((v) => v.edge.hash !== edge.hash)
-        if (has || varies) return { featureDraft: { ...d, body: bodyId, edges: edges.filter((e) => e.hash !== edge.hash), variable: rest.length > 0 ? rest : undefined } }
-        if (d.mode === 'variable') return { featureDraft: { ...d, body: bodyId, edges, variable: withVarying(d, varying, [edge]) } }
-        return { featureDraft: { ...d, body: bodyId, edges: [...edges, edge], variable: varying.length > 0 ? varying : undefined, estimate: { status: 'idle' } } }
+        if (has || varies) return { featureDraft: withVaryingExprs(d, { ...d, body: bodyId, edges: edges.filter((e) => e.hash !== edge.hash), variable: rest.length > 0 ? rest : undefined }) }
+        if (d.mode === 'variable') return { featureDraft: withVaryingExprs(d, { ...d, body: bodyId, edges, variable: withVarying(d, varying, [edge]) }) }
+        return { featureDraft: withVaryingExprs(d, { ...d, body: bodyId, edges: [...edges, edge], variable: varying.length > 0 ? varying : undefined, estimate: { status: 'idle' } }) }
       }
       const next = has ? edges.filter((e) => e.hash !== edge.hash) : [...edges, edge]
       return { featureDraft: { ...d, body: bodyId, edges: next } }
@@ -447,7 +496,7 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
     set((s) => {
       const d = s.featureDraft
       if (!d) return {}
-      if (d.kind === 'fillet') return { featureDraft: d.mode === 'variable' ? { ...d, variable: undefined } : { ...d, edges: [], estimate: { status: 'idle' } } }
+      if (d.kind === 'fillet') return { featureDraft: d.mode === 'variable' ? withVaryingExprs(d, { ...d, variable: undefined }) : { ...d, edges: [], estimate: { status: 'idle' } } }
       if (d.kind === 'chamfer') return { featureDraft: { ...d, edges: [] } }
       if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'deleteFace') return { featureDraft: { ...d, faces: [] } }
       if (d.kind === 'thread') return { featureDraft: { ...d, face: null, internal: null } }

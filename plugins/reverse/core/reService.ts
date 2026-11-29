@@ -12,6 +12,7 @@ import type { Rigid } from '../../../src/core/deviation/rigid'
 import type { NominalSurface } from '../../../src/core/deviation/surface'
 import { computeVertexNormals } from '../../../src/core/geometry/normals'
 import type { KernelMesh, ReKernel, StepCheck, StepLabel, StepMend } from './kernel'
+import type { StepSchema } from './occtTypes'
 import type { ManifoldToplevel } from 'manifold-3d'
 import { isTrap } from './kernelOps'
 import type { BodyProbe, CutPiece } from './kernelProbe'
@@ -49,7 +50,7 @@ export type ReWorkerRequest =
    *  and topology, for editing that feature on the body it was made on. */
   | { type: 'stage'; requestId: number; stepId: number; bodyId: number }
   /** One STEP file of the given bodies from the last build. */
-  | { type: 'export-step'; requestId: number; bodyIds: number[]; labels?: StepLabel[]; verify?: boolean }
+  | { type: 'export-step'; requestId: number; bodyIds: number[]; labels?: StepLabel[]; verify?: boolean; schema?: StepSchema }
   | { type: 'section-cut'; requestId: number; bodyIds: number[]; origin: Vec3; normal: Vec3; deflection: number }
   | { type: 'clearance'; requestId: number; a: number; b: number }
   /** The given bodies of the last build cut by a plane, as the kernel's
@@ -65,7 +66,10 @@ export type ReWorkerRequest =
    *  requests, in the frame the bodies are built in. Positions left out
    *  keep the scan already here; null puts it away. The vertex normals
    *  come along when there are no triangles to work them out from. */
-  | { type: 'scan'; requestId: number; positions: Float32Array | null | undefined; indices?: Uint32Array | null; normals?: Float32Array | null; transform: Rigid | null }
+  /** `triangles`: the scan's triangles where `indices` are not given — a
+   *  session with no viewport — for laying a region out (a wrap onto it),
+   *  not for the split's surface. */
+  | { type: 'scan'; requestId: number; positions: Float32Array | null | undefined; indices?: Uint32Array | null; normals?: Float32Array | null; triangles?: Uint32Array | null; transform: Rigid | null }
   /** The live map: the scan's signed distance to the last preview's solid,
    *  or to the given bodies of the last build, for the vertices within
    *  reach of it — see liveMap.ts. */
@@ -159,7 +163,7 @@ export function createReService(loadKernel: () => Promise<ReKernel>, loadManifol
   /** The scan, for the live map: the vertices as the viewport holds them —
    *  every datum alignment baked in — so a body built in that frame is
    *  compared in it too. */
-  let scan: { positions: Float32Array; indices: Uint32Array | null; normals: Float32Array | null; transform: Rigid | null } | null = null
+  let scan: { positions: Float32Array; indices: Uint32Array | null; normals: Float32Array | null; triangles: Uint32Array | null; transform: Rigid | null } | null = null
   /** The steps the kernel trapped on, by their keys (stepKeys), with what it
    *  said: built as failed — not played — until the step is changed, so a
    *  step that crashes the kernel crashes it once. */
@@ -197,7 +201,7 @@ export function createReService(loadKernel: () => Promise<ReKernel>, loadManifol
     parallel = null
     lastPreview = null
     const b = await load()
-    b.setScan(scan && scan.indices && !scan.transform ? surfaceOfMeshes([{ positions: scan.positions, normals: new Float32Array(0), indices: scan.indices }]) : null, scan && !scan.transform ? scan.positions : null)
+    b.setScan(scan && scan.indices && !scan.transform ? surfaceOfMeshes([{ positions: scan.positions, normals: new Float32Array(0), indices: scan.indices }]) : null, scan && !scan.transform ? scan.positions : null, scan && !scan.transform ? scan.triangles : null)
     return b
   }
 
@@ -326,13 +330,13 @@ export function createReService(loadKernel: () => Promise<ReKernel>, loadManifol
           // The normals the map and the comparison read the scan's side by:
           // the triangles' winding, as the scan was loaded.
           const normals = msg.normals ?? (msg.indices ? computeVertexNormals(msg.positions, msg.indices) : null)
-          scan = { positions: msg.positions, indices: msg.indices ?? null, normals, transform: msg.transform }
+          scan = { positions: msg.positions, indices: msg.indices ?? null, normals, triangles: msg.indices ?? msg.triangles ?? null, transform: msg.transform }
         } else if (scan) scan = { ...scan, transform: msg.transform }
         // The scan as a surface for a split's cell test: built once per scan,
         // the moment it is here — a few hundred milliseconds on a big scan,
         // spent in the worker. The scan is not watertight, so only the
         // distance is read, never the sign.
-        b.setScan(scan && scan.indices && !scan.transform ? surfaceOfMeshes([{ positions: scan.positions, normals: new Float32Array(0), indices: scan.indices }]) : null, scan && !scan.transform ? scan.positions : null)
+        b.setScan(scan && scan.indices && !scan.transform ? surfaceOfMeshes([{ positions: scan.positions, normals: new Float32Array(0), indices: scan.indices }]) : null, scan && !scan.transform ? scan.positions : null, scan && !scan.transform ? scan.triangles : null)
         return answer({ type: 'scan-ok', requestId: msg.requestId })
       }
       if (msg.type === 'map') {
@@ -412,7 +416,7 @@ export function createReService(loadKernel: () => Promise<ReKernel>, loadManifol
         return answer({ type: 'section-cut-ok', requestId: msg.requestId, bodies }, bodies.flatMap((x) => x.polylines.map((p) => p.buffer)))
       }
       // A file mended has been checked: that check stands.
-      const { text, mended, check } = b.exportStepMended(msg.bodyIds, msg.labels)
+      const { text, mended, check } = b.exportStepMended(msg.bodyIds, msg.labels, msg.schema)
       return answer({ type: 'step-ok', requestId: msg.requestId, text, ...(msg.verify ? { check: check ?? b.verifyStep(msg.bodyIds, text) } : {}), ...(mended.length > 0 ? { mended } : {}) })
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)

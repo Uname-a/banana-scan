@@ -2,7 +2,7 @@
 // A fitted surface against the region it was fitted through. The fit
 // reaches past its region by a margin (expandPct), its quadratics free
 // there, and a split carries it on further along the slope at its edge
-// (surfaceFit reachingGridOf): past the region nothing holds it to the
+// (surfaceFit netOf): past the region nothing holds it to the
 // scan. A band whose region was cut where it still curves came out 1.4 mm
 // off the scan just past it, and the split by it cut a block's top 5 mm
 // under the scan outside the band (round 20, the mirror holder's swage).

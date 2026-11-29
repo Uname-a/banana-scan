@@ -17,6 +17,7 @@ import { liftPoint, loftProblem, loftProfile, pickedProfiles, routeSweepGeometry
 import { profilesMiddle, wrapDepthProblem, wrapOfGeometry, type WrapSurface } from './wrap'
 import type { Region } from './regions'
 import { threadProblem } from './thread'
+import { gearProblem, type GearSpec } from '../../../src/core/geometry/gear'
 import type { StoredPick } from './where'
 
 /** The frame a plane reference stands for now, or null when the thing it
@@ -147,7 +148,7 @@ function placedOnPart(f: SketchFeature): boolean {
 }
 
 /** The solid a measured element stands for, or why there is none. */
-function primitiveOf(fit: FitData | undefined, thickness: number): Exclude<Primitive, { kind: 'prism' }> | string {
+function primitiveOf(fit: FitData | undefined, thickness: number): Exclude<Primitive, { kind: 'prism' | 'gear' }> | string {
   if (!fit) return 'The element this body is taken from is gone.'
   switch (fit.kind) {
     case 'plane':
@@ -289,7 +290,7 @@ export function resolveFeatures(
           ? 'A thread is cut on a round face — the face picked is not one.'
           : (threadProblem(f) ?? (f.length !== null && !(f.length > 0) ? 'The thread needs a length.' : f.length !== null && !(f.start >= 0) ? 'The thread has to start on the face — zero or more in from its end.' : null))
       if (why) failed(f, why)
-      else steps.push({ kind: 'thread', id: f.id, name: f.name, body: f.body, face: f.face, standard: f.standard, diameter: f.diameter, pitch: f.pitch, leftHanded: f.leftHanded, length: f.length, start: f.start, flip: f.flip, offset: f.offset, chamfer: f.chamfer ?? false })
+      else steps.push({ kind: 'thread', id: f.id, name: f.name, body: f.body, face: f.face, standard: f.standard, diameter: f.diameter, pitch: f.pitch, leftHanded: f.leftHanded, length: f.length, start: f.start, flip: f.flip, offset: f.offset, chamfer: f.chamfer ?? false, ...(f.phase !== undefined ? { phase: f.phase } : {}) })
       continue
     }
     if (f.kind === 'extract') {
@@ -301,6 +302,14 @@ export function resolveFeatures(
       const primitive = f.section !== undefined ? shadowPrimitive(ctx.sections.find((s) => s.id === f.section)) : primitiveOf(element?.fit && drawnFit(element.fit, element.assumed, element.extend), f.thickness)
       if (typeof primitive === 'string') failed(f, primitive)
       else steps.push({ kind: 'extract', id: f.id, name: f.name, primitive, op: f.op, target: f.target })
+      continue
+    }
+    if (f.kind === 'gear') {
+      // A gear is built as an extracted solid is: its own solid, then the op.
+      const spec: GearSpec = { teeth: f.teeth, module: f.module, pressureDeg: f.pressureDeg, helixDeg: f.helixDeg, shift: f.shift, tipDiameter: f.tipDiameter, rootDiameter: f.rootDiameter, ...(f.rootFillet ? { rootFillet: f.rootFillet } : {}) }
+      const why = gearProblem(spec) ?? (!(f.to > f.from) ? 'The gear needs a face width: to beyond from.' : f.bore && !(f.bore > 0 && f.bore < f.rootDiameter) ? 'The bore has to lie inside the root circle.' : null)
+      if (why) failed(f, why)
+      else steps.push({ kind: 'extract', id: f.id, name: f.name, primitive: { kind: 'gear', spec, origin: f.origin, dir: f.dir, zeroDir: f.zeroDir, from: f.from, to: f.to, phaseDeg: f.phaseDeg, bore: f.bore ?? 0 }, op: f.op, target: f.target })
       continue
     }
     if (f.kind === 'cutPlane') {
@@ -421,8 +430,8 @@ export function resolveFeatures(
       continue
     }
     if (f.kind === 'network') {
-      if (f.curves.length === 0) failed(f, 'Place a patch: click its corners on the scan.')
-      else steps.push({ kind: 'network', id: f.id, name: f.name, nodes: f.nodes, curves: f.curves, cells: f.cells, spans: f.spans, fit: f.fit })
+      if (f.curves.length === 0 && !f.region?.laid) failed(f, 'Place a patch: click its corners on the scan.')
+      else steps.push({ kind: 'network', id: f.id, name: f.name, nodes: f.nodes, curves: f.curves, cells: f.cells, spans: f.spans, fit: f.fit, ...(f.region ? { region: f.region } : {}) })
       continue
     }
     if (f.kind === 'split') {
@@ -481,7 +490,7 @@ export function resolveFeatures(
         failed(f, absent(f, f.sketchId, 'The sketch this wrap lays on the surface is gone.'))
         continue
       }
-      const surface = wrapSurfaceOf(f.surface, ctx)
+      const surface: WrapSurface | string = f.region ? { kind: 'region', region: f.region } : wrapSurfaceOf(f.surface, ctx)
       if (typeof surface === 'string') {
         failed(f, surface)
         continue
@@ -492,11 +501,13 @@ export function resolveFeatures(
         continue
       }
       const middle = profilesMiddle(profiles)
-      const made = wrapOfGeometry({ surface, profiles, normal: sketch.frame.normal, middle })
       const { from, to } = wrapOffsets(f)
-      const problem = typeof made === 'string' ? made : wrapDepthProblem({ surface, from, to }, made.wrapped, made.dev)
+      // A region is laid out where the scan is: the builder says what it
+      // comes to.
+      const made = surface.kind === 'region' ? null : wrapOfGeometry({ surface, profiles, normal: sketch.frame.normal, middle })
+      const problem = !made ? null : typeof made === 'string' ? made : wrapDepthProblem({ surface, from, to }, made.wrapped, made.dev)
       if (problem) failed(f, problem)
-      else steps.push({ kind: 'wrap', id: f.id, name: f.name, sketchId: f.sketchId, regions: f.regions, ...byPlaceOf(f), surface, profiles, normal: sketch.frame.normal, middle, from, to, sketches: [f.sketchId], op: f.op, target: f.target })
+      else steps.push({ kind: 'wrap', id: f.id, name: f.name, sketchId: f.sketchId, regions: f.regions, ...byPlaceOf(f), surface, profiles, normal: sketch.frame.normal, middle, from, to, ...(f.maxStretchPct !== undefined ? { maxStretchPct: f.maxStretchPct } : {}), sketches: [f.sketchId], op: f.op, target: f.target })
       continue
     }
     if (f.kind === 'thicken') {

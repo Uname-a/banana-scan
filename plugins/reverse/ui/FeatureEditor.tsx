@@ -8,6 +8,7 @@ import { useLength } from '../../../src/app/useUnits'
 import { round3 } from '../../../src/core/round'
 import { WORLD_AXES } from '../../../src/core/section/frame'
 import type { Vec3 } from '../../../src/core/types'
+import { gearProblem } from '../../../src/core/geometry/gear'
 import { useStore } from '../../../src/state/store'
 import { Icon } from '../../../src/ui/icons'
 import { InfoDot } from '../../../src/ui/InfoDot'
@@ -16,6 +17,7 @@ import { RefPicker } from '../../../src/ui/RefPicker'
 import { NameField } from '../../../src/ui/RefSelect'
 import { COINCIDENCE_MM, type Relation, relationsFor, relationWords, TILT_TOLERANCE_DEG } from '../core/autoConstrain'
 import { findRegions } from '../core/regions'
+import { WRAP_REGION_MAX_STRETCH_PCT } from '../core/wrapRegion'
 import { type AxisRef, type ChamferMode, constrainRefs, type SketchFeature, type SplitKeep, type SurfaceShape, type ThickenSide, type TrimTool } from '../core/features'
 import { INSERT_SIZES, insertHole, insertSize } from '../core/inserts'
 import { snapFitKind } from '../core/snapFace'
@@ -23,6 +25,7 @@ import { symmetryPlaneRef } from '../core/symmetryPlane'
 import { chamferRadius, faceAgainstThread, maxThreadOffset, minorDiameter, sizeForFace, sizeOf, THREAD_STANDARDS, threadDepth, threadDesignation, threadName, threadProblem, threadSizes, threadsPerInch, type ThreadStandard } from '../core/thread'
 import { describeEdgeIn, describeFaceIn } from '../core/topo'
 import { DEFAULT_SPLIT_TOLERANCE_MM } from '../state/reDrafts'
+import { DEFAULT_FLOOD_DEG } from '../state/reTypes'
 import { DEFAULT_WALL_MM, type FeatureDraft, type FeatureDraftKind, featureDraftReady, filletModeSwitch, historyEditOf, snapDraftOf, snapPlanOf, trimToleranceFor, useReverse } from '../state/reStore'
 import { AnalysisRow, BuildSays, ClearPicks, Num, OpFields, PreviewLine, StepFileKey, XyzField } from './featureFields'
 import { fileSize } from './featureReading'
@@ -44,6 +47,7 @@ export function FeatureEditor() {
   const results = useReverse((s) => s.results)
   const elements = useStore((s) => s.elements)
   const sections = useStore((s) => s.sections)
+  const fileName = useStore((s) => s.fileName)
   const len = useLength()
   const re = useReverse
   if (!d) return null
@@ -55,7 +59,7 @@ export function FeatureEditor() {
   const describeEdge = describeEdgeIn(len.units)
   const set = (patch: Partial<FeatureDraft>) => re.getState().setFeatureDraft(patch)
   const ready = featureDraftReady(d)
-  const title: Record<FeatureDraftKind, string> = { network: 'Patch network', import: 'Import STEP', moveBody: 'Move body', offsetBody: 'Offset body', draft: 'Draft', moveFace: 'Move face', deleteFace: 'Delete face', shell: 'Shell', fillet: 'Fillet', chamfer: 'Chamfer', hole: 'Hole', thread: 'Thread', extract: 'Extract', cutPlane: 'Cut by plane', mirror: 'Mirror', boolean: 'Combine bodies', sheet: 'Sheet', split: 'Split', loft: 'Loft', sweep: 'Sweep', wrap: 'Wrap onto surface', thicken: 'Thicken', pattern: 'Pattern', surface: 'Fit surface', trim: 'Trim' }
+  const title: Record<FeatureDraftKind, string> = { network: 'Patch network', import: 'Import STEP', moveBody: 'Move body', offsetBody: 'Offset body', draft: 'Draft', moveFace: 'Move face', deleteFace: 'Delete face', shell: 'Shell', fillet: 'Fillet', chamfer: 'Chamfer', hole: 'Hole', thread: 'Thread', extract: 'Extract', gear: 'Gear', cutPlane: 'Cut by plane', mirror: 'Mirror', boolean: 'Combine bodies', sheet: 'Sheet', split: 'Split', loft: 'Loft', sweep: 'Sweep', wrap: 'Wrap onto surface', thicken: 'Thicken', pattern: 'Pattern', surface: 'Fit surface', trim: 'Trim' }
   const sketches = features.filter((f): f is SketchFeature => f.kind === 'sketch')
   const testKind = d.kind === 'cutPlane' ? 'cut-plane' : d.kind === 'moveFace' ? 'move-face' : d.kind === 'deleteFace' ? 'delete-face' : d.kind === 'offsetBody' ? 'offset-body' : d.kind === 'moveBody' ? 'move-body' : d.kind
   const bodySelect = (value: number | null, onChange: (id: number | null) => void, label = 'Body', testId = `${testKind}-body`) => (
@@ -137,6 +141,13 @@ export function FeatureEditor() {
       const rows = d.kind === 'fillet' ? (d.variable ?? []) : []
       const picked = varying ? rows.length : d.edges.length
       const setRadii = (i: number, radius: [number, number]) => set({ variable: rows.map((v, j) => (j === i ? { ...v, radius } : v)) })
+      // The two radii of an edge change places, and the expressions behind them.
+      const swapRadii = (i: number) => {
+        const [start, end] = [d.exprs?.[`variable.${i}.start`] ?? null, d.exprs?.[`variable.${i}.end`] ?? null]
+        setRadii(i, [rows[i].radius[1], rows[i].radius[0]])
+        useReverse.getState().setDraftExpr(`variable.${i}.start`, end)
+        useReverse.getState().setDraftExpr(`variable.${i}.end`, start)
+      }
       fields = (
         <>
           {bodySelect(d.body, (body) => set({ body, edges: [], ...(d.kind === 'fillet' ? { variable: undefined } : {}) }))}
@@ -188,12 +199,12 @@ export function FeatureEditor() {
                       {rows.length > 1 ? `${i + 1} · ` : ''}
                       {describeEdge(v.edge.fingerprint)}
                     </span>
-                    <button data-test={`fillet-varying-swap-${i}`} title="Swap the two radii — the start radius at the other end" onClick={() => setRadii(i, [v.radius[1], v.radius[0]])}>
+                    <button data-test={`fillet-varying-swap-${i}`} title="Swap the two radii — the start radius at the other end" onClick={() => swapRadii(i)}>
                       ⇄
                     </button>
                   </div>
-                  <Num label="Start" testId={`fillet-varying-start-${i}`} value={v.radius[0]} nominal="radius" onCommit={(r) => setRadii(i, [Math.abs(r), v.radius[1]])} hint="The radius at the edge's start — the end named Start on the part" />
-                  <Num label="End" testId={`fillet-varying-end-${i}`} value={v.radius[1]} nominal="radius" onCommit={(r) => setRadii(i, [v.radius[0], Math.abs(r)])} hint="The radius at the edge's other end; the round runs evenly from the one to the other" />
+                  <Num label="Start" testId={`fillet-varying-start-${i}`} slot={`variable.${i}.start`} value={v.radius[0]} nominal="radius" onCommit={(r) => setRadii(i, [Math.abs(r), v.radius[1]])} hint="The radius at the edge's start — the end named Start on the part" />
+                  <Num label="End" testId={`fillet-varying-end-${i}`} slot={`variable.${i}.end`} value={v.radius[1]} nominal="radius" onCommit={(r) => setRadii(i, [v.radius[0], Math.abs(r)])} hint="The radius at the edge's other end; the round runs evenly from the one to the other" />
                 </div>
               ))}
               <p className="hint" data-test="fillet-varying-hint">
@@ -666,6 +677,34 @@ export function FeatureEditor() {
       )
       break
     }
+    case 'gear': {
+      const problem = gearProblem(d) ?? (!(d.to > d.from) ? 'The face width needs To beyond From.' : d.bore > 0 && !(d.bore < d.rootDiameter) ? 'The bore has to lie inside the root circle.' : null)
+      fields = (
+        <>
+          <Num label="Teeth" testId="gear-teeth" slot="teeth" kind="integer" value={d.teeth} onCommit={(v) => set({ teeth: Math.max(3, Math.round(Math.abs(v))) })} />
+          <Num label="Module" testId="gear-module" slot="module" value={d.module} onCommit={(v) => set({ module: Math.abs(v) })} hint="The normal module: the reference diameter over the tooth count, for a helical gear across the teeth's own direction" />
+          <Num label="Pressure angle" testId="gear-pressure" slot="pressureDeg" value={d.pressureDeg} unit="°" onCommit={(v) => set({ pressureDeg: Math.abs(v) })} hint="The normal pressure angle; 20° is the usual one" />
+          <Num label="Helix angle" testId="gear-helix" slot="helixDeg" value={d.helixDeg} unit="°" onCommit={(v) => set({ helixDeg: v })} hint="At the reference circle: plus for a right hand, minus for a left, 0 for a spur gear" />
+          <Num label="Profile shift" testId="gear-shift" slot="shift" kind="number" value={d.shift} onCommit={(v) => set({ shift: v })} hint="The profile shift coefficient, in modules: what makes the teeth thicker (plus) or thinner (minus) than a standard gear's" />
+          <Num label="Tip Ø" testId="gear-tip" slot="tipDiameter" value={d.tipDiameter} onCommit={(v) => set({ tipDiameter: Math.abs(v) })} />
+          <Num label="Root Ø" testId="gear-root" slot="rootDiameter" value={d.rootDiameter} onCommit={(v) => set({ rootDiameter: Math.abs(v) })} />
+          <Num label="From" testId="gear-from" slot="from" value={d.from} onCommit={(v) => set({ from: v })} hint="Where the face starts, along the axis from its point" />
+          <Num label="To" testId="gear-to" slot="to" value={d.to} onCommit={(v) => set({ to: v })} />
+          <Num label="Phase" testId="gear-phase" slot="phaseDeg" value={d.phaseDeg} unit="°" onCommit={(v) => set({ phaseDeg: v })} hint="Where tooth 0's middle lies at the axis point's height, from the zero direction" />
+          <Num label="Bore Ø" testId="gear-bore" slot="bore" value={d.bore} onCommit={(v) => set({ bore: Math.abs(v) })} hint="A hole through the gear; 0 for none" />
+          <XyzField label="Axis point" kind="length" slot="origin" value={d.origin} testId="gear-origin" hint="A point on the axis the gear turns on" onCommit={(i, v) => set({ origin: d.origin.map((x, j) => (j === i ? v : x)) as Vec3 })} />
+          <XyzField label="Axis direction" kind="number" slot="dir" value={d.dir} testId="gear-dir" hint="The way the axis runs, any length" onCommit={(i, v) => set({ dir: d.dir.map((x, j) => (j === i ? v : x)) as Vec3 })} />
+          <XyzField label="Zero direction" kind="number" slot="zeroDir" value={d.zeroDir} testId="gear-zero" hint="The direction the teeth's angles are counted from, square to the axis" onCommit={(i, v) => set({ zeroDir: d.zeroDir.map((x, j) => (j === i ? v : x)) as Vec3 })} />
+          <OpFields op={d.op} canCut={bodies.some((b) => !b.surface)} testPrefix="gear" onOp={(op) => set({ op })} />
+          {problem && (
+            <p className="hint warn" data-test="gear-problem">
+              ⚠ {problem}
+            </p>
+          )}
+        </>
+      )
+      break
+    }
     case 'cutPlane':
       fields = (
         <>
@@ -882,15 +921,49 @@ export function FeatureEditor() {
           )}
           <label className="field">
             <span>Onto</span>
-            <select data-test="wrap-surface" value={d.surface ?? ''} onChange={(e) => set({ surface: e.target.value === '' ? null : Number(e.target.value) })}>
-              <option value="">{surfaces.length === 0 ? 'Measure a cylinder, cone or plane first' : 'Select…'}</option>
+            <select
+              data-test="wrap-surface"
+              value={d.region ? 'region' : (d.surface ?? '')}
+              onChange={(e) =>
+                set(
+                  e.target.value === 'region'
+                    ? { surface: null, region: d.region ?? new Uint32Array(0), floodDeg: d.floodDeg ?? DEFAULT_FLOOD_DEG, paint: false }
+                    : { surface: e.target.value === '' ? null : Number(e.target.value), region: null, paint: false },
+                )
+              }
+            >
+              <option value="">{surfaces.length === 0 ? 'Measure a cylinder, cone or plane, or take a region' : 'Select…'}</option>
               {surfaces.map((e) => (
                 <option key={e.id} value={e.id}>
                   {e.name}
                 </option>
               ))}
+              {fileName && <option value="region">A region of the scan…</option>}
             </select>
           </label>
+          {d.region && (
+            <>
+              <div className="field">
+                <span>Region</span>
+                <span className="unitfield">
+                  <b data-test="wrap-region" style={{ fontSize: 12 }}>
+                    {d.region.length === 0 ? 'None — click the scan' : `${d.region.length.toLocaleString('en-US')} points`}
+                  </b>
+                  <button data-test="wrap-region-clear" disabled={d.region.length === 0} title="Start the region over" onClick={() => re.getState().setRegion(new Uint32Array(0))}>
+                    Clear
+                  </button>
+                </span>
+              </div>
+              <Num label="Flood angle" unit="°" testId="wrap-flood" value={d.floodDeg ?? DEFAULT_FLOOD_DEG} onCommit={(v) => set({ floodDeg: Math.min(89, Math.max(0.1, Math.abs(v))) })} hint="How far the normals may turn over one edge for a click's flood to cross it" />
+              <label className="checkrow">
+                <input type="checkbox" data-test="wrap-paint" checked={Boolean(d.paint)} onChange={(e) => set({ paint: e.target.checked })} />
+                <span>Mark with the tools</span>
+              </label>
+              {d.paint && <MarkTools escapeNote="Esc puts the tools away" showCount={false} onClear={() => re.getState().setRegion(new Uint32Array(0))} />}
+              <Num label="Most stretch" unit="%" testId="wrap-max-stretch" value={d.maxStretchPct ?? WRAP_REGION_MAX_STRETCH_PCT} onCommit={(v) => set({ maxStretchPct: Math.max(0.01, Math.abs(v)) })} hint="How far laying the region out flat may stretch a length under the sketch before the wrap is refused: the sketch's lengths on the scan are true to that" />
+              <p className="hint">Click the scan to take the face under the click into the region, Ctrl-click to take it out, or mark it with the tools. Take more than the sketch covers, one skin, bending gently: a sheet bent without stretching lays out exactly; a dome does not.</p>
+            </>
+          )}
           <Num label="Depth" testId="wrap-depth" slot="depth" value={d.depth} nominal="length" onCommit={(v) => set({ depth: Math.abs(v) })} hint="How far the wrapped regions stand out of the surface, or sink into it, along its normal" />
           <label className="checkrow">
             <input type="checkbox" data-test="wrap-flip" checked={d.flip} onChange={(e) => set({ flip: e.target.checked })} />

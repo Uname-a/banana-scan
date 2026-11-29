@@ -18,21 +18,24 @@ import { validateFolders, type BodyFolder } from '../core/bodyFolders'
 import { evaluateParameters, type Parameter } from '../core/parameters'
 import { useReverse, type BodyStyles } from '../state/reStore'
 
-/** A feature as the file holds it: a surface's region — a typed array in
- *  the store — as a plain list, the way an element's marked surface
+/** A feature as the file holds it: a surface's region and a wrap's — typed
+ *  arrays in the store — as plain lists, the way an element's marked surface
  *  travels; everything else is plain data already. A Move face saved
  *  before several faces could be picked holds its one `face`. */
 export type FeatureJson =
-  | Exclude<Feature, { kind: 'surface' }>
+  | Exclude<Feature, { kind: 'surface' | 'wrap' }>
   | (Omit<Extract<Feature, { kind: 'surface' }>, 'region'> & { region: number[] })
+  | (Omit<Extract<Feature, { kind: 'wrap' }>, 'region'> & { region?: number[] })
   | (Omit<MoveFaceFeature, 'faces'> & { face: FaceRef })
 
 export function featureToJson(f: Feature): FeatureJson {
-  return f.kind === 'surface' ? { ...f, region: Array.from(f.region) } : f
+  if (f.kind === 'wrap' && f.region) return { ...f, region: Array.from(f.region) }
+  return f.kind === 'surface' ? { ...f, region: Array.from(f.region) } : (f as FeatureJson)
 }
 
 function featureFromJson(f: FeatureJson): Feature {
   if (f.kind === 'surface') return { ...f, region: Uint32Array.from(f.region) }
+  if (f.kind === 'wrap') return { ...f, ...(f.region ? { region: Uint32Array.from(f.region) } : {}) } as Feature
   if (f.kind === 'moveFace' && 'face' in f) {
     const { face, ...rest } = f
     return { ...rest, faces: [face] }
@@ -103,9 +106,18 @@ export function validateFeatureJson(e: Record<string, unknown>): void {
     object(e.frame, 'sketch.frame')
   }
   if (e.kind === 'surface') indices(e.region, 'surface.region')
+  if (e.kind === 'gear') {
+    fields(e, 'teeth module pressureDeg helixDeg shift tipDiameter rootDiameter from to phaseDeg', 'number', 'gear')
+    if (e.rootFillet !== undefined && (typeof e.rootFillet !== 'number' || !Number.isFinite(e.rootFillet))) throw new Error('gear.rootFillet must be a number.')
+    for (const key of ['origin', 'dir', 'zeroDir']) {
+      const v = array(e[key], `gear.${key}`)
+      if (v.length !== 3 || v.some((x) => typeof x !== 'number' || !Number.isFinite(x))) throw new Error(`gear.${key} must be three numbers.`)
+    }
+  }
   if (e.kind === 'wrap') {
     fields(e, 'sketchId surface depth', 'number', 'wrap')
     array(e.regions, 'wrap.regions')
+    if (e.region !== undefined) indices(e.region, 'wrap.region')
   }
   // The queries a feature's picks were given by, each with what it found,
   // and how an extrude's or a revolve's regions were asked for.
@@ -153,6 +165,21 @@ export function validateFeatureJson(e: Record<string, unknown>): void {
       vector(c.seed, 3, 'network.cell.seed')
       if (c.centre !== undefined) vector(c.centre, 3, 'network.cell.centre')
       if (c.corners !== undefined) indices(c.corners, 'network.cell.corners')
+    }
+    if (e.region !== undefined) {
+      const r = object(e.region, 'network.region')
+      vector(r.seed, 3, 'network.region.seed')
+      fields(r, 'sink', 'number', 'network.region')
+      if (r.laid !== undefined) {
+        const laid = object(r.laid, 'network.region.laid')
+        fields(laid, 'density', 'number', 'network.region.laid')
+        if (laid.lines !== 4 && laid.lines !== 8) invalid('network.region.laid.lines')
+      }
+      for (const item of array(r.planes, 'network.region.planes')) {
+        const q = object(item, 'network.region.plane')
+        vector(q.origin, 3, 'network.region.plane.origin')
+        vector(q.normal, 3, 'network.region.plane.normal')
+      }
     }
     object(e.spans, 'network.spans')
     const fit = object(e.fit, 'network.fit')

@@ -66,16 +66,16 @@ const NO_VIEW: PreparedView = { commit() {}, dispose() {} }
 
 /** `given` is what the file's coordinates are in; the worker reads it in
  *  millimetres, and the source remembers the units so a project or a worker
- *  restart reads the same bytes the same way. A 3MF says its own units, and
- *  the worker reads them there, so it is taken as it is whatever `given`
- *  says. The files that came with a textured OBJ (see scanFiles) are kept
+ *  restart reads the same bytes the same way. A 3MF or a GLB says its own
+ *  units, and the worker reads them there, so it is taken as it is whatever
+ *  `given` says. The files that came with a textured OBJ (see scanFiles) are kept
  *  in the source beside it, and the part wears the colours they give it —
- *  or that a 3MF's packed images give it. Without a viewport — a test, a
+ *  or that a 3MF's or a GLB's packed images give it. Without a viewport — a test, a
  *  headless run — the model goes to the worker alone. */
 export async function prepareScan(client: MeshWorkerClient, scene: SceneManager | null, file: File, crease: CreaseSetting, transform?: Rigid, given: MeshUnits = 'mm', scale = 1): Promise<PreparedScan> {
   if (!isModelFile(file.name)) throw new Error(isTextureFile(file.name)
     ? `${file.name} is part of a textured scan — open it together with its OBJ (pick or drop the OBJ, the .mtl and the image at once, or drop their folder).`
-    : 'Unsupported file type — use STL, PLY, OBJ, 3MF, PTX or STEP.')
+    : 'Unsupported file type — use STL, PLY, OBJ, 3MF, GLB, PTX or STEP.')
   const units = fixedUnits(file.name, given)
   const buffer = await file.arrayBuffer()
   const extras = await companionBytes(companionsOf(file))
@@ -94,7 +94,7 @@ export async function prepareScan(client: MeshWorkerClient, scene: SceneManager 
 }
 
 export async function prepareNominal(client: MeshWorkerClient, scene: SceneManager | null, file: File, given: MeshUnits = 'mm'): Promise<PreparedNominal> {
-  if (!isReferenceFile(file.name)) throw new Error(isPtxFile(file.name) ? 'A PTX is a laser scan: open it as the scan. The reference is the nominal part — STL, PLY, OBJ, 3MF or STEP.' : 'Unsupported file type — use STL, PLY, OBJ, 3MF or STEP.')
+  if (!isReferenceFile(file.name)) throw new Error(isPtxFile(file.name) ? 'A PTX is a laser scan: open it as the scan. The reference is the nominal part — STL, PLY, OBJ, 3MF, GLB or STEP.' : 'Unsupported file type — use STL, PLY, OBJ, 3MF, GLB or STEP.')
   const units = fixedUnits(file.name, given)
   const buffer = await file.arrayBuffer()
   const source = { name: file.name, file: keptSource(file, buffer), units }

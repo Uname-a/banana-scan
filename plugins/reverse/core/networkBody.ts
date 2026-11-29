@@ -1,37 +1,39 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A patch network made a body (PN9).
 //
-// The kernel takes no control net: its bsplineSurface is a surface through
-// a grid of points, within a micron of them (kernel.ts surfaceThrough). So
-// each patch is sampled on a grid a few times finer than its net and that
-// grid goes to the kernel, with Fit Surface's retries at denser grids and
-// its check on the area. A shared curve's samples are the curve's own,
-// taken once and handed to both patches either side of it — the same points
-// on both grids — so the two faces' edges lie within the kernel's micron of
-// each other along it, and sew. The faces are sewn without being unified:
-// each patch stays one face, traced back to its cell. A network that closes
-// sews into a solid; an open one into a sheet. The edges left open must be
-// the network's own outer boundary; one that lies along a shared curve is
-// named, with the gap the faces left there.
+// Each patch is made a face of its own net exactly — its cubic poles and
+// clamped uniform knots (kernel.ts surfaceOfPoles). A side's poles are its
+// curve's, the fit never moves them, so the two faces either side of a
+// shared curve have one edge, and sew. Made instead through a grid sampled
+// off the net, the kernel approximated each patch afresh at up to degree 8,
+// and on a 184-patch grip 47 of the faces ran past a side and folded back
+// in a lip a tenth of a millimetre wide: the mesher drew those in slivers
+// down to a micron, a million triangles for an STL with 35 000 edges three
+// faces share once welded, and two faces with no triangles at all. A patch
+// the kernel cannot make is left out — its cell refused, and why — and the
+// rest made without it, the network open there. The faces are sewn without
+// being unified: each patch stays one face, traced back to its cell. A
+// network that closes sews into a solid; an open one into a sheet. The
+// edges left open must be the network's own outer boundary; one that lies
+// along a shared curve is named, with the gap the faces left there.
 
 import type { Vec3 } from '../../../src/core/types'
 import type { Shape, ReKernel } from './kernel'
 import type { KernelMesh } from './kernelTypes'
 import type { CellOutcome, NetworkReading } from './network'
 import type { FittedPatch, NetworkFitResult } from './networkFit'
-import { curvePoint, patchPoint } from './networkSpline'
-import { GRID_AREA_SLACK, GRID_RETRIES, gridArea } from './surfaceFit'
+import { curvePoint, DEGREE, knotsOf, patchPoint } from './networkSpline'
 import { meshDeflection, diagonalOf } from './buildTypes'
 
-/** Grid samples per net span; denser on a retry (surfaceFit GRID_RETRIES). */
+/** The ghost's grid samples per net span. */
 const GRID_PER_SPAN = 3
 /** The ghost's samples a patch side at the fewest: a net of a few spans at
  *  three samples a span — 25 across a sixth of a sphere — meshed it 0.1 %
  *  short of the solid made of the same patches. */
 const GHOST_SIDE = 48
-/** The sewing tolerance, mm: the grid route's edges lie within the
- *  kernel's micron of each other, and sewing at a thousandth of a
- *  millimetre has taken them; more where the gaps read more. */
+/** The sewing tolerance, mm: faces either side of a curve share its poles,
+ *  and a T-junction's side, fitted to its curves, lies within microns of
+ *  them; more where the gaps read more. */
 const SEW_TOLERANCE = 1e-3
 /** How many points along each shared curve its gap is read at. */
 const GAP_SAMPLES = 8
@@ -52,7 +54,7 @@ export interface NetworkReport {
    *  the kernel's faces lie — on the ghost, which makes none, as the
    *  patches do), and the largest angle between the patches' normals
    *  along it (deg). */
-  curves: { curve: number; gap: number; angle: number; crease: boolean }[]
+  curves: { curve: number; gap: number; angle: number; crease: boolean; curvature?: { jump: number; share: number; g2: boolean } }[]
   corners: { node: number; at: Vec3; patches: number; angle: number }[]
   strips: { spans: number; auto: boolean; curves: number[] }[]
   /** Curves left out: a node gone, a trace empty. */
@@ -65,6 +67,9 @@ export interface NetworkReport {
    *  (deg) and the curve's stand-off from the body's edge (mm). */
   bodies: { curve: number; patch: number; mode: 'contact' | 'tangent'; angle: number; gap: number }[]
   closed: boolean
+  /** Shared curves the patches did not sew along, the body left open
+   *  there, and the gap between their faces, mm. */
+  unsewn?: { curve: number; gap: number }[]
   /** The worst angle across a tangent curve and the worst gap. */
   worstAngle: number
   worstGap: number
@@ -77,7 +82,7 @@ export interface NetworkReport {
 export function emptyReport(reading: NetworkReading): NetworkReport {
   const fit = reading.fit
   if (!fit) return { patches: [], cells: reading.outcomes, unfilled: reading.cells.unfilled, curves: [], corners: [], strips: [], lost: reading.traced.lost, ...splitOf(reading), bodies: [], closed: false, worstAngle: 0, worstGap: 0, ms: { ...reading.ms, faces: 0 } }
-  const curves = fit.shared.map((s) => ({ curve: s.curve, gap: s.gap, angle: s.angle, crease: s.crease }))
+  const curves = fit.shared.map((s) => ({ curve: s.curve, gap: s.gap, angle: s.angle, crease: s.crease, ...(s.curvature ? { curvature: s.curvature } : {}) }))
   return {
     patches: fit.patches.map((p) => ({ seed: p.seed, rms: p.rms, max: p.max, misfit: p.misfit, net: { u: p.net.nu, v: p.net.nv }, points: p.points, worst: p.worst, ...(p.dropped !== undefined ? { dropped: p.dropped } : {}), sides: p.sides.map((s) => s.edges.map((h) => h.curve)), corners: p.corners, grid: sampled(p) })),
     cells: reading.outcomes,
@@ -189,39 +194,44 @@ export function networkCloses(fit: Pick<NetworkFitResult, 'patches' | 'shared'>)
 export function networkBody(k: ReKernel, reading: NetworkReading): { shape: Shape; report: NetworkReport; faceOf: Map<number, number> } {
   const fit = reading.fit as NetworkFitResult
   const began = performance.now()
-  const sideSamplesOf = sideSampler(fit)
   const faces: Shape[] = []
+  // The patch each face was made of, each made patch's face, and the
+  // patches the kernel could not make — each left out, its cell refused
+  // and said why, the rest sewn without it.
+  const patchOf: number[] = []
+  const faceIndex = new Map<number, number>()
+  const failed = new Map<number, string>()
   try {
-    for (const patch of fit.patches) {
-      let made: Shape | null = null
-      let off = 0
-      for (const perSpan of [GRID_PER_SPAN, ...GRID_RETRIES]) {
-        const grid = patchGrid(patch, perSpan, sideSamplesOf(patch))
-        const face = k.surfaceThrough(grid.points, grid.rows, grid.cols)
-        off = k.surfaceArea(face) / gridArea(grid)
-        if (!(off > GRID_AREA_SLACK)) {
-          made = face
-          break
-        }
-        k.release(face)
+    for (const [p, patch] of fit.patches.entries()) {
+      const { nu, nv, poles } = patch.net
+      let made: Shape
+      try {
+        made = k.surfaceOfPoles({ degree: DEGREE, poles, rows: nu + 3, cols: nv + 3, knotsU: knotsOf(nu), knotsV: knotsOf(nv) })
+      } catch (e) {
+        failed.set(p, `The kernel could not make the patch at ${where(patch.seed)} a face: ${e instanceof Error ? e.message : String(e)}`)
+        continue
       }
-      if (!made) throw new Error(`The kernel's surface through the patch at ${where(patch.seed)} does not follow it: ${off > 100 ? `${Math.round(off)} times` : `${Math.round((off - 1) * 100)} % more than`} its area at every grid it was given. Give its strips fewer spans.`)
+      faceIndex.set(p, faces.length)
+      patchOf.push(p)
       faces.push(made)
     }
+    if (faces.length === 0) throw new Error([...failed.values()][0])
+    const faceOfPatch = (p: number) => faces[faceIndex.get(p)!]
+    const sharedMade = fit.shared.filter((s) => faceIndex.has(s.patches[0]) && faceIndex.has(s.patches[1]))
     // The gaps along the shared curves, as the kernel's faces lie: a point
     // of the curve between two grid samples, its distance from each face.
-    const shared = fit.shared.map((s) => {
+    const shared = sharedMade.map((s) => {
       const f = fit.curves.get(s.curve)!
       let gap = 0
       const q: Vec3 = [0, 0, 0]
       for (let i = 0; i < GAP_SAMPLES; i++) {
         curvePoint(f.poles, f.spans, (i + 0.5) / GAP_SAMPLES, q)
-        gap = Math.max(gap, k.distanceToPoint(faces[s.patches[0]], q) + k.distanceToPoint(faces[s.patches[1]], q))
+        gap = Math.max(gap, k.distanceToPoint(faceOfPatch(s.patches[0]), q) + k.distanceToPoint(faceOfPatch(s.patches[1]), q))
       }
-      return { curve: s.curve, gap: Math.max(gap, s.gap), angle: s.angle, crease: s.crease }
+      return { curve: s.curve, gap: Math.max(gap, s.gap), angle: s.angle, crease: s.crease, ...(s.curvature ? { curvature: s.curvature } : {}) }
     })
     const worstGap = shared.reduce((m, s) => Math.max(m, s.gap), 0)
-    const closed = networkCloses(fit)
+    const closed = networkCloses(fit) && failed.size === 0
     const tolerance = Math.max(SEW_TOLERANCE, 2 * worstGap)
     let shape = faces.length === 1 ? k.copy(faces[0]) : k.sewPatches(faces, tolerance, closed)
     if (closed && !k.isClosedSolid(shape)) {
@@ -229,27 +239,32 @@ export function networkBody(k: ReKernel, reading: NetworkReading): { shape: Shap
       shape = k.sewPatches(faces, tolerance, false)
     }
     const solid = closed && k.isClosedSolid(shape)
-    // The edges left open: the outer boundary's, and any along a shared
-    // curve, which did not sew.
+    // The edges left open: the outer boundary's, a left-out patch's rim, and
+    // any along a shared curve, which did not sew — each edge taken for the
+    // side's curve it lies nearest.
     const open = k.edges(shape, meshDeflection(diagonalOf(k, shape))).filter((e) => e.faceHashes.length < 2)
+    const rim = new Set<number>()
+    for (const p of failed.keys()) for (const side of fit.patches[p].sides) for (const h of side.edges) rim.add(h.curve)
+    const sharedIds = new Set(sharedMade.map((s) => s.curve))
+    const candidates = [...new Set(fit.patches.flatMap((p) => p.sides.flatMap((side) => side.edges.map((h) => h.curve))))].filter((c) => fit.curves.has(c))
     const notSewn = new Set<number>()
+    const q: Vec3 = [0, 0, 0]
     for (const e of open) {
-      for (const s of fit.shared) {
-        const f = fit.curves.get(s.curve)!
-        const q: Vec3 = [0, 0, 0]
-        let near = Infinity
+      let nearest = -1
+      let nearestD = Infinity
+      for (const c of candidates) {
+        const f = fit.curves.get(c)!
         for (let i = 0; i <= 16; i++) {
           curvePoint(f.poles, f.spans, i / 16, q)
-          near = Math.min(near, Math.hypot(q[0] - e.mid[0], q[1] - e.mid[1], q[2] - e.mid[2]))
+          const d = Math.hypot(q[0] - e.mid[0], q[1] - e.mid[1], q[2] - e.mid[2])
+          if (d < nearestD) [nearestD, nearest] = [d, c]
         }
-        if (near < 10 * tolerance + 1e-6) notSewn.add(s.curve)
       }
+      if (nearestD < 10 * tolerance + 1e-6 && sharedIds.has(nearest) && !rim.has(nearest)) notSewn.add(nearest)
     }
-    if (notSewn.size > 0) {
-      k.release(shape)
-      const named = [...notSewn].map((c) => `curve ${c} (gap ${(shared.find((s) => s.curve === c)!.gap * 1000).toFixed(1)} µm)`).join(', ')
-      throw new Error(`The patches did not sew along ${named} — their faces stand apart there; give the strip across it more spans, or draw the curve again.`)
-    }
+    // A shared curve the faces did not sew along leaves the body open
+    // there, said with its gap — not the whole network refused for it.
+    const unsewn = [...notSewn].map((c) => ({ curve: c, gap: shared.find((s) => s.curve === c)!.gap }))
     // Each face of the body to its patch, by where its middle is.
     // Sewing keeps each face on its own surface, so the middle of a face's
     // parameter box is where its patch's is.
@@ -262,11 +277,14 @@ export function networkBody(k: ReKernel, reading: NetworkReading): { shape: Shap
         const d = Math.hypot(m[0] - f.at[0], m[1] - f.at[1], m[2] - f.at[2])
         if (d < bestD) [bestD, best] = [d, i]
       })
-      faceOf.set(f.hash, best)
+      faceOf.set(f.hash, patchOf[best])
     }
     const report: NetworkReport = {
       patches: fit.patches.map((p) => ({ seed: p.seed, rms: p.rms, max: p.max, misfit: p.misfit, net: { u: p.net.nu, v: p.net.nv }, points: p.points, worst: p.worst, ...(p.dropped !== undefined ? { dropped: p.dropped } : {}), sides: p.sides.map((s) => s.edges.map((h) => h.curve)), corners: p.corners, grid: sampled(p) })),
-      cells: reading.outcomes,
+      cells: reading.outcomes.map((o): CellOutcome => {
+        const lost = 'patches' in o ? o.patches.find((p) => failed.has(p)) : undefined
+        return lost === undefined ? o : { seed: o.seed, refused: failed.get(lost)! }
+      }),
       unfilled: reading.cells.unfilled,
       curves: shared,
       corners: fit.corners,
@@ -274,7 +292,8 @@ export function networkBody(k: ReKernel, reading: NetworkReading): { shape: Shap
       lost: reading.traced.lost,
       ...splitOf(reading),
       bodies: fit.bodies,
-      closed: solid,
+      closed: solid && unsewn.length === 0,
+      ...(unsewn.length > 0 ? { unsewn } : {}),
       worstAngle: shared.filter((s) => !s.crease).reduce((m, s) => Math.max(m, s.angle), 0),
       worstGap,
       ms: { ...reading.ms, faces: performance.now() - began },

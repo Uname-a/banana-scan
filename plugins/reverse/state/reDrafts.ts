@@ -6,6 +6,7 @@
 
 import type { WorldAxis } from '../../../src/core/section/frame'
 import type { Vec3 } from '../../../src/core/types'
+import { gearProblem } from '../../../src/core/geometry/gear'
 import type { DisplayUnits } from '../../../src/core/units'
 import { addScaled, cross, normalize } from '../../../src/core/vec'
 import { PALETTE } from '../../../src/state/palette'
@@ -20,7 +21,7 @@ import { planMoves, type SnapPlan } from '../core/snapEdit'
 import { threadProblem } from '../core/thread'
 import { cloneData, networkReady } from './reNetworkDraft'
 import type { ReState } from './reStore'
-import type { BodyInfo, DraftFace, ExtrudeDraft, FeatureDraft, RevolveDraft } from './reTypes'
+import { type BodyInfo, DEFAULT_FLOOD_DEG, type DraftFace, type ExtrudeDraft, type FeatureDraft, type RevolveDraft } from './reTypes'
 
 /** Whether the workspace has an editor open — the row keys stand down. */
 export function reEditorOpen(s: Pick<ReState, 'sketchDraft' | 'extrudeDraft' | 'revolveDraft' | 'featureDraft'>): boolean {
@@ -62,6 +63,8 @@ export function featureDraftReady(d: FeatureDraft): boolean {
       return d.body !== null && d.face !== null && threadProblem(d) === null && (d.fullLength || (d.length > 0 && d.start >= 0))
     case 'extract':
       return d.element !== null || d.section !== null
+    case 'gear':
+      return gearProblem(d) === null && d.to > d.from && (!(d.bore > 0) || d.bore < d.rootDiameter)
     case 'cutPlane':
       return d.body !== null && d.plane !== null
     case 'mirror':
@@ -75,7 +78,7 @@ export function featureDraftReady(d: FeatureDraft): boolean {
     case 'thicken':
       return d.sheet !== null && d.thickness > 0
     case 'wrap':
-      return d.sketchId !== null && d.regions.length > 0 && d.surface !== null && d.depth > 0
+      return d.sketchId !== null && d.regions.length > 0 && (d.surface !== null || (d.region?.length ?? 0) > 0) && d.depth > 0
     case 'loft':
       return d.sketches.length >= 2
     case 'sweep':
@@ -199,7 +202,7 @@ export function featureOfDraft(d: FeatureDraft, id: number, name: string): Featu
   // A network with curves and no region filled yet is built all the same —
   // for the preview, whose reading of the regions the curves close is what
   // a click fills and Fill all fills; Create still waits for a cell.
-  if (d.kind === 'network') return d.curves.length > 0 ? { id, kind: 'network', name, ...cloneData(d), visible: true } : null
+  if (d.kind === 'network') return d.curves.length > 0 || d.region?.laid ? { id, kind: 'network', name, ...cloneData(d), visible: true } : null
   if (!featureDraftReady(d)) return null
   switch (d.kind) {
     case 'shell':
@@ -223,9 +226,33 @@ export function featureOfDraft(d: FeatureDraft, id: number, name: string): Featu
     case 'hole':
       return { id, kind: 'hole', name, body: d.body!, axis: d.axis!, radius: d.radius, depth: d.depth, ...(d.insert ? { insert: d.insert } : {}), visible: true }
     case 'thread':
-      return { id, kind: 'thread', name, body: d.body!, face: d.face!.fingerprint, standard: d.standard, diameter: d.diameter, pitch: d.pitch, leftHanded: d.leftHanded, length: d.fullLength ? null : d.length, start: d.fullLength ? 0 : d.start, flip: d.flip, offset: d.offset, chamfer: d.chamfer, visible: true }
+      return { id, kind: 'thread', name, body: d.body!, face: d.face!.fingerprint, standard: d.standard, diameter: d.diameter, pitch: d.pitch, leftHanded: d.leftHanded, length: d.fullLength ? null : d.length, start: d.fullLength ? 0 : d.start, flip: d.flip, offset: d.offset, chamfer: d.chamfer, ...(d.phase !== undefined ? { phase: d.phase } : {}), visible: true }
     case 'extract':
       return { id, kind: 'extract', name, ...(d.section !== null ? { section: d.section } : { element: d.element! }), thickness: d.thickness, op: d.op, visible: true }
+    case 'gear':
+      return {
+        id,
+        kind: 'gear',
+        name,
+        origin: d.origin,
+        dir: d.dir,
+        zeroDir: d.zeroDir,
+        from: d.from,
+        to: d.to,
+        phaseDeg: d.phaseDeg,
+        teeth: d.teeth,
+        module: d.module,
+        pressureDeg: d.pressureDeg,
+        helixDeg: d.helixDeg,
+        shift: d.shift,
+        tipDiameter: d.tipDiameter,
+        rootDiameter: d.rootDiameter,
+        ...(d.bore > 0 ? { bore: d.bore } : {}),
+        ...(d.rootFillet > 0 ? { rootFillet: d.rootFillet } : {}),
+        op: d.op,
+        ...(d.target !== undefined ? { target: d.target } : {}),
+        visible: true,
+      }
     case 'cutPlane':
       return { id, kind: 'cutPlane', name, body: d.body!, plane: d.plane!, keep: d.keep, visible: true }
     case 'mirror':
@@ -243,7 +270,7 @@ export function featureOfDraft(d: FeatureDraft, id: number, name: string): Featu
     case 'thicken':
       return { id, kind: 'thicken', name, sheet: d.sheet!, thickness: d.thickness, side: d.side, op: d.op, visible: true }
     case 'wrap':
-      return { id, kind: 'wrap', name, sketchId: d.sketchId!, regions: [...d.regions], ...(d.regionPick ? { regionPick: d.regionPick } : {}), surface: d.surface!, depth: d.depth, ...(d.flip ? { flip: true } : {}), op: d.op, ...(d.exprs ? { exprs: d.exprs } : {}), visible: true }
+      return { id, kind: 'wrap', name, sketchId: d.sketchId!, regions: [...d.regions], ...(d.regionPick ? { regionPick: d.regionPick } : {}), surface: d.region?.length ? 0 : d.surface!, ...(d.region?.length ? { region: d.region } : {}), ...(d.maxStretchPct !== undefined ? { maxStretchPct: d.maxStretchPct } : {}), depth: d.depth, ...(d.flip ? { flip: true } : {}), op: d.op, ...(d.exprs ? { exprs: d.exprs } : {}), visible: true }
     case 'pattern':
       return { id, kind: 'pattern', name, body: d.body!, mode: d.mode, axis: d.axis!, count: d.count, step: d.step, ...(d.mode === 'linear' && d.axis2 && d.count2 >= 2 ? { axis2: d.axis2, count2: d.count2, step2: d.step2 } : {}), visible: true }
     case 'surface':
@@ -360,6 +387,15 @@ export type KeyUnit = 'mm' | '°'
 
 // units-ok: the id of the unit a length is held in, not a word on screen.
 const LENGTH_UNIT: KeyUnit = 'mm'
+
+/** The region of the scan a box gathers by clicks and the marking tools —
+ *  a Fit Surface's, or a Wrap's set onto a region — with how a click
+ *  floods and whether the tools mark it; null for any other box. */
+export function draftRegion(d: FeatureDraft | null | undefined): { region: Uint32Array; paint: boolean; floodDeg: number; featureId?: number } | null {
+  if (d?.kind === 'surface') return { region: d.region, paint: d.paint, floodDeg: d.floodDeg, featureId: d.featureId }
+  if (d?.kind === 'wrap' && d.region) return { region: d.region, paint: Boolean(d.paint), floodDeg: d.floodDeg ?? DEFAULT_FLOOD_DEG, featureId: d.featureId }
+  return null
+}
 
 /** The one number a feature's row reads and takes, or null for a feature
  *  that has none — a sketch, an extrude reaching to a plane. */

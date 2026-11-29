@@ -28,6 +28,7 @@ import type { CompareDetail, PatchRequest } from '../core/compareDetail'
 import { type BuildStep, type Feature, type ResolveContext, type SketchFeature, type SurfaceFeature } from '../core/features'
 import { resolveFeatures } from '../core/resolve'
 import type { KernelMesh, StepCheck, StepMend } from '../core/kernel'
+import type { StepSchema } from '../core/occtTypes'
 import { withoutCollapsed } from '../core/kernelMesh'
 import type { ScanSide, SparseField } from '../core/liveMap'
 import { type BuildInPlay, ReClient } from '../core/reClient'
@@ -663,7 +664,7 @@ export function createReverseSession({
   /** The scan's vertices without a viewport to read them off — every one
    *  of them, from the mesh worker, in the frame the part is measured in
    *  now, with their normals; null with no scan, or no worker. */
-  const scanFromWorker = async (): Promise<{ positions: Float32Array; normals: Float32Array } | null> => {
+  const scanFromWorker = async (): Promise<{ positions: Float32Array; normals: Float32Array; triangles: Uint32Array | null } | null> => {
     const s = useStore.getState()
     if (!s.fileName || s.vertexCount === 0) return null
     let worker
@@ -675,7 +676,10 @@ export function createReverseSession({
     }
     if (!worker) return null
     const all = await worker.query({ min: [-Infinity, -Infinity, -Infinity], max: [Infinity, Infinity, Infinity], limit: s.vertexCount })
-    return { positions: all.positions, normals: all.normals }
+    // Its triangles too, for a wrap onto a region of it: numbered as the
+    // query numbers the vertices, every one of them taken in order.
+    const tri = all.step === 1 && all.vertices.length === s.vertexCount ? await worker.scanIndices().catch(() => null) : null
+    return { positions: all.positions, normals: all.normals, triangles: tri && tri.vertexCount === all.vertices.length ? tri.indices : null }
   }
 
   /** Give the kernel the scan as the viewport shows it — or, without a
@@ -694,7 +698,7 @@ export function createReverseSession({
     scanSent = now
     const fromWorker = scene ? null : await scanFromWorker()
     const positions = scene ? scene.scanPositions() : (fromWorker?.positions ?? null)
-    const sending = client.setScan(positions ? positions.slice() : null, null, scene ? scene.scanIndices() : null, fromWorker?.normals ?? null)
+    const sending = client.setScan(positions ? positions.slice() : null, null, scene ? scene.scanIndices() : null, fromWorker?.normals ?? null, fromWorker?.triangles ?? null)
     scanSending = sending
     try {
       await sending
@@ -717,13 +721,13 @@ export function createReverseSession({
   /** The STEP file the panel's Export STEP writes of the given bodies —
    *  each a part under its name, in its colour — named after the scan the
    *  part was reversed from, or as the model it is. */
-  const stepFile = async (bodyIds: number[], verify = false): Promise<{ name: string; text: string; check?: StepCheck; mended?: StepMend[] }> => {
+  const stepFile = async (bodyIds: number[], verify = false, schema?: StepSchema): Promise<{ name: string; text: string; check?: StepCheck; mended?: StepMend[] }> => {
     const bodies = useReverse.getState().bodies
     const labels = bodyIds.map((id) => {
       const b = bodies.find((x) => x.id === id)
       return { name: b?.name ?? `Body ${id}`, color: b?.color ?? bodyColor(id) }
     })
-    const { text, check, mended } = await requireClient().exportStepChecked(bodyIds, labels, verify)
+    const { text, check, mended } = await requireClient().exportStepChecked(bodyIds, labels, verify, schema)
     return { name: `${exportStem('model')}-body.step`, text, ...(check ? { check } : {}), ...(mended ? { mended } : {}) }
   }
 

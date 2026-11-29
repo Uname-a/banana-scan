@@ -944,27 +944,121 @@ top, the bottom and the four sides meet corner to corner. A closed scan with
 no crease (a blended box) is laid out as a box round its principal axes, a
 corner on each corner blend and a curve along each edge blend. A node only
 two smooth curves of a kind run through, and no cell's corner, is made a
-grip. A region of three loops or more, or one the scan's own rim bounds (an
-open scan: no curve is drawn along a rim yet), is left out and said why.
+grip. Before the regions are read the crease graph is closed
+(`core/networkClose.ts`): creases turning under 30° on the average (a
+scan's ripples, a round's shoulders) and short loose chips are let go,
+crossings snapped into nodes, loose ends near each other joined, and every
+other loose end carried on along the scan — steered onto its line of
+principal curvature where it bends more one way than the other, the
+middle of a round's run — to the next curve, the crease carried on as one
+curve. A region curves touch but no loop closes round is untangled by
+letting go of its shortest curve. A region of three loops or more is cut
+from the loop nearest its longest to the longest by two curves marched
+along the principal lines. One the scan's own rim bounds (an open scan: no
+curve is drawn along a rim yet), or that cannot be cut, is left out and
+said why.
 The patches are fitted and sewn as drawn ones are: tangent across every
 curve not a crease, near tangent where three, five or six meet. On closed
 test parts with 0.01 mm of noise — a box with a domed top, sharp or with
 4 mm rounds upright, a can, a blended box — it comes out a solid of six
 faces within 0.04 % of the scan's volume, every patch 0.010–0.021 mm RMS
 and 0.09 mm at its worst point, tangent within 0.002° across its curves.
-Not reached: the patches are G1, not G2 — their curvature steps across a
-tangent curve, so it is not a Class A surface; three tangent patches
-meeting at a corner of the blended box are held about 5° apart there, not
-tangent; and the cuts are straight sections between their ends, not traced
-along the scan's lines of curvature.
+The fit's `continuity: "g2"` holds the patches curvature-continuous too:
+across each tie the two patches' second cross derivatives, run at the speed
+the tie gives their first, are held alike along the normal — by weight,
+pole by pole. The step in the normal curvature square to every curve not a
+crease is read either way, and called G2 within 5 % (or under 0.002 1/mm).
+Measured: across the cuts down a rounded box's rounds G1 steps 9–10 %, G2
+1–2 % at the same deviation; on the blended box G1 steps 18–50 %, G2 3–7 %,
+five curves of twelve within 5 %, at 0.007 mm more RMS on its worst patch.
+Not reached: G2 is held at the poles, not exactly, and not at all where
+three, five or six patches meet; three tangent patches meeting at a corner
+of the blended box are held about 5° apart there (6° with G2), not
+tangent; and cuts between a ring's loops are straight sections between
+their ends.
+
+Before the regions are read, the curves that separate nothing go: a
+second curve along one trace, and every curve the same region lies both
+sides of as the flood reads it — a bridge from one tangle of curves to
+another, a loop round nothing (`bridges: "cut"` in `autoLayout` gives a
+bridge a second cut beside it instead, and lets a knot under 8 mm of
+curve go with its bridge). The graph's faces are read by where each curve
+is 8 mean edges out from its node, so a knot of short creases drawn into
+one node reads as the scan does. A cell the build would refuse — split
+from its centre and mapped as the build does it — is left out and said
+why, and the build leaves out a patch whose surface the kernel cannot
+follow, its cell refused, instead of failing the whole network.
+
+A part whose edges are rounds rather than creases leaves Suggest creases
+little to lay it out from. Where the creases leave one region holding half
+the scan or more, of three loops or more (or curves that close none), the
+part is laid out from its faces instead (`core/networkRounds.ts`): a vertex
+is on a face where the scan bends less than twice its own bumps' curvature
+either way (PR 24's curvature fitter), the face vertices the scan's edges
+join make the faces, every other vertex goes to the face nearest it along
+the scan, and the lines where two faces meet — down the middles of the
+rounds — are drawn as the network's curves, a node where three meet, a
+crease where Suggest creases found one along the line. A smaller region the
+creases leave no way to lay out gets its rounds' middles the same way. Such
+a region is cut more freely: along the scan inside it where a straight
+section leaves it, its five- and six-sided cells cut into four-sided ones.
+
+Where a part is laid out down its rounds, crossings are snapped near a node
+two curves share as well (within 1.5 mean edges, not the closing's 4) and
+the stubs that leaves contracted; a three-sided cell gets a fourth corner at
+the middle of its longest side; and a four-sided cell whose mean normal is
+under 0.6 long — bent round further than one patch follows — is cut across
+the bend. A network whose patches do not sew along a curve is built open
+there, the curve and its gap in the report (`unsewn`) and a warning.
+
+**A freeform body over a region** (`reverse.freeform.body`) is the network
+laid out over one piece of the scan so that it closes, for a boolean with a
+body made another way. The piece (`core/regionMesh.ts`) is what of the scan
+holds a point, between planes: cut there, vertices close by a plane moved
+along an edge onto it so that no sliver is left, and closed by a flat cap at
+the end of a straight skirt, `sink` mm long, that stands into the other body.
+The scan's holes inside it are closed flat, edges longer than a sixtieth of
+it halved. It is mapped onto a cylinder (`core/regionTube.ts`): a harmonic
+function from 0 at its largest rim to 1 at the middle of its far end — or at
+the other rim, or between two poles where there is no rim — has no peak, pit
+or saddle between, so its level lines are single loops whatever bumps the
+piece has, and with its conjugate it is one to one. The solve is a conjugate
+gradient preconditioned by a V-cycle over aggregates: 145,000 vertices in
+seconds. Four lines along (or eight) and rings across cut it into cells
+(`core/regionLayout.ts`): a ring on a fold across it (the edge of a flat
+end), a pole's ring drawn a little square, the lines turned to the folds
+along it, the rest spread so that a cell is as long as it is wide. A cell
+where 15 % of the surface comes on under 2 % of its square holds a branch,
+and is laid out again as a tube from its own four sides. The build fits the
+layout as it was drawn (`regionReading`): no curve is traced and no cell
+flooded again, so none crosses or leaks. A cell that bends far off the Coons
+surface of its sides (the cap of an arm) keeps the map's (u, v) where a
+projection would lose its way (`PatchInput.bends`). The feature keeps its
+region and how it was laid out, not curves; drawn on in the box, it is an
+ordinary network on the region from there.
+
+Measured: the bar, the lump, the arch and the arm of `reRegion.test.ts`. The
+sample fridge bracket whole (288,582 triangles), closed, valid and back from
+STEP: 26 faces, 91.7 % of its surface within 0.1 mm with a cell along for
+each the shape asks for and four lines, read in 28 s; 46 faces, 94.8 % with
+two, in 28 s; 96 faces, 96.8 % (99.1 % within 0.25 mm) with two and eight
+lines, in 49 s; all three and the build, 210 s. A tooth of a scanned helical
+gear, cut off above its root: 10 faces, 99.2 %, 6 s. A sector of three teeth of it across
+the ring, eight lines and three bands: 32 faces, 84.7 % within 0.1 mm and
+99.2 % within 0.25 mm: patches round a tooth's edges that no line lies on.
+Not there: a region with a hole through it, and creases that run askew to the
+tube.
 
 Not there yet: a loft through curves on the mesh (Loft lofts between
-sketches today), and Auto layout on an open scan, on a face more than
-two loops of curves bound (a plate with two bosses on it) — and on a real
-mechanical part whose creases do not close: on the sample fridge bracket
-(288,582 triangles) the creases cross and end where no node joins them,
-and of its regions 30 are left out for that and 5 come out cells. Join
-its creases by hand (`network.edit`) and fill what they close.
+sketches today), Auto layout on an open scan, and a whole real mechanical
+part. On the sample fridge bracket (288,582 triangles) the creases left one
+region of 95 % of it; laid out from its 21 faces, 20 cells in 36 s hold
+72.1 % of its triangles and the build makes all of them in 52 s: 22 patches,
+0.031 mm RMS at the median, 0.92 mm at worst — a cell at the flange's
+rounded top, flat by its mean normal, 9.4 mm off at its worst point. Left:
+regions of two loops no cut stays inside (14,000 and 9,000 triangles), a
+tangle of 13,000, and cells the build would refuse (maps that fold). Join or
+cut those by hand (`network.edit`) and fill what they close.
 
 ## Agents: modelling through the commands
 
@@ -1000,7 +1094,8 @@ models in the workspace with the commands under `reverse.` — tools
 | `reverse.export.stl` | the bodies as one binary STL to a chord, for printing — or a 3MF (`format`), a body an object |
 | `reverse.network.create / edit / read` | a Patch network from curves given as points on the scan — joined where one lands on another, its regions filled (`fill: "all"`); edited in one undo step (curves and points added, moved and taken out, creases, a strip's spans, the side on a body); read as the box reads it: cells with their sides or why refused, patches with σ, worst and net, curves with their gap and angle |
 | `reverse.network.suggest_creases` | the scan's sharp edges and folds as crease curves, ready to add, with their length and angle |
-| `reverse.network.auto` | a Patch network laid out by itself over the whole scan, as Auto layout lays it out: the creases, the regions cut into cells, filled and built — with the layout (creases, cuts, cells, each region and what was done), the deviation in short and how the patches meet (tangent, corners; curvature not held) |
+| `reverse.freeform.body` | a closed solid over a region of the scan where profiles stop — the piece that holds a point, between planes, each cut capped and carried `sink` mm past — laid out by its shape in four-sided patches, layouts tried finer until it follows the scan, measured both ways and checked; for a boolean to join or cut |
+| `reverse.network.auto` | a Patch network laid out by itself over the whole scan, as Auto layout lays it out: the creases, the regions cut into cells, filled and built — with the layout (creases, how the crease graph was closed, cuts, cells, each region and what was done), the deviation in short and how the patches meet (tangent, corners, and the curvature's step across each curve — G2 held with `fit.continuity: "g2"`) |
 | `reverse.import.step` | a STEP file brought in as bodies, as Import STEP brings one: a body for every solid, named after its part; a `moveBody` feature puts them in place |
 | `reverse.note.list / add / resolve` | the notes pinned on the part (below): each with its pin, and what it is on found again on the bodies as they stand — a face or an edge by its index in `body.describe` and the feature that made it, or the scan with the body face nearest; `add` pins the agent's own question — on faces or edges picked as `body.describe` gives them, or at a point; `resolve` marks a note handled with a line on what was done, or closes the agent's question once answered |
 

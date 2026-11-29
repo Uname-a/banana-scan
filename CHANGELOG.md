@@ -10,6 +10,293 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **A freeform body laid out over a region no longer folds at its corners**
+  (Reverse engineer, 2026-11-29). Where the layout gave a patch a corner
+  whose two sides ran straight on or doubled back, the patch's normal was
+  lost there and it folded beside it — the last of a moulded grip's STL
+  slivers. Three places made such corners: a curve drawn across a cell came
+  into its node hooked along the cell's side, where the cell's map is
+  squeezed (a spoke at 35° to its ring); a cap on a round rim, or a pole
+  inside a fold, was closed straight from the ring, with a corner on it
+  where it runs straight on; and a branch laid out again inside a squeezed
+  cell could put its first ring along the cell's sides. Now each curve
+  comes into its nodes the way it runs a little further out, a cap is a band
+  of cells round an inner ring with every corner turning, and a branch with
+  a corner run straight on is let go. The grip and its fin mesh with 595
+  edges three triangles share once welded at a micron, where they had 4,301.
+- **A patch network's mesh export is closed, and a quarter the size**
+  (Reverse engineer, 2026-11-29). Each patch was handed to the kernel as a
+  grid of points sampled off it, and the kernel fitted a surface of its own
+  through them, at up to degree 8 — which on a 184-patch grip ran past the
+  sides of a quarter of the patches and folded back in a lip a tenth of a
+  millimetre wide. The mesher drew those lips in slivers down to a micron:
+  the normal-resolution STL had a million triangles and hundreds of open
+  edges where the mesher gave up on a face, and once welded at a micron
+  35 000 edges had three triangles or more. A patch is now made a face of
+  its own control net exactly, and the faces either side of a curve share
+  their edge: the same grip meshes to 300 000 triangles in seconds, every
+  edge between two, and builds several times faster.
+
+- **Fit Surface's face is the fit itself** (Reverse engineer, 2026-11-29).
+  The same way, a fitted surface went to the kernel as a grid and came back
+  refitted — off the fit between the samples, now and then swinging tens of
+  millimetres off it, and refused then with "does not follow it". The face
+  is now made of the fit's own net, so it can no longer swing away. Where a
+  split carries the sheet on past its edges to reach over a body, the net
+  is carried on too: straight on along the slope at each edge, smooth where
+  it leaves the fit, and past a corner along both slopes and the twist
+  between them, where it used to lie flat.
+
+- **A freeform body's region no longer reads a negative number of holes**
+  (Reverse engineer, 2026-11-29). Where the scan touched itself inside the
+  region, closing its odd edges could cut the region into pieces, and their
+  holes were counted as one piece's: a region of 22 scraps had "−21". The
+  piece the seed is on is taken now, scraps of the scan let go; where more
+  than a scrap came off, the refusal says how many pieces and asks for the
+  scan to be repaired or the region cut by planes.
+
+- **Best fit no longer stops short on flat parts out of CAD** (from ScanRuler
+  0.11.3, 2026-11-29). A plate, a lid or a panel compared with another CAD
+  file of itself could come to rest up to a millimetre out along its own
+  faces, turned a fraction of a degree, and still report a deviation of zero:
+  the two big faces fitted exactly at once, and the fit then took the rim,
+  the holes and the pockets — everything that says where the part lies in its
+  own plane — for outliers and left them out. The fit now keeps enough of
+  that surface in play to place the part in every direction, and such a pair
+  lands exactly. Scans of flat parts settle in fewer passes for the same
+  reason.
+
+- **GLB files open** (from ScanRuler 0.11.3, 2026-11-29). The file phone
+  scanning apps and photogrammetry services share opens as a scan or a
+  reference part, in colour: the base colour texture, vertex colours and
+  material colours are read onto the part. glTF is defined in metres with Y
+  up, so a GLB opens in millimetres without asking about units, and is turned
+  Z up. Meshes placed by the file's nodes come in where the nodes put them.
+  The vertices glTF splits along every texture seam are joined again, so the
+  seams are not open edges. Files quantized or meshopt-compressed by gltfpack
+  open too. A Draco-compressed GLB, or one that keeps its data in files
+  beside it, is refused with a message saying so. ScanRuler's Stretch tool,
+  from the same release, is not taken in.
+
+- **An API reference** (docs, 2026-11-27). `docs/api/README.md` says how a
+  command is named, called, queued and answered, the error codes, what the
+  MCP server adds, the WebSocket the tab speaks and the headless engine.
+  `docs/api/commands/` lists every command of the app and its plugins with
+  every field, written from the registry by `tests/apiDoc.test.ts`
+  (`UPDATE_API_DOC=1` writes it, `CHECK_API_DOC=1` checks it).
+
+- **A thread in step with the scan's** (Reverse engineer, 2026-11-24). A
+  thread was wound from wherever it starts, so its teeth lay over a scan's by
+  luck. The Thread feature takes a `phase`: where along the axis, from the
+  middle of its face, a tooth's middle lies. `reverse.thread.read` reads it off
+  the scan (`phase`, and `phaseAgree`, how well the points put it there) and
+  the feature it hands back carries it. Left out, a thread is wound as before.
+
+- **STEP under AP242** (Reverse engineer, 2026-11-24). `reverse.export.step`
+  takes `schema: "AP242"`, which newer CAD systems ask for: the same solids,
+  names and colours, read back and mended as ever. AP214 stays the default,
+  and what the panel's Export STEP writes.
+
+- **Inside corners are read for their rounds** (Reverse engineer,
+  2026-11-23). `reverse.body.fillet_read`, and a fillet's `radius: "fit"`,
+  read a straight edge between two flats as an outside corner whichever it
+  was, so the fillet at a wall's foot read as a sharp edge. Which it is now
+  comes off the body, as it does for a curved edge, and the answer says so
+  (`inside: true`): a leaning wall's foot reads as a bevel there. The fillet box's own
+  estimate still reads outside corners only.
+
+- **A sketch's fit has a time limit** (Reverse engineer, 2026-11-23). A fit
+  runs on the page's own thread and nothing outside could stop it: a cut
+  along a scan's scatter, hundreds of bits of outline, held a session for
+  minutes, the build's limit and `reverse.build.stop` waiting behind it. The
+  loops a fit spends its time in now look at the clock, and past
+  `fit.timeLimit` seconds (300 by default, the relations it accepts
+  included) the call is refused as `timeout` with nothing changed. Fitting
+  in the panel is not limited.
+
+- **A sketch piece moved by hand stays where it was put** (Reverse engineer,
+  2026-11-23). A piece with no slice points behind it crept on at every later
+  solve, whatever the edit, where the fitted pieces beside it lean against
+  their relations: 0.2 mm a time on a scanned bracket's outline. A fitted
+  line's level or upright is now held by its direction, as parallel is, and
+  letting go of a dragged point settles the sketch in full. Over 538 moves of
+  0.4 mm on scanned sketches, 2 shifted by over 0.02 mm at the next solve,
+  where 100 did, by 0.2 mm at most, where it was 14, and none after that.
+
+- **A sketch's pieces that nothing ties together are solved apart, and a
+  drilled hole's cut is one circle** (Reverse engineer, 2026-11-23). A
+  section of a plate with many holes was one solve over every piece of it,
+  one hole slow to settle damping the steps of all the rest until the steps
+  ran out: a plate with 160 holes took 22 s and was refused. Each group of
+  pieces that shares no relation is solved by itself now, and the count of
+  redundant relations and of loose pieces is taken group by group; what is
+  tied through a fixed piece alone is apart too. And a closed cut that comes
+  out as two or three pieces where one circle holds all its points as well,
+  a facet of the mesh taken for a line or two arcs of a near radius, is that
+  circle: the pieces, tangent at both their ends, could not be solved. The
+  160 holes are fitted in 1.6 s, every one a circle.
+
+- **A varying round's radii driven by parameters** (Reverse engineer,
+  2026-11-23). Each edge a fillet rounds from a start radius to an end one
+  takes an expression for either, in its box and in `exprs`
+  (`variable.0.start`, `variable.0.end`, `variable.1.start` …), as the one
+  radius does. They follow their edge when another is picked or let go, and
+  change places with the radii (⇄).
+
+- **Gears read off a scan and built as gears** (Reverse engineer,
+  2026-11-23). `scan.gear` finds each band of teeth along an axis and
+  reads the involute gear it is: the tooth count, the module and pressure
+  angle, the helix and its hand, the profile shift, the tip and root
+  diameters and the face width, on the teeth's own centre, with how close
+  the flanks lie to true involutes and which teeth are broken. The flanks
+  fix the base pitch far better than the pressure angle, so a standard
+  module is named only where its flanks lie as close to the scan as the
+  measured ones and its profile shift is one gears are cut with (1 or
+  less); otherwise 20° and the module as measured, the same flanks. A new **Gear** feature builds one from those
+  numbers — spur, or helical as a smooth loft through turned sections —
+  each number a parameter, solid to the root circle or round a bore. On
+  the Artec gear scan: 34 teeth, 30.1° right hand, tip Ø97.43, 13.1 mm
+  wide, its flanks 0.059 mm from the scan's (rms); module 2.301 at 20°, no
+  standard named, m 2.25 at 14.5°, 16° and 17.5° coming equally close.
+
+- **A freeform body over a region of the scan, that closes** (Reverse
+  engineer, 2026-11-23). `reverse.freeform.body { at, planes?, box?, sink? }`
+  makes a closed solid where profiles stop — a bent bar, a moulded arm, a
+  gear's tooth, a blob on a plate, or a whole closed scan — for a boolean to
+  join to the body profiles made, or cut from it. The region is the piece of
+  the scan between planes that holds a point. Each plane's cut is capped,
+  the cap carried past it on a straight skirt, so the solid stands into the
+  other body. It is laid out by its shape, not its creases: mapped one to
+  one onto a cylinder from its rim to the middle of its far end by a
+  harmonic function and its conjugate, cut by lines along and rings across
+  into four-sided cells, a ring on each fold across it, a branch squeezed
+  into a cell laid out as a tube of its own. Every curve is between two
+  cells, so the network closes by its construction; the patches are fitted
+  and sewn as a Patch network's. Layouts are tried simplest first, finer
+  until 98 % of the region is within the tolerance, and the answer measures
+  the one made both ways. The feature is a Patch network that keeps its
+  region and is laid out again from the scan at each build. Synthetic scans
+  with 0.01 mm of noise: a round bar bent twice on a plate, 99.9 % within
+  0.1 mm of the scan and 0.13 mm from the bar at worst, 30 faces; a lump
+  and an arch, all of them within 0.05 mm; each valid, joined to its plate
+  in one valid solid, and back from STEP. The sample fridge bracket whole,
+  72 % built and open by Auto layout, is one closed valid solid: 96 faces,
+  96.8 % within 0.1 mm and 99.1 % within 0.25 mm, its three layouts tried,
+  built and measured in 210 s; a tooth of a scanned helical gear 99.2 % in
+  6 s. A region with a hole through it is refused: cut it by planes.
+
+- **A bent sheet's skin, named by a point; points placed on its flat
+  pattern** (Mesh Tools, 2026-11-23). A region may now be `skin: { at }`:
+  one skin of a bent sheet, grown from the triangle nearest the point
+  across its bends for as long as the surface bends no tighter than
+  `minRadius` (0.6 mm to start), and no further — a sheet's edge is a
+  corner, so the other skin is never reached. The turn is read between
+  triangles' own normals, not the vertices': a vertex on a corner takes a
+  normal between its faces, and a chain of them walked round a corner in
+  steps small enough to pass for a bend. With `thickness`, a triangle
+  facing against the skin and behind it within 1.5 times that is kept out
+  where an edge was scanned soft. That is what `mesh.flatten` wants, and
+  what a box round a bent part could not name. `mesh.pattern_points`
+  places points of the sheet on the pattern it was flattened to, for lines
+  to draw on the blank — a bend's centre line read off its round in 3D.
+  On a scanned L, 2 mm thick, its inside radius 2 mm, 50 mm wide: the
+  outer skin flattened to 70.38 × 50.10 mm (70.28 × 50 true), the inner
+  to 67.08 × 50.22 (67.14 × 50), all four holes, its bend line straight
+  across it to within 0.03 mm, 0.12 mm from where it lies.
+
+- **Auto layout takes the sample bracket to 72 % built, nothing refused**
+  (Reverse engineer, 2026-11-18). Where a part is laid out down its rounds,
+  crossings are snapped near a node two curves share too (curves leaving
+  one node touched 0.5–0.8 mm from it, inside the closing's guard) and the
+  stubs that leaves contracted; a three-sided cell is given a fourth corner
+  at the middle of its longest side, so the build need not split it from
+  its centre; a four-sided cell that bends round (its mean normal under
+  0.6 long) is cut across the bend. A patch network whose patches do not
+  sew along a curve is now built open there, the curve and its gap reported
+  and warned of, instead of failing whole. The sample fridge bracket: 20
+  cells, all made — 72.1 % of it (44.3 % before), 22 patches, 0.031 mm RMS
+  at the median; the worst patch is 0.92 mm (it was 0.30), a cell at the
+  flange's rounded top. Layout 36 s, build 52 s (26 s and 35 s before).
+
+- **Auto layout lays out a part from its faces, down the middles of its
+  rounds** (Reverse engineer, 2026-11-18). Where Suggest creases leaves
+  most of a part one region — its edges rounds, its creases islands in it
+  — the part is laid out from its faces: where the scan bends less than
+  twice its bumps either way is a face, every other point goes to the
+  nearest face along the scan, and the lines where two faces meet, down
+  the rounds' middles, become the network's curves (creases where Suggest
+  creases found one along them). A large region laid out so is cut along
+  the scan where a straight cut leaves it, and its five- and six-sided
+  cells into four-sided ones. The sample fridge bracket: 17 cells hold
+  60.7 % of it (1.5 % before); the build makes 14, 44.3 % of the part, 23
+  patches, 0.043 mm RMS at the median and 0.30 at worst; the layout takes
+  24 s (10 before). Not reached: a region of 49,000 triangles is left, and
+  the build refuses three cells.
+
+- **Auto layout lets bridges go, and the sample bracket builds** (Reverse
+  engineer, 2026-11-18). A patch network's faces are now read by where
+  each curve is 8 mean edges from its node, not by its tangent there:
+  where closing drew a knot of short creases into one node, the curves
+  crossed inside the snap's guard and the faces disagreed with the scan
+  (on the bracket, 37 curves walked both ways round a face with a
+  different region either side). Crossings are snapped to the end, and
+  again after each round of cuts. Before the regions are read, a second
+  curve along one trace goes, and so does every curve the same region lies
+  both sides of — a bridge from one tangle of curves to another, a loop
+  round nothing (`bridges: 'cut'` gives each bridge a second cut instead;
+  measured on the bracket it did worse, and is not the default). A cell
+  the build would refuse, read as the build reads it, is left out and said
+  why; and a patch whose surface the kernel cannot follow is left out of
+  the body, its cell refused, rather than failing the network. The
+  bracket, which failed to build, now builds: 9 cells, 8 made, 10
+  patches, 0.031 mm RMS at the median and 0.19 at worst. Not reached: it
+  still covers only about 1.5 % of the bracket — its edges are rounds, and
+  92 % of it is one region whose only curves are islands of crease.
+
+- **Auto layout closes the crease graph, and patches can meet G2**
+  (Reverse engineer, 2026-11-17). Before Auto layout reads the regions,
+  creases that end in the open are carried on along the scan's lines of
+  principal curvature to the next curve; crossings are snapped into nodes,
+  near ends joined, weak creases (under 30°) and short loose chips let go,
+  and regions no loop closes round untangled. A region of three loops or
+  more is cut from loop to loop along the principal lines. A synthetic
+  part whose fold fades out mid-face now lays out and sews: 7 faces within
+  0.013 % of its volume, every patch under 0.021 mm RMS (its fold was
+  missed by 0.56 mm when the crease was let go). The fit's new
+  `continuity: "g2"` holds patches curvature-continuous across their
+  tangent curves, and every network now reads the curvature's step across
+  each tangent curve: G1 steps 9–10 % across a rounded box's cuts, G2
+  1–2 %; a blended box comes to 3–7 % from 18–50 %.
+  `reverse.network.auto` answers with how the graph was closed and each
+  boundary's angle and curvature jump. Not reached: the sample fridge
+  bracket still does not lay out whole — every loose crease end is carried
+  on (31), but its largest regions are bounded by loops that meet
+  themselves, and 6 come out cells; G2 is held by weight at the poles, and
+  not where three, five or six patches meet.
+
+- **A reduction past the triangle limit no longer pins first** (Mesh Tools,
+  2026-11-17). When the plain reduction to the tolerance already needs more
+  triangles than the limit, pins could only keep more, so the scan is
+  reduced to the limit straight away: no pinning passes, each of which
+  measured every scan point both ways and was then thrown away. The mesh
+  and its figures are the same.
+
+- **Wrap onto a free-form region of the scan** (Reverse engineer,
+  2026-11-18). Wrap, which rolled a sketch onto a measured cylinder, cone
+  or plane, now takes a region of the scan instead — a contoured grip, a
+  gently domed cover, any face no element fits. The region is laid out flat
+  by the same flattening as Mesh Tools' flatten; the sketch is placed in
+  that layout where it is drawn and carried back onto the scan; and the
+  emboss or deboss stands on a smooth sheet fitted through the region, its
+  walls along the sheet's normal. How far the layout stretches the scan
+  under the sketch is read and said: a sheet bent without stretching keeps
+  the sketch's lengths to hundredths of a per cent; past 0.5 % the wrap
+  warns, past 2 % (or the limit given) it is refused with where and by how
+  much. In the panel, the Wrap box's Onto takes "A region of the scan…",
+  gathered by clicks or the marking tools as Fit surface's is; the agent
+  gives `region` to `reverse.feature.add { kind: "wrap" }` and to
+  `reverse.sketch.wrap_read`, which answers the stretch.
+
 - **Wrap a sketch onto a surface, and planes along a path** (Reverse
   engineer, 2026-11-17). **Wrap** rolls a sketch's closed regions — an
   outline, letters, a logo — onto a measured cylinder, cone or plane with

@@ -109,7 +109,7 @@ export type BuildStep =
    *  ChamferFeature. */
   | { kind: 'chamfer'; id: number; name: string; body: number; edges: EdgeRef[]; edgesWhere?: StoredPick<EdgeRef>[]; distance: number; chain: boolean; skipFailing?: boolean; mode?: Exclude<ChamferMode, 'equal'>; distance2?: number; angleDeg?: number; flip?: boolean }
   | { kind: 'hole'; id: number; name: string; body: number; origin: Vec3; dir: Vec3; radius: number; depth: number | null; oneWay?: boolean }
-  | { kind: 'thread'; id: number; name: string; body: number; face: FaceRef; standard: ThreadStandard; diameter: number; pitch: number; leftHanded: boolean; length: number | null; start: number; flip: boolean; offset: number; chamfer: boolean }
+  | { kind: 'thread'; id: number; name: string; body: number; face: FaceRef; standard: ThreadStandard; diameter: number; pitch: number; leftHanded: boolean; length: number | null; start: number; flip: boolean; offset: number; chamfer: boolean; phase?: number }
   | { kind: 'extract'; id: number; name: string; primitive: Primitive; op: BodyOp; target?: number }
   | { kind: 'cutPlane'; id: number; name: string; body: number; plane: PlaneGeometry; keep: 1 | -1 }
   | { kind: 'mirror'; id: number; name: string; body: number; plane: PlaneGeometry | { face: FaceRef }; join: boolean }
@@ -139,7 +139,7 @@ export type BuildStep =
   /** A sketch's profiles wrapped onto a cylinder, cone or plane and given
    *  a depth along its normal — see WrapFeature and core/buildWrap.ts.
    *  `sketches`: the one sketch, as a loft's. */
-  | ({ kind: 'wrap'; id: number; name: string; sketchId: number; regions: string[]; regionsByPlace?: string[]; regionPick?: RegionPick['given']; sketches: number[]; op: BodyOp; target?: number } & WrapGeometry)
+  | ({ kind: 'wrap'; id: number; name: string; sketchId: number; regions: string[]; regionsByPlace?: string[]; regionPick?: RegionPick['given']; maxStretchPct?: number; sketches: number[]; op: BodyOp; target?: number } & WrapGeometry)
   /** A sheet body made a solid — see ThickenFeature. */
   | { kind: 'thicken'; id: number; name: string; sheet: number; thickness: number; side: ThickenSide; op: BodyOp; target?: number }
   | { kind: 'pattern'; id: number; name: string; body: number; mode: 'circular' | 'linear'; origin: Vec3; dir: Vec3; count: number; step: number; grid?: { dir: Vec3; count: number; step: number } }
@@ -151,7 +151,7 @@ export type BuildStep =
   /** A patch network is read off the scan where the scan is, as a surface
    *  is fitted: the step carries the network as drawn — its nodes, curves
    *  and cells by position — and the worker traces and fits it there. */
-  | ({ kind: 'network'; id: number; name: string } & Pick<NetworkFeature, 'nodes' | 'curves' | 'cells' | 'spans' | 'fit'>)
+  | ({ kind: 'network'; id: number; name: string } & Pick<NetworkFeature, 'nodes' | 'curves' | 'cells' | 'spans' | 'fit' | 'region'>)
   | { kind: 'trim'; id: number; name: string; bodies: number[]; primitives: TrimPrimitive[]; tolerance: number; overlap: number }
   /** A sketch placed on the part before the features on it are built: its
    *  face found again and its projected pieces taken again from what they

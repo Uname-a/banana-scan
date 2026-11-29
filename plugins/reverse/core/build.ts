@@ -24,13 +24,14 @@ import { bodyMaker, farReach, frameMap, ISLAND_IDS, islandId, liftPoint, liftReg
 import { grazingJoinsWords, lostPickWords, mendNearTangent, mendPoles, mendWords, type NearTangentJoin, openEndsWords, poleWords, profileAcrossAxis } from './profiles'
 import { foldWords, loftFoldRefusal, sectionsNormal } from './loftFold'
 import { composeHistory, rectangleLoop, type FaceHistory, type KernelMesh, type LoopPiece, type ReKernel, type Shape, type StepCheck, type StepLabel, type StepMend, type StepPart, type Tracked } from './kernel'
+import type { StepSchema } from './occtTypes'
 import { mergeMeshes, movedMesh } from './move'
 import { cloneSketch, type ProjectionSource, type Sketch } from './sketch'
 import { datumTraces } from './datums'
 import { projectEdge, projectSketchEntity, retake, retakeMoved } from './project'
 import { findRegions, lostPicks, matchRegions, type Region, regionsByPick, samePick } from './regions'
 import { solveSketch } from './solver'
-import { carriedHeight, fitSurfaceReported, GRID_AREA_SLACK, GRID_RETRIES, gridArea, gridOf, meshTriangles, reachingGridOf, reachOver, StraysRefusal, type SurfaceFitResult } from './surfaceFit'
+import { carriedHeight, DEFAULT_SURFACE_FIT, fitSurfaceReported, GRID_AREA_SLACK, gridArea, gridOf, meshTriangles, netOf, reachOver, StraysRefusal, type SurfaceFitResult } from './surfaceFit'
 import { fieldAt, type NearScan, offPastRegion, PAST_REGION_MM, pastRegion, regionOutline } from './surfaceRegion'
 import { constrainCylinder, constrainPlane, cylinderPatch, planePatch, type ConstrainRef } from './autoConstrain'
 import { surfaceOfMeshes } from './liveMap'
@@ -38,8 +39,9 @@ import { describeEdge, describeFace, edgeDistance, faceDistance, matchEdge, matc
 import { livePicks, runStoredWhere, sharpBySurfaces, type StoredPick, whereWords } from './where'
 import { type Body, bodyBrief, type BodyCheck, type BodyStep, boxesMeet, type BuildResult, type BuildSteps, type BuiltBody, type Diagnosis, diagonalOf, type DrawnBody, type DrawnBuild, type EdgeBrief, type EdgeInfo, type FaceInfo, type FeatureResult, type FilletTries, type FilletTry, halton, type KeptBuild, type Look, meshBox, meshDeflection, type Overlap, pickEach, type PlacedSketch, type PrefixNode, type PreviewResult, type PreviewStep, type RoundTrip, type RoundTripFind, type SketchStep, type Snapshot, type SolidStep, SPLIT_SAMPLES, stepKeys, surfaceMeshDeflection, SURFACE_TRIANGLES, type OffScanReport, type SurfaceReport, type TrimReport } from './buildTypes'
 import { cylinderSolid, primitiveSolid } from './primitives'
-import { wrapSolid } from './buildWrap'
-import { profilesMiddle } from './wrap'
+import { regionWrapSolid, wrapSolid } from './buildWrap'
+import { profilesMiddle, wrapOfGeometry, type WrapSurface } from './wrap'
+import { layOutRegion, regionDevelopment, type RegionLayout, stretchProblem, stretchUnder, WRAP_REGION_MAX_STRETCH_PCT, WRAP_REGION_WARN_STRETCH_PCT } from './wrapRegion'
 import { extrudeUpTo, fuseAll, outlineOf, reachAlong, taperedPrism, taperLimitOf, taperRefusal, trimByPlanes } from './buildExtrude'
 import { NOTHING, noteRead, ReadMap, readsStand, ReadSet, replay, type StateName, type StepReads } from './buildReads'
 import { objectsOf, readPart, type PartExport, type Tokens, writePart } from './buildTransfer'
@@ -61,11 +63,17 @@ import { HAIR_MM, JOINING, stepsOfJoin, type StepBetween } from './stepsBetween'
 import { cutElsewhereWords, cutsElsewhere } from './cutElsewhere'
 import { ScanPaths } from '../../../src/core/geometry/scanPath'
 import { type NetworkBodies, type NetworkReading, readNetwork } from './network'
+import { type NetworkRegion, type RegionMesh, regionMesh } from './regionMesh'
+import { regionLayout, regionReading } from './regionLayout'
 import { emptyReport, networkBody, networkGhost, type NetworkReport } from './networkBody'
 export { type BodyBrief, type BodyCheck, type BodyStep, type BuildResult, type BuildSteps, type BuiltBody, type Diagnosis, type DrawnBody, type EdgeBrief, type EdgeInfo, type FaceInfo, type FeatureResult, type FilletTries, type FilletTry, type Overlap, type PreviewResult, type PreviewStep, type SketchStep, type SolidStep, stepKeys, type SurfaceReport, type TrimReport } from './buildTypes'
 
 /** How far out of the face a hole drilled into one starts, mm. */
 const HOLE_LEAD_MM = 0.01
+/** The regions of the scan kept prepared for the networks drawn on them. */
+const KEPT_REGIONS = 8
+/** …and the layouts of each fitted. */
+const KEPT_READINGS = 3
 
 /** How many picks found again only loosely a row names. */
 const LOOSE_NAMED = 4
@@ -192,6 +200,9 @@ export class Builder {
   /** The scan's vertices, the frame the bodies are built in — what a
    *  surface is fitted through, by the region's indices. */
   private scanPositions: Float32Array | null = null
+  /** The scan's triangles, by the same vertex numbers — what a region of it
+   *  is laid out flat by for a wrap onto it (core/wrapRegion.ts). */
+  private scanTriangles: Uint32Array | null = null
 
   /** The builder's state after every step of the builds it made, in a
    *  tree of steps by their keys (stepKeys) from the first: what a build
@@ -311,11 +322,15 @@ export class Builder {
   /** The scan prepared for paths along it, for a patch network: made the
    *  first time a network is built on this scan. */
   private paths: ScanPaths | null = null
+  /** The regions of the scan networks are drawn on, by what names each. */
+  private regions = new Map<string, { paths: ScanPaths; mesh: RegionMesh; readings: Map<string, NetworkReading> }>()
 
-  setScan(surface: NominalSurface | null, positions: Float32Array | null = null): void {
+  setScan(surface: NominalSurface | null, positions: Float32Array | null = null, triangles: Uint32Array | null = null): void {
     this.scan = surface
     this.scanPositions = positions
+    this.scanTriangles = triangles
     this.paths = null
+    this.regions.clear()
     // A split and a trim test against the scan: built against another one,
     // the same steps may not come out the same. The build standing stays —
     // its bodies are still what an export or a preview works on — but
@@ -524,17 +539,14 @@ export class Builder {
     return this.fitted.get(id)
   }
 
-  /** A split's sheets carried on to reach over the body (`shape`, named
-   *  `into`): a freeform surface along the slope at its edge (surfaceFit
-   *  reachingGridOf), a surface fitted as a plane as that plane, wide
-   *  enough — over the body's own points, not its box's corners
-   *  (reachOver). A sheet drawn from a sketch, or a cylinder, stays as it
-   *  is. A freeform carried on is held to its grid as faceThrough holds a
-   *  fitted one — its area within GRID_AREA_SLACK of the grid's — and
-   *  refused, named, where the kernel's surface through the grid swings
-   *  wild: the split by it would not come back. Null when none was carried
-   *  on; the shapes made are the caller's to release. */
-  private reachingTools(ids: readonly number[], shape: Shape, into: string): { tools: Shape[]; made: Shape[] } | null {
+  /** A split's sheets carried on to reach over the body (`shape`): a
+   *  freeform surface along the slope at its edge, its net
+   *  carried on exactly (surfaceFit netOf), a surface fitted as a plane as
+   *  that plane, wide enough — over the body's own points, not its box's
+   *  corners (reachOver). A sheet drawn from a sketch, or a cylinder, stays
+   *  as it is. Null when none was carried on; the shapes made are the
+   *  caller's to release. */
+  private reachingTools(ids: readonly number[], shape: Shape): { tools: Shape[]; made: Shape[] } | null {
     const k = this.kernel
     const box = k.extent(shape)
     const diagonal = Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2])
@@ -554,26 +566,8 @@ export class Builder {
           // the fit spans the body already.
           const whole = !reach && k.surfaceArea(b.shape) * GRID_AREA_SLACK < gridArea(gridOf(b.fit))
           if (reach || whole) {
-            // A denser grid where the kernel's surface through the first
-            // swings off it, as faceThrough tries: a band carried a few
-            // millimetres on to the outline of a split within its region
-            // came back with three times its area at three a span.
-            let area = 0
-            let want = 0
-            for (const perSpan of [undefined, ...GRID_RETRIES]) {
-              const grid = reach ? reachingGridOf(b.fit, reach.u, reach.v, perSpan) : gridOf(b.fit, perSpan)
-              const through = k.surfaceThrough(grid.points, grid.rows, grid.cols)
-              area = k.surfaceArea(through)
-              want = gridArea(grid)
-              if (!(area / want > GRID_AREA_SLACK)) {
-                carried = through
-                made.push(carried)
-                break
-              }
-              k.release(through)
-            }
-            // units-ok: build message, also the agent's answer.
-            if (!carried) throw new Error(`${b.name} carried on to ${into} comes out wild at every grid tried (${areaWords(area)} mm² against the ${areaWords(want)} it should have) — fit it with an expandPct that reaches, or trim ${into} to where the sheet is.`)
+            carried = k.surfaceOfPoles(netOf(b.fit, reach ?? undefined))
+            made.push(carried)
           }
         } else if (p?.kind === 'plane') {
           // The plane's rectangle over the body's points, in its own axes.
@@ -619,7 +613,21 @@ export class Builder {
         return i === null ? null : this.kernel.faceNormals(t.body.shape, t.topology.faces[i].hash, points)
       },
     }
-    const reading = readNetwork(this.paths, step, bodies)
+    const on = step.region ? this.regionOf(step.region) : null
+    let reading: NetworkReading
+    if (on && step.region?.laid) {
+      // Kept: a preview's is the build's, where it is made.
+      const key = JSON.stringify([step.region.laid, step.spans, step.fit])
+      let had = on.readings.get(key)
+      if (!had) {
+        const layout = regionLayout(on.mesh, step.region.laid)
+        if (typeof layout === 'string') throw new Error(`The network’s region of the scan: ${layout}`)
+        had = regionReading(on.mesh, layout, step)
+        if (on.readings.size >= KEPT_READINGS) on.readings.delete(on.readings.keys().next().value!)
+        on.readings.set(key, had)
+      }
+      reading = had
+    } else reading = readNetwork(on?.paths ?? this.paths, step, bodies)
     if (!reading.fit) {
       const refused = reading.outcomes.find((o) => 'refused' in o)
       const message =
@@ -629,6 +637,20 @@ export class Builder {
       return { message, report: emptyReport(reading) }
     }
     return reading
+  }
+
+  /** A region of the scan networks are drawn on, as a closed mesh. */
+  private regionOf(region: NetworkRegion): { paths: ScanPaths; mesh: RegionMesh; readings: Map<string, NetworkReading> } {
+    const key = JSON.stringify({ ...region, laid: undefined })
+    let had = this.regions.get(key)
+    if (!had) {
+      const mesh = regionMesh(this.paths!, region)
+      if (typeof mesh === 'string') throw new Error(`The network’s region of the scan: ${mesh}`)
+      had = { paths: new ScanPaths(mesh.positions, mesh.indices), mesh, readings: new Map() }
+      if (this.regions.size >= KEPT_REGIONS) this.regions.delete(this.regions.keys().next().value!)
+      this.regions.set(key, had)
+    }
+    return had
   }
 
   /** A patch network read off the scan and made a body — see network.ts
@@ -695,40 +717,21 @@ export class Builder {
     return out
   }
 
-  /** The kernel's face through a fitted surface, checked before anything
-   *  meshes it: that it follows the fit — its area within GRID_AREA_SLACK
-   *  of the grid's, a denser grid tried when not (surfaceFit
-   *  GRID_RETRIES) — and that it meshes to no more than SURFACE_TRIANGLES
-   *  at the finest chord it is meshed to. */
+  /** The kernel's face of a fitted surface — its net exactly (surfaceFit
+   *  netOf) — once the fit is known to mesh to no more than
+   *  SURFACE_TRIANGLES at the finest chord it is meshed to. */
   private faceThrough(fit: SurfaceFitResult): Shape {
-    const k = this.kernel
-    let area = 0
-    let off = 0
-    for (const perSpan of [undefined, ...GRID_RETRIES]) {
-      const grid = gridOf(fit, perSpan)
-      const face = k.surfaceThrough(grid.points, grid.rows, grid.cols)
-      area = gridArea(grid)
-      off = k.surfaceArea(face) / area
-      if (!(off > GRID_AREA_SLACK)) {
-        const min = [Infinity, Infinity, Infinity]
-        const max = [-Infinity, -Infinity, -Infinity]
-        grid.points.forEach((x, i) => {
-          min[i % 3] = Math.min(min[i % 3], x)
-          max[i % 3] = Math.max(max[i % 3], x)
-        })
-        const chord = meshDeflection(Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]))
-        const triangles = meshTriangles(fit, chord)
-        if (triangles > SURFACE_TRIANGLES) {
-          k.release(face)
-          // units-ok: build message, also the agent's answer
-          throw new Error(`The surface would mesh to about ${Math.round(triangles / 1000)} k triangles at its ${chord} mm chord, more than ${SURFACE_TRIANGLES / 1000} k — it bends too often for its size. Fit a coarser net, or smooth it more.`)
-        }
-        return face
-      }
-      k.release(face)
-    }
-    // units-ok: build message, also the agent's answer.
-    throw new Error(`The kernel's surface through the fit does not follow it: ${off > 100 ? `${Math.round(off)} times` : `${Math.round((off - 1) * 100)} % more than`} the fit's ${Math.round(area)} mm² of area, at every grid it was given. Fit another net, or keep the region to one surface.`)
+    const min = [Infinity, Infinity, Infinity]
+    const max = [-Infinity, -Infinity, -Infinity]
+    gridOf(fit).points.forEach((x, i) => {
+      min[i % 3] = Math.min(min[i % 3], x)
+      max[i % 3] = Math.max(max[i % 3], x)
+    })
+    const chord = meshDeflection(Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]))
+    const triangles = meshTriangles(fit, chord)
+    // units-ok: build message, also the agent's answer
+    if (triangles > SURFACE_TRIANGLES) throw new Error(`The surface would mesh to about ${Math.round(triangles / 1000)} k triangles at its ${chord} mm chord, more than ${SURFACE_TRIANGLES / 1000} k — it bends too often for its size. Fit a coarser net, or smooth it more.`)
+    return this.kernel.surfaceOfPoles(netOf(fit))
   }
 
   /** A plane or a cylinder through the region, held to the references
@@ -2068,7 +2071,51 @@ export class Builder {
 
   /** A wrap's solid: its profiles on the surface, between their offsets. */
   private wrapOf(step: Extract<BuildStep, { kind: 'wrap' }>): Shape {
-    return wrapSolid(this.kernel, this.wrapPlaced(step))
+    const placed = this.wrapPlaced(step)
+    if (placed.surface.kind === 'region') return this.wrapRegionOf(placed, placed.surface)
+    return wrapSolid(this.kernel, placed)
+  }
+
+  /** The last region laid out, by its vertices: the layout a preview and
+   *  the build after it share. */
+  private regionLayout: { key: Uint32Array; scan: Float32Array; layout: RegionLayout } | null = null
+
+  /** A region of the scan laid out flat — or why not. */
+  private layoutOf(region: Uint32Array): RegionLayout {
+    const scan = this.scanPositions
+    const triangles = this.scanTriangles
+    if (!scan || !triangles) throw new Error('The scan’s triangles are not here to lay the region out by — open the scan in the Reverse engineer again.')
+    const kept = this.regionLayout
+    if (kept && kept.scan === scan && kept.key.length === region.length && kept.key.every((v, i) => v === region[i])) return kept.layout
+    for (let i = 0; i < region.length; i++) if (region[i] >= scan.length / 3) throw new Error('The region names a vertex the scan does not have — it was marked on another scan.')
+    const layout = layOutRegion(scan, triangles, scan.length / 3, region)
+    if (typeof layout === 'string') throw new Error(layout)
+    this.regionLayout = { key: Uint32Array.from(region), scan, layout }
+    return layout
+  }
+
+  /** A wrap onto a region of the scan: the region laid out, the sketch
+   *  placed in the layout and carried back, refused where the layout
+   *  stretches the scan under it past the limit; then stood on a sheet
+   *  fitted through the region. */
+  private wrapRegionOf(step: Extract<BuildStep, { kind: 'wrap' }>, surface: Extract<WrapSurface, { kind: 'region' }>): Shape {
+    const layout = this.layoutOf(surface.region)
+    const made = wrapOfGeometry(step, (s, n, m) => regionDevelopment(layout, s, n, m))
+    if (typeof made === 'string') throw new Error(made)
+    const stretch = stretchUnder(layout, made.wrapped)
+    const problem = stretchProblem(stretch, step.maxStretchPct ?? WRAP_REGION_MAX_STRETCH_PCT)
+    if (problem) throw new Error(problem)
+    if (stretch.maxPct > WRAP_REGION_WARN_STRETCH_PCT) this.stepWarnings.push(`Laying the region out stretches a length under the sketch by up to ${Math.round(stretch.maxPct * 100) / 100} % (${Math.round(stretch.meanPct * 1000) / 1000} % on average): the sketch's lengths on the scan are true to that.`)
+    const scan = this.scanPositions!
+    const xyz = new Float32Array(surface.region.length * 3)
+    for (let i = 0; i < surface.region.length; i++) for (let k = 0; k < 3; k++) xyz[i * 3 + k] = scan[surface.region[i] * 3 + k]
+    const { fit } = fitSurfaceReported(xyz, DEFAULT_SURFACE_FIT)
+    const sheet = this.faceThrough(fit)
+    try {
+      return regionWrapSolid(this.kernel, step, made.dev, made.wrapped, sheet)
+    } finally {
+      this.kernel.release(sheet)
+    }
   }
 
   /** A sweep's solid, from its sketches as the build placed them. */
@@ -2560,7 +2607,7 @@ export class Builder {
             // A fitted surface ends where its region did, grown by a share:
             // short of the body's sides, it is carried on to them and the
             // cut tried again with it.
-            reaching = this.reachingTools(step.tools, target, body.name)
+            reaching = this.reachingTools(step.tools, target)
             if (reaching) {
               if (between) this.sheetsApart(step.tools, reaching.tools, body, true)
               for (const f of fragments.splice(0)) k.release(f)
@@ -3117,7 +3164,7 @@ export class Builder {
     try {
       pieces = k.sheetPieces(body.shape, tools, SHEET_SEW_MM)
       if (pieces.length < 2) {
-        reaching = this.reachingTools(step.tools, body.shape, body.name)
+        reaching = this.reachingTools(step.tools, body.shape)
         if (reaching) {
           for (const p of pieces.splice(0)) k.release(p)
           pieces = k.sheetPieces(body.shape, reaching.tools, SHEET_SEW_MM)
@@ -3830,6 +3877,8 @@ export class Builder {
         }
         this.bodies.set(step.id, { name: step.name, shape: made.shape, origins: new Map(k.faceHashes(made.shape).map((h) => [h, step.id])), surface: !made.report.closed, patches: made.patches })
         const refused = made.report.cells.filter((c) => 'refused' in c)
+        const unsewn = made.report.unsewn ?? []
+        if (unsewn.length > 0) this.stepWarnings.push(`The patches did not sew along ${unsewn.map((u) => `curve ${u.curve} (gap ${(u.gap * 1000).toFixed(1)} µm)`).join(', ')} — their faces stand apart there and the body is open along it; give the strip across it more spans, or draw the curve again.`)
         results.push({ id: step.id, status: 'ok', network: made.report, ...(refused.length > 0 ? { note: `${refused.length} cell${refused.length === 1 ? '' : 's'} not filled: ${refused.map((c) => ('refused' in c ? c.refused : '')).join('; ')}.` } : {}) })
         return
       }
@@ -4819,20 +4868,21 @@ export class Builder {
    *  sheet, a part's skin; any other sheet is a cutter, not a part, and
    *  stays out. With labels, one per id, each body is a part under its name
    *  and in its colour. */
-  exportStep(ids: readonly number[], labels?: readonly StepLabel[]): string {
-    return this.exportStepMended(ids, labels).text
+  exportStep(ids: readonly number[], labels?: readonly StepLabel[], schema?: StepSchema): string {
+    return this.exportStepMended(ids, labels, schema).text
   }
 
   /** The same, and what was mended in it: a part that read back open by
    *  hairs, its curves made to end on their corners
    *  (ReKernel.exportStepMended). */
-  exportStepMended(ids: readonly number[], labels?: readonly StepLabel[]): { text: string; mended: StepMend[]; check?: StepCheck } {
+  exportStepMended(ids: readonly number[], labels?: readonly StepLabel[], schema?: StepSchema): { text: string; mended: StepMend[]; check?: StepCheck } {
     const kept = this.stepBodies(ids, labels)
     const bodies = kept.map((x) => x.body)
     const out = this.kernel.exportStepMended(
       bodies.map((b) => b.shape),
       labels ? kept.map((x) => x.label ?? { name: x.body.name }) : undefined,
       bodies.map((b) => b.surface === true && b.patches !== undefined),
+      schema,
     )
     return out.check ? { ...out, check: this.withMakers(out.check, bodies) } : out
   }

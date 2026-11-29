@@ -6,9 +6,10 @@
 // other. An STL carries no units at all — a 1 in the file is whatever the
 // program that wrote it meant — which is why the STL import asks; a PLY or
 // OBJ is taken in millimetres, as before, and a STEP says its own. A 3MF
-// is in millimetres and a PTX in metres, whatever is asked (fixedUnits).
+// is in millimetres, a GLB in metres its parser reads as millimetres, and a
+// PTX in metres, whatever is asked (fixedUnits).
 
-import { is3mfFile, isPtxFile, isStepFile } from './formats'
+import { is3mfFile, isGlbFile, isPtxFile, isStepFile } from './formats'
 
 export type MeshUnits = 'mm' | 'cm' | 'm' | 'in'
 
@@ -34,9 +35,11 @@ export function fileScale(name: string, units: MeshUnits, scale = 1): number {
 }
 
 /** The units a file is in by its format, whatever it is opened with: a
- *  3MF's millimetres, a PTX's metres. Else the units given. */
+ *  3MF's millimetres, a GLB's (its parser turns glTF's metres into
+ *  millimetres), a PTX's metres. Else the units given. */
 export function fixedUnits(name: string, given: MeshUnits): MeshUnits {
   if (is3mfFile(name)) return 'mm' // units-ok: a 3MF file is in millimetres, a MeshUnits id
+  if (isGlbFile(name)) return 'mm' // units-ok: a GLB is read in millimetres by its parser, a MeshUnits id
   if (isPtxFile(name)) return 'm' // units-ok: a PTX file is in metres, a MeshUnits id
   return given
 }

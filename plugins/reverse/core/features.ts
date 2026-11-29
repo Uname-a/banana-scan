@@ -23,7 +23,9 @@ import { DATUM_PLANES } from './datums'
 import { type ThreadStandard } from './thread'
 import type { SketchImage } from './sketchImage'
 import type { SweepRoute } from './sweepRoute'
+import type { NetworkRegion } from './regionMesh'
 import { type ResolveContext } from './buildSteps'
+import type { GearSpec } from '../../../src/core/geometry/gear'
 export { farReach, frameMap, liftPoint, liftRegions, loftProfile, moveProfiles, pickedProfiles, profileMiddle, profilesMeetAxis, profileSpan, routeSweepGeometry, sideOf, sketchPieces, sweepPath } from './profiles'
 export { type BuildStep, type PlaneGeometry, type ResolveContext, type SketchOnFace, SURFACE_MIN_REGION } from './buildSteps'
 
@@ -512,6 +514,10 @@ export interface ThreadFeature extends FeatureFlags {
   /** A 45° chamfer where the thread runs out of the body — a bolt's tip, a
    *  bore's mouth — from just past the root. Absent is none. */
   chamfer?: boolean
+  /** Where the helix lies: millimetres along the axis from the middle of the
+   *  face to a tooth's middle, on the half plane threadZero names. Absent,
+   *  the thread is wound from where it starts. */
+  phase?: number
   /** The expressions driving the numbers above, by the field as the box
    *  shows it — see parameters.ts; the numbers hold what they last came
    *  to. Absent when every number was typed as one. */
@@ -534,6 +540,38 @@ export interface ExtractFeature extends FeatureFlags {
   section?: number
   /** A slab's thickness, centred on the plane. */
   thickness: number
+  op: BodyOp
+  target?: number
+  /** The expressions driving the numbers above, by the field as the box
+   *  shows it — see parameters.ts; the numbers hold what they last came
+   *  to. Absent when every number was typed as one. */
+  exprs?: Record<string, string>
+  visible: boolean
+}
+
+/** An involute gear, named the way a drawing names it — see
+ *  src/core/geometry/gear.ts: its teeth square to the axis are involutes of
+ *  the base circle, turned along the axis by the helix. Built straight for
+ *  a spur gear and as a smooth loft through turned sections for a helical
+ *  one; solid to the root circle, with a bore where one is given. What
+ *  scan.gear reads off a scan, it builds. */
+export interface GearFeature extends FeatureFlags, GearSpec {
+  id: number
+  kind: 'gear'
+  name: string
+  /** The axis, in the part's frame: a point on it, its direction, and the
+   *  direction the teeth's angles are counted from (square to it). */
+  origin: Vec3
+  dir: Vec3
+  zeroDir: Vec3
+  /** The face width: mm along the axis from `origin`, from below to. */
+  from: number
+  to: number
+  /** Where tooth 0's middle lies at `origin`'s height, degrees from
+   *  `zeroDir` towards dir × zeroDir. */
+  phaseDeg: number
+  /** A bore's diameter through the gear; absent or 0: solid to the root. */
+  bore?: number
   op: BodyOp
   target?: number
   /** The expressions driving the numbers above, by the field as the box
@@ -879,8 +917,18 @@ export interface WrapFeature extends FeatureFlags {
   /** The sketch's regions wrapped, by their keys — as an extrude picks. */
   regions: string[]
   regionPick?: RegionPick
-  /** The cylinder, cone or plane element wrapped onto. */
+  /** The cylinder, cone or plane element wrapped onto — or 0, where the
+   *  wrap is onto `region`. */
   surface: number
+  /** A free-form region of the scan wrapped onto in place of an element,
+   *  by its vertices: laid out flat by flattening it, the sketch carried
+   *  back through the layout (core/wrapRegion.ts), and stood on a sheet
+   *  fitted through it. */
+  region?: Uint32Array
+  /** How far the region's layout may stretch a length under the sketch,
+   *  per cent, before the wrap is refused (WRAP_REGION_MAX_STRETCH_PCT
+   *  when absent). */
+  maxStretchPct?: number
   /** Millimetres along the surface's normal. */
   depth: number
   /** Which way the depth goes: out of the surface for an emboss and in for
@@ -1040,6 +1088,10 @@ export interface NetworkFitParams {
    *  its strips get more spans, mm (networkCurve's DEFAULT_TOLERANCE if
    *  none). */
   tolerance?: number
+  /** How smoothly the patches meet across a curve not a crease: 'g1'
+   *  (the default) tangent; 'g2' tangent and curvature-continuous too, as
+   *  near as the scan lets (networkFit.ts). */
+  continuity?: 'g1' | 'g2'
 }
 
 /** A Patch network: curves drawn on the scan, and the regions they close
@@ -1058,6 +1110,10 @@ export interface NetworkFeature extends FeatureFlags {
    *  of a curve in it; a strip with none is Auto. */
   spans: Record<string, number>
   fit: NetworkFitParams
+  /** The piece of the scan it is drawn on, cut by planes and capped
+   *  (regionMesh.ts), in place of the whole scan: its nodes and curves lie
+   *  on that mesh, its caps and skirts among it. */
+  region?: NetworkRegion
   visible: boolean
 }
 
@@ -1112,10 +1168,10 @@ export interface TrimFeature extends FeatureFlags {
 /** A measured element as a trim tool, resolved: a plane by its frame,
  *  the others as the primitives Extract makes, which the builder oversizes
  *  to reach past the part. */
-export type TrimPrimitive = { kind: 'plane'; origin: Vec3; normal: Vec3; basisU: Vec3; basisV: Vec3 } | Exclude<Primitive, { kind: 'slab' | 'prism' }>
+export type TrimPrimitive = { kind: 'plane'; origin: Vec3; normal: Vec3; basisU: Vec3; basisV: Vec3 } | Exclude<Primitive, { kind: 'slab' | 'prism' | 'gear' }>
 
 export type BodyFeature = ShellFeature | FilletFeature | ChamferFeature | HoleFeature | ThreadFeature | CutPlaneFeature | MirrorFeature | BooleanFeature | SplitFeature | PatternFeature | DraftFeature | MoveFaceFeature | DeleteFaceFeature | OffsetBodyFeature
-export type Feature = SketchFeature | ExtrudeFeature | RevolveFeature | ExtractFeature | SheetFeature | LoftFeature | SweepFeature | WrapFeature | ThickenFeature | SurfaceFeature | NetworkFeature | TrimFeature | ImportFeature | MoveBodyFeature | BodyFeature
+export type Feature = SketchFeature | ExtrudeFeature | RevolveFeature | ExtractFeature | GearFeature | SheetFeature | LoftFeature | SweepFeature | WrapFeature | ThickenFeature | SurfaceFeature | NetworkFeature | TrimFeature | ImportFeature | MoveBodyFeature | BodyFeature
 
 /** The solid an extracted element or shadow becomes, resolved to plain
  *  geometry. */
@@ -1128,6 +1184,8 @@ export type Primitive =
   /** Profiles in the part stood along `dir` from `from` to `to` mm off
    *  their plane — a shadow section's block. */
   | { kind: 'prism'; profiles: Profile[]; dir: Vec3; from: number; to: number }
+  /** An involute gear (GearFeature) from `from` to `to` along `dir`. */
+  | { kind: 'gear'; spec: GearSpec; origin: Vec3; dir: Vec3; zeroDir: Vec3; from: number; to: number; phaseDeg: number; bore: number }
 
 /** The frame a sketch on a body's planar face lies in: the face's plane
  *  with its normal outward, the sheet's zero and X by the sketch rule
@@ -1181,6 +1239,7 @@ export function referencesOf(f: Feature): number[] {
     case 'revolve':
       return f.target === undefined ? [f.sketchId] : [f.sketchId, f.target]
     case 'extract':
+    case 'gear':
       return f.target === undefined ? [] : [f.target]
     case 'boolean':
       return [f.body, ...toolsOf(f)]

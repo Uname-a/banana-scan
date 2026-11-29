@@ -43,7 +43,7 @@ import { colormapById } from '../../../src/core/field/colormap'
 import { usePrefs } from '../../../src/state/prefsStore'
 import { fmtLen, toDisplay, unitWord } from '../../../src/core/units'
 import { useRePrefs } from '../state/rePrefs'
-import { bodyColor, coordinatePlaneShown, featureOfDraft, gripFieldValue, historyEditOf, reEditorOpen, selectionItems, sketchesUsedBy, snapDraftOf, useReverse, type BodyPick } from '../state/reStore'
+import { bodyColor, coordinatePlaneShown, draftRegion, featureOfDraft, gripFieldValue, historyEditOf, reEditorOpen, selectionItems, sketchesUsedBy, snapDraftOf, useReverse, type BodyPick } from '../state/reStore'
 import type { NetworkData } from '../state/reTypes'
 import { useShell } from '../../../src/state/shellStore'
 import { useStore } from '../../../src/state/store'
@@ -215,12 +215,18 @@ export function useReverseWorkspace({
       rigidApply(delta, p[0], p[1], p[2], out)
       return [out[0], out[1], out[2]]
     }
+    const turnBy = (d: Vec3): Vec3 => {
+      const o = moveAt([0, 0, 0])
+      const p = moveAt(d)
+      return [p[0] - o[0], p[1] - o[1], p[2] - o[2]]
+    }
     // A network's points are on the scan, in its frame: they go with it.
     const movedNetwork = <T extends NetworkData>(n: T): T => ({
       ...n,
       nodes: n.nodes.map((x) => ({ ...x, at: moveAt(x.at) })),
       curves: n.curves.map((c) => ({ ...c, via: c.via.map(moveAt) })),
       cells: n.cells.map((c) => ({ ...c, seed: moveAt(c.seed), ...(c.centre ? { centre: moveAt(c.centre) } : {}) })),
+      ...(n.region ? { region: { ...n.region, seed: moveAt(n.region.seed), planes: n.region.planes.map((q) => ({ origin: moveAt(q.origin), normal: turnBy(q.normal) })) } } : {}),
     })
     const framed = (f: Feature): Feature =>
       f.kind === 'network'
@@ -790,7 +796,7 @@ export function useReverseWorkspace({
   }
   const ghostColor = () => {
     if (featureDraft) {
-      if (featureDraft.kind === 'extract' || featureDraft.kind === 'loft' || featureDraft.kind === 'sweep' || featureDraft.kind === 'wrap' || featureDraft.kind === 'thicken') return featureDraft.op === 'cut' ? CUT_COLOR : bodyColor(featureDraft.featureId ?? nextFeatureId)
+      if (featureDraft.kind === 'extract' || featureDraft.kind === 'gear' || featureDraft.kind === 'loft' || featureDraft.kind === 'sweep' || featureDraft.kind === 'wrap' || featureDraft.kind === 'thicken') return featureDraft.op === 'cut' ? CUT_COLOR : bodyColor(featureDraft.featureId ?? nextFeatureId)
       if (featureDraft.kind === 'sheet' || featureDraft.kind === 'surface' || featureDraft.kind === 'network' || featureDraft.kind === 'trim' || featureDraft.kind === 'import') return bodyColor(featureDraft.featureId ?? nextFeatureId)
       // A Move's ghost is the bodies themselves, in the first one's colour.
       if (featureDraft.kind === 'moveBody') {
@@ -1113,8 +1119,8 @@ export function useReverseWorkspace({
   // changed it (a flood, Clear, a reopened feature) and comes back from
   // the scene when the tools did (App's paint change); `regionShown`
   // tells the two apart so neither echoes the other.
-  const surfaceRegion = featureDraft?.kind === 'surface' ? featureDraft.region : null
-  const surfaceOpen = featureDraft?.kind === 'surface'
+  const surfaceRegion = draftRegion(featureDraft)?.region ?? null
+  const surfaceOpen = draftRegion(featureDraft) !== null
   useEffect(() => {
     const scene = sceneRef.current
     if (!scene) return

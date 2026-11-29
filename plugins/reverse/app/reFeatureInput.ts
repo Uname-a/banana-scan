@@ -20,10 +20,12 @@ import { DEFAULT_NETWORK_FIT } from '../state/reNetworkDraft'
 import { describePlaneRef, resolveHoleAxis, resolvePlaneFrame } from '../core/resolve'
 import { cloneSketch, emptySketch, type SketchEntity } from '../core/sketch'
 import { INSERT_SIZES, insertHole, insertSize } from '../core/inserts'
-import { applySlots, type ExprMap, exprsFromCommand, slotAt, slotsOf, unlinkSlot } from '../core/parameters'
+import { applySlots, type ExprMap, exprsFollowingEdges, exprsFromCommand, slotAt, slotsOf, unlinkSlot } from '../core/parameters'
 import { shadowSketch } from '../core/shadowPieces'
 import { DEFAULT_SURFACE_FIT, NET_MAX } from '../core/surfaceFit'
+import { timeKept } from '../core/timeLimit'
 import { sizeOf, threadFaceReading, threadProblem, threadSizes, type ThreadStandard } from '../core/thread'
+import { gearProblem } from '../../../src/core/geometry/gear'
 import { bodiesOfFeature } from '../state/reFeatureHelpers'
 import { settle } from '../state/reSketchDraft'
 import { type BodyInfo, type ExtrudeDraft, extrudeDraftReady, type FeatureDraft, type FeatureDraftKind, featureDraftReady, type RevolveDraft, revolveDraftReady, roundFaceLength, trimToleranceFor, useReverse } from '../state/reStore'
@@ -164,7 +166,11 @@ function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json, box: 
         out.edges = plain.length > 0 ? edgesPicked(s, bodyOf(), plain, kind === 'fillet' ? 'round' : 'bevel') : []
         if (plain.length > 0 && (out.edges as unknown[]).length === 0 && varying.length === 0)
           throw new CommandError('not_found', `None of the ${plain.length} edge picks names an edge of ${bodyOf().name} — every one is optional and missed (reverse.body.describe { where } shows what there is).`)
-        if (kind === 'fillet') out.variable = varying.length > 0 ? varying.map((v) => ({ edge: edgePicked(s, bodyOf(), v.edge), radius: v.radius })) : undefined
+        if (kind === 'fillet') {
+          out.variable = varying.length > 0 ? varying.map((v) => ({ edge: edgePicked(s, bodyOf(), v.edge), radius: v.radius })) : undefined
+          // Edges given with radii of their own: the expressions on the ones before go, as a number typed over one lets it go.
+          out.exprs = exprsFollowingEdges((box as { exprs?: ExprMap }).exprs, [])
+        }
         if (kind === 'fillet' && plain.length > 0 && !editing && !has('radius')) invalid('radius: the edges given plainly need one — or give each { edge, radius: [start, end] }.')
       }
       // A box given its edges at a varying radius alone opens on them.
@@ -221,6 +227,7 @@ function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json, box: 
       if (has('leftHanded')) out.leftHanded = input.leftHanded
       if (has('length')) Object.assign(out, input.length === null ? { fullLength: true } : { fullLength: false, length: input.length })
       for (const k of ['start', 'flip', 'offset', 'chamfer']) if (has(k)) out[k] = input[k]
+      if (has('phase')) out.phase = input.phase ?? undefined
       break
     }
     case 'extract': {
@@ -233,6 +240,12 @@ function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json, box: 
         Object.assign(out, { section: sec.id, element: null })
       }
       if (box.kind === 'extract' && box.element === null && box.section === null && !has('element') && !has('section')) invalid('An extract takes element — a plane, cylinder, cone, sphere or torus of 3D Measure — or section, a shadow section.')
+      break
+    }
+    case 'gear': {
+      for (const k of ['teeth', 'module', 'pressureDeg', 'helixDeg', 'shift', 'tipDiameter', 'rootDiameter', 'rootFillet', 'from', 'to', 'phaseDeg', 'bore', 'op', 'origin', 'dir', 'zeroDir']) if (has(k)) out[k] = input[k]
+      // A body named to join it to joins it, unless told to cut.
+      if (has('target') && input.target !== null && !has('op')) out.op = 'join'
       break
     }
     case 'cutPlane':
@@ -288,12 +301,21 @@ function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json, box: 
         out.regions = keys
         out.regionPick = regionPickOf(pick, keys)
       }
+      if (has('surface') && has('region') && input.region !== null) invalid('A wrap goes onto surface — a measured element — or onto region, a region of the scan; not both.')
       if (has('surface')) {
         const e = findElement(input.surface as Ref)
-        if (!e.fit || !(WRAP_KINDS as readonly string[]).includes(e.fit.kind)) invalid(`surface: ${e.name} is a ${e.kind} — a sketch wraps onto a cylinder, a cone or a plane.`)
-        out.surface = e.id
+        if (!e.fit || !(WRAP_KINDS as readonly string[]).includes(e.fit.kind)) invalid(`surface: ${e.name} is a ${e.kind} — a sketch wraps onto a cylinder, a cone or a plane; onto anything else, mark it and give region.`)
+        Object.assign(out, { surface: e.id, region: null })
       }
-      for (const k of ['depth', 'flip', 'op']) if (has(k)) out[k] = input[k]
+      if (has('region') && input.region !== null) {
+        if (!useStore.getState().fileName) throw new CommandError('no_scan', 'A wrap onto a region is laid out on the scan, and none is open.')
+        const n = useStore.getState().vertexCount
+        const region = input.region as number[]
+        const off = region.find((v) => v >= n)
+        if (off !== undefined) invalid(`The scan has ${n} vertices; ${off} is not one of them.`)
+        Object.assign(out, { region: Uint32Array.from(region), surface: null })
+      }
+      for (const k of ['depth', 'flip', 'op', 'maxStretchPct']) if (has(k)) out[k] = input[k]
       if (has('target') && input.target !== null && !has('op')) out.op = 'join'
       break
     }
@@ -429,8 +451,9 @@ function notReady(d: FeatureDraft): string {
   if (d.kind === 'chamfer' && d.mode === 'distanceAngle' && !(d.angleDeg > 0 && d.angleDeg < 90)) return 'The chamfer’s angle is between 0° and 90°.'
   if (d.kind === 'fillet' && (d.variable ?? []).some((v) => !(v.radius[0] > 0 && v.radius[1] > 0))) return 'An edge at a varying radius needs both its radii above zero.'
   if (d.kind === 'pattern' && !(d.count >= 2)) return 'A pattern needs a count of two or more.'
+  if (d.kind === 'gear') return gearProblem(d) ?? (!(d.to > d.from) ? 'The gear needs a face width: to beyond from.' : 'The bore has to lie inside the root circle.')
   if (d.kind === 'thicken') return d.sheet === null ? 'Name the sheet to thicken (sheet).' : 'The thicken needs a thickness above zero.'
-  if (d.kind === 'wrap') return d.sketchId === null ? 'Name the sketch to wrap (sketchId).' : d.surface === null ? 'Name the cylinder, cone or plane it wraps onto (surface).' : d.regions.length === 0 ? 'The sketch has no closed region to wrap.' : 'The wrap needs a depth above zero.'
+  if (d.kind === 'wrap') return d.sketchId === null ? 'Name the sketch to wrap (sketchId).' : d.surface === null && !d.region ? 'Name the cylinder, cone or plane it wraps onto (surface), or a region of the scan (region).' : d.regions.length === 0 ? 'The sketch has no closed region to wrap.' : 'The wrap needs a depth above zero.'
   if (d.kind === 'split' && d.keep === 'between' && d.tools.length < 2) return 'Keeping what lies between the sheets takes two sheets or more (tools).'
   if (d.kind === 'network') return d.curves.length === 0 ? 'A patch network needs curves (curves, between nodes) — reverse.network.create makes one from points on the scan.' : 'A patch network needs a region filled (cells: a seed inside it) — reverse.network.create and edit fill them (fill: "all").'
   return `The ${d.kind} is missing something it needs — see the feature’s fields.`
@@ -718,6 +741,7 @@ export function addFeature(s: ReverseSession, input: Json, prepared?: PreparedFi
       // Last, the whole profile moved in.
       const insetOut = inset ? insetDraft(inset as InsetIn) : undefined
       const solve = insetOut?.solve ?? offset.solve ?? accepted.solve ?? first
+      timeKept()
       const id = re().commitSketch()
       if (id === null) throw new CommandError('failed', 'The sketch could not be made.')
       const after = (re().features.find((x) => x.id === id) as SketchFeature | undefined)?.sketch

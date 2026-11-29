@@ -156,8 +156,8 @@ files, projects and agent answers stay in millimetres.
 
 | | Formats |
 | --- | --- |
-| **Scan** | STL, PLY, OBJ (with its `.mtl` and texture, in colour), 3MF, STEP, PTX (a long-range laser scanner's gridded scans, each made a surface as it is read) |
-| **Reference part** | STL, PLY, OBJ, 3MF, STEP (tessellated in the browser by [meshStep](https://github.com/CNCKitchen/meshStep)) |
+| **Scan** | STL, PLY, OBJ (with its `.mtl` and texture, in colour), 3MF, GLB (in colour), STEP, PTX (a long-range laser scanner's gridded scans, each made a surface as it is read) |
+| **Reference part** | STL, PLY, OBJ, 3MF, GLB, STEP (tessellated in the browser by [meshStep](https://github.com/CNCKitchen/meshStep)) |
 | **Flatbed image** | PNG, JPEG (the file's dpi is read as a working scale) |
 | **Project** | `.bananascan`: a plain zip of the input files and `project.json` |
 | **Elements** | STEP (AP214) as analytic geometry: solids and faces, or construction surfaces |
@@ -232,6 +232,10 @@ reports, pictures of the part, file names, notes and any file it opens itself)
 is processed by the agent and goes to its model's provider, unless the model
 runs on your computer. Setup per agent, troubleshooting and every option are in
 [mcp/README.md](mcp/README.md).
+
+The API itself — every command with its fields, how calls are queued and
+answered, the error codes, the WebSocket the tab speaks and the headless
+engine — is in [docs/api/](docs/api/README.md).
 
 ## Automatic reverse engineering
 

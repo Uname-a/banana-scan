@@ -26,8 +26,8 @@ import { canonicalDir } from './topo'
 import { patternPitch } from './features'
 import type { ThreadCut } from './thread'
 import { type FaceHistory, type KernelBounds, type KernelMesh, type LoopPiece, type Profile, type RawEdge, type RawFace, type Shape, type StepLabel, type StepPart, type Tracked, type WasmSource } from './kernelTypes'
-import { type OcctLike, type XcafReader, type XYZ } from './occtTypes'
-import { circleThrough, edgeKindOf, faceKindOf, parseHistory, partName, stepColor, vec, xyz } from './kernelMath'
+import { type OcctLike, type StepSchema, type XcafReader, type XYZ } from './occtTypes'
+import { circleThrough, distinctKnots, edgeKindOf, faceKindOf, parseHistory, partName, stepColor, vec, xyz } from './kernelMath'
 import { loopMiddle, rectangleLoop } from './loops'
 import { draftFaces, moveFace, offsetFacesTracked } from './kernelFaces'
 import { asSolid, booleanFuzz, bothFaceHashes, FUZZY_COARSE_MM, fuzzyBooleans, HASH_BOUND, isTrap, keepingSplits, KernelError, readFace, run, tracked, tracedHistory, withSubShapes } from './kernelOps'
@@ -581,6 +581,33 @@ export class ReKernel {
     })
   }
 
+  /** A face over a B-spline surface given exactly — `rows` × `cols` poles,
+   *  row-major and flat with u along the rows, and each direction's whole
+   *  knot vector, ends repeated. What surfaceThrough cannot be: it
+   *  approximates its grid afresh, at up to degree 8, and a patch network's
+   *  patch sampled onto a grid came back running up to 0.1 mm past its side
+   *  and folding back — a lip the mesher drew in slivers a micron wide. */
+  surfaceOfPoles(s: { degree: number; poles: ArrayLike<number>; rows: number; cols: number; knotsU: ArrayLike<number>; knotsV: ArrayLike<number> }): Shape {
+    return run('Making the surface', () => {
+      const { degree, rows, cols } = s
+      if (rows <= degree || cols <= degree || s.poles.length !== rows * cols * 3 || s.knotsU.length !== rows + degree + 1 || s.knotsV.length !== cols + degree + 1) throw new KernelError('the surface’s poles and knots do not agree.')
+      const poles: XYZ[][] = []
+      for (let i = 0; i < rows; i++) {
+        const row: XYZ[] = []
+        for (let j = 0; j < cols; j++) {
+          const at = (i * cols + j) * 3
+          row.push(xyz([s.poles[at], s.poles[at + 1], s.poles[at + 2]]))
+        }
+        poles.push(row)
+      }
+      const u = distinctKnots(s.knotsU)
+      const v = distinctKnots(s.knotsV)
+      const face = this.occt.nurbsSurface({ degreeU: degree, degreeV: degree, poles, knotsU: u.knots, knotsV: v.knots, multiplicitiesU: u.multiplicities, multiplicitiesV: v.multiplicities })
+      if (this.occt.isNull(face)) throw new KernelError('the surface could not be made of its poles.')
+      return face as Shape
+    })
+  }
+
   /** A profile swept along a path of pieces end to end: the outer loop and
    *  each hole swept as wires, the section held square to the path and
    *  turned as little as it can, the holes cut out — as a coil's are. */
@@ -793,6 +820,25 @@ export class ReKernel {
           }
           const { u, v } = o.uvFromPoint(face, xyz(p))
           return normalize(vec(o.surfaceNormal(face, u, v))) ?? ([0, 0, 1] as Vec3)
+        })
+      } finally {
+        for (const f of faces) o.release(f)
+      }
+    })
+  }
+
+  /** Points taken onto a one-face sheet: the nearest point of its surface
+   *  to each, and its normal there, the way the face's normal points. */
+  sheetPoints(sheet: Shape, points: readonly Vec3[]): { point: Vec3; normal: Vec3 }[] {
+    return run('Reading the sheet', () => {
+      const o = this.occt
+      const faces = o.getSubShapes(sheet, 'face')
+      try {
+        if (faces.length !== 1) throw new KernelError(`the sheet has ${faces.length} faces, not one.`)
+        const face = faces[0]
+        return points.map((p) => {
+          const { u, v } = o.uvFromPoint(face, xyz(p))
+          return { point: vec(o.pointOnSurface(face, u, v)), normal: normalize(vec(o.surfaceNormal(face, u, v))) ?? ([0, 0, 1] as Vec3) }
         })
       } finally {
         for (const f of faces) o.release(f)
@@ -1805,10 +1851,11 @@ export class ReKernel {
    *  a CAD system lists them; without, one compound. A body with a round
    *  on a left-handed torus, whose loop the writer can get wrong, has the
    *  file mended after it (mendTorusLoops); an edge on a conic too small
-   *  for a part that runs straight is written as a line (straightConics). */
-  exportStep(shapes: readonly Shape[], labels?: readonly StepLabel[]): string {
+   *  for a part that runs straight is written as a line (straightConics).
+   *  schema: the application protocol, AP214 when none is named. */
+  exportStep(shapes: readonly Shape[], labels?: readonly StepLabel[], schema?: StepSchema): string {
     return run('Writing STEP', () => {
-      const text = this.writeStep(shapes, labels)
+      const text = this.writeStep(shapes, labels, schema)
       return straightConics(shapes.some((shape) => hasLeftHandedTorus(this.occt, shape)) ? mendTorusLoops(text) : text).text
     })
   }
@@ -1827,8 +1874,8 @@ export class ReKernel {
    * checked once, and `check` is that check, for whoever asks next
    * (reService). `sheets` as verifyStep takes it.
    */
-  exportStepMended(shapes: readonly Shape[], labels?: readonly StepLabel[], sheets?: readonly boolean[]): { text: string; mended: StepMend[]; check?: StepCheck } {
-    const text = this.exportStep(shapes, labels)
+  exportStepMended(shapes: readonly Shape[], labels?: readonly StepLabel[], sheets?: readonly boolean[], schema?: StepSchema): { text: string; mended: StepMend[]; check?: StepCheck } {
+    const text = this.exportStep(shapes, labels, schema)
     const open = this.readBackEdges(text, shapes)
     const hairs = open.map((edges) => (edges.length > 0 && edges.every((e) => e.kind === 'free' && e.length < SHORT_FREE_MM) ? edges.map((e) => e.at) : []))
     if (hairs.every((at) => at.length === 0)) return { text, mended: [] }
@@ -1881,7 +1928,8 @@ export class ReKernel {
     })
   }
 
-  private writeStep(shapes: readonly Shape[], labels?: readonly StepLabel[]): string {
+  private writeStep(shapes: readonly Shape[], labels?: readonly StepLabel[], schema?: StepSchema): string {
+    const options = schema ? { schema } : undefined
     if (shapes.length === 0) throw new KernelError('there is no body to write.')
     if (labels) {
       if (labels.length !== shapes.length) throw new KernelError('a name for every body is needed.')
@@ -1891,14 +1939,14 @@ export class ReKernel {
           const color = stepColor(labels[i].color)
           doc.addShape(shape, { name: labels[i].name, ...(color ? { color } : {}) })
         })
-        return doc.exportSTEP()
+        return doc.exportSTEP(options)
       } finally {
         doc.close()
       }
     }
-    if (shapes.length === 1) return this.occt.exportStep(shapes[0])
+    if (shapes.length === 1) return this.occt.exportStep(shapes[0], options)
     const compound = this.occt.makeCompound([...shapes])
-    const text = this.occt.exportStep(compound)
+    const text = this.occt.exportStep(compound, options)
     this.occt.release(compound)
     return text
   }
