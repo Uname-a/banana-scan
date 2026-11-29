@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest'
-import { autoNet, basisFunctions, clampedKnots, DEFAULT_SURFACE_FIT, evalSurface, findSpan, fitSurface, greville, gridOf, NET_MAX, NET_MIN } from '../core/surfaceFit'
+import type { Vec3 } from '../../../src/core/types'
+import { ReKernel } from '../core/kernel'
+import { autoNet, basisFunctions, carriedHeight, clampedKnots, DEFAULT_SURFACE_FIT, evalSurface, findSpan, fitSurface, greville, gridOf, NET_MAX, NET_MIN, netOf } from '../core/surfaceFit'
 
 /** A deterministic noise source, so a failing case fails the same way. */
 function noise(seed: number): () => number {
@@ -129,5 +131,52 @@ describe('fit surface', () => {
 
   it('refuses too few points', () => {
     expect(() => fitSurface(new Float32Array(6), DEFAULT_SURFACE_FIT)).toThrow(/Too few/)
+  })
+})
+
+describe('the face the kernel makes of a fit', () => {
+  it('is the fit exactly, and carried on past its edges straight on along its slope', async () => {
+    const k = await ReKernel.load()
+    const saddle = sample((x, y) => (x * x - y * y) / 80, 40, 40, 1, 0.02, 3)
+    const fit = fitSurface(saddle.xyz, DEFAULT_SURFACE_FIT)
+    const [u0, u1] = fit.uRange
+    const [v0, v1] = fit.vRange
+    // Off the fit between the grid's samples: the kernel's refit of a grid
+    // sampled off it stood off by tenths of a micron and more, and on a
+    // patch network folded back past the sides.
+    const face = k.surfaceOfPoles(netOf(fit))
+    let off = 0
+    for (let i = 0; i <= 13; i++) for (let j = 0; j <= 13; j++) off = Math.max(off, k.distanceToPoint(face, evalSurface(fit, u0 + ((u1 - u0) * i) / 13, v0 + ((v1 - v0) * j) / 13)))
+    expect(off).toBeLessThan(1e-6)
+    // Meshed for an STL at the export's normal resolution: no edge a
+    // slicer's micron weld collapses.
+    const mesh = k.mesh(k.copy(face), 0.02, 0.1)
+    expect(mesh.faults).toBeUndefined()
+    let shortest = Infinity
+    const P = mesh.positions
+    for (let t = 0; t < mesh.indices.length; t += 3) for (let e = 0; e < 3; e++) {
+      const a = mesh.indices[t + e] * 3, b = mesh.indices[t + ((e + 1) % 3)] * 3
+      shortest = Math.min(shortest, Math.hypot(P[a] - P[b], P[a + 1] - P[b + 1], P[a + 2] - P[b + 2]))
+    }
+    expect(shortest).toBeGreaterThan(1e-3)
+    // Carried on a third of its width past every side: the fit within its
+    // range, and past it the surface carriedHeight reads — along an edge's
+    // slope, and past a corner with its twist — to the micron's thousandth.
+    const wu = (u1 - u0) / 3, wv = (v1 - v0) / 3
+    const carried = k.surfaceOfPoles(netOf(fit, { u: [u0 - wu, u1 + wu], v: [v0 - wv, v1 + wv] }))
+    let carriedOff = 0
+    for (let i = 0; i <= 15; i++) for (let j = 0; j <= 15; j++) {
+      const u = u0 - wu + ((u1 - u0 + 2 * wu) * i) / 15
+      const v = v0 - wv + ((v1 - v0 + 2 * wv) * j) / 15
+      const h = carriedHeight(fit, u, v)
+      const q = [0, 1, 2].map((c) => fit.origin[c] + u * fit.axisU[c] + v * fit.axisV[c] + h * fit.normal[c]) as Vec3
+      carriedOff = Math.max(carriedOff, k.distanceToPoint(carried, q))
+    }
+    expect(carriedOff).toBeLessThan(1e-6)
+    // Straight on past an edge: the height three steps out lies on the line
+    // through the first two.
+    const h = (u: number) => carriedHeight(fit, u, (v0 + v1) / 2)
+    expect(h(u1 + 3) - h(u1)).toBeCloseTo(3 * (h(u1 + 1) - h(u1)), 9)
+    k.release(face, carried)
   })
 })

@@ -23,6 +23,16 @@ the same number as `appVersion`. How a release is cut is in
   their edge: the same grip meshes to 300 000 triangles in seconds, every
   edge between two, and builds several times faster.
 
+- **Fit Surface's face is the fit itself** (Reverse engineer, 2026-11-29).
+  The same way, a fitted surface went to the kernel as a grid and came back
+  refitted — off the fit between the samples, now and then swinging tens of
+  millimetres off it, and refused then with "does not follow it". The face
+  is now made of the fit's own net, so it can no longer swing away. Where a
+  split carries the sheet on past its edges to reach over a body, the net
+  is carried on too: straight on along the slope at each edge, smooth where
+  it leaves the fit, and past a corner along both slopes and the twist
+  between them, where it used to lie flat.
+
 - **A freeform body's region no longer reads a negative number of holes**
   (Reverse engineer, 2026-11-29). Where the scan touched itself inside the
   region, closing its odd edges could cut the region into pieces, and their
