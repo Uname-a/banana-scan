@@ -5,7 +5,7 @@
 // nominal part, which legitimately comes straight out of the CAD system.
 // A textured scan comes as several files picked or dropped together: the
 // OBJ, its material library and the image (see app/scanFiles) — or as one
-// 3MF, which packs its images and says its units.
+// 3MF or GLB, which pack their images and say their units.
 //
 // A long-range scanner's PTX opens as the scan only: it is a scan by nature,
 // never the nominal part, and it is made a mesh as it is read (parsers/ptx).
@@ -15,7 +15,7 @@
 // or renamed) has to be refused there too.
 
 /** Mesh formats: what a scanner or a mesh tool writes. */
-const MESH_EXTENSIONS = ['stl', 'ply', 'obj', '3mf'] as const
+const MESH_EXTENSIONS = ['stl', 'ply', 'obj', '3mf', 'glb'] as const
 
 /** Model formats: the mesh ones plus CAD — what the reference opens. */
 const MODEL_EXTENSIONS = [...MESH_EXTENSIONS, 'step', 'stp'] as const
@@ -40,8 +40,8 @@ export const SCAN_ACCEPT = accept([...SCAN_EXTENSIONS, ...TEXTURE_EXTENSIONS])
 export const REFERENCE_ACCEPT = accept(MODEL_EXTENSIONS)
 export const IMAGE_ACCEPT = accept(IMAGE_EXTENSIONS)
 
-export const SCAN_FORMATS = 'STL, PLY, OBJ, 3MF, PTX or STEP · mm' // units-ok: the unit a scan file is read in, not the display's
-export const REFERENCE_FORMATS = 'STL, PLY, OBJ, 3MF or STEP'
+export const SCAN_FORMATS = 'STL, PLY, OBJ, 3MF, GLB, PTX or STEP · mm' // units-ok: the unit a scan file is read in, not the display's
+export const REFERENCE_FORMATS = 'STL, PLY, OBJ, 3MF, GLB or STEP'
 export const IMAGE_FORMATS = 'PNG or JPEG'
 
 export function extensionOf(fileName: string): string {
@@ -65,6 +65,10 @@ export function isTextureFile(fileName: string): boolean {
 
 export function is3mfFile(fileName: string): boolean {
   return extensionOf(fileName) === '3mf'
+}
+
+export function isGlbFile(fileName: string): boolean {
+  return extensionOf(fileName) === 'glb'
 }
 
 export function isStepFile(fileName: string): boolean {

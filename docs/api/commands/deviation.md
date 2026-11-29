@@ -74,7 +74,7 @@ Measure the deviation map again under the alignment in hand — after a change o
 **Open the reference part** · change — one undo step  
 MCP tool `deviation_open_reference` — takes `path` in place of `bytes` — adds `wait`, `timings`
 
-Open the nominal part the scan is compared with — STEP from CAD, or STL, PLY, OBJ or 3MF — in place of the one there is; any alignment and map against the old one go, the elements measured on the scan stay. Returns the deviation state. Not undoable: a new reference starts a new history.
+Open the nominal part the scan is compared with — STEP from CAD, or STL, PLY, OBJ, 3MF or GLB — in place of the one there is; any alignment and map against the old one go, the elements measured on the scan stay. Returns the deviation state. Not undoable: a new reference starts a new history.
 
 | Field | Type | Req. | Description |
 |---|---|:-:|---|

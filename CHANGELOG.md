@@ -10,6 +10,29 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **Best fit no longer stops short on flat parts out of CAD** (from ScanRuler
+  0.11.3, 2026-11-29). A plate, a lid or a panel compared with another CAD
+  file of itself could come to rest up to a millimetre out along its own
+  faces, turned a fraction of a degree, and still report a deviation of zero:
+  the two big faces fitted exactly at once, and the fit then took the rim,
+  the holes and the pockets — everything that says where the part lies in its
+  own plane — for outliers and left them out. The fit now keeps enough of
+  that surface in play to place the part in every direction, and such a pair
+  lands exactly. Scans of flat parts settle in fewer passes for the same
+  reason.
+
+- **GLB files open** (from ScanRuler 0.11.3, 2026-11-29). The file phone
+  scanning apps and photogrammetry services share opens as a scan or a
+  reference part, in colour: the base colour texture, vertex colours and
+  material colours are read onto the part. glTF is defined in metres with Y
+  up, so a GLB opens in millimetres without asking about units, and is turned
+  Z up. Meshes placed by the file's nodes come in where the nodes put them.
+  The vertices glTF splits along every texture seam are joined again, so the
+  seams are not open edges. Files quantized or meshopt-compressed by gltfpack
+  open too. A Draco-compressed GLB, or one that keeps its data in files
+  beside it, is refused with a message saying so. ScanRuler's Stretch tool,
+  from the same release, is not taken in.
+
 - **An API reference** (docs, 2026-11-27). `docs/api/README.md` says how a
   command is named, called, queued and answered, the error codes, what the
   MCP server adds, the WebSocket the tab speaks and the headless engine.
