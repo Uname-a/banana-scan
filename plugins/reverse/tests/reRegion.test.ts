@@ -151,6 +151,34 @@ describe('a region of the scan as a closed mesh', () => {
     expect(arch.rims.length).toBe(2)
     expect(typeof regionLayout(arch)).toBe('object')
   })
+
+  it('counts the handles of the seed’s piece when mending cuts the region apart', async () => {
+    const scan = await scanOf(onPlate(blob), 0.6, 0)
+    // The lump's top vertex, a tetrahedron's apex too: closed on its own and
+    // touching the lump there alone, a pinch the mending makes two vertices.
+    let top = 0
+    for (let v = 0; v < scan.positions.length / 3; v++) if (scan.positions[v * 3 + 2] > scan.positions[top * 3 + 2]) top = v
+    const at = [0, 1, 2].map((k) => scan.positions[top * 3 + k])
+    const n = scan.positions.length / 3
+    const tip = [[0.3, 0, 0.3], [-0.15, 0.26, 0.3], [-0.15, -0.26, 0.3]].flatMap((d) => d.map((x, k) => at[k] + x))
+    const pinched = {
+      positions: Float32Array.from([...scan.positions, ...tip]),
+      indices: Uint32Array.from([...scan.indices, top, n, n + 1, top, n + 1, n + 2, top, n + 2, n, n, n + 2, n + 1]),
+    }
+    // Of the lump and the scrap as one, V − E + F read −1 handles.
+    const m = meshed(pinched, region([5, 4, 8.4]))
+    expect(m.genus).toBe(0)
+    expect(closed(m)).toBe(true)
+    expect(typeof regionLayout(m)).toBe('object')
+    // A whole second scan stood on that vertex is no scrap: refused, and why.
+    const lift = 2 * at[2]
+    const copy = Uint32Array.from(scan.indices, (v) => (v === top ? top : v + n))
+    const twice = {
+      positions: Float32Array.from([...scan.positions, ...Array.from(scan.positions, (x, i) => (i % 3 === 2 ? lift - x : x))]),
+      indices: Uint32Array.from([...scan.indices, ...copy]),
+    }
+    expect(regionMesh(new ScanPaths(twice.positions, twice.indices), region([5, 4, 8.4]))).toMatch(/comes apart in 2 pieces/)
+  })
 })
 
 describe('a freeform body over a region', () => {

@@ -6,8 +6,10 @@
 // network that closes round the sphere — a cube's twelve edges on it, six
 // four-sided cells — sews into one valid solid of the sphere's volume, and
 // its preview, which makes no faces, closes round the same volume and reads
-// the same patches; the sheet thickens in and out, and both ways is
-// refused (the kernel hangs).
+// the same patches, each face its patch exactly, and meshed for an STL at
+// the export's normal resolution it is closed, every edge shared by two
+// triangles and none under a micron; the sheet thickens in and out, and
+// both ways is refused (the kernel hangs).
 
 import { describe, expect, it } from 'vitest'
 import { NominalSurface } from '../../../src/core/deviation/surface'
@@ -15,6 +17,7 @@ import type { Vec3 } from '../../../src/core/types'
 import type { Feature, ThickenSide } from '../core/features'
 import { Builder } from '../core/build'
 import { ReKernel } from '../core/kernel'
+import { withoutCollapsed } from '../core/kernelMesh'
 import { resolveFeatures } from '../core/resolve'
 import { build, ctx } from './reKit'
 import { gridNetwork, network, sphereScan } from './networkMeshes'
@@ -38,6 +41,35 @@ async function builderOnSphere() {
   return { k, b }
 }
 
+/** A cube's corners on the sphere, its twelve edges the curves, a seed in
+ *  each face: a network that closes round it in six four-sided cells. */
+function cubeOnSphere(id: number) {
+  const s = R / Math.sqrt(3)
+  const corner = (i: number): Vec3 => [i & 1 ? s : -s, i & 2 ? s : -s, i & 4 ? s : -s]
+  const nodes: Record<number, Vec3> = {}
+  for (let i = 0; i < 8; i++) nodes[i + 1] = corner(i)
+  const curves: { from: number; to: number }[] = []
+  for (let i = 0; i < 8; i++) for (const bit of [1, 2, 4]) if (!(i & bit)) curves.push({ from: i + 1, to: (i | bit) + 1 })
+  const seeds: Vec3[] = [[R, 0, 0], [-R, 0, 0], [0, R, 0], [0, -R, 0], [0, 0, R], [0, 0, -R]]
+  return network(id, nodes, curves, seeds)
+}
+
+/** How a mesh's triangles share their edges, by corner position, and its
+ *  shortest edge. */
+function edgeUse(positions: Float32Array, indices: Uint32Array) {
+  const key = (v: number) => `${positions[v * 3]},${positions[v * 3 + 1]},${positions[v * 3 + 2]}`
+  const uses = new Map<string, number>()
+  let shortest = Infinity
+  for (let t = 0; t + 2 < indices.length; t += 3) {
+    for (const [a, b] of [[indices[t], indices[t + 1]], [indices[t + 1], indices[t + 2]], [indices[t + 2], indices[t]]]) {
+      shortest = Math.min(shortest, Math.hypot(positions[a * 3] - positions[b * 3], positions[a * 3 + 1] - positions[b * 3 + 1], positions[a * 3 + 2] - positions[b * 3 + 2]))
+      const e = [key(a), key(b)].sort().join('|')
+      uses.set(e, (uses.get(e) ?? 0) + 1)
+    }
+  }
+  return { unpaired: [...uses.values()].filter((n) => n !== 2).length, shortest }
+}
+
 describe('patch network body', () => {
   it('makes a 2 × 2 network on a sphere a sheet that reads back from STEP', async () => {
     const { b } = await builderOnSphere()
@@ -49,8 +81,8 @@ describe('patch network body', () => {
     expect(report.patches.length).toBe(4)
     expect(report.closed).toBe(false)
     expect(report.worstAngle).toBeLessThan(0.5)
-    // The grid route: the kernel's faces within a few microns of each other
-    // along every shared curve.
+    // The kernel's faces within a few microns of each other along every
+    // shared curve: each face is its patch, and a curve's poles are both's.
     expect(report.worstGap).toBeLessThan(0.005)
     for (const p of report.patches) expect(p.rms).toBeLessThan(1.4 * NOISE)
     const body = out.bodies.find((x) => x.id === 1)!
@@ -65,16 +97,7 @@ describe('patch network body', () => {
 
   it('sews a network closed round a sphere into one valid solid', async () => {
     const { k, b } = await builderOnSphere()
-    // A cube's corners on the sphere, its twelve edges the curves, a seed
-    // in each face.
-    const s = R / Math.sqrt(3)
-    const corner = (i: number): Vec3 => [i & 1 ? s : -s, i & 2 ? s : -s, i & 4 ? s : -s]
-    const nodes: Record<number, Vec3> = {}
-    for (let i = 0; i < 8; i++) nodes[i + 1] = corner(i)
-    const curves: { from: number; to: number }[] = []
-    for (let i = 0; i < 8; i++) for (const bit of [1, 2, 4]) if (!(i & bit)) curves.push({ from: i + 1, to: (i | bit) + 1 })
-    const seeds: Vec3[] = [[R, 0, 0], [-R, 0, 0], [0, R, 0], [0, -R, 0], [0, 0, R], [0, 0, -R]]
-    const f = network(2, nodes, curves, seeds)
+    const f = cubeOnSphere(2)
     const out = await build(b, [f])
     const r = out.results.find((x) => x.id === 2)!
     expect(r.status).toBe('ok')
@@ -99,6 +122,30 @@ describe('patch network body', () => {
     expect(ghost.mesh.indices.length).toBeGreaterThan(6 * 2 * 3)
     expect(ghost.network!.worstGap).toBeLessThan(report.worstGap + 1e-9)
     void k
+  })
+
+  it('makes each face its patch exactly, and meshes the solid for an STL closed', async () => {
+    const { k, b } = await builderOnSphere()
+    const out = await build(b, [cubeOnSphere(2)])
+    const report = out.results.find((x) => x.id === 2)!.network!
+    expect(report.closed).toBe(true)
+    // The patches as fitted, against the body: on it to the grid's float
+    // rounding. A face made through a grid sampled off its patch was the
+    // kernel's surface through it, refitted at up to degree 8 — off the
+    // patch between the samples, and on a scanned grip folded back past
+    // its sides.
+    const shape = b.body(2)!
+    let off = 0
+    for (const p of report.patches) for (let i = 0; i < p.grid.length; i += 3) off = Math.max(off, k.distanceToPoint(shape, [p.grid[i], p.grid[i + 1], p.grid[i + 2]]))
+    expect(off).toBeLessThan(1e-5)
+    // reverse.export.stl's normal resolution: 0.02 mm, 0.1 rad.
+    const [mesh] = b.meshes([2], 0.02, 0.1, true)
+    const indices = withoutCollapsed(mesh.positions, mesh.indices)
+    const use = edgeUse(mesh.positions, indices)
+    expect(use.unpaired).toBe(0)
+    // A file a slicer welds at a micron keeps every triangle.
+    expect(use.shortest).toBeGreaterThan(1e-3)
+    expect(mesh.faults).toBeUndefined()
   })
 
   it('thickens the sheet in and out, and refuses both ways rather than hang the kernel', async () => {

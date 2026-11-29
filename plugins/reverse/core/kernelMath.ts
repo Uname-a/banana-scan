@@ -31,6 +31,21 @@ export const xyz = (v: Vec3): XYZ => ({ x: v[0], y: v[1], z: v[2] })
 
 export const vec = (p: XYZ): Vec3 => [p.x, p.y, p.z]
 
+/** A knot vector as OCCT takes one: each value once, and how many times it
+ *  stands. */
+export function distinctKnots(all: ArrayLike<number>): { knots: number[]; multiplicities: number[] } {
+  const knots: number[] = []
+  const multiplicities: number[] = []
+  for (let i = 0; i < all.length; i++) {
+    if (knots.length > 0 && all[i] === knots[knots.length - 1]) multiplicities[multiplicities.length - 1]++
+    else {
+      knots.push(all[i])
+      multiplicities.push(1)
+    }
+  }
+  return { knots, multiplicities }
+}
+
 /** The turn about an axis through the origin that carries a unit
  *  direction onto +Z — null when it lies there already. A direction along
  *  −Z is turned about X. */

@@ -1,39 +1,39 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A patch network made a body (PN9).
 //
-// The kernel takes no control net: its bsplineSurface is a surface through
-// a grid of points, within a micron of them (kernel.ts surfaceThrough). So
-// each patch is sampled on a grid a few times finer than its net and that
-// grid goes to the kernel, with Fit Surface's retries at denser grids and
-// its check on the area; a patch whose surface the check refuses at every
-// grid is left out — its cell refused, and why — and the rest made without
-// it, the network open there. A shared curve's samples are the curve's own,
-// taken once and handed to both patches either side of it — the same points
-// on both grids — so the two faces' edges lie within the kernel's micron of
-// each other along it, and sew. The faces are sewn without being unified:
-// each patch stays one face, traced back to its cell. A network that closes
-// sews into a solid; an open one into a sheet. The edges left open must be
-// the network's own outer boundary; one that lies along a shared curve is
-// named, with the gap the faces left there.
+// Each patch is made a face of its own net exactly — its cubic poles and
+// clamped uniform knots (kernel.ts surfaceOfPoles). A side's poles are its
+// curve's, the fit never moves them, so the two faces either side of a
+// shared curve have one edge, and sew. Made instead through a grid sampled
+// off the net, the kernel approximated each patch afresh at up to degree 8,
+// and on a 184-patch grip 47 of the faces ran past a side and folded back
+// in a lip a tenth of a millimetre wide: the mesher drew those in slivers
+// down to a micron, a million triangles for an STL with 35 000 edges three
+// faces share once welded, and two faces with no triangles at all. A patch
+// the kernel cannot make is left out — its cell refused, and why — and the
+// rest made without it, the network open there. The faces are sewn without
+// being unified: each patch stays one face, traced back to its cell. A
+// network that closes sews into a solid; an open one into a sheet. The
+// edges left open must be the network's own outer boundary; one that lies
+// along a shared curve is named, with the gap the faces left there.
 
 import type { Vec3 } from '../../../src/core/types'
 import type { Shape, ReKernel } from './kernel'
 import type { KernelMesh } from './kernelTypes'
 import type { CellOutcome, NetworkReading } from './network'
 import type { FittedPatch, NetworkFitResult } from './networkFit'
-import { curvePoint, patchPoint } from './networkSpline'
-import { GRID_AREA_SLACK, GRID_RETRIES, gridArea } from './surfaceFit'
+import { curvePoint, DEGREE, knotsOf, patchPoint } from './networkSpline'
 import { meshDeflection, diagonalOf } from './buildTypes'
 
-/** Grid samples per net span; denser on a retry (surfaceFit GRID_RETRIES). */
+/** The ghost's grid samples per net span. */
 const GRID_PER_SPAN = 3
 /** The ghost's samples a patch side at the fewest: a net of a few spans at
  *  three samples a span — 25 across a sixth of a sphere — meshed it 0.1 %
  *  short of the solid made of the same patches. */
 const GHOST_SIDE = 48
-/** The sewing tolerance, mm: the grid route's edges lie within the
- *  kernel's micron of each other, and sewing at a thousandth of a
- *  millimetre has taken them; more where the gaps read more. */
+/** The sewing tolerance, mm: faces either side of a curve share its poles,
+ *  and a T-junction's side, fitted to its curves, lies within microns of
+ *  them; more where the gaps read more. */
 const SEW_TOLERANCE = 1e-3
 /** How many points along each shared curve its gap is read at. */
 const GAP_SAMPLES = 8
@@ -194,30 +194,21 @@ export function networkCloses(fit: Pick<NetworkFitResult, 'patches' | 'shared'>)
 export function networkBody(k: ReKernel, reading: NetworkReading): { shape: Shape; report: NetworkReport; faceOf: Map<number, number> } {
   const fit = reading.fit as NetworkFitResult
   const began = performance.now()
-  const sideSamplesOf = sideSampler(fit)
   const faces: Shape[] = []
   // The patch each face was made of, each made patch's face, and the
-  // patches the kernel's surface would not follow — each left out, its
-  // cell refused and said why, the rest sewn without it.
+  // patches the kernel could not make — each left out, its cell refused
+  // and said why, the rest sewn without it.
   const patchOf: number[] = []
   const faceIndex = new Map<number, number>()
   const failed = new Map<number, string>()
   try {
     for (const [p, patch] of fit.patches.entries()) {
-      let made: Shape | null = null
-      let off = 0
-      for (const perSpan of [GRID_PER_SPAN, ...GRID_RETRIES]) {
-        const grid = patchGrid(patch, perSpan, sideSamplesOf(patch))
-        const face = k.surfaceThrough(grid.points, grid.rows, grid.cols)
-        off = k.surfaceArea(face) / gridArea(grid)
-        if (!(off > GRID_AREA_SLACK)) {
-          made = face
-          break
-        }
-        k.release(face)
-      }
-      if (!made) {
-        failed.set(p, `The kernel's surface through the patch at ${where(patch.seed)} does not follow it: ${off > 100 ? `${Math.round(off)} times` : `${Math.round((off - 1) * 100)} % more than`} its area at every grid it was given. Give its strips fewer spans.`)
+      const { nu, nv, poles } = patch.net
+      let made: Shape
+      try {
+        made = k.surfaceOfPoles({ degree: DEGREE, poles, rows: nu + 3, cols: nv + 3, knotsU: knotsOf(nu), knotsV: knotsOf(nv) })
+      } catch (e) {
+        failed.set(p, `The kernel could not make the patch at ${where(patch.seed)} a face: ${e instanceof Error ? e.message : String(e)}`)
         continue
       }
       faceIndex.set(p, faces.length)
