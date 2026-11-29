@@ -49,6 +49,14 @@ CNC Kitchen's repository, for fetching only: its push address is `no_push`.
 
 ## Taking in ScanRuler's later work
 
+Taken in so far, by hand rather than a merge, as the commits are whole
+releases: from 0.11.3 (`58d6567`), the best fit for flat parts
+(`src/core/deviation/icp.ts`) and GLB import (`src/core/parsers/glb.ts`).
+Not its Stretch tool in Mesh Tools, nor its kernel face tracking after a
+merge, which Banana Scan does its own way (`fbdbca5`). A later merge of
+`upstream/main` meets those files again; keep Banana Scan's side where they
+are the same change.
+
 ```bash
 git fetch upstream
 git switch -c upstream-merge         # work on a branch

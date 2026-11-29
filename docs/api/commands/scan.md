@@ -153,7 +153,7 @@ Where a place lands on the scan: the vertex (a point snaps to the nearest), its 
 **Open a scan** · change — one undo step  
 MCP tool `scan_open` — takes `path` in place of `bytes` — adds `saveTo`, `wait`, `timings`
 
-Open a mesh as the scan to measure — STL, PLY, OBJ or 3MF, a STEP part cut into triangles, or a laser scanner’s PTX (in metres whatever units say; each scan’s grid joined into a surface) — in place of the one there is; everything measured on the old one goes with it, so it refuses while the session holds measurements unless discard is true (the refusal names what is held). A reference part opened from a file stays, its alignment and maps gone (referenceKept); one made from the session’s own work goes (referenceDropped). Returns the scan: name, units, vertex and triangle counts, bounding box, centre and diagonal (size), mm. Not undoable: a new scan starts a new history.
+Open a mesh as the scan to measure — STL, PLY, OBJ, 3MF or GLB, a STEP part cut into triangles, or a laser scanner’s PTX (in metres whatever units say; each scan’s grid joined into a surface) — in place of the one there is; everything measured on the old one goes with it, so it refuses while the session holds measurements unless discard is true (the refusal names what is held). A reference part opened from a file stays, its alignment and maps gone (referenceKept); one made from the session’s own work goes (referenceDropped). Returns the scan: name, units, vertex and triangle counts, bounding box, centre and diagonal (size), mm. Not undoable: a new scan starts a new history.
 
 | Field | Type | Req. | Description |
 |---|---|:-:|---|

@@ -37,7 +37,7 @@ Example: `{}`
 **`session_recent`** `{ job?, limit? }` — what the commands an agent's server ran as jobs became, newest first (the page keeps the last 100): job, command, state, ms, result or error. Read-only.
 Example: `{ job: "j14-3f2a" }`
 
-**`scan_open`** `{ path, name?, units?: "mm" | "cm" | "m" | "in", discard?, saveTo?, wait? }` — opens an STL, PLY, OBJ or 3MF as the scan (a folder: the one mesh in it, or a list of them); refused while work stands (the refusal names it: features, notes, elements, the project and whether it is saved) unless `discard: true`. `saveTo` (a `.bananascan` path) saves the session there first and then opens — one call, nothing lost; `savedTo` in the answer. A reference part opened from a file stays (`referenceKept`); one the Reverse engineer made from its bodies goes (`referenceDropped`). Not undoable. `project_load` and `session_reset` take `saveTo` too.
+**`scan_open`** `{ path, name?, units?: "mm" | "cm" | "m" | "in", discard?, saveTo?, wait? }` — opens an STL, PLY, OBJ, 3MF or GLB as the scan (a folder: the one mesh in it, or a list of them); refused while work stands (the refusal names it: features, notes, elements, the project and whether it is saved) unless `discard: true`. `saveTo` (a `.bananascan` path) saves the session there first and then opens — one call, nothing lost; `savedTo` in the answer. A reference part opened from a file stays (`referenceKept`); one the Reverse engineer made from its bodies goes (`referenceDropped`). Not undoable. `project_load` and `session_reset` take `saveTo` too.
 Example: `{ path: "C:/parts/bracket.stl", saveTo: "C:/parts/backup_before-bracket.bananascan" }`
 
 **`project_save`** `{ path? }` — the session as a .bananascan project (scan, measurements, the feature list).
@@ -138,7 +138,7 @@ Example: `{ patches: 12 }` — or `{ on: "reference", patches: 6 }`. Its patches
 **`deviation_export`** `{ side?: "scan" | "reference", format?: "ply" | "npy" | "csv", path }` — the map as data: a signed distance per scan vertex (or per sample on the reference), binary PLY with `deviation` and `measured`, an N×4 float32 .npy (x, y, z, d) or CSV; d is NaN where there is no reading, and readings past the search distance are kept but unmeasured. Answers `readings`, `measured`, `withinTolerancePct`, `tolerance`, `searchDistance` — the same share the state gives.
 Example: `{ side: "scan", format: "npy", path: "C:/parts/_work/dev_r2.npy" }`
 
-**`deviation_open_reference`** `{ path, name?, units?, wait? }` — a STEP, STL, PLY, OBJ or 3MF as the reference part. Not undoable.
+**`deviation_open_reference`** `{ path, name?, units?, wait? }` — a STEP, STL, PLY, OBJ, 3MF or GLB as the reference part. Not undoable.
 Example: `{ path: "C:/parts/bracket_CAD.step" }`
 
 ### Reverse engineer: features
