@@ -95,7 +95,63 @@ async function holds(scan: Scan, shape: Sdf, r: NetworkRegion, laid: { density: 
   return { report, body, deviation: d }
 }
 
+/** How near any cell's corner of a layout comes to running straight on or
+ *  doubling back, degrees: the two curves at it read `edges` of the
+ *  region's edges along each, at most a quarter of either. */
+function tightestCorner(m: RegionMesh, l: Exclude<ReturnType<typeof regionLayout>, string>, edges: number): number {
+  const byId = new Map(l.curves.map((c) => [c.id, c.points]))
+  const leave = (pts: readonly Vec3[]): Vec3 => {
+    let total = 0
+    for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2])
+    const reach = Math.min(edges * m.edge, total / 4)
+    let s = 0
+    let i = 1
+    for (; i < pts.length - 1; i++) {
+      s += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2])
+      if (s >= reach) break
+    }
+    return [pts[i][0] - pts[0][0], pts[i][1] - pts[0][1], pts[i][2] - pts[0][2]]
+  }
+  let tightest = 90
+  for (const cell of l.cells) {
+    const n = cell.sides.length
+    for (let k = 0; k < n; k++) {
+      const [ci, fi] = cell.sides[(k + n - 1) % n]
+      const [co, fo] = cell.sides[k]
+      const a = leave(fi ? [...byId.get(ci)!].reverse() : byId.get(ci)!)
+      const b = leave(fo ? byId.get(co)! : [...byId.get(co)!].reverse())
+      const deg = (Math.acos(Math.max(-1, Math.min(1, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(...a) * Math.hypot(...b))))) * 180) / Math.PI
+      tightest = Math.min(tightest, deg, 180 - deg)
+    }
+  }
+  return tightest
+}
+
 describe('a region of the scan as a closed mesh', () => {
+  it('lays out every corner turning: a rim capped by a band, the curves square to the sides they meet', async () => {
+    // A round rim closed straight from its nodes had every cap cell's
+    // corner on the rim between two of its curves, at 180°; a pole's spoke
+    // came into its ring hooked along it, at 35° there. Read two of the
+    // region's edges along, as near as a patch's side follows its curve.
+    const onBar = await scanOf(onPlate(bar), 0.5, NOISE)
+    // No skirt: the cells all of creases are the cap's alone.
+    const m = meshed(onBar, region([13, 6, 11], 0))
+    for (const lines of [4, 8] as const) {
+      const l = regionLayout(m, { density: 1, lines })
+      if (typeof l === 'string') throw new Error(l)
+      expect(tightestCorner(m, l, 2), `${lines} lines`).toBeGreaterThan(20)
+      // The cap: a band of cells, one to each of the rim's curves, round a
+      // ring closed as a pole's is — one cell inside four, four inside eight.
+      const capped = l.cells.filter((c) => c.sides.every(([id]) => l.curves.find((x) => x.id === id)!.crease))
+      expect(capped.length, `${lines} lines`).toBe(lines === 4 ? 4 + 1 : 8 + 4)
+    }
+    const onBlob = await scanOf(onPlate(blob), 0.6, NOISE)
+    const lump = meshed(onBlob, region([0, 0, 7.4]))
+    const l = regionLayout(lump, { density: 1, lines: 8 })
+    if (typeof l === 'string') throw new Error(l)
+    expect(tightestCorner(lump, l, 2)).toBeGreaterThan(20)
+  })
+
   it('cuts the piece at the seed between planes, snaps its rim, and closes it with a skirt and a cap', async () => {
     const scan = await scanOf(onPlate(bar), 0.5, NOISE)
     const m = meshed(scan, region([13, 6, 11]))
