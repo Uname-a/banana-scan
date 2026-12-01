@@ -2,7 +2,7 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # Command reference
 
-Every command of Banana Scan 0.11.2 with the plugins in this repository: 166 in all, 71 read-only. An MCP tool's name is the command's with dots as underscores (`element.fit` → `element_fit`). How commands are called, and what answers and refusals look like: [the API overview](../README.md).
+Every command of Banana Scan 0.11.2 with the plugins in this repository: 168 in all, 72 read-only. An MCP tool's name is the command's with dots as underscores (`element.fit` → `element_fit`). How commands are called, and what answers and refusals look like: [the API overview](../README.md).
 
 Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture, **F** returns a file, **L** long (an MCP server runs it as a job), **H** runs headless.
 
@@ -16,7 +16,7 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`flat`](flat.md) | the app | 15 |
 | [`guide`](guide.md) | the app | 1 |
 | [`history`](history.md) | the app | 4 |
-| [`mesh`](mesh.md) | the [`mesh-tools`](../../../plugins/mesh-tools/) plugin | 34 |
+| [`mesh`](mesh.md) | the [`mesh-tools`](../../../plugins/mesh-tools/) plugin | 36 |
 | [`project`](project.md) | the app | 3 |
 | [`report`](report.md) | the app | 1 |
 | [`reverse`](reverse.md) | the [`reverse`](../../../plugins/reverse/) plugin | 55 |
@@ -129,6 +129,7 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`mesh.delete_marked`](mesh.md#mesh_delete_marked) | Delete surface | C |
 | [`mesh.densify`](mesh.md#mesh_densify) | Densify the mesh | C |
 | [`mesh.discard_edited`](mesh.md#mesh_discard_edited) | Discard the edits | C |
+| [`mesh.doctor`](mesh.md#mesh_doctor) | Find the mesh’s faults | R L |
 | [`mesh.export`](mesh.md#mesh_export) | Export a part as a mesh | R F |
 | [`mesh.export_pattern`](mesh.md#mesh_export_pattern) | Export the flat pattern | R F |
 | [`mesh.fill_holes`](mesh.md#mesh_fill_holes) | Fill holes | C |
@@ -147,6 +148,7 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`mesh.pattern_points`](mesh.md#mesh_pattern_points) | Place points on the flat pattern | R |
 | [`mesh.reduce`](mesh.md#mesh_reduce) | Reduce the mesh | C |
 | [`mesh.remove_islands`](mesh.md#mesh_remove_islands) | Remove islands | C |
+| [`mesh.repair`](mesh.md#mesh_repair) | Repair the mesh | C |
 | [`mesh.shell`](mesh.md#mesh_shell) | Hollow or thicken | C |
 | [`mesh.show`](mesh.md#mesh_show) | Show or hide parts | R |
 | [`mesh.smooth`](mesh.md#mesh_smooth) | Smooth the mesh | C |

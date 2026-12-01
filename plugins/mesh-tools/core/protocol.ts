@@ -11,6 +11,7 @@ import type { BreakReport } from './breakSurface'
 import type { CutPreview, CutReport } from './cut'
 import type { BridgeReport, FillMode, FillReport, HoleSurvey, RimInfo, RimPlace } from './fillHoles'
 import type { HollowReport } from './hollow'
+import type { DoctorSizes, MeshDiagnosis, RepairReport, RepairSettings } from './meshDoctor'
 import type { MirrorMode, MirrorReport } from './mirror'
 import type { OffsetReport, OffsetSettings, ThickenReport, ThickenSide } from './offset'
 import type { PieceSurvey } from './pieces'
@@ -42,7 +43,8 @@ export type PieceCount = Omit<PieceSurvey, 'islandMask' | 'islandCentres'>
  *  every hole smaller across than `maxSize`, or with `at` only the one
  *  ringed there, or with `numbers` the rims numbered so (core/fillHoles);
  *  Bridge lays a strip across a hole between two places on its rim,
- *  splitting it in two (core/fillHoles); Smooth, core/smooth; Densify cuts the triangles
+ *  splitting it in two (core/fillHoles); Repair mends the mesh's faults of
+ *  the kinds asked (core/meshDoctor); Smooth, core/smooth; Densify cuts the triangles
  *  down to an edge length, the surface unchanged (core/densify); Boolean makes the
  *  mesh and the union of the solids — their triangles, in the scan's frame,
  *  and their names — one by `op` (core/boolean); Shrink / expand moves the
@@ -57,6 +59,7 @@ export type ScanEditRequest =
   | { type: 'mirror'; origin: Vec3; normal: Vec3; mode: MirrorMode }
   | { type: 'fill-holes'; maxSize: number; mode: FillMode; at?: Vec3; numbers?: number[] }
   | { type: 'bridge'; from: RimPlace; to: RimPlace }
+  | { type: 'repair'; settings: RepairSettings }
   | { type: 'smooth'; settings: SmoothSettings }
   | { type: 'densify'; maxEdge: number }
   | { type: 'boolean'; op: BooleanOp; tools: BooleanTool[] }
@@ -73,6 +76,7 @@ export type MeshEditReport =
   | { kind: 'mirror'; report: MirrorReport }
   | { kind: 'fill'; report: FillReport }
   | { kind: 'bridge'; report: BridgeReport }
+  | { kind: 'repair'; report: RepairReport }
   | { kind: 'smooth'; report: SmoothReport }
   | { kind: 'densify'; report: DensifyReport }
   | { kind: 'boolean'; report: BooleanReport }
@@ -178,6 +182,9 @@ export interface MeshToolsOps {
   /** Every rim of the mesh by number, its size and middle, and whether a
    *  fill at `maxSize` would close it. Nothing changes. */
   'hole-list': { payload: { maxSize: number }; result: RimInfo[] }
+  /** The mesh's faults kind by kind, and where the first `limit` of each
+   *  lie (core/meshDoctor). Nothing changes. */
+  doctor: { payload: { sizes: DoctorSizes; limit: number }; result: MeshDiagnosis }
   /** The cap a cut at this plane would close the part with, and what of the
    *  cut it would leave open. Nothing changes. */
   'cut-preview': { payload: { origin: Vec3; normal: Vec3 }; result: CutPreview }

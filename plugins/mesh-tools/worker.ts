@@ -20,6 +20,7 @@ import { cutMesh, cutPreview } from './core/cut'
 import { mirrorMesh } from './core/mirror'
 import { bridgeHole, fillHoles, listRims, surveyHoles } from './core/fillHoles'
 import { smoothMesh } from './core/smooth'
+import { diagnoseMesh, repairMesh } from './core/meshDoctor'
 import { densifyMesh } from './core/densify'
 import { booleanMesh, closedness } from './core/boolean'
 import { offsetMesh, thickenMesh } from './core/offset'
@@ -120,6 +121,14 @@ const ops: { [K in keyof MeshToolsOps]: (payload: Payload<K>, ctx: WorkerContext
     return { result: listRims(g.positions, g.indices, g.vertexCount, maxSize) }
   },
 
+  doctor({ sizes, limit }, ctx) {
+    const g = subjectOf(ctx)
+    ctx.progress('Looking the mesh over…')
+    const d = diagnoseMesh(g.positions, g.indices, g.vertexCount, sizes, limit)
+    const places = [d.nonManifoldEdges, d.nonManifoldVertices, d.duplicateTriangles, d.degenerateTriangles, d.flippedTriangles]
+    return { result: d, transfer: places.map((p) => p.at.buffer) }
+  },
+
   'cut-preview'({ origin, normal }, ctx) {
     const g = subjectOf(ctx)
     const preview = cutPreview(g.positions, g.indices, g.vertexCount, origin, normal)
@@ -193,6 +202,11 @@ const ops: { [K in keyof MeshToolsOps]: (payload: Payload<K>, ctx: WorkerContext
       const filled = fillHoles(g.positions, g.indices, g.vertexCount, edit.maxSize, edit.mode, ctx.progress, edit.at, edit.numbers)
       result = filled
       report = { kind: 'fill', report: filled.report }
+    } else if (edit.type === 'repair') {
+      ctx.progress('Repairing the mesh…')
+      const repaired = repairMesh(g.positions, g.indices, g.vertexCount, edit.settings, ctx.progress)
+      result = repaired
+      report = { kind: 'repair', report: repaired.report }
     } else if (edit.type === 'bridge') {
       ctx.progress('Bridging the hole…')
       const bridged = bridgeHole(g.positions, g.indices, g.vertexCount, edit.from, edit.to)

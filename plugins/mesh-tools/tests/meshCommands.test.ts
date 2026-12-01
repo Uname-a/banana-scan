@@ -225,6 +225,38 @@ describe('cleaning a scan up through the commands', () => {
     expect(undoLabels()).toEqual(['Agent: densify'])
   })
 
+  it('finds a scan’s faults kind by kind and repairs them in one step — the panel’s sizes untouched', async () => {
+    // A cube's soup with a triangle twice, one turned round, one gone and
+    // a fin off an edge.
+    const soup = Array.from(cuboid([-10, -10, -10], [10, 10, 10], 4))
+    const t = (k: number) => soup.slice(k * 9, k * 9 + 9)
+    const turned = [...t(30).slice(0, 3), ...t(30).slice(6, 9), ...t(30).slice(3, 6)]
+    const fin = [...t(60).slice(0, 6), 0, 25, 0]
+    const faulty = [...soup.slice(0, 30 * 9), ...turned, ...soup.slice(31 * 9, 80 * 9), ...soup.slice(81 * 9), ...t(5), ...fin]
+    await open('faulty.stl', Float32Array.from(faulty))
+    useHistory.setState({ past: [], future: [] })
+    const { holeSize, pieceSize } = useMeshTools.getState()
+
+    type Doctor = { faults: number; sizes: { holePerimeter: number; pieceSize: number } } & Record<string, { count: number }>
+    const found = await run<Doctor>('mesh.doctor', { holePerimeter: 30, pieceSize: 1 })
+    expect(found.sizes).toEqual({ holePerimeter: 30, pieceSize: 1 })
+    expect(found.duplicateTriangles.count).toBe(1)
+    expect(found.flippedTriangles.count).toBe(1)
+    expect(found.smallHoles.count).toBe(1)
+    expect(found.nonManifoldEdges.count).toBeGreaterThanOrEqual(1)
+    expect(found.degenerateTriangles.count).toBe(0)
+
+    const repaired = await run<EditAnswer & { report: { before: Record<string, number>; after: Record<string, number> } }>('mesh.repair', { holePerimeter: 30, pieceSize: 1 })
+    expect(repaired.edit.kind).toBe('repair')
+    expect(Object.values(repaired.report.after).every((n) => n === 0)).toBe(true)
+    expect(repaired.mesh).toMatchObject({ open: 0, bad: 0 })
+    expect(repaired.mesh.volume).toBeCloseTo(8000, 1)
+    expect((await run<Doctor>('mesh.doctor', { holePerimeter: 30, pieceSize: 1 })).faults).toBe(0)
+    expect(useMeshTools.getState()).toMatchObject({ holeSize, pieceSize })
+    expect(undoLabels()).toEqual(['Agent: repair the mesh'])
+    expect((await refused('mesh.repair', { holePerimeter: 30, pieceSize: 1 })).message).toMatch(/none of those/)
+  })
+
   it('lists the rims, bridges a large hole and fills its halves by number — the panel’s size untouched', async () => {
     await open('box.stl', cuboid([-10, -10, -10], [10, 10, 10], 8))
     useHistory.setState({ past: [], future: [] })

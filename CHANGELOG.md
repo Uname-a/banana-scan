@@ -10,6 +10,12 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **Mesh Doctor: a mesh's faults found and mended** (Mesh Tools,
+  2026-12-01). `mesh.doctor` counts, kind by kind and with where each
+  lies, the non-manifold edges and vertices, duplicate, degenerate and
+  flipped triangles, holes shorter round than a perimeter and pieces
+  smaller than a size; `mesh.repair` mends all of them, or the kinds
+  named, as one step of the undo history, and says what is left.
 - **Fill holes: a Tangent patch, bridges, and the rims listed by number**
   (Mesh Tools, 2026-12-01). A curved patch sags flatter than the ball or
   bore a hole was cut in — 0.5 mm deep in a 12 mm cap off a 20 mm ball.
