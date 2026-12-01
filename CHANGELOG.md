@@ -10,6 +10,15 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **Fill holes and Mesh Doctor: a patch no longer doubles an edge the scan
+  has** (Mesh Tools, 2026-12-01). A patch could join two vertices of its
+  rim that the scan already joins elsewhere, leaving that edge with three
+  or four triangles. Where a mesher's triangles past two come off an edge,
+  this happens often, so `mesh.repair` left faults it had made itself, and
+  a second repair made them again. The patch now goes the other way across
+  such a rim; where every way across is blocked, the hole is left open and
+  counted as unfilled. On a 140,000-triangle closed point-cloud plate, the
+  repair goes from 487 faults to none (from 14 left before).
 - **Mesh Doctor: a mesh's faults found and mended** (Mesh Tools,
   2026-12-01). `mesh.doctor` counts, kind by kind and with where each
   lies, the non-manifold edges and vertices, duplicate, degenerate and

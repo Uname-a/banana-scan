@@ -285,6 +285,55 @@ describe('a bridge across a hole', () => {
   })
 })
 
+/** Two tents side by side over a square, a wall between them on its
+ *  diagonal a–b, open below: the square's rim a, x, b, y has a and b joined
+ *  already, through the wall. x and y stand 0.3 up, so the patch that
+ *  bends least would take the diagonal a–b. With `fin`, a flap of two
+ *  triangles joins x and y too, and the square has no way across left. */
+function tents(fin = false): Mesh {
+  const points = [0, 0, 0, 1, 0, 0.3, 1, 1, 0, 0, 1, 0.3, 0.67, 0.33, 1, 0.33, 0.67, 1]
+  const [a, x, b, y, p, q] = [0, 1, 2, 3, 4, 5]
+  const idx = [a, x, p, x, b, p, b, a, p, b, y, q, y, a, q, a, b, q]
+  if (fin) {
+    points.push(0.5, 0.5, -1, 0.6, 0.4, -1.2)
+    idx.push(x, y, 6, y, x, 7)
+  }
+  return { positions: new Float32Array(points), indices: Uint32Array.from(idx), vertexCount: points.length / 3 }
+}
+
+/** The most triangles on any one edge. */
+function crowdedEdge(indices: Uint32Array): number {
+  const on = new Map<string, number>()
+  for (let t = 0; t < indices.length; t += 3) {
+    for (let k = 0; k < 3; k++) {
+      const u = indices[t + k], v = indices[t + ((k + 1) % 3)]
+      const key = u < v ? `${u},${v}` : `${v},${u}`
+      on.set(key, (on.get(key) ?? 0) + 1)
+    }
+  }
+  return Math.max(...on.values())
+}
+
+describe('a patch beside the scan', () => {
+  it('never joins two rim vertices the scan joins already — it goes the other way across', () => {
+    for (const mode of ['curved', 'tangent', 'flat'] as const) {
+      const g = tents()
+      const f = fillHoles(g.positions, g.indices, g.vertexCount, 5, mode)
+      expect(f.report).toMatchObject({ filled: 1, failed: 0 })
+      expect(crowdedEdge(f.indices)).toBe(2)
+      expect(boundaryLoops(f.indices, f.positions.length / 3).loops).toHaveLength(0)
+    }
+  })
+
+  it('leaves a rim open, and counts it, when every way across would join two joined already', () => {
+    const g = tents(true)
+    const f = fillHoles(g.positions, g.indices, g.vertexCount, 5, 'curved')
+    // The square cannot be closed; the fin's own rim can, across r–s.
+    expect(f.report).toMatchObject({ filled: 1, failed: 1 })
+    expect(crowdedEdge(f.indices)).toBe(2)
+  })
+})
+
 /** Every mode the panel offers fills the same holes. */
 it('offers three patch shapes', () => {
   const modes: FillMode[] = ['curved', 'tangent', 'flat']
