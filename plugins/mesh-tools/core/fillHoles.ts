@@ -22,8 +22,15 @@
 //   Fair — the new points are moved to make the patch smooth: Curved asks for
 //      it to continue the surface's bending across the hole (a least-squares
 //      bi-Laplacian that reaches one ring out onto the scan, so the patch
-//      meets it at its slope); Flat asks only for the tightest patch across
-//      the rim (a membrane), which is flat wherever the rim is.
+//      meets it at its slope); Tangent asks one order more (a tri-Laplacian
+//      reaching two rings out, so it meets the scan at its slope and carries
+//      its bending on — the closest to the ball or bore a hole was cut in);
+//      Flat asks only for the tightest patch across the rim (a membrane),
+//      which is flat wherever the rim is.
+//
+// A hole too large to fill well in one patch is bridged first (bridgeHole):
+// a strip of triangles across it between two points of its rim, following
+// the surface's slope at both ends, which leaves two smaller holes.
 //
 // A hole is judged by its size across — its rim's bounding box, the same
 // measure an island is judged by — so a scan's own open border, which is as
@@ -32,14 +39,14 @@
 
 import { Vector2 } from 'three'
 import { buildAdjacency } from '../../../src/core/geometry/adjacency'
-import { orthoBasis } from '../../../src/core/fit/linalg'
+import { orthoBasis, symmetricEigenN } from '../../../src/core/fit/linalg'
 import type { Vec3 } from '../../../src/core/types'
 import { round125 } from './reduce'
 import { boundaryLoops, loopSize, type BoundaryLoop } from './boundary'
 import { compactEdit, type EditedMesh } from './edit'
 import { fillPlanarLoops, selfCrossing } from './planar'
 
-export type FillMode = 'curved' | 'flat'
+export type FillMode = 'curved' | 'flat' | 'tangent'
 
 /** The size under which a rim is a hole to fill: a twentieth of the part's
  *  diagonal, on the 1-2-5 steps — 10 mm for a part a hand's width across.
@@ -111,6 +118,42 @@ export function surveyHoles(
   }
 }
 
+/** One rim of the mesh, as a caller is shown it before a fill: its number
+ *  (1 up, in the order the mesh's open edges are walked — the same for the
+ *  same mesh, so a fill can name it), its size, where it lies, and whether
+ *  a fill at the size would close it. */
+export interface RimInfo {
+  number: number
+  /** Edges round it, and its length round, mm. */
+  edges: number
+  perimeter: number
+  /** The longest span across it, mm — what the size is held against — and
+   *  its rough diameter, the perimeter over π, mm. */
+  across: number
+  diameter: number
+  /** The mean of its vertices. */
+  centre: Vec3
+  /** Smaller across than the size: a hole Fill holes would close. */
+  hole: boolean
+}
+
+/** Every rim of the mesh, numbered, with what a fill at `maxSize` would do
+ *  with it. Nothing changes. */
+export function listRims(positions: Float32Array, indices: Uint32Array, vertexCount: number, maxSize: number): RimInfo[] {
+  const { loops } = boundaryLoops(indices, vertexCount)
+  return loops.map((loop, i) => {
+    const v = loop.vertices
+    let perimeter = 0
+    for (let k = 0; k < v.length; k++) {
+      const a = v[k] * 3
+      const b = v[(k + 1) % v.length] * 3
+      perimeter += Math.hypot(positions[a] - positions[b], positions[a + 1] - positions[b + 1], positions[a + 2] - positions[b + 2])
+    }
+    const across = loopSize(positions, v)
+    return { number: i + 1, edges: v.length, perimeter, across, diameter: perimeter / Math.PI, centre: loopMiddle(positions, v), hole: across < maxSize }
+  })
+}
+
 /** The middle of a rim: the mean of its vertices — where the viewport rings
  *  a hole, and how a click on the ring finds it again. */
 function loopMiddle(positions: Float32Array, loop: ArrayLike<number>): Vec3 {
@@ -146,7 +189,8 @@ const SEARCH_LIMIT = 500
 const MAX_PATCH_POINTS = 250_000
 
 /** Close every hole smaller across than `maxSize` — or, `at` given, only the
- *  one of them whose middle (as surveyHoles gives it) is nearest there. */
+ *  one of them whose middle (as surveyHoles gives it) is nearest there; or,
+ *  `numbers` given, the rims listRims numbers so, whatever their size. */
 export function fillHoles(
   positions: Float32Array,
   indices: Uint32Array,
@@ -155,12 +199,23 @@ export function fillHoles(
   mode: FillMode,
   onProgress?: (text: string) => void,
   at?: Vec3,
+  numbers?: readonly number[],
 ): EditedMesh & { report: FillReport } {
   if (!(maxSize > 0)) throw new Error('The size must be more than zero.')
   const { loops } = boundaryLoops(indices, vertexCount)
-  let holes = loops.filter((l) => loopSize(positions, l.vertices) < maxSize)
+  let holes: BoundaryLoop[]
+  if (numbers) {
+    if (numbers.length === 0) throw new Error('Name at least one rim to fill.')
+    const picked = [...new Set(numbers)].sort((p, q) => p - q)
+    for (const k of picked) {
+      if (!Number.isInteger(k) || k < 1 || k > loops.length) {
+        throw new Error(`The mesh has no rim ${k} — it has ${loops.length}, numbered from 1 (mesh.fill_holes_preview lists them).`)
+      }
+    }
+    holes = picked.map((k) => loops[k - 1])
+  } else holes = loops.filter((l) => loopSize(positions, l.vertices) < maxSize)
   if (holes.length === 0) throw new Error('No hole in the scan is smaller than that.')
-  if (at) {
+  if (at && !numbers) {
     let best: BoundaryLoop | null = null
     let bestDistance = Infinity
     for (const loop of holes) {
@@ -541,10 +596,24 @@ const FLIP_AFTER = new Float64Array(6)
 /**
  * Move the patch's new points to make it smooth, the rim and the scan around
  * it held where they are: least squares on the umbrella Laplacian — every
- * point the mean of its neighbours — over the new points alone for Flat, and
- * over the rim's vertices as well for Curved, whose neighbours reach one ring
- * out onto the scan and so carry its slope into the patch. Solved by
- * conjugate gradients on the normal equations, a coordinate at a time.
+ * point the mean of its neighbours — over the new points alone for Flat, a
+ * membrane; over the rim's vertices as well for Curved, whose neighbours
+ * reach one ring out onto the scan and so carry its slope into the patch.
+ *
+ * Tangent goes further. A fair patch, of whatever order, is flatter than
+ * the ball or bore a hole was cut in: the umbrella pulls every point
+ * towards its neighbours' plane (a fairing of the next order, tried, came
+ * out no closer). So Tangent fits the surface around the hole with a
+ * quadric — a ball, a bore, a cone, a plane or a pair of planes are each
+ * one — and lays Curved's points onto it, so the patch takes the slope and
+ * the bending the scan has all round the hole. What the rim itself stands
+ * off the fit (the scan's noise, mostly) is spread across the patch as a
+ * membrane, which never overshoots it, so the patch meets the rim exactly
+ * and no spike on it is carried inwards. Where no quadric fits the scan
+ * around the hole, the patch stays Curved's.
+ *
+ * Solved by conjugate gradients on the normal equations, a coordinate at a
+ * time.
  */
 function fair(
   mesh: PatchMesh,
@@ -558,13 +627,46 @@ function fair(
   const local = mesh.pos.length / 3
   const free = local - rimCount
   if (free <= 0) return
+  const solveAxes = (sys: Fairing, limit: number) => {
+    for (let axis = 0; axis < 3; axis++) {
+      const values = new Float64Array(sys.nodes)
+      for (let v = 0; v < sys.nodes; v++) values[v] = sys.x[v * 3 + axis]
+      const xf = sys.solve(values, limit)
+      for (let i = 0; i < free; i++) mesh.pos[(rimCount + i) * 3 + axis] = xf[i]
+    }
+  }
+  solveAxes(fairing(mesh, rimCount, positions, rim, adjacency, mode === 'flat' ? 1 : 2), iterations)
+  if (mode === 'tangent') onQuadric(mesh, rimCount, positions, rim, adjacency, fairing(mesh, rimCount, positions, rim, adjacency, 1), iterations)
+}
 
-  // Everything the rows reach, in one numbering: the patch's points, then the
-  // scan's vertices one ring out, fixed.
+/** A fairing's least-squares system over the patch and the scan around it:
+ *  every node's position (the patch's points, then the scan's), and the
+ *  solve for the free points' values given every node's — only the fixed
+ *  ones read, the free ones the start. */
+interface Fairing {
+  nodes: number
+  x: number[]
+  solve(values: Float64Array, iterations: number): Float64Array
+}
+
+/**
+ * The rows of a fairing of `order` — 1, the new points' Laplacian; 2, the
+ * rim's too, reaching one ring onto the scan.
+ */
+function fairing(
+  mesh: PatchMesh,
+  rimCount: number,
+  positions: Float32Array,
+  rim: Uint32Array,
+  adjacency: { offsets: Uint32Array; list: Uint32Array },
+  order: 1 | 2,
+): Fairing {
+  const local = mesh.pos.length / 3
+  const free = local - rimCount
   const x = mesh.pos.slice()
-  const ring = new Map<number, number>()
   const rimLocal = new Map<number, number>()
   for (let i = 0; i < rimCount; i++) rimLocal.set(rim[i], i)
+  const scanNode = new Map<number, number>()
   const neighbours: Set<number>[] = Array.from({ length: local }, () => new Set<number>())
   for (let t = 0; t < mesh.triangleCount; t++) {
     for (let k = 0; k < 3; k++) {
@@ -574,85 +676,307 @@ function fair(
       neighbours[b].add(a)
     }
   }
-  const rows: number[] = []
-  for (let v = rimCount; v < local; v++) rows.push(v)
-  if (mode === 'curved') {
-    for (let i = 0; i < rimCount; i++) {
-      const g = rim[i]
-      for (let k = adjacency.offsets[g]; k < adjacency.offsets[g + 1]; k++) {
-        const u = adjacency.list[k]
-        let id = rimLocal.get(u)
-        if (id === undefined) {
-          id = ring.get(u)
-          if (id === undefined) {
-            id = x.length / 3
-            ring.set(u, id)
-            x.push(positions[u * 3], positions[u * 3 + 1], positions[u * 3 + 2])
-          }
-        }
-        neighbours[i].add(id)
-      }
-      rows.push(i)
+  const nodeOf = (u: number): number => {
+    const r = rimLocal.get(u)
+    if (r !== undefined) return r
+    let id = scanNode.get(u)
+    if (id === undefined) {
+      id = x.length / 3
+      scanNode.set(u, id)
+      x.push(positions[u * 3], positions[u * 3 + 1], positions[u * 3 + 2])
+      neighbours.push(new Set<number>())
     }
+    return id
+  }
+  const reachScan = (node: number, vertex: number) => {
+    for (let k = adjacency.offsets[vertex]; k < adjacency.offsets[vertex + 1]; k++) neighbours[node].add(nodeOf(adjacency.list[k]))
+  }
+  if (order >= 2) for (let i = 0; i < rimCount; i++) reachScan(i, rim[i])
+
+  const laplacian = (v: number): Map<number, number> => {
+    const row = new Map<number, number>([[v, 1]])
+    const w = 1 / neighbours[v].size
+    for (const u of neighbours[v]) row.set(u, (row.get(u) ?? 0) - w)
+    return row
   }
   const isFree = (v: number) => v >= rimCount && v < local
-  const rowNbrs = rows.map((r) => Int32Array.from(neighbours[r]))
+  const rows: Map<number, number>[] = []
+  for (let v = rimCount; v < local; v++) rows.push(laplacian(v))
+  if (order === 2) for (let v = 0; v < rimCount; v++) rows.push(laplacian(v))
 
-  // A x (rows ← free) and Aᵀ y (free ← rows); the free points are numbered
-  // from zero in both.
-  const applyA = (xf: Float64Array, y: Float64Array) => {
-    for (let r = 0; r < rows.length; r++) {
-      const v = rows[r]
-      const nb = rowNbrs[r]
-      let s = 0
-      for (let k = 0; k < nb.length; k++) if (isFree(nb[k])) s += xf[nb[k] - rimCount]
-      y[r] = (isFree(v) ? xf[v - rimCount] : 0) - s / nb.length
+  // Each row's free part, the unknowns numbered from zero; its fixed part
+  // goes to the right-hand side.
+  const rowStart = new Uint32Array(rows.length + 1)
+  const cols: number[] = []
+  const vals: number[] = []
+  const fixedCols: number[] = []
+  const fixedVals: number[] = []
+  const fixedStart = new Uint32Array(rows.length + 1)
+  rows.forEach((row, r) => {
+    for (const [v, c] of row) {
+      if (c === 0) continue
+      if (isFree(v)) {
+        cols.push(v - rimCount)
+        vals.push(c)
+      } else {
+        fixedCols.push(v)
+        fixedVals.push(c)
+      }
     }
-  }
-  const applyAt = (y: Float64Array, z: Float64Array) => {
-    z.fill(0)
-    for (let r = 0; r < rows.length; r++) {
-      const v = rows[r]
-      const nb = rowNbrs[r]
-      if (isFree(v)) z[v - rimCount] += y[r]
-      const w = y[r] / nb.length
-      for (let k = 0; k < nb.length; k++) if (isFree(nb[k])) z[nb[k] - rimCount] -= w
-    }
-  }
-
+    rowStart[r + 1] = cols.length
+    fixedStart[r + 1] = fixedCols.length
+  })
+  const col = Uint32Array.from(cols)
+  const val = Float64Array.from(vals)
   const ay = new Float64Array(rows.length)
   const normal = (xf: Float64Array, out: Float64Array) => {
-    applyA(xf, ay)
-    applyAt(ay, out)
-  }
-  // The diagonal of AᵀA, to precondition with: each row's coefficients
-  // squared, summed onto the free points they fall on.
-  const diagonal = new Float64Array(free)
-  for (let r = 0; r < rows.length; r++) {
-    const v = rows[r]
-    const nb = rowNbrs[r]
-    if (isFree(v)) diagonal[v - rimCount] += 1
-    const w = 1 / (nb.length * nb.length)
-    for (let k = 0; k < nb.length; k++) if (isFree(nb[k])) diagonal[nb[k] - rimCount] += w
-  }
-  for (let axis = 0; axis < 3; axis++) {
-    // The fixed points' share of each row, moved to the right-hand side.
-    const c = new Float64Array(rows.length)
     for (let r = 0; r < rows.length; r++) {
-      const v = rows[r]
-      const nb = rowNbrs[r]
       let s = 0
-      for (let k = 0; k < nb.length; k++) if (!isFree(nb[k])) s += x[nb[k] * 3 + axis]
-      c[r] = (isFree(v) ? 0 : x[v * 3 + axis]) - s / nb.length
+      for (let k = rowStart[r]; k < rowStart[r + 1]; k++) s += val[k] * xf[col[k]]
+      ay[r] = s
     }
-    const b = new Float64Array(free)
-    applyAt(c, b)
-    for (let i = 0; i < free; i++) b[i] = -b[i]
+    out.fill(0)
+    for (let r = 0; r < rows.length; r++) {
+      const y = ay[r]
+      for (let k = rowStart[r]; k < rowStart[r + 1]; k++) out[col[k]] += val[k] * y
+    }
+  }
+  // The diagonal of AᵀA, to precondition with.
+  const diagonal = new Float64Array(free)
+  for (let k = 0; k < val.length; k++) diagonal[col[k]] += val[k] * val[k]
+  return {
+    nodes: x.length / 3,
+    x,
+    solve(values, limit) {
+      const b = new Float64Array(free)
+      for (let r = 0; r < rows.length; r++) {
+        let c = 0
+        for (let k = fixedStart[r]; k < fixedStart[r + 1]; k++) c += fixedVals[k] * values[fixedCols[k]]
+        for (let k = rowStart[r]; k < rowStart[r + 1]; k++) b[col[k]] -= val[k] * c
+      }
+      const xf = new Float64Array(free)
+      for (let i = 0; i < free; i++) xf[i] = values[rimCount + i]
+      conjugateGradient(normal, b, xf, diagonal, limit)
+      return xf
+    },
+  }
+}
 
-    const xf = new Float64Array(free)
-    for (let i = 0; i < free; i++) xf[i] = x[(rimCount + i) * 3 + axis]
-    conjugateGradient(normal, b, xf, diagonal, iterations)
-    for (let i = 0; i < free; i++) mesh.pos[(rimCount + i) * 3 + axis] = xf[i]
+/** The scan around a hole Tangent fits its quadric to: this many rings out
+ *  from the rim at the least, out to half the hole across where the scan
+ *  is dense, and no more points than the cap. */
+const QUADRIC_MIN_RINGS = 3
+const QUADRIC_MAX_POINTS = 4000
+
+/**
+ * The quadric that fits the scan around a hole — fitted to the rim and the
+ * rings of the scan out from it — and the hole's size across; null where
+ * the scan there is no quadric: the fit misses it by more than a fiftieth
+ * of the hole.
+ */
+function quadricAround(
+  positions: Float32Array,
+  rim: Uint32Array,
+  adjacency: { offsets: Uint32Array; list: Uint32Array },
+): { fit: QuadricFit; across: number } | null {
+  const rimCount = rim.length
+  const across = loopSize(positions, rim)
+  let edge = 0
+  for (let i = 0; i < rimCount; i++) {
+    const a = rim[i] * 3
+    const b = rim[(i + 1) % rimCount] * 3
+    edge += Math.hypot(positions[a] - positions[b], positions[a + 1] - positions[b + 1], positions[a + 2] - positions[b + 2]) / rimCount
+  }
+  const rings = Math.max(QUADRIC_MIN_RINGS, Math.ceil((0.5 * across) / Math.max(edge, 1e-9)))
+  const seen = new Set<number>(rim)
+  let front = Array.from(rim)
+  const sample = Array.from(rim)
+  for (let ring = 0; ring < rings && sample.length < QUADRIC_MAX_POINTS && front.length > 0; ring++) {
+    const next: number[] = []
+    for (const v of front) {
+      for (let k = adjacency.offsets[v]; k < adjacency.offsets[v + 1]; k++) {
+        const u = adjacency.list[k]
+        if (seen.has(u)) continue
+        seen.add(u)
+        next.push(u)
+        sample.push(u)
+      }
+    }
+    front = next
+  }
+  if (sample.length < 12) return null
+  const fit = fitQuadric(positions, sample)
+  if (!fit || !(fit.rms <= across / 50)) return null
+  return { fit, across }
+}
+
+/**
+ * Tangent's patch laid on the quadric that fits the scan around the hole,
+ * plus what the rim stands off it spread across by `membrane` (the
+ * patch's own Laplacian, the rim held) — false, and nothing moved, where
+ * the scan there is no quadric: the fit misses it by more than a fiftieth
+ * of the hole, or a point would have to move further than a quarter of it
+ * to reach the fit.
+ */
+function onQuadric(
+  mesh: PatchMesh,
+  rimCount: number,
+  positions: Float32Array,
+  rim: Uint32Array,
+  adjacency: { offsets: Uint32Array; list: Uint32Array },
+  membrane: Fairing,
+  limit: number,
+): boolean {
+  const local = mesh.pos.length / 3
+  const free = local - rimCount
+  const around = quadricAround(positions, rim, adjacency)
+  if (!around) return false
+  const { fit, across } = around
+
+  // The way the patch faces, to turn every normal of the fit to the same
+  // side: Newell's normal of the rim.
+  let rx = 0, ry = 0, rz = 0
+  for (let i = 0; i < rimCount; i++) {
+    const a = rim[i] * 3
+    const b = rim[(i + 1) % rimCount] * 3
+    rx += (positions[a + 1] - positions[b + 1]) * (positions[a + 2] + positions[b + 2])
+    ry += (positions[a + 2] - positions[b + 2]) * (positions[a] + positions[b])
+    rz += (positions[a] - positions[b]) * (positions[a + 1] + positions[b + 1])
+  }
+  // The rim and the patch onto the fit: the foot there, the normal there,
+  // and how far off it each stands along that normal.
+  const nodes = local
+  const foot = new Float64Array(nodes * 3)
+  const norm = new Float64Array(nodes * 3)
+  const off = new Float64Array(nodes)
+  const reach = across / 4
+  const p: Vec3 = [0, 0, 0]
+  for (let v = 0; v < nodes; v++) {
+    p[0] = mesh.pos[v * 3]
+    p[1] = mesh.pos[v * 3 + 1]
+    p[2] = mesh.pos[v * 3 + 2]
+    const hit = fit.project(p)
+    if (!hit) return false
+    let [nx, ny, nz] = hit.normal
+    if (nx * rx + ny * ry + nz * rz < 0) {
+      nx = -nx
+      ny = -ny
+      nz = -nz
+    }
+    const dx = p[0] - hit.foot[0], dy = p[1] - hit.foot[1], dz = p[2] - hit.foot[2]
+    if (v >= rimCount && Math.hypot(dx, dy, dz) > reach) return false
+    foot.set(hit.foot, v * 3)
+    norm[v * 3] = nx
+    norm[v * 3 + 1] = ny
+    norm[v * 3 + 2] = nz
+    off[v] = dx * nx + dy * ny + dz * nz
+  }
+  // The rim's stand-off spread across the patch.
+  const start = Float64Array.from(off)
+  for (let v = rimCount; v < local; v++) start[v] = 0
+  const faired = membrane.solve(start, limit)
+  for (let i = 0; i < free; i++) {
+    const v = rimCount + i
+    for (let k = 0; k < 3; k++) mesh.pos[v * 3 + k] = foot[v * 3 + k] + faired[i] * norm[v * 3 + k]
+  }
+  return true
+}
+
+/** A quadric fitted to scan points: how far they stand off it (RMS, mm),
+ *  and the nearest point on it to any other, with its unit normal there —
+ *  null where the walk to it does not settle. */
+interface QuadricFit {
+  rms: number
+  project(p: Vec3): { foot: Vec3; normal: Vec3 } | null
+}
+
+/**
+ * The quadric — ten coefficients, x², y², z², xy, xz, yz, x, y, z, 1 —
+ * nearest to vanishing on the points, by the least eigenvector of their
+ * scatter in a frame centred on them and scaled to their spread (so the
+ * fit is the same wherever the part lies). A plane is a quadric too, but
+ * a scatter that is flat leaves the fit free to add any second plane to
+ * it; so a plane is fitted first and taken whenever the quadric does not
+ * stand closer to the points.
+ */
+function fitQuadric(positions: Float32Array, sample: number[]): QuadricFit | null {
+  const n = sample.length
+  let cx = 0, cy = 0, cz = 0
+  for (const v of sample) {
+    cx += positions[v * 3] / n
+    cy += positions[v * 3 + 1] / n
+    cz += positions[v * 3 + 2] / n
+  }
+  let spread = 0
+  for (const v of sample) spread += ((positions[v * 3] - cx) ** 2 + (positions[v * 3 + 1] - cy) ** 2 + (positions[v * 3 + 2] - cz) ** 2) / n
+  const s = Math.sqrt(spread)
+  if (!(s > 0)) return null
+  const pt = (v: number): Vec3 => [(positions[v * 3] - cx) / s, (positions[v * 3 + 1] - cy) / s, (positions[v * 3 + 2] - cz) / s]
+
+  const m = new Float64Array(100)
+  const row = new Float64Array(10)
+  const cov = new Float64Array(9)
+  for (const v of sample) {
+    const [x, y, z] = pt(v)
+    row.set([x * x, y * y, z * z, x * y, x * z, y * z, x, y, z, 1])
+    for (let i = 0; i < 10; i++) for (let j = 0; j < 10; j++) m[i * 10 + j] += row[i] * row[j]
+    const q = [x, y, z]
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) cov[i * 3 + j] += q[i] * q[j]
+  }
+  const quadric = symmetricEigenN(10, m).vectors[0]
+  const plane = symmetricEigenN(3, cov).vectors[0]
+  // The plane through the centroid (the origin here): n·p = 0.
+  const planeC = [0, 0, 0, 0, 0, 0, plane[0], plane[1], plane[2], 0]
+
+  const value = (c: ArrayLike<number>, [x, y, z]: Vec3) =>
+    c[0] * x * x + c[1] * y * y + c[2] * z * z + c[3] * x * y + c[4] * x * z + c[5] * y * z + c[6] * x + c[7] * y + c[8] * z + c[9]
+  const gradient = (c: ArrayLike<number>, [x, y, z]: Vec3): Vec3 => [
+    2 * c[0] * x + c[3] * y + c[4] * z + c[6],
+    2 * c[1] * y + c[3] * x + c[5] * z + c[7],
+    2 * c[2] * z + c[4] * x + c[5] * y + c[8],
+  ]
+  /** The nearest point on the surface, by Newton steps along the gradient. */
+  const walk = (c: ArrayLike<number>, from: Vec3): { foot: Vec3; normal: Vec3 } | null => {
+    const q: Vec3 = [from[0], from[1], from[2]]
+    for (let it = 0; it < 20; it++) {
+      const g = gradient(c, q)
+      const gg = g[0] * g[0] + g[1] * g[1] + g[2] * g[2]
+      if (!(gg > 1e-24)) return null
+      const f = value(c, q) / gg
+      q[0] -= f * g[0]
+      q[1] -= f * g[1]
+      q[2] -= f * g[2]
+      if (Math.abs(f) * Math.sqrt(gg) < 1e-10) {
+        const h = gradient(c, q)
+        const len = Math.hypot(h[0], h[1], h[2])
+        if (!(len > 1e-12)) return null
+        return { foot: q, normal: [h[0] / len, h[1] / len, h[2] / len] }
+      }
+    }
+    return null
+  }
+  const rmsOf = (c: ArrayLike<number>): number => {
+    let ss = 0
+    for (const v of sample) {
+      const p = pt(v)
+      const hit = walk(c, p)
+      if (!hit) return Infinity
+      ss += (p[0] - hit.foot[0]) ** 2 + (p[1] - hit.foot[1]) ** 2 + (p[2] - hit.foot[2]) ** 2
+    }
+    return Math.sqrt(ss / n) * s
+  }
+  const planeRms = rmsOf(planeC)
+  const quadricRms = rmsOf(quadric)
+  // The quadric only where it fits clearly better than the plane: a flat
+  // scatter's noise is all it would bend to.
+  const best = quadricRms < 0.8 * planeRms ? quadric : planeC
+  return {
+    rms: Math.min(planeRms, quadricRms),
+    project(p) {
+      const hit = walk(best, [(p[0] - cx) / s, (p[1] - cy) / s, (p[2] - cz) / s])
+      if (!hit) return null
+      return { foot: [hit.foot[0] * s + cx, hit.foot[1] * s + cy, hit.foot[2] * s + cz], normal: hit.normal }
+    },
   }
 }
 
@@ -704,6 +1028,227 @@ function conjugateGradient(
     rz = nextRz
     for (let i = 0; i < n; i++) p[i] = z[i] + beta * p[i]
   }
+}
+
+// ---- Bridge ---------------------------------------------------------------------
+
+export interface BridgeReport {
+  /** The rim bridged, by its number (listRims), and the two of its vertices
+   *  the bridge runs between — the mesh's numbers before the edit. */
+  rim: number
+  from: number
+  to: number
+  /** Straight across from one to the other, mm. */
+  length: number
+  /** The strip: its triangles, and the points it added along the way. */
+  triangles: number
+  vertices: number
+}
+
+/** A place on a rim: a point, whose nearest rim vertex is taken, or a
+ *  vertex of the mesh by number, which must lie on a rim. */
+export type RimPlace = Vec3 | number
+
+/**
+ * A strip of triangles across a hole, from one point of its rim to another,
+ * which splits it in two — for a hole too large to patch well in one go, or
+ * one that is not round: each half is then filled on its own (fillHoles,
+ * by number). The strip is one edge of the rim wide at each end, the edge
+ * that leaves each picked vertex forward round the rim, and as many
+ * segments long as the rim's edges would take to span it. Its sides follow
+ * a cubic that leaves each end along the surface there — the chord, laid
+ * into the plane square to the scan's normal at the end — so across a bore
+ * or a ball the bridge bows out with it rather than cutting under it: with
+ * the ends' pull set as a circle's arc between those two directions needs,
+ * it lies on the circle. Where a quadric fits the scan around the hole, as
+ * Tangent's patch asks, the strip's points are laid onto it. An end whose surface turns more than about 70°
+ * from the chord — a rim on an edge, the face beyond it gone — leaves along
+ * the chord.
+ * Every vertex of the scan stays where and what it was.
+ */
+export function bridgeHole(
+  positions: Float32Array,
+  indices: Uint32Array,
+  vertexCount: number,
+  from: RimPlace,
+  to: RimPlace,
+): EditedMesh & { report: BridgeReport } {
+  const { loops } = boundaryLoops(indices, vertexCount)
+  if (loops.length === 0) throw new Error('The mesh has no open rim to bridge.')
+  // The rim both ends lie on: for points, the one whose nearest vertices to
+  // them are nearest in all; a vertex names its own.
+  const where = new Map<number, { loop: number; at: number }>()
+  loops.forEach((l, i) => l.vertices.forEach((v, k) => where.set(v, { loop: i, at: k })))
+  const byVertex = (v: number, which: string) => {
+    if (!Number.isInteger(v) || v < 0 || v >= vertexCount) throw new Error(`The ${which} vertex is not one of the mesh's.`)
+    const w = where.get(v)
+    if (!w) throw new Error(`The ${which} vertex is not on a rim of the mesh.`)
+    return w
+  }
+  const nearestOn = (loop: BoundaryLoop, p: Vec3): { at: number; d: number } => {
+    let at = 0
+    let d = Infinity
+    loop.vertices.forEach((v, k) => {
+      const e = Math.hypot(positions[v * 3] - p[0], positions[v * 3 + 1] - p[1], positions[v * 3 + 2] - p[2])
+      if (e < d) {
+        d = e
+        at = k
+      }
+    })
+    return { at, d }
+  }
+  let loopIndex: number
+  let ia: number
+  let ib: number
+  if (typeof from === 'number' && typeof to === 'number') {
+    const a = byVertex(from, 'first')
+    const b = byVertex(to, 'second')
+    if (a.loop !== b.loop) throw new Error('The two vertices lie on different rims — a bridge goes across one hole.')
+    loopIndex = a.loop
+    ia = a.at
+    ib = b.at
+  } else if (typeof from === 'number' || typeof to === 'number') {
+    const a = byVertex((typeof from === 'number' ? from : to) as number, typeof from === 'number' ? 'first' : 'second')
+    loopIndex = a.loop
+    const other = nearestOn(loops[a.loop], (typeof from === 'number' ? to : from) as Vec3).at
+    ia = typeof from === 'number' ? a.at : other
+    ib = typeof from === 'number' ? other : a.at
+  } else {
+    let best = Infinity
+    loopIndex = 0
+    ia = 0
+    ib = 0
+    loops.forEach((l, i) => {
+      const a = nearestOn(l, from)
+      const b = nearestOn(l, to)
+      if (a.d + b.d < best) {
+        best = a.d + b.d
+        loopIndex = i
+        ia = a.at
+        ib = b.at
+      }
+    })
+  }
+  const loop = loops[loopIndex].vertices
+  const n = loop.length
+  const ahead = (ib - ia + n) % n
+  const behind = (ia - ib + n) % n
+  if (ahead < 2 || behind < 2) throw new Error('The two ends are too close round the rim — pick two points across the hole from each other.')
+
+  // The ends of the strip: a → a1 at one end, b → b1 at the other, each the
+  // rim's own edge forward from the picked vertex. Its sides run a1 → b and
+  // a → b1, so the hole splits into the rim from a1 round to b and from b1
+  // round to a.
+  const a = loop[ia]
+  const a1 = loop[(ia + 1) % n]
+  const b = loop[ib]
+  const b1 = loop[(ib + 1) % n]
+  const P = (v: number): Vec3 => [positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]]
+  let edge = 0
+  for (let k = 0; k < n; k++) edge += Math.hypot(...sub(P(loop[(k + 1) % n]), P(loop[k]))) / n
+  const length = Math.hypot(...sub(P(b), P(a)))
+  const segments = Math.max(1, Math.round(length / Math.max(edge, 1e-12)))
+  if (segments === 1 && (ahead < 3 || behind < 3)) throw new Error('The two ends are too close round the rim — pick two points across the hole from each other.')
+
+  const normals = vertexNormals(positions, indices, [a, a1, b, b1])
+  const side = (p: number, q: number): Vec3[] => {
+    const p0 = P(p)
+    const p1 = P(q)
+    const chord = sub(p1, p0)
+    const len = Math.hypot(...chord)
+    const along = (nrm: Vec3): Vec3 => {
+      const d = chord[0] * nrm[0] + chord[1] * nrm[1] + chord[2] * nrm[2]
+      const t: Vec3 = [chord[0] - d * nrm[0], chord[1] - d * nrm[1], chord[2] - d * nrm[2]]
+      const tl = Math.hypot(...t)
+      return tl >= BRIDGE_STEEPEST * len ? [t[0] / tl, t[1] / tl, t[2] / tl] : [chord[0] / len, chord[1] / len, chord[2] / len]
+    }
+    const u0 = along(normals.get(p)!)
+    const u1 = along(normals.get(q)!)
+    // A circle's arc turning θ between its ends is the cubic Hermite whose
+    // end tangents are the chord over cos²(θ/4) long.
+    const turn = Math.acos(Math.max(-1, Math.min(1, u0[0] * u1[0] + u0[1] * u1[1] + u0[2] * u1[2])))
+    const pull = len / Math.cos(turn / 4) ** 2
+    const t0: Vec3 = [u0[0] * pull, u0[1] * pull, u0[2] * pull]
+    const t1: Vec3 = [u1[0] * pull, u1[1] * pull, u1[2] * pull]
+    const out: Vec3[] = []
+    for (let k = 1; k < segments; k++) {
+      const s = k / segments
+      const h00 = 2 * s ** 3 - 3 * s ** 2 + 1
+      const h10 = s ** 3 - 2 * s ** 2 + s
+      const h01 = -2 * s ** 3 + 3 * s ** 2
+      const h11 = s ** 3 - s ** 2
+      out.push([0, 1, 2].map((c) => h00 * p0[c] + h10 * t0[c] + h01 * p1[c] + h11 * t1[c]) as Vec3)
+    }
+    return out
+  }
+  // Where the scan round the hole is a ball, a bore, a cone or a plane,
+  // the strip's points go onto it — the cubic's ends lean on the rim's
+  // normals, which see only one side of the hole.
+  const around = segments > 1 ? quadricAround(positions, loop, buildAdjacency(indices, vertexCount)) : null
+  const onto = (p: Vec3): Vec3 => {
+    const hit = around?.fit.project(p)
+    if (!hit || Math.hypot(...sub(hit.foot, p)) > around!.across / 4) return p
+    return hit.foot
+  }
+  // The left side a1 → b, the right a → b1; their inner points numbered on
+  // from the mesh's.
+  const extra: number[] = []
+  const left = [a1]
+  const right = [a]
+  for (const p of side(a1, b)) {
+    left.push(vertexCount + extra.length / 3)
+    extra.push(...onto(p))
+  }
+  for (const p of side(a, b1)) {
+    right.push(vertexCount + extra.length / 3)
+    extra.push(...onto(p))
+  }
+  left.push(b)
+  right.push(b1)
+  // Wound to walk a1 → a against the scan's a → a1, and so on along.
+  const added: number[] = []
+  for (let k = 0; k < segments; k++) added.push(left[k], right[k], right[k + 1], left[k], right[k + 1], left[k + 1])
+
+  const all = new Float32Array(positions.length + extra.length)
+  all.set(positions)
+  all.set(extra, positions.length)
+  const out = new Uint32Array(indices.length + added.length)
+  out.set(indices)
+  out.set(added, indices.length)
+  return {
+    ...compactEdit(all, out, vertexCount),
+    report: { rim: loopIndex + 1, from: a, to: b, length, triangles: added.length / 3, vertices: extra.length / 3 },
+  }
+}
+
+/** The cosine of the steepest a bridge's end leaves the chord at: past it
+ *  the surface there is a wall beside the hole, not the hole's own. */
+const BRIDGE_STEEPEST = 0.33
+
+function sub(p: Vec3, q: Vec3): Vec3 {
+  return [p[0] - q[0], p[1] - q[1], p[2] - q[2]]
+}
+
+/** The scan's unit normals at a few vertices: the sum of their triangles'
+ *  area-weighted normals. */
+function vertexNormals(positions: Float32Array, indices: Uint32Array, vertices: number[]): Map<number, Vec3> {
+  const out = new Map<number, Vec3>(vertices.map((v) => [v, [0, 0, 0] as Vec3]))
+  for (let t = 0; t < indices.length; t += 3) {
+    const i = indices[t], j = indices[t + 1], k = indices[t + 2]
+    if (!out.has(i) && !out.has(j) && !out.has(k)) continue
+    const u = sub([positions[j * 3], positions[j * 3 + 1], positions[j * 3 + 2]], [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]])
+    const w = sub([positions[k * 3], positions[k * 3 + 1], positions[k * 3 + 2]], [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]])
+    const nrm: Vec3 = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]
+    for (const v of [i, j, k]) {
+      const acc = out.get(v)
+      if (acc) for (let c = 0; c < 3; c++) acc[c] += nrm[c]
+    }
+  }
+  for (const [v, acc] of out) {
+    const len = Math.hypot(...acc)
+    out.set(v, len > 0 ? [acc[0] / len, acc[1] / len, acc[2] / len] : [0, 0, 0])
+  }
+  return out
 }
 
 // ---- small geometry -----------------------------------------------------------

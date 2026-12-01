@@ -2,7 +2,7 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # Command reference
 
-Every command of Banana Scan 0.11.2 with the plugins in this repository: 164 in all, 70 read-only. An MCP tool's name is the command's with dots as underscores (`element.fit` → `element_fit`). How commands are called, and what answers and refusals look like: [the API overview](../README.md).
+Every command of Banana Scan 0.11.2 with the plugins in this repository: 166 in all, 71 read-only. An MCP tool's name is the command's with dots as underscores (`element.fit` → `element_fit`). How commands are called, and what answers and refusals look like: [the API overview](../README.md).
 
 Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture, **F** returns a file, **L** long (an MCP server runs it as a job), **H** runs headless.
 
@@ -16,7 +16,7 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`flat`](flat.md) | the app | 15 |
 | [`guide`](guide.md) | the app | 1 |
 | [`history`](history.md) | the app | 4 |
-| [`mesh`](mesh.md) | the [`mesh-tools`](../../../plugins/mesh-tools/) plugin | 32 |
+| [`mesh`](mesh.md) | the [`mesh-tools`](../../../plugins/mesh-tools/) plugin | 34 |
 | [`project`](project.md) | the app | 3 |
 | [`report`](report.md) | the app | 1 |
 | [`reverse`](reverse.md) | the [`reverse`](../../../plugins/reverse/) plugin | 55 |
@@ -123,6 +123,7 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`mesh.apply_reduced`](mesh.md#mesh_apply_reduced) | Apply the reduced mesh | C |
 | [`mesh.apply_wrap`](mesh.md#mesh_apply_wrap) | Apply the wrap | C |
 | [`mesh.boolean`](mesh.md#mesh_boolean) | Boolean with solids | C |
+| [`mesh.bridge_hole`](mesh.md#mesh_bridge_hole) | Bridge a hole | C |
 | [`mesh.cut`](mesh.md#mesh_cut) | Cut the mesh | C |
 | [`mesh.cut_preview`](mesh.md#mesh_cut_preview) | Preview a cut | R |
 | [`mesh.delete_marked`](mesh.md#mesh_delete_marked) | Delete surface | C |
@@ -131,6 +132,7 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`mesh.export`](mesh.md#mesh_export) | Export a part as a mesh | R F |
 | [`mesh.export_pattern`](mesh.md#mesh_export_pattern) | Export the flat pattern | R F |
 | [`mesh.fill_holes`](mesh.md#mesh_fill_holes) | Fill holes | C |
+| [`mesh.fill_holes_preview`](mesh.md#mesh_fill_holes_preview) | Preview a hole fill | R L |
 | [`mesh.flatten`](mesh.md#mesh_flatten) | Flatten a curved sheet | C |
 | [`mesh.flip_normals`](mesh.md#mesh_flip_normals) | Flip normals | C |
 | [`mesh.inspect`](mesh.md#mesh_inspect) | Inspect the mesh | R L |

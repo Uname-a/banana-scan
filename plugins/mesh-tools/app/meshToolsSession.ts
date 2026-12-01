@@ -32,6 +32,7 @@ import { MESH_TOOLS, type ScanEditRequest, type ScanEdited, type TrimBody } from
 import { rigidApplyToPoints, rigidInvert, type Rigid } from '../../../src/core/deviation/rigid'
 import { composeVertexMaps, summarizeCopyDeviation } from '../core/edit'
 import type { BooleanTool } from '../core/boolean'
+import type { RimPlace } from '../core/fillHoles'
 import type { TrimReport } from '../core/trimToScan'
 import { buildBinaryPly } from '../core/plyWriter'
 import { cutPlaneOf } from '../core/cutPlane'
@@ -693,20 +694,41 @@ export function createMeshToolsSession({
   }
 
   /** Close every hole under the size in the panel — or, given a point, the
-   *  one of them nearest it alone. */
-  const fillScanHoles = (at?: Vec3, run?: EditRun) => {
+   *  one of them nearest it alone; or, given numbers, the rims numbered so
+   *  (core/fillHoles' listRims), whatever their size. */
+  const fillScanHoles = (at?: Vec3, run?: EditRun, numbers?: number[]) => {
     const { holeSize, fillMode } = useMeshTools.getState()
+    const one = at !== undefined || numbers?.length === 1
     return workerEdit(
-      at ? 'Mesh Tools: fill a hole' : 'Mesh Tools: fill holes',
-      at ? 'Filling the hole…' : 'Filling holes…',
-      () => ({ type: 'fill-holes', maxSize: holeSize, mode: fillMode, ...(at ? { at } : {}) }),
+      one ? 'Mesh Tools: fill a hole' : 'Mesh Tools: fill holes',
+      one ? 'Filling the hole…' : 'Filling holes…',
+      () => ({ type: 'fill-holes', maxSize: holeSize, mode: fillMode, ...(at ? { at } : {}), ...(numbers ? { numbers } : {}) }),
       (r) => {
         const f = r.kind === 'fill' ? r.report : { filled: 0, triangles: 0, vertices: 0, failed: 0, left: 0 }
         const failed = f.failed > 0 ? ` — ${count(f.failed)} could not be closed, the rim crossing itself too much` : ''
-        const what = at ? 'the hole' : `${count(f.filled)} hole${f.filled === 1 ? '' : 's'}`
+        const what = one ? 'the hole' : `${count(f.filled)} hole${f.filled === 1 ? '' : 's'}`
         return {
-          edit: { kind: 'fill', maxSize: holeSize, mode: fillMode, holes: f.filled, triangles: f.triangles },
-          status: `Filled ${what} with ${count(f.triangles)} triangles${failed}. Ctrl+Z opens ${at ? 'it' : 'them'} again.`,
+          edit: { kind: 'fill', maxSize: holeSize, mode: fillMode, holes: f.filled, triangles: f.triangles, ...(numbers ? { chosen: true } : {}) },
+          status: `Filled ${what} with ${count(f.triangles)} triangles${failed}. Ctrl+Z opens ${one ? 'it' : 'them'} again.`,
+        }
+      },
+      run,
+    )
+  }
+
+  /** Lay a strip across a hole between two places on its rim, splitting it
+   *  in two. */
+  const bridgeScanHole = (from: RimPlace, to: RimPlace, run?: EditRun) => {
+    const len = lengthsOf(run?.units)
+    return workerEdit(
+      'Mesh Tools: bridge a hole',
+      'Bridging the hole…',
+      () => ({ type: 'bridge', from, to }),
+      (r) => {
+        const b = r.kind === 'bridge' ? r.report : { rim: 0, from: 0, to: 0, length: 0, triangles: 0, vertices: 0 }
+        return {
+          edit: { kind: 'bridge', length: b.length, triangles: b.triangles },
+          status: `Bridged hole ${b.rim}, ${len.fmt(b.length, 2)} across, with ${count(b.triangles)} triangles — two holes now, for Fill holes. Ctrl+Z takes the bridge away.`,
         }
       },
       run,
@@ -1227,6 +1249,7 @@ export function createMeshToolsSession({
     cutScan,
     mirrorScan,
     fillScanHoles,
+    bridgeScanHole,
     smoothScan,
     densifyScan,
     offsetScan,
