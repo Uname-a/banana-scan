@@ -206,6 +206,29 @@ describe('repairing them', () => {
     expect(() => repairMesh(c.positions, c.indices, c.vertexCount, { holePerimeter: 1, pieceSize: 1000, patch: 'curved', kinds: ['smallPieces'] })).toThrow(/can be repaired/)
   })
 
+  it('mends to none left, so a second repair has nothing to do, where two solids met on an edge', () => {
+    // Two cubes side by side, welded where their faces meet — the kind a
+    // voxel mesher makes where two cells touch: an edge with four
+    // triangles on every one there, and faces doubled back to back.
+    const soup = boxMesh(10, 4)
+    const both = new Float32Array(soup.length * 2)
+    both.set(soup)
+    both.set(soup.map((v, i) => (i % 3 === 0 ? v + 10 : v)), soup.length)
+    const g = buildMeshGraph({ kind: 'soup', positions: both })
+    const r = repairMesh(g.positions, g.indices, g.vertexCount, { ...sizes, holePerimeter: 100, patch: 'tangent' })
+    expect(r.report.before.nonManifoldEdges).toBeGreaterThan(0)
+    expect(r.report.after).toEqual(none)
+    expect(() => repairMesh(r.positions, r.indices, r.positions.length / 3, { ...sizes, holePerimeter: 100, patch: 'tangent' })).toThrow(/none of those/)
+    // A rim a patch could only close across a diagonal the scan has
+    // already (two tents over a square, a wall on the diagonal): the patch
+    // goes the other way, and no edge is left with four triangles.
+    const pts = [0, 0, 0, 1, 0, 0.3, 1, 1, 0, 0, 1, 0.3, 0.67, 0.33, 1, 0.33, 0.67, 1]
+    const tents = { positions: new Float32Array(pts), indices: Uint32Array.from([0, 1, 4, 1, 2, 4, 2, 0, 4, 2, 3, 5, 3, 0, 5, 0, 2, 5]), vertexCount: 6 }
+    const t = repairMesh(tents.positions, tents.indices, 6, { holePerimeter: 10, pieceSize: 0.5, patch: 'curved' })
+    expect(t.report.fixed).toEqual({ smallHoles: 1 })
+    expect(t.report.after).toEqual(none)
+  })
+
   it('is the same every time', () => {
     const c = cube()
     const g = edited(c, { drop: [5], add: [...tri(c, 7)] })

@@ -174,7 +174,9 @@ export interface FillReport {
   triangles: number
   vertices: number
   /** Holes under the size that could not be closed — a long rim that
-   *  crosses itself seen from every side it could be laid flat from. */
+   *  crosses itself seen from every side it could be laid flat from, or a
+   *  rim whose every way across would join two of its vertices the scan
+   *  already joins. */
   failed: number
   /** Rims past the size, left open. */
   left: number
@@ -229,6 +231,9 @@ export function fillHoles(
     holes = [best!]
   }
   const adjacency = buildAdjacency(indices, vertexCount)
+  // Edges between rim vertices the patches laid so far have made: a later
+  // rim through the same two vertices must not join them again.
+  const laid = new Map<number, number[]>()
 
   const extra: number[] = []
   const added: number[] = []
@@ -236,17 +241,26 @@ export function fillHoles(
   let failed = 0
   holes.forEach((loop, h) => {
     if (h % 25 === 0) onProgress?.(`Filling holes — ${h.toLocaleString('en-US')} of ${holes.length.toLocaleString('en-US')}…`)
-    const patch = patchFor(positions, loop, adjacency, mode)
+    const n = loop.vertices.length
+    const patch = patchFor(positions, loop, adjacency, mode, joinedAcross(loop.vertices, adjacency, laid))
     if (!patch) {
       failed++
       return
     }
     // Patch-local numbers onto the mesh's: the rim's own vertices, then the
     // new points after everything added so far.
-    const n = loop.vertices.length
     const base = vertexCount + extra.length / 3
     for (let i = n * 3; i < patch.pos.length; i++) extra.push(patch.pos[i])
     for (const v of patch.tris) added.push(v < n ? loop.vertices[v] : base + v - n)
+    for (let t = 0; t < patch.tris.length; t += 3) {
+      for (let k = 0; k < 3; k++) {
+        const a = patch.tris[t + k], b = patch.tris[t + ((k + 1) % 3)]
+        if (a >= n || b >= n) continue
+        const p = loop.vertices[a], q = loop.vertices[b]
+        laid.set(p, [...(laid.get(p) ?? []), q])
+        laid.set(q, [...(laid.get(q) ?? []), p])
+      }
+    }
     filled++
   })
   if (filled === 0) throw new Error('None of the holes could be closed — every rim crosses itself too much to lay a patch across.')
@@ -282,6 +296,7 @@ function patchFor(
   loop: BoundaryLoop,
   adjacency: { offsets: Uint32Array; list: Uint32Array },
   mode: FillMode,
+  joined: Joined,
 ): Patch | null {
   const n = loop.vertices.length
   const pos: number[] = []
@@ -291,9 +306,14 @@ function patchFor(
   }
   let tris: number[] | null
   if (n === 3) tris = [0, 2, 1]
-  else if (n <= SEARCH_LIMIT) tris = searchTriangulation(pos, positions, loop)
+  else if (n <= SEARCH_LIMIT) tris = searchTriangulation(pos, positions, loop, joined)
   else tris = flatTriangulation(pos, n)
   if (!tris || tris.length === 0) return null
+  // The ear clipping knows nothing of the scan: a chord of it the scan has
+  // already would make an edge with three triangles on it.
+  for (let t = 0; t < tris.length; t += 3) {
+    for (let k = 0; k < 3; k++) if (joined(tris[t + k], tris[t + ((k + 1) % 3)])) return null
+  }
 
   // How dense the scan is along the rim: the mean of the two rim edges at
   // each of its vertices.
@@ -303,7 +323,7 @@ function patchFor(
     const q = (i + 1) % n
     sigma.push((dist(pos, p, i) + dist(pos, i, q)) / 2)
   }
-  const mesh = new PatchMesh(pos, tris)
+  const mesh = new PatchMesh(pos, tris, joined)
   refine(mesh, sigma)
   const free = mesh.pos.length / 3 - n
   fair(mesh, n, positions, loop.vertices, adjacency, mode, Math.min(MAX_FAIR_ITERATIONS, 50 + 2 * free))
@@ -315,6 +335,40 @@ function patchFor(
  *  its bulge; passes cost the patch's size each. */
 const MAX_FAIR_ITERATIONS = 600
 
+/** Whether two of a rim's vertices (patch-local numbers) are joined already
+ *  by an edge that is not a rim edge between them — through the scan, or
+ *  by a patch laid on another rim. A patch may not join them again: the
+ *  edge would have three or four triangles on it. */
+type Joined = (i: number, j: number) => boolean
+
+/** The pairs of a rim's vertices joined other than along the rim. */
+function joinedAcross(
+  rim: Uint32Array,
+  adjacency: { offsets: Uint32Array; list: Uint32Array },
+  laid: Map<number, number[]>,
+): Joined {
+  const n = rim.length
+  const local = new Map<number, number>()
+  for (let i = 0; i < n; i++) local.set(rim[i], i)
+  const pairs = new Set<number>()
+  const add = (i: number, j: number) => {
+    if (i === j || j === (i + 1) % n || i === (j + 1) % n) return
+    pairs.add(Math.min(i, j) * n + Math.max(i, j))
+  }
+  for (let i = 0; i < n; i++) {
+    const v = rim[i]
+    for (let k = adjacency.offsets[v]; k < adjacency.offsets[v + 1]; k++) {
+      const j = local.get(adjacency.list[k])
+      if (j !== undefined) add(i, j)
+    }
+    for (const u of laid.get(v) ?? []) {
+      const j = local.get(u)
+      if (j !== undefined) add(i, j)
+    }
+  }
+  return (i, j) => i < n && j < n && pairs.has(Math.min(i, j) * n + Math.max(i, j))
+}
+
 // ---- Triangulate ------------------------------------------------------------
 
 /**
@@ -322,9 +376,10 @@ const MAX_FAIR_ITERATIONS = 600
  * then least area), by dynamic programming over its sub-polygons. Triangles
  * come back as patch-local triples, each wound to walk the rim's edges the
  * other way from the scan's triangle on them, as a patch joined to the scan
- * must.
+ * must. A chord between two rim vertices joined already is ruled out;
+ * with no way across that keeps clear of them all, none comes back.
  */
-function searchTriangulation(pos: number[], positions: Float32Array, loop: BoundaryLoop): number[] {
+function searchTriangulation(pos: number[], positions: Float32Array, loop: BoundaryLoop, joined: Joined): number[] {
   const n = loop.vertices.length
   // The scan's triangle on each rim edge i → i+1, by its unit normal.
   const rim = new Float64Array(n * 3)
@@ -366,6 +421,7 @@ function searchTriangulation(pos: number[], positions: Float32Array, loop: Bound
           nt, 0,
         )
         let c = a2 > 0 ? 1 : -1
+        if ((k > i + 1 && joined(i, k)) || (j > k + 1 && joined(k, j))) c = RULED_OUT
         c = Math.min(c, worst[cell(i, k)], worst[cell(k, j)])
         c = Math.min(c, k === i + 1 ? cosWith(rim, i * 3) : cosWith(normal, cell(i, k) * 3))
         c = Math.min(c, j === k + 1 ? cosWith(rim, k * 3) : cosWith(normal, cell(k, j) * 3))
@@ -390,6 +446,7 @@ function searchTriangulation(pos: number[], positions: Float32Array, loop: Bound
     }
   }
 
+  if (worst[cell(0, n - 1)] <= RULED_OUT) return []
   const tris: number[] = []
   const stack: [number, number][] = [[0, n - 1]]
   while (stack.length > 0) {
@@ -401,6 +458,10 @@ function searchTriangulation(pos: number[], positions: Float32Array, loop: Bound
   }
   return tris
 }
+
+/** Below any cosine: the score of a way across that joins two rim vertices
+ *  joined already. */
+const RULED_OUT = -3
 
 /** A long rim laid flat across the plane it lies nearest (Newell's), and
  *  ear-clipped there — or null where it crosses itself seen from there. */
@@ -435,11 +496,14 @@ function flatTriangulation(pos: number[], n: number): number[] | null {
 class PatchMesh {
   pos: number[]
   tris: number[]
+  /** Rim vertices no flip may join. */
+  readonly joined: Joined
   private edges = new Map<number, number>()
 
-  constructor(pos: number[], tris: number[]) {
+  constructor(pos: number[], tris: number[], joined: Joined) {
     this.pos = pos
     this.tris = tris
+    this.joined = joined
     for (let t = 0; t < tris.length / 3; t++) this.index(t, true)
   }
 
@@ -558,7 +622,7 @@ function relaxAll(mesh: PatchMesh): void {
  * Flip the edge a–b to the other diagonal of the two triangles on it when
  * their corners across it see it at more than a straight angle together —
  * the Delaunay test — and the flip neither folds the surface nor doubles an
- * edge. An edge on the rim has one triangle in the patch and never flips.
+ * edge, in the patch or with the scan. An edge on the rim has one triangle in the patch and never flips.
  */
 function flipIfBetter(mesh: PatchMesh, a: number, b: number): boolean {
   const t1 = mesh.walking(a, b)
@@ -567,7 +631,7 @@ function flipIfBetter(mesh: PatchMesh, a: number, b: number): boolean {
   const c = mesh.third(t1, a, b)
   const d = mesh.third(t2, a, b)
   if (c < 0 || d < 0 || c === d) return false
-  if (mesh.walking(c, d) !== undefined || mesh.walking(d, c) !== undefined) return false
+  if (mesh.walking(c, d) !== undefined || mesh.walking(d, c) !== undefined || mesh.joined(c, d)) return false
   const p = mesh.pos
   if (angleAt(p, c, a, b) + angleAt(p, d, a, b) <= Math.PI + 1e-9) return false
   // Before and after, by the triangles' normals: the flip must keep the two
