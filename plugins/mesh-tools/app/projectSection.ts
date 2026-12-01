@@ -86,6 +86,7 @@ export type ScanEditJson =
   | { kind: 'mirror'; mode: 'whole' | 'symmetric'; plane: string; triangles: number }
   | { kind: 'fill'; maxSize: number; mode: 'curved' | 'flat' | 'tangent'; holes: number; triangles: number; chosen?: boolean }
   | { kind: 'bridge'; length: number; triangles: number }
+  | { kind: 'repair'; fixed: number; kinds: string[] }
   | { kind: 'smooth'; size: number; limit: number; maxMove: number; region?: number }
   | { kind: 'densify'; maxEdge: number; added: number; triangles: number }
   | { kind: 'merge'; name: string; added: number; doubled: number; overlap: number; rms: number }
@@ -229,6 +230,9 @@ function validateMeshPart(raw: unknown): MeshPart {
         if (edit.chosen !== undefined && typeof edit.chosen !== 'boolean') invalid(`${where}.chosen`)
       } else if (edit.kind === 'bridge') {
         fields(edit, 'length triangles', 'number', where)
+      } else if (edit.kind === 'repair') {
+        fields(edit, 'fixed', 'number', where)
+        if (!Array.isArray(edit.kinds) || !edit.kinds.every((k) => typeof k === 'string')) invalid(`${where}.kinds`)
       } else if (edit.kind === 'smooth') {
         fields(edit, 'size limit maxMove', 'number', where)
         if (edit.region !== undefined && typeof edit.region !== 'number') invalid(`${where}.region`)
@@ -287,6 +291,8 @@ function scanEditOf(e: ScanEditJson): ScanEdit {
       return { kind: e.kind, maxSize: e.maxSize, mode: e.mode, holes: e.holes, triangles: e.triangles, ...(e.chosen ? { chosen: true } : {}) }
     case 'bridge':
       return { kind: e.kind, length: e.length, triangles: e.triangles }
+    case 'repair':
+      return { kind: e.kind, fixed: e.fixed, kinds: [...e.kinds] }
     case 'smooth':
       return { kind: e.kind, size: e.size, limit: e.limit, maxMove: e.maxMove, ...(e.region !== undefined ? { region: e.region } : {}) }
     case 'densify':

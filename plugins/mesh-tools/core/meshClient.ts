@@ -11,6 +11,7 @@ import type { Vec3 } from '../../../src/core/types'
 import type { LoadedScan, MeshWorkerClient } from '../../../src/core/workerClient'
 import { MESH_TOOLS, type MeshRegion, type MeshToolsOps, type ScanEditRequest, type TrimBody } from './protocol'
 import type { ReduceSettings } from './reduce'
+import type { DoctorSizes } from './meshDoctor'
 import type { TrimSettings } from './trimToScan'
 import type { UnrollSurface } from './unroll'
 import type { PointPair } from '../../../src/core/deviation/align'
@@ -59,6 +60,12 @@ class MeshToolsClient {
    *  `maxSize` would close it. Nothing changes. */
   listRims(maxSize: number) {
     return this.call('hole-list', { maxSize })
+  }
+
+  /** Its faults kind by kind, and where the first `limit` of each lie.
+   *  Nothing changes. */
+  diagnose(sizes: DoctorSizes, limit: number) {
+    return this.call('doctor', { sizes, limit })
   }
 
   /** What a cut at the plane through `origin` square to `normal` would close

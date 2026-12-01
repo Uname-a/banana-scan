@@ -30,6 +30,7 @@ import { cutPlaneOf } from '../core/cutPlane'
 import { summarizeCopyDeviation } from '../core/edit'
 import type { BooleanOp } from '../core/boolean'
 import type { FillMode, RimPlace } from '../core/fillHoles'
+import { DEFECT_KINDS, type DefectKind, type DefectPlaces } from '../core/meshDoctor'
 import type { ThickenSide } from '../core/offset'
 import type { WrapEdges } from '../core/wrap'
 import { DEFAULT_FACING_DEG } from '../core/select'
@@ -604,6 +605,71 @@ const fillHolesPreview: Command<{ size?: number }> = {
       })),
     }
   },
+}
+
+const DOCTOR_LIMIT = 50
+
+const doctorSizes = {
+  holePerimeter: sizeIn('An open rim shorter round than this is a small hole, mm. Left out: π times the panel’s hole size, read and not kept.'),
+  pieceSize: sizeIn('A connected piece smaller across (its bounding box’s diagonal) than this is a small piece, mm. Left out: the panel’s island size, read and not kept.'),
+}
+
+/** The sizes a doctor's call names, or the panel's — read, never set. */
+const sizesOf = (holePerimeter?: number, pieceSize?: number) => ({
+  holePerimeter: holePerimeter ?? Math.PI * m().holeSize,
+  pieceSize: pieceSize ?? m().pieceSize,
+})
+
+const doctor: Command<{ holePerimeter?: number; pieceSize?: number; limit?: number }> = {
+  name: 'doctor',
+  title: 'Find the mesh’s faults',
+  description:
+    'Mesh Doctor: what is wrong with the mesh the workspace works on as a surface, kind by kind — nonManifoldEdges (an edge more than two triangles share), nonManifoldVertices (a vertex its triangles reach as more than one fan, a bow tie), duplicateTriangles (the same three corners again, either way round), degenerateTriangles (no area: a corner repeated, or one on the line through the other two), flippedTriangles (wound against their neighbours — the fewer winding in each connected stretch; a whole part inside-out is mesh.flip_normals’), smallHoles (open rims shorter round than holePerimeter, each with its number for mesh.fill_holes { holes }, perimeter and middle) and smallPieces (pieces smaller across than pieceSize, each with its size, triangles and middle). Each kind has its count and where the first limit lie: an edge’s middle, the vertex, a triangle’s middle. Sizes left out are the panel’s, read and not kept. Changes nothing; mesh.repair mends them.',
+  input: obj({ ...doctorSizes, limit: int('Places listed a kind, at the most (50 to start).', { minimum: 0, maximum: 10000 }) }),
+  readOnly: true,
+  long: true,
+  run: async ({ holePerimeter, pieceSize, limit }) => {
+    requireScan()
+    const sizes = sizesOf(holePerimeter, pieceSize)
+    const d = await client().diagnose(sizes, limit ?? DOCTOR_LIMIT)
+    const r3 = (x: number) => roundTo(x, 3)
+    const places = (p: DefectPlaces) => ({ count: p.count, at: Array.from({ length: p.at.length / 3 }, (_, i) => pointOut(p.at, i)) })
+    const kinds = {
+      nonManifoldEdges: places(d.nonManifoldEdges),
+      nonManifoldVertices: places(d.nonManifoldVertices),
+      duplicateTriangles: places(d.duplicateTriangles),
+      degenerateTriangles: places(d.degenerateTriangles),
+      flippedTriangles: places(d.flippedTriangles),
+      smallHoles: { count: d.smallHoles.count, holes: d.smallHoles.holes.map((h) => ({ number: h.number, perimeter: r3(h.perimeter), centre: h.centre.map(r3) })) },
+      smallPieces: { count: d.smallPieces.count, pieces: d.smallPieces.pieces.map((p) => ({ size: r3(p.size), triangles: p.triangles, centre: p.centre.map(r3) })) },
+    }
+    return {
+      working: m().copyTriangles !== null ? 'edited copy' : 'scan',
+      sizes: { holePerimeter: r3(sizes.holePerimeter), pieceSize: r3(sizes.pieceSize) },
+      faults: DEFECT_KINDS.reduce((s, k) => s + kinds[k].count, 0),
+      ...kinds,
+    }
+  },
+}
+
+const repair: Command<{ kinds?: DefectKind[]; holePerimeter?: number; pieceSize?: number; patch?: FillMode }> = {
+  name: 'repair',
+  title: 'Repair the mesh',
+  description:
+    'Mesh Doctor’s repair: mend every fault mesh.doctor finds, or only the kinds named, in one edit. In this order: degenerate triangles (an edge with no length collapsed, or the long edge a corner lies on flipped), duplicate triangles dropped, the triangles past two on an edge dropped (the first pair that faces opposite ways kept), bow-tie vertices split one per fan, triangles turned to agree with their neighbours, small pieces taken off (never every piece), and small holes — the ones the steps before opened too — filled with patch (curved to start; the panel’s patch is not changed). Sizes left out are the panel’s, read and not kept. Refused when there is nothing of those kinds. Edits the copy. One undo step. Returns the edit, the report — each kind’s count before, what was done about it, and the count after, every kind — and the mesh after it.',
+  input: obj({
+    kinds: arr(enumOf([...DEFECT_KINDS], 'A kind of fault.'), 'The kinds to repair; every kind when left out.', { minItems: 1 }),
+    ...doctorSizes,
+    patch: enumOf(['curved', 'tangent', 'flat'] as FillMode[], 'The patch small holes are filled with: curved (to start), tangent or flat.'),
+  }),
+  history: false,
+  run: async ({ kinds, holePerimeter, pieceSize, patch }) =>
+    editAnswer(
+      await step('repair the mesh', 'The repair', async () => {
+        inHand(null)
+        return session().repairScan({ ...sizesOf(holePerimeter, pieceSize), patch: patch ?? 'curved', ...(kinds ? { kinds } : {}) }, { inStep: true })
+      }, true),
+    ),
 }
 
 const rimPlace = (which: string) =>
@@ -1222,6 +1288,8 @@ export const meshCommands = [
   flipNormals,
   cut,
   mirror,
+  doctor,
+  repair,
   fillHolesPreview,
   fillHoles,
   bridgeHole,

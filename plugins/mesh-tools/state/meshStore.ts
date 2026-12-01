@@ -115,6 +115,9 @@ export type ScanEdit =
   | { kind: 'fill'; maxSize: number; mode: FillMode; holes: number; triangles: number; chosen?: boolean }
   /** A strip across a hole, splitting it in two: its length across, mm. */
   | { kind: 'bridge'; length: number; triangles: number }
+  /** Mesh Doctor's repair: the faults it mended, all kinds together, and
+   *  the kinds it was asked for. */
+  | { kind: 'repair'; fixed: number; kinds: string[] }
   | {
       kind: 'smooth'
       /** Bumps smaller than this across smoothed out, mm, and no point moved
@@ -1021,6 +1024,8 @@ export function scanEditText(e: ScanEdit, units: DisplayUnits = 'mm'): string {
       return `Filled ${count(e.holes)} ${e.chosen ? 'chosen ' : ''}hole${e.holes === 1 ? '' : 's'}${e.chosen ? '' : ` under ${len(e.maxSize)}`}${e.mode === 'flat' ? ', flat' : e.mode === 'tangent' ? ', tangent' : ''}`
     case 'bridge':
       return `Bridged a hole, ${len(e.length)} across`
+    case 'repair':
+      return `Repaired ${count(e.fixed)} fault${e.fixed === 1 ? '' : 's'}`
     case 'smooth':
       return `Smoothed bumps under ${len(e.size)}${e.region ? ' in a marked region' : ''}, within ${len(e.limit)}`
     case 'densify':
@@ -1058,6 +1063,8 @@ export function scanEditFigure(e: ScanEdit, units: DisplayUnits = 'mm'): string 
     case 'fill':
     case 'bridge':
       return `+${count(e.triangles)} △`
+    case 'repair':
+      return `✓ ${count(e.fixed)}`
     case 'smooth':
       return `≤ ${fmtLen(e.maxMove, units, 3)}`
     case 'densify':

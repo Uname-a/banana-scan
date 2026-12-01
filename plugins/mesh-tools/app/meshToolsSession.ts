@@ -33,6 +33,7 @@ import { rigidApplyToPoints, rigidInvert, type Rigid } from '../../../src/core/d
 import { composeVertexMaps, summarizeCopyDeviation } from '../core/edit'
 import type { BooleanTool } from '../core/boolean'
 import type { RimPlace } from '../core/fillHoles'
+import { DEFECT_KINDS, type RepairSettings } from '../core/meshDoctor'
 import type { TrimReport } from '../core/trimToScan'
 import { buildBinaryPly } from '../core/plyWriter'
 import { cutPlaneOf } from '../core/cutPlane'
@@ -716,6 +717,25 @@ export function createMeshToolsSession({
     )
   }
 
+  /** Mend the mesh's faults of the kinds asked (all, absent) — Mesh
+   *  Doctor's repair, one edit. */
+  const repairScan = (settings: RepairSettings, run?: EditRun) =>
+    workerEdit(
+      'Mesh Tools: repair the mesh',
+      'Repairing the mesh…',
+      () => ({ type: 'repair', settings }),
+      (r) => {
+        const rep = r.kind === 'repair' ? r.report : null
+        const fixed = rep ? Object.values(rep.fixed).reduce((s, n) => s + (n ?? 0), 0) : 0
+        const left = rep ? (settings.kinds ?? DEFECT_KINDS).reduce((s, k) => s + rep.after[k], 0) : 0
+        return {
+          edit: { kind: 'repair', fixed, kinds: [...(settings.kinds ?? DEFECT_KINDS)] },
+          status: `Repaired ${count(fixed)} fault${fixed === 1 ? '' : 's'} in the mesh${left > 0 ? ` — ${count(left)} of the kinds asked are left` : ''}. Ctrl+Z puts it back.`,
+        }
+      },
+      run,
+    )
+
   /** Lay a strip across a hole between two places on its rim, splitting it
    *  in two. */
   const bridgeScanHole = (from: RimPlace, to: RimPlace, run?: EditRun) => {
@@ -1250,6 +1270,7 @@ export function createMeshToolsSession({
     mirrorScan,
     fillScanHoles,
     bridgeScanHole,
+    repairScan,
     smoothScan,
     densifyScan,
     offsetScan,

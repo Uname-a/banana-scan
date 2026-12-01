@@ -2,7 +2,7 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # `mesh.*` commands
 
-34 commands, from the [`mesh-tools`](../../../plugins/mesh-tools/) plugin, Banana Scan 0.11.2. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
+36 commands, from the [`mesh-tools`](../../../plugins/mesh-tools/) plugin, Banana Scan 0.11.2. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
 
 - [`mesh.apply_reduced`](#mesh_apply_reduced) — Apply the reduced mesh
 - [`mesh.apply_wrap`](#mesh_apply_wrap) — Apply the wrap
@@ -13,6 +13,7 @@
 - [`mesh.delete_marked`](#mesh_delete_marked) — Delete surface
 - [`mesh.densify`](#mesh_densify) — Densify the mesh
 - [`mesh.discard_edited`](#mesh_discard_edited) — Discard the edits
+- [`mesh.doctor`](#mesh_doctor) — Find the mesh’s faults
 - [`mesh.export`](#mesh_export) — Export a part as a mesh
 - [`mesh.export_pattern`](#mesh_export_pattern) — Export the flat pattern
 - [`mesh.fill_holes`](#mesh_fill_holes) — Fill holes
@@ -31,6 +32,7 @@
 - [`mesh.pattern_points`](#mesh_pattern_points) — Place points on the flat pattern
 - [`mesh.reduce`](#mesh_reduce) — Reduce the mesh
 - [`mesh.remove_islands`](#mesh_remove_islands) — Remove islands
+- [`mesh.repair`](#mesh_repair) — Repair the mesh
 - [`mesh.shell`](#mesh_shell) — Hollow or thicken
 - [`mesh.show`](#mesh_show) — Show or hide parts
 - [`mesh.smooth`](#mesh_smooth) — Smooth the mesh
@@ -160,6 +162,20 @@ MCP tool `mesh_discard_edited` — adds `wait`, `timings`
 Throw the edited copy and the edits waiting on it away: the tools work on the scan in use again. One undo step, which brings them back. Returns the mesh the workspace works on.
 
 *No input.*
+
+<a id="mesh_doctor"></a>
+### `mesh.doctor`
+
+**Find the mesh’s faults** · read-only · long (runs as a job)  
+MCP tool `mesh_doctor` — adds `wait`
+
+Mesh Doctor: what is wrong with the mesh the workspace works on as a surface, kind by kind — nonManifoldEdges (an edge more than two triangles share), nonManifoldVertices (a vertex its triangles reach as more than one fan, a bow tie), duplicateTriangles (the same three corners again, either way round), degenerateTriangles (no area: a corner repeated, or one on the line through the other two), flippedTriangles (wound against their neighbours — the fewer winding in each connected stretch; a whole part inside-out is mesh.flip_normals’), smallHoles (open rims shorter round than holePerimeter, each with its number for mesh.fill_holes { holes }, perimeter and middle) and smallPieces (pieces smaller across than pieceSize, each with its size, triangles and middle). Each kind has its count and where the first limit lie: an edge’s middle, the vertex, a triangle’s middle. Sizes left out are the panel’s, read and not kept. Changes nothing; mesh.repair mends them.
+
+| Field | Type | Req. | Description |
+|---|---|:-:|---|
+| `holePerimeter` | number |  | An open rim shorter round than this is a small hole, mm. Left out: π times the panel’s hole size, read and not kept. (*> 0*) |
+| `pieceSize` | number |  | A connected piece smaller across (its bounding box’s diagonal) than this is a small piece, mm. Left out: the panel’s island size, read and not kept. (*> 0*) |
+| `limit` | integer |  | Places listed a kind, at the most (50 to start). (*≥ 0*, *≤ 10000*) |
 
 <a id="mesh_export"></a>
 ### `mesh.export`
@@ -442,6 +458,21 @@ Delete every connected piece of the mesh smaller across than size — the specks
 | Field | Type | Req. | Description |
 |---|---|:-:|---|
 | `size` | number |  | A piece smaller than this across — its bounding box — is an island, mm. (*> 0*) |
+
+<a id="mesh_repair"></a>
+### `mesh.repair`
+
+**Repair the mesh** · change — one undo step  
+MCP tool `mesh_repair` — adds `wait`, `timings`
+
+Mesh Doctor’s repair: mend every fault mesh.doctor finds, or only the kinds named, in one edit. In this order: degenerate triangles (an edge with no length collapsed, or the long edge a corner lies on flipped), duplicate triangles dropped, the triangles past two on an edge dropped (the first pair that faces opposite ways kept), bow-tie vertices split one per fan, triangles turned to agree with their neighbours, small pieces taken off (never every piece), and small holes — the ones the steps before opened too — filled with patch (curved to start; the panel’s patch is not changed). Sizes left out are the panel’s, read and not kept. Refused when there is nothing of those kinds. Edits the copy. One undo step. Returns the edit, the report — each kind’s count before, what was done about it, and the count after, every kind — and the mesh after it.
+
+| Field | Type | Req. | Description |
+|---|---|:-:|---|
+| `kinds` | ("degenerateTriangles" \| "duplicateTriangles" \| "nonManifoldEdges" \| "nonManifoldVertices" \| "flippedTriangles" \| "smallPieces" \| "smallHoles")[] |  | The kinds to repair; every kind when left out. (*at least 1 item*) |
+| `holePerimeter` | number |  | An open rim shorter round than this is a small hole, mm. Left out: π times the panel’s hole size, read and not kept. (*> 0*) |
+| `pieceSize` | number |  | A connected piece smaller across (its bounding box’s diagonal) than this is a small piece, mm. Left out: the panel’s island size, read and not kept. (*> 0*) |
+| `patch` | "curved" \| "tangent" \| "flat" |  | The patch small holes are filled with: curved (to start), tangent or flat. |
 
 <a id="mesh_shell"></a>
 ### `mesh.shell`

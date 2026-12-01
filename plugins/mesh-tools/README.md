@@ -328,6 +328,32 @@ The scan's own vertices are not moved. A patch is a guess at what the
 scanner did not see, and the deviation and thickness maps read it like any
 other surface.
 
+### Mesh Doctor
+
+An agent command pair, with no panel of its own yet: `mesh.doctor` finds what
+is wrong with the mesh as a surface, kind by kind, and `mesh.repair` mends
+every kind, or the kinds named, in one step of the undo history
+(`core/meshDoctor.ts`).
+
+| Kind | Found as | Repaired by |
+|---|---|---|
+| `degenerateTriangles` | a corner repeated, or the height over the longest edge under a millionth of it or under the coordinates' float precision | the edge with no length collapsed onto its lower-numbered end, or the long edge the corner lies on flipped to the corner across it (a T-junction's sliver); what cannot be flipped is left and reported |
+| `duplicateTriangles` | the same three corners as an earlier triangle, either way round | the later copies dropped |
+| `nonManifoldEdges` | an edge more than two triangles share | the triangles past two dropped: kept, the first and the first after it that walks the edge the other way |
+| `nonManifoldVertices` | a vertex its triangles reach as more than one fan | a vertex of its own, at the same place, for each fan past the first |
+| `flippedTriangles` | the fewer winding in each stretch of surface joined across two-triangle edges | turned round (a whole part inside-out is Flip normals') |
+| `smallPieces` | a piece smaller across (its box's diagonal) than `pieceSize` | taken off — never every piece |
+| `smallHoles` | an open rim shorter round than `holePerimeter` | filled as Fill holes fills, with `patch` (curved to start) — the holes the steps before opened too |
+
+The repair runs in that order, and reports each kind's count before, what
+it did, and the count found again after — every kind, since mending one can
+open another. Both sizes are the call's; left out, they are the panel's
+(π × the hole size, the island size), read and never set. Measured on meshes
+built with each kind (`tests/meshDoctor.test.ts`): a cube with two
+duplicates, a needle pair and a T-junction's sliver; a cube with three
+flipped triangles, a fin, a speck, a bow tie and a hole — each counted
+exactly, and repaired to no faults, closed, at the volume it had.
+
 ### Smooth
 
 A scanner's scatter is bumps across the surface: it makes a flat face read as
@@ -954,6 +980,8 @@ tools `mesh_cut` and so on, registered from the plugin's `install()`
 | `mesh.inspect` | the mesh the tools work on in figures — triangles, bounds, open edges, the volume it encloses — and its islands and holes at a size, the middle of each; with `deviation`, the copy measured against the scan in use |
 | `mesh.cut_preview` | what a cut at a plane would close, bridge and leave open |
 | `mesh.fill_holes_preview` | every open rim by number, with its edges, perimeter, span across, rough diameter and middle, and whether a fill at a size would close it — the size not kept |
+| `mesh.doctor` | the mesh's faults kind by kind — non-manifold edges and vertices, duplicate, degenerate and flipped triangles, small holes (by number) and small pieces — each counted, with where the first lie |
+| `mesh.repair` | every fault mesh.doctor finds, or the kinds named, mended in one step of the undo history; reports each kind before and after |
 | `mesh.bridge_hole` | a strip across a hole between two places on its rim (points, or rim vertices by number), splitting it in two; one step of the undo history |
 | `mesh.mark` | a region marked on the part as the window, brush and lasso mark it, for Delete marked, Flip normals, Smooth or Shrink / expand — to look at before the edit, or for the person to put right |
 | `mesh.remove_islands`, `mesh.delete_marked`, `mesh.flip_normals`, `mesh.cut`, `mesh.fill_holes`, `mesh.smooth`, `mesh.densify`, `mesh.offset`, `mesh.boolean`, `mesh.shell` | the edits, each one step of the undo history — Flip normals turns the whole mesh over, or a region; Densify cuts the triangles down to `maxEdge`; Shell hollows a closed part or thickens an open one, as the panel's does |
