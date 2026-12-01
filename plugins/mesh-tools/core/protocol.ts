@@ -9,7 +9,7 @@ import type { CreaseSetting, ScanRender } from '../../../src/core/geometry/creas
 import type { BooleanOp, BooleanReport, BooleanTool, Closedness } from './boolean'
 import type { BreakReport } from './breakSurface'
 import type { CutPreview, CutReport } from './cut'
-import type { FillMode, FillReport, HoleSurvey } from './fillHoles'
+import type { BridgeReport, FillMode, FillReport, HoleSurvey, RimInfo, RimPlace } from './fillHoles'
 import type { HollowReport } from './hollow'
 import type { MirrorMode, MirrorReport } from './mirror'
 import type { OffsetReport, OffsetSettings, ThickenReport, ThickenSide } from './offset'
@@ -40,7 +40,9 @@ export type PieceCount = Omit<PieceSurvey, 'islandMask' | 'islandCentres'>
  *  the mesh across the plane, or with `symmetric` the side `normal` points
  *  away from onto the side it points to (core/mirror); Fill holes closes
  *  every hole smaller across than `maxSize`, or with `at` only the one
- *  ringed there (core/fillHoles); Smooth, core/smooth; Densify cuts the triangles
+ *  ringed there, or with `numbers` the rims numbered so (core/fillHoles);
+ *  Bridge lays a strip across a hole between two places on its rim,
+ *  splitting it in two (core/fillHoles); Smooth, core/smooth; Densify cuts the triangles
  *  down to an edge length, the surface unchanged (core/densify); Boolean makes the
  *  mesh and the union of the solids — their triangles, in the scan's frame,
  *  and their names — one by `op` (core/boolean); Shrink / expand moves the
@@ -53,7 +55,8 @@ export type ScanEditRequest =
   | { type: 'flip'; vertices?: Uint32Array }
   | { type: 'cut'; origin: Vec3; normal: Vec3; cap: boolean }
   | { type: 'mirror'; origin: Vec3; normal: Vec3; mode: MirrorMode }
-  | { type: 'fill-holes'; maxSize: number; mode: FillMode; at?: Vec3 }
+  | { type: 'fill-holes'; maxSize: number; mode: FillMode; at?: Vec3; numbers?: number[] }
+  | { type: 'bridge'; from: RimPlace; to: RimPlace }
   | { type: 'smooth'; settings: SmoothSettings }
   | { type: 'densify'; maxEdge: number }
   | { type: 'boolean'; op: BooleanOp; tools: BooleanTool[] }
@@ -69,6 +72,7 @@ export type MeshEditReport =
   | { kind: 'cut'; report: CutReport }
   | { kind: 'mirror'; report: MirrorReport }
   | { kind: 'fill'; report: FillReport }
+  | { kind: 'bridge'; report: BridgeReport }
   | { kind: 'smooth'; report: SmoothReport }
   | { kind: 'densify'; report: DensifyReport }
   | { kind: 'boolean'; report: BooleanReport }
@@ -171,6 +175,9 @@ export interface MeshToolsOps {
    *  the rest: the holes as segments, six floats an edge, the middle of
    *  each, and the rims left open. Nothing changes. */
   holes: { payload: { maxSize: number }; result: { survey: HoleSurvey; holes: Float32Array; centres: Float32Array; open: Float32Array } }
+  /** Every rim of the mesh by number, its size and middle, and whether a
+   *  fill at `maxSize` would close it. Nothing changes. */
+  'hole-list': { payload: { maxSize: number }; result: RimInfo[] }
   /** The cap a cut at this plane would close the part with, and what of the
    *  cut it would leave open. Nothing changes. */
   'cut-preview': { payload: { origin: Vec3; normal: Vec3 }; result: CutPreview }

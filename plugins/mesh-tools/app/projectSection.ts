@@ -50,7 +50,7 @@ export interface MeshPart {
     keep: 'plus' | 'minus'
     mode: 'whole' | 'symmetric'
   }
-  fill?: { size: number; sizeAuto: boolean; mode: 'curved' | 'flat' }
+  fill?: { size: number; sizeAuto: boolean; mode: 'curved' | 'flat' | 'tangent' }
   smooth?: { size: number; sizeAuto: boolean; limit: number; limitAuto: boolean; keepEdges: boolean; scope?: 'all' | 'marked' }
   /** Densify's longest edge. Absent before the tool existed. */
   densify?: { edge: number; edgeAuto: boolean }
@@ -84,7 +84,8 @@ export type ScanEditJson =
   | { kind: 'flip'; triangles: number; region?: number }
   | { kind: 'cut'; plane: string; removed: number; capped: number; open: number }
   | { kind: 'mirror'; mode: 'whole' | 'symmetric'; plane: string; triangles: number }
-  | { kind: 'fill'; maxSize: number; mode: 'curved' | 'flat'; holes: number; triangles: number }
+  | { kind: 'fill'; maxSize: number; mode: 'curved' | 'flat' | 'tangent'; holes: number; triangles: number; chosen?: boolean }
+  | { kind: 'bridge'; length: number; triangles: number }
   | { kind: 'smooth'; size: number; limit: number; maxMove: number; region?: number }
   | { kind: 'densify'; maxEdge: number; added: number; triangles: number }
   | { kind: 'merge'; name: string; added: number; doubled: number; overlap: number; rms: number }
@@ -128,6 +129,7 @@ function plyVertexCount(bytes: Uint8Array): number {
 const BOOLEAN_OPS: readonly string[] = ['subtract', 'add', 'intersect']
 const SIDES: readonly string[] = ['in', 'out', 'both']
 const MIRROR_MODES: readonly string[] = ['whole', 'symmetric']
+const FILL_MODES: readonly string[] = ['curved', 'flat', 'tangent']
 const WRAP_EDGES: readonly string[] = ['sharp', 'smooth']
 
 /** Check a part as read from a file. */
@@ -158,7 +160,7 @@ function validateMeshPart(raw: unknown): MeshPart {
     fields(f, 'size', 'number', 'mesh.fill')
     fields(f, 'sizeAuto', 'boolean', 'mesh.fill')
     if ((f.size as number) <= 0) invalid('mesh.fill.size')
-    if (f.mode !== 'curved' && f.mode !== 'flat') invalid('mesh.fill.mode')
+    if (!FILL_MODES.includes(f.mode as string)) invalid('mesh.fill.mode')
   }
   if (x.smooth !== undefined) {
     const s = object(x.smooth, 'mesh.smooth')
@@ -223,7 +225,10 @@ function validateMeshPart(raw: unknown): MeshPart {
         if (!MIRROR_MODES.includes(edit.mode as string)) invalid(`${where}.mode`)
       } else if (edit.kind === 'fill') {
         fields(edit, 'maxSize holes triangles', 'number', where)
-        if (edit.mode !== 'curved' && edit.mode !== 'flat') invalid(`${where}.mode`)
+        if (!FILL_MODES.includes(edit.mode as string)) invalid(`${where}.mode`)
+        if (edit.chosen !== undefined && typeof edit.chosen !== 'boolean') invalid(`${where}.chosen`)
+      } else if (edit.kind === 'bridge') {
+        fields(edit, 'length triangles', 'number', where)
       } else if (edit.kind === 'smooth') {
         fields(edit, 'size limit maxMove', 'number', where)
         if (edit.region !== undefined && typeof edit.region !== 'number') invalid(`${where}.region`)
@@ -279,7 +284,9 @@ function scanEditOf(e: ScanEditJson): ScanEdit {
     case 'mirror':
       return { kind: e.kind, mode: e.mode, plane: e.plane, triangles: e.triangles }
     case 'fill':
-      return { kind: e.kind, maxSize: e.maxSize, mode: e.mode, holes: e.holes, triangles: e.triangles }
+      return { kind: e.kind, maxSize: e.maxSize, mode: e.mode, holes: e.holes, triangles: e.triangles, ...(e.chosen ? { chosen: true } : {}) }
+    case 'bridge':
+      return { kind: e.kind, length: e.length, triangles: e.triangles }
     case 'smooth':
       return { kind: e.kind, size: e.size, limit: e.limit, maxMove: e.maxMove, ...(e.region !== undefined ? { region: e.region } : {}) }
     case 'densify':

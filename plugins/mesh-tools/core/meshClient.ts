@@ -55,6 +55,12 @@ class MeshToolsClient {
     return this.call('holes', { maxSize })
   }
 
+  /** Every rim by number, its size and middle, and whether a fill at
+   *  `maxSize` would close it. Nothing changes. */
+  listRims(maxSize: number) {
+    return this.call('hole-list', { maxSize })
+  }
+
   /** What a cut at the plane through `origin` square to `normal` would close
    *  the part with, and leave open. Nothing changes. */
   cutPreview(origin: Vec3, normal: Vec3) {

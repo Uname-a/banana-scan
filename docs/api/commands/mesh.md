@@ -2,11 +2,12 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # `mesh.*` commands
 
-32 commands, from the [`mesh-tools`](../../../plugins/mesh-tools/) plugin, Banana Scan 0.11.2. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
+34 commands, from the [`mesh-tools`](../../../plugins/mesh-tools/) plugin, Banana Scan 0.11.2. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
 
 - [`mesh.apply_reduced`](#mesh_apply_reduced) — Apply the reduced mesh
 - [`mesh.apply_wrap`](#mesh_apply_wrap) — Apply the wrap
 - [`mesh.boolean`](#mesh_boolean) — Boolean with solids
+- [`mesh.bridge_hole`](#mesh_bridge_hole) — Bridge a hole
 - [`mesh.cut`](#mesh_cut) — Cut the mesh
 - [`mesh.cut_preview`](#mesh_cut_preview) — Preview a cut
 - [`mesh.delete_marked`](#mesh_delete_marked) — Delete surface
@@ -15,6 +16,7 @@
 - [`mesh.export`](#mesh_export) — Export a part as a mesh
 - [`mesh.export_pattern`](#mesh_export_pattern) — Export the flat pattern
 - [`mesh.fill_holes`](#mesh_fill_holes) — Fill holes
+- [`mesh.fill_holes_preview`](#mesh_fill_holes_preview) — Preview a hole fill
 - [`mesh.flatten`](#mesh_flatten) — Flatten a curved sheet
 - [`mesh.flip_normals`](#mesh_flip_normals) — Flip normals
 - [`mesh.inspect`](#mesh_inspect) — Inspect the mesh
@@ -69,6 +71,19 @@ Make the mesh and solids one: subtract them from it, add them to it, or intersec
 |---|---|:-:|---|
 | `op` | "subtract" \| "add" \| "intersect" | ✓ | subtract, add or intersect. |
 | `solids` | string[] | ✓ | The solids, by key or name. (*at least 1 item*) |
+
+<a id="mesh_bridge_hole"></a>
+### `mesh.bridge_hole`
+
+**Bridge a hole** · change — one undo step  
+MCP tool `mesh_bridge_hole` — adds `wait`, `timings`
+
+Lay a strip of triangles across a hole from one place on its rim to another, splitting it into two holes — for a hole too large to patch well in one go, or a long one: fill each half after (mesh.fill_holes_preview numbers them, mesh.fill_holes { holes } closes them, best with patch tangent). Each end is a point (the rim nearest both is taken, and its vertex nearest each point) or a rim vertex by number; the two must lie across the hole from each other, not next to each other round the rim. The strip is one rim edge wide, as finely divided along as the rim, and its sides leave the rim along the surface there, so across a bore or a ball it bows out with it. The scan’s own vertices do not move. Edits the copy. One undo step. Returns the edit (the rim bridged, its length across) and the mesh after it.
+
+| Field | Type | Req. | Description |
+|---|---|:-:|---|
+| `from` | number[3] \| integer | ✓ | Where the bridge starts on the rim. |
+| `to` | number[3] \| integer | ✓ | Where the bridge ends on the rim. |
 
 <a id="mesh_cut"></a>
 ### `mesh.cut`
@@ -177,13 +192,26 @@ The flat pattern mesh.unroll or mesh.flatten made last, as a DXF (the default) o
 **Fill holes** · change — one undo step  
 MCP tool `mesh_fill_holes` — adds `wait`, `timings`
 
-Close the holes in the mesh smaller across than size — where the scanner could not see — or, with at, only the one of them whose middle is nearest that point (mesh.inspect lists them). A patch is triangulated to bend least, refined to the density around it and faired: curved continues the surface’s bending across the hole, flat lays the tightest patch across it. The scan’s own vertices do not move. size defaults to the panel’s, a twentieth of the part’s size to start — well short of the opening a part scanned standing on its base leaves. Edits the copy. One undo step. Returns the edit and the mesh after it — closed tells whether it is now closed.
+Close the holes in the mesh smaller across than size — where the scanner could not see — or, with at, only the one of them whose middle is nearest that point (mesh.inspect lists them), or, with holes, the rims mesh.fill_holes_preview numbers so, whatever their size (size is then not needed). A patch is triangulated to bend least, refined to the density around it and faired: curved continues the surface’s bending across the hole; tangent fits the ball, bore, cone or plane the scan around the hole lies on and lays the patch on it, meeting the scan at its slope and its bending (where no such surface fits the scan there, the patch is curved’s); flat lays the tightest patch across it. The scan’s own vertices do not move. size defaults to the panel’s, a twentieth of the part’s size to start — well short of the opening a part scanned standing on its base leaves; a size given becomes the panel’s. A hole too large to fill well in one go is split first with mesh.bridge_hole. Edits the copy. One undo step. Returns the edit and the mesh after it — closed tells whether it is now closed.
 
 | Field | Type | Req. | Description |
 |---|---|:-:|---|
 | `size` | number |  | A rim whose longest span is less than this is a hole, mm. (*> 0*) |
-| `patch` | "curved" \| "flat" |  | curved (to start) or flat. |
+| `patch` | "curved" \| "tangent" \| "flat" |  | curved (to start), tangent or flat. |
 | `at` | number[3] |  | Fill only the hole whose middle is nearest this point, mm. |
+| `holes` | integer[] |  | Fill exactly these rims, by the numbers mesh.fill_holes_preview gives them on the mesh as it is now, whatever their size. (*at least 1 item*) |
+
+<a id="mesh_fill_holes_preview"></a>
+### `mesh.fill_holes_preview`
+
+**Preview a hole fill** · read-only · long (runs as a job)  
+MCP tool `mesh_fill_holes_preview` — adds `wait`
+
+Every open rim of the mesh the workspace works on, without filling any: its number (from 1, the same for the same mesh — mesh.fill_holes { holes } and mesh.bridge_hole name rims by it), its edges, its length round (perimeter, mm), the longest span across it (across, mm — what size is held against), its rough diameter (the perimeter over π, mm), its middle, and fill: whether mesh.fill_holes at size would close it (across under size) or leave it open. size defaults to the panel’s and is not kept. Numbers change with every edit: list again after one. Changes nothing.
+
+| Field | Type | Req. | Description |
+|---|---|:-:|---|
+| `size` | number |  | A rim whose longest span is less than this is a hole to fill, mm. (*> 0*) |
 
 <a id="mesh_flatten"></a>
 ### `mesh.flatten`

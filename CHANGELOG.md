@@ -10,6 +10,19 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **Fill holes: a Tangent patch, bridges, and the rims listed by number**
+  (Mesh Tools, 2026-12-01). A curved patch sags flatter than the ball or
+  bore a hole was cut in — 0.5 mm deep in a 12 mm cap off a 20 mm ball.
+  Tangent fits the ball, bore, cone or plane the scan round the hole lies
+  on and lays the patch on it, meeting the scan at its slope: on those
+  surfaces it lies on them to a micron, and within the scan's own scatter on
+  a noisy one; where the scan there is freeform, the patch is Curved's. A
+  hole too large to patch in one go is split by a bridge across it, between
+  two places on its rim, bowing out with the surface (`mesh.bridge_hole`).
+  `mesh.fill_holes_preview` lists every rim by number with its perimeter,
+  span, rough diameter and middle and whether a fill at a size takes it,
+  and `mesh.fill_holes { holes }` fills the rims named, whatever their size
+  and without changing the panel's.
 - **A freeform body laid out over a region no longer folds at its corners**
   (Reverse engineer, 2026-11-29). Where the layout gave a patch a corner
   whose two sides ran straight on or doubled back, the patch's normal was

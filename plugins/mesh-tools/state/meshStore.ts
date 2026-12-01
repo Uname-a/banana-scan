@@ -110,7 +110,11 @@ export type ScanEdit =
       /** The triangles the mirror image brought — for whole, every one. */
       triangles: number
     }
-  | { kind: 'fill'; maxSize: number; mode: FillMode; holes: number; triangles: number }
+  /** Holes closed — those under maxSize, or with chosen the rims named by
+   *  number, whatever their size. */
+  | { kind: 'fill'; maxSize: number; mode: FillMode; holes: number; triangles: number; chosen?: boolean }
+  /** A strip across a hole, splitting it in two: its length across, mm. */
+  | { kind: 'bridge'; length: number; triangles: number }
   | {
       kind: 'smooth'
       /** Bumps smaller than this across smoothed out, mm, and no point moved
@@ -1014,7 +1018,9 @@ export function scanEditText(e: ScanEdit, units: DisplayUnits = 'mm'): string {
     case 'mirror':
       return e.mode === 'whole' ? `Mirrored across ${cutPlaneText(e.plane, units)}` : `Made symmetric about ${cutPlaneText(e.plane, units)}`
     case 'fill':
-      return `Filled ${count(e.holes)} hole${e.holes === 1 ? '' : 's'} under ${len(e.maxSize)}${e.mode === 'flat' ? ', flat' : ''}`
+      return `Filled ${count(e.holes)} ${e.chosen ? 'chosen ' : ''}hole${e.holes === 1 ? '' : 's'}${e.chosen ? '' : ` under ${len(e.maxSize)}`}${e.mode === 'flat' ? ', flat' : e.mode === 'tangent' ? ', tangent' : ''}`
+    case 'bridge':
+      return `Bridged a hole, ${len(e.length)} across`
     case 'smooth':
       return `Smoothed bumps under ${len(e.size)}${e.region ? ' in a marked region' : ''}, within ${len(e.limit)}`
     case 'densify':
@@ -1050,6 +1056,7 @@ export function scanEditFigure(e: ScanEdit, units: DisplayUnits = 'mm'): string 
     case 'mirror':
       return `⇋ ${count(e.triangles)} △`
     case 'fill':
+    case 'bridge':
       return `+${count(e.triangles)} △`
     case 'smooth':
       return `≤ ${fmtLen(e.maxMove, units, 3)}`

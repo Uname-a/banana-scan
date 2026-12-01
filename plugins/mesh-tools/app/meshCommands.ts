@@ -29,7 +29,7 @@ import { meshToolsOf } from '../core/meshClient'
 import { cutPlaneOf } from '../core/cutPlane'
 import { summarizeCopyDeviation } from '../core/edit'
 import type { BooleanOp } from '../core/boolean'
-import type { FillMode } from '../core/fillHoles'
+import type { FillMode, RimPlace } from '../core/fillHoles'
 import type { ThickenSide } from '../core/offset'
 import type { WrapEdges } from '../core/wrap'
 import { DEFAULT_FACING_DEG } from '../core/select'
@@ -548,24 +548,82 @@ const mirror: Command<{ plane: Ref; offset?: number; mode?: MirrorMode; keep?: C
   },
 }
 
-const fillHoles: Command<{ size?: number; patch?: FillMode; at?: Vec3 }> = {
+const fillHoles: Command<{ size?: number; patch?: FillMode; at?: Vec3; holes?: number[] }> = {
   name: 'fill_holes',
   title: 'Fill holes',
   description:
-    'Close the holes in the mesh smaller across than size — where the scanner could not see — or, with at, only the one of them whose middle is nearest that point (mesh.inspect lists them). A patch is triangulated to bend least, refined to the density around it and faired: curved continues the surface’s bending across the hole, flat lays the tightest patch across it. The scan’s own vertices do not move. size defaults to the panel’s, a twentieth of the part’s size to start — well short of the opening a part scanned standing on its base leaves. Edits the copy. One undo step. Returns the edit and the mesh after it — closed tells whether it is now closed.',
+    'Close the holes in the mesh smaller across than size — where the scanner could not see — or, with at, only the one of them whose middle is nearest that point (mesh.inspect lists them), or, with holes, the rims mesh.fill_holes_preview numbers so, whatever their size (size is then not needed). A patch is triangulated to bend least, refined to the density around it and faired: curved continues the surface’s bending across the hole; tangent fits the ball, bore, cone or plane the scan around the hole lies on and lays the patch on it, meeting the scan at its slope and its bending (where no such surface fits the scan there, the patch is curved’s); flat lays the tightest patch across it. The scan’s own vertices do not move. size defaults to the panel’s, a twentieth of the part’s size to start — well short of the opening a part scanned standing on its base leaves; a size given becomes the panel’s. A hole too large to fill well in one go is split first with mesh.bridge_hole. Edits the copy. One undo step. Returns the edit and the mesh after it — closed tells whether it is now closed.',
   input: obj({
     size: sizeIn('A rim whose longest span is less than this is a hole, mm.'),
-    patch: enumOf(['curved', 'flat'] as FillMode[], 'curved (to start) or flat.'),
+    patch: enumOf(['curved', 'tangent', 'flat'] as FillMode[], 'curved (to start), tangent or flat.'),
     at: vec3('Fill only the hole whose middle is nearest this point, mm.'),
+    holes: arr(int(undefined, { minimum: 1 }), 'Fill exactly these rims, by the numbers mesh.fill_holes_preview gives them on the mesh as it is now, whatever their size.', { minItems: 1 }),
   }),
   history: false,
-  run: async ({ size, patch, at }) =>
-    editAnswer(
-      await step(at ? 'fill a hole' : 'fill holes', 'Filling', async () => {
+  run: async ({ size, patch, at, holes }) => {
+    if (at && holes) invalid('Give at or holes, not both.')
+    const one = at !== undefined || holes?.length === 1
+    return editAnswer(
+      await step(one ? 'fill a hole' : 'fill holes', 'Filling', async () => {
         inHand('holes')
         if (size !== undefined) m().setHoleSize(size)
         if (patch !== undefined) m().setFillMode(patch)
-        return session().fillScanHoles(at, { inStep: true })
+        return session().fillScanHoles(at, { inStep: true }, holes)
+      }, true),
+    )
+  },
+}
+
+const fillHolesPreview: Command<{ size?: number }> = {
+  name: 'fill_holes_preview',
+  title: 'Preview a hole fill',
+  description:
+    'Every open rim of the mesh the workspace works on, without filling any: its number (from 1, the same for the same mesh — mesh.fill_holes { holes } and mesh.bridge_hole name rims by it), its edges, its length round (perimeter, mm), the longest span across it (across, mm — what size is held against), its rough diameter (the perimeter over π, mm), its middle, and fill: whether mesh.fill_holes at size would close it (across under size) or leave it open. size defaults to the panel’s and is not kept. Numbers change with every edit: list again after one. Changes nothing.',
+  input: obj({ size: sizeIn('A rim whose longest span is less than this is a hole to fill, mm.') }),
+  readOnly: true,
+  long: true,
+  run: async ({ size }) => {
+    requireScan()
+    const maxSize = size ?? m().holeSize
+    const rims = await client().listRims(maxSize)
+    const r3 = (x: number) => roundTo(x, 3)
+    return {
+      working: m().copyTriangles !== null ? 'edited copy' : 'scan',
+      size: maxSize,
+      rims: rims.length,
+      fill: rims.filter((r) => r.hole).length,
+      skip: rims.filter((r) => !r.hole).length,
+      list: rims.map((r) => ({
+        number: r.number,
+        edges: r.edges,
+        perimeter: r3(r.perimeter),
+        across: r3(r.across),
+        diameter: r3(r.diameter),
+        centre: r.centre.map(r3),
+        fill: r.hole,
+      })),
+    }
+  },
+}
+
+const rimPlace = (which: string) =>
+  oneOf(
+    [vec3(`The ${which} end: a point, mm — the nearest vertex of the rim is taken.`), int(`The ${which} end: a vertex of the mesh on the rim, by number.`, { minimum: 0 })],
+    `Where the bridge ${which === 'first' ? 'starts' : 'ends'} on the rim.`,
+  )
+
+const bridgeHole: Command<{ from: RimPlace; to: RimPlace }> = {
+  name: 'bridge_hole',
+  title: 'Bridge a hole',
+  description:
+    'Lay a strip of triangles across a hole from one place on its rim to another, splitting it into two holes — for a hole too large to patch well in one go, or a long one: fill each half after (mesh.fill_holes_preview numbers them, mesh.fill_holes { holes } closes them, best with patch tangent). Each end is a point (the rim nearest both is taken, and its vertex nearest each point) or a rim vertex by number; the two must lie across the hole from each other, not next to each other round the rim. The strip is one rim edge wide, as finely divided along as the rim, and its sides leave the rim along the surface there, so across a bore or a ball it bows out with it. The scan’s own vertices do not move. Edits the copy. One undo step. Returns the edit (the rim bridged, its length across) and the mesh after it.',
+  input: obj({ from: rimPlace('first'), to: rimPlace('second') }, ['from', 'to']),
+  history: false,
+  run: async ({ from, to }) =>
+    editAnswer(
+      await step('bridge a hole', 'The bridge', async () => {
+        inHand('holes')
+        return session().bridgeScanHole(from, to, { inStep: true })
       }, true),
     ),
 }
@@ -1164,7 +1222,9 @@ export const meshCommands = [
   flipNormals,
   cut,
   mirror,
+  fillHolesPreview,
   fillHoles,
+  bridgeHole,
   smooth,
   densify,
   offset,

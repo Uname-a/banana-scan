@@ -18,7 +18,7 @@ import { markedTriangles, type EditedMesh } from './core/edit'
 import { flipTriangles } from './core/flip'
 import { cutMesh, cutPreview } from './core/cut'
 import { mirrorMesh } from './core/mirror'
-import { fillHoles, surveyHoles } from './core/fillHoles'
+import { bridgeHole, fillHoles, listRims, surveyHoles } from './core/fillHoles'
 import { smoothMesh } from './core/smooth'
 import { densifyMesh } from './core/densify'
 import { booleanMesh, closedness } from './core/boolean'
@@ -114,6 +114,12 @@ const ops: { [K in keyof MeshToolsOps]: (payload: Payload<K>, ctx: WorkerContext
     }
   },
 
+  'hole-list'({ maxSize }, ctx) {
+    const g = subjectOf(ctx)
+    if (!(maxSize > 0)) throw new Error('The size must be more than zero.')
+    return { result: listRims(g.positions, g.indices, g.vertexCount, maxSize) }
+  },
+
   'cut-preview'({ origin, normal }, ctx) {
     const g = subjectOf(ctx)
     const preview = cutPreview(g.positions, g.indices, g.vertexCount, origin, normal)
@@ -184,9 +190,14 @@ const ops: { [K in keyof MeshToolsOps]: (payload: Payload<K>, ctx: WorkerContext
       report = { kind: 'mirror', report: mirrored.report }
     } else if (edit.type === 'fill-holes') {
       ctx.progress('Filling holes…')
-      const filled = fillHoles(g.positions, g.indices, g.vertexCount, edit.maxSize, edit.mode, ctx.progress, edit.at)
+      const filled = fillHoles(g.positions, g.indices, g.vertexCount, edit.maxSize, edit.mode, ctx.progress, edit.at, edit.numbers)
       result = filled
       report = { kind: 'fill', report: filled.report }
+    } else if (edit.type === 'bridge') {
+      ctx.progress('Bridging the hole…')
+      const bridged = bridgeHole(g.positions, g.indices, g.vertexCount, edit.from, edit.to)
+      result = bridged
+      report = { kind: 'bridge', report: bridged.report }
     } else if (edit.type === 'smooth') {
       ctx.progress('Smoothing…')
       const smoothed = smoothMesh(g.positions, g.indices, g.vertexCount, edit.settings, ctx.progress)

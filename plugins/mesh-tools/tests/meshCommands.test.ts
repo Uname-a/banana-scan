@@ -225,6 +225,41 @@ describe('cleaning a scan up through the commands', () => {
     expect(undoLabels()).toEqual(['Agent: densify'])
   })
 
+  it('lists the rims, bridges a large hole and fills its halves by number — the panel’s size untouched', async () => {
+    await open('box.stl', cuboid([-10, -10, -10], [10, 10, 10], 8))
+    useHistory.setState({ past: [], future: [] })
+    const holeSize = useMeshTools.getState().holeSize
+    await run<EditAnswer>('mesh.delete_marked', { region: { box: { min: [-11, -11, 9.5], max: [11, 11, 11] }, facing: [0, 0, 1] } })
+
+    type Preview = { size: number; rims: number; fill: number; skip: number; list: { number: number; edges: number; perimeter: number; across: number; diameter: number; centre: Vec3; fill: boolean }[] }
+    const before = await run<Preview>('mesh.fill_holes_preview', { size: 5 })
+    expect(before).toMatchObject({ size: 5, rims: 1, fill: 0, skip: 1 })
+    expect(before.list[0]).toMatchObject({ number: 1, fill: false })
+    // The top less the ring of triangles touching its edge: 15 mm square.
+    expect(before.list[0].perimeter).toBeCloseTo(60, 3)
+    expect(before.list[0].centre[2]).toBeCloseTo(10, 3)
+    expect(useMeshTools.getState().holeSize).toBe(holeSize)
+
+    const bridged = await run<EditAnswer>('mesh.bridge_hole', { from: [-10, 0, 10], to: [10, 0, 10] })
+    expect(bridged.edit.kind).toBe('bridge')
+    expect(bridged.report).toMatchObject({ rim: 1 })
+    expect(bridged.report.length).toBeCloseTo(15, 3)
+    const halves = await run<Preview>('mesh.fill_holes_preview', { size: 5 })
+    expect(halves.rims).toBe(2)
+
+    const filled = await run<EditAnswer>('mesh.fill_holes', { holes: halves.list.map((r) => r.number), patch: 'tangent' })
+    expect(filled.edit.text).toBe('Filled 2 chosen holes, tangent')
+    expect(filled.mesh).toMatchObject({ open: 0, bad: 0 })
+    expect(filled.mesh.volume).toBeCloseTo(8000, 1)
+    for (const v of [filled.mesh.bounds.max[2], -filled.mesh.bounds.min[2]]) expect(v).toBeCloseTo(10, 4)
+    expect(useMeshTools.getState().holeSize).toBe(holeSize)
+    expect(undoLabels()).toEqual(['Agent: delete surface', 'Agent: bridge a hole', 'Agent: fill holes'])
+
+    expect((await refused('mesh.fill_holes', { holes: [1], at: [0, 0, 0] })).code).toBe('invalid_input')
+    expect((await refused('mesh.bridge_hole', { from: [0, 0, 0], to: [1, 0, 0] })).message).toMatch(/no open rim/)
+    useMeshTools.setState({ fillMode: 'curved' })
+  })
+
   it('flips a part inside-out and back, the whole of it and a face, a step each', async () => {
     await open('cube.stl', cuboid([-10, -10, -10], [10, 10, 10], 4))
     useHistory.setState({ past: [], future: [] })

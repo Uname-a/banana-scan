@@ -289,8 +289,40 @@ Each hole is closed after Liepa's *Filling holes in meshes* (2003):
 - **Fair** — **Curved** makes the patch continue the surface's bending
   across the hole (a least-squares bi-Laplacian reaching one ring out onto
   the scan, so the patch meets it at its slope — a patch on a ball bulges
-  with the ball). **Flat** lays the tightest patch across the rim, flat
-  wherever the rim is.
+  with the ball). **Tangent** goes on from Curved's patch: it fits a
+  quadric to the scan round the hole — the rim and rings out to half the
+  hole across — and, where one fits it to within a fiftieth of the hole (a
+  ball, a bore, a cone, a plane, a pair of planes across an edge), lays the
+  patch's points onto it, spreading what the rim itself stands off the fit
+  across the patch as a membrane, which never overshoots it. The patch
+  meets the scan at its slope and keeps its bending, where a fair patch of
+  any order sags flatter than a ball or bore (a third-order fairing was
+  tried, and came out no closer than Curved). Where no quadric fits — a
+  freeform surface — the patch is Curved's. **Flat** lays the tightest
+  patch across the rim, flat wherever the rim is.
+
+Measured on synthetic surfaces (`tests/fillHoles.test.ts`), how far the
+points a patch adds lie from the true surface, the furthest:
+
+| Hole | Curved | Tangent |
+|---|--:|--:|
+| ball Ø20, cap 8 / 12 / 16 across | 0.10 / 0.53 / 1.13 mm | < 0.001 mm |
+| bore Ø20, hole Ø6 / Ø10 / Ø14 through its wall | 0.04 / 0.11 / 0.23 mm | < 0.001 mm |
+| ball, cap 12 across, ±0.02 mm scatter | 0.40 mm | 0.020 mm |
+| bore, hole Ø10, ±0.02 mm scatter | 0.14 mm | 0.016 mm |
+| plate with 0.02 mm scatter and spikes (scanLike) | 0.017 mm | 0.007 mm |
+
+A hole too large to patch well in one go — or one long and thin — is
+**bridged** first (`mesh.bridge_hole`, an agent command): a strip of
+triangles from one place on its rim to another, one rim edge wide and as
+finely divided along as the rim, splits it into two holes, each then filled
+on its own (`mesh.fill_holes { holes }`). The strip's sides leave the rim
+along the surface there, as a circle's arc between the two ends' directions;
+where a quadric fits the scan round the hole, as Tangent's does, its points
+are laid on it. `mesh.fill_holes_preview` lists every rim by number — its
+edges, perimeter, span across, rough diameter (perimeter over π), middle,
+and whether a fill at a size would close it — so a caller can show which
+holes a fill takes and which it leaves, and fill them by number.
 
 The scan's own vertices are not moved. A patch is a guess at what the
 scanner did not see, and the deviation and thickness maps read it like any
@@ -921,6 +953,8 @@ tools `mesh_cut` and so on, registered from the plugin's `install()`
 | `mesh.show` | the parts list's eyes, and the copy's Deviation key — the tool put away; not a step of the history |
 | `mesh.inspect` | the mesh the tools work on in figures — triangles, bounds, open edges, the volume it encloses — and its islands and holes at a size, the middle of each; with `deviation`, the copy measured against the scan in use |
 | `mesh.cut_preview` | what a cut at a plane would close, bridge and leave open |
+| `mesh.fill_holes_preview` | every open rim by number, with its edges, perimeter, span across, rough diameter and middle, and whether a fill at a size would close it — the size not kept |
+| `mesh.bridge_hole` | a strip across a hole between two places on its rim (points, or rim vertices by number), splitting it in two; one step of the undo history |
 | `mesh.mark` | a region marked on the part as the window, brush and lasso mark it, for Delete marked, Flip normals, Smooth or Shrink / expand — to look at before the edit, or for the person to put right |
 | `mesh.remove_islands`, `mesh.delete_marked`, `mesh.flip_normals`, `mesh.cut`, `mesh.fill_holes`, `mesh.smooth`, `mesh.densify`, `mesh.offset`, `mesh.boolean`, `mesh.shell` | the edits, each one step of the undo history — Flip normals turns the whole mesh over, or a region; Densify cuts the triangles down to `maxEdge`; Shell hollows a closed part or thickens an open one, as the panel's does |
 | `mesh.merge_open`, `mesh.merge_place`, `mesh.merge`, `mesh.merge_clear` | Merge scans: another scan of the part opened beside the mesh (its file's bytes); placed on it, by itself or from three or more `pairs`, answering with the share of it on the mesh, the RMS there, the gate and the pose; merged into the copy, one step of the undo history, `dropDoubled` leaving out what only scans the mesh again; or let go |
