@@ -2,7 +2,7 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # `mesh.*` commands
 
-36 commands, from the [`mesh-tools`](../../../plugins/mesh-tools/) plugin, Banana Scan 0.11.2. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
+40 commands, from the [`mesh-tools`](../../../plugins/mesh-tools/) plugin, Banana Scan 0.15.0. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
 
 - [`mesh.apply_reduced`](#mesh_apply_reduced) — Apply the reduced mesh
 - [`mesh.apply_wrap`](#mesh_apply_wrap) — Apply the wrap
@@ -18,9 +18,11 @@
 - [`mesh.export_pattern`](#mesh_export_pattern) — Export the flat pattern
 - [`mesh.fill_holes`](#mesh_fill_holes) — Fill holes
 - [`mesh.fill_holes_preview`](#mesh_fill_holes_preview) — Preview a hole fill
+- [`mesh.find_patterns`](#mesh_find_patterns) — Find the repeating unit
 - [`mesh.flatten`](#mesh_flatten) — Flatten a curved sheet
 - [`mesh.flip_normals`](#mesh_flip_normals) — Flip normals
 - [`mesh.inspect`](#mesh_inspect) — Inspect the mesh
+- [`mesh.magic_extend`](#mesh_magic_extend) — Put units of a repeating part in or take them out
 - [`mesh.mark`](#mesh_mark) — Mark surface on the part
 - [`mesh.merge`](#mesh_merge) — Merge the other scan into the mesh
 - [`mesh.merge_clear`](#mesh_merge_clear) — Let the other scan go
@@ -35,7 +37,9 @@
 - [`mesh.repair`](#mesh_repair) — Repair the mesh
 - [`mesh.shell`](#mesh_shell) — Hollow or thicken
 - [`mesh.show`](#mesh_show) — Show or hide parts
+- [`mesh.smart_scale`](#mesh_smart_scale) — Scale, walls kept printable
 - [`mesh.smooth`](#mesh_smooth) — Smooth the mesh
+- [`mesh.stretch`](#mesh_stretch) — Stretch the mesh at a cut
 - [`mesh.trim`](#mesh_trim) — Trim a body to the scan
 - [`mesh.unroll`](#mesh_unroll) — Unroll a cylinder or cone
 - [`mesh.use_edited`](#mesh_use_edited) — Use the edited mesh for analysis
@@ -229,6 +233,16 @@ Every open rim of the mesh the workspace works on, without filling any: its numb
 |---|---|:-:|---|
 | `size` | number |  | A rim whose longest span is less than this is a hole to fill, mm. (*> 0*) |
 
+<a id="mesh_find_patterns"></a>
+### `mesh.find_patterns`
+
+**Find the repeating unit** · read-only  
+MCP tool `mesh_find_patterns`
+
+Look for a unit the mesh repeats in a straight line — a row of holders, a rack of fins — along X, Y and Z (after a datum alignment, the datum’s) and the part’s own axes where they lie at an angle. Answers each direction found, the longest repeating stretch first: its pitch, the stretch that repeats and about how many units it holds (mm along the direction), where the cut goes to start, the places a cut may go (validCuts), and the most units that can be taken out or put in. Only clean repeats are given — the same section a pitch on over a band of places, not a single plane. The mesh must be closed. Changes nothing. Feeds mesh.magic_extend.
+
+*No input.*
+
 <a id="mesh_flatten"></a>
 ### `mesh.flatten`
 
@@ -293,6 +307,21 @@ What the tools would find on the mesh the workspace works on — the edited copy
 | `pieceSize` | number |  | A piece smaller than this across is an island, mm. (*> 0*) |
 | `holeSize` | number |  | A rim whose longest span is less than this is a hole, mm. (*> 0*) |
 | `deviation` | boolean |  | Measure the edited copy against the scan in use. |
+
+<a id="mesh_magic_extend"></a>
+### `mesh.magic_extend`
+
+**Put units of a repeating part in or take them out** · change — one undo step  
+MCP tool `mesh_magic_extend` — adds `wait`, `timings`
+
+Put count whole units of the mesh’s repeating unit in — negative, take them out — the ends kept as they are: a row of nine holders made eleven. along names a direction mesh.find_patterns found ("X", or one of the part’s own axes as it names them); left out, the first found. at is where the cut goes, mm along the direction — the unit copied runs from there a pitch on; it must be one of the places a cut may go (validCuts), and is refused with the nearest one otherwise. Left out, where the search put it. preview answers what it would do — the length along the direction and the volume, before and after — without editing. The mesh must be closed. Edits the copy. One undo step. Returns the edit and the mesh after it.
+
+| Field | Type | Req. | Description |
+|---|---|:-:|---|
+| `along` | string |  | The direction, as mesh.find_patterns names it. |
+| `count` | integer | ✓ | Units to put in; negative takes them out. |
+| `at` | number |  | Where the cut goes, mm along the direction. |
+| `preview` | boolean |  | Answer what it would do without making it. |
 
 <a id="mesh_mark"></a>
 ### `mesh.mark`
@@ -504,6 +533,23 @@ Say what the viewport shows, as the parts list’s eyes do — for a view.render
 | `bodies` | string[] |  | The bodies to show, by key or name; [] for none. |
 | `deviation` | boolean |  | Colour the edited copy by how far it is from the scan in use, grey where an edit made surface the scan never had. |
 
+<a id="mesh_smart_scale"></a>
+### `mesh.smart_scale`
+
+**Scale, walls kept printable** · change — one undo step  
+MCP tool `mesh_smart_scale` — adds `wait`, `timings`
+
+Scales the part the same in every direction — by factor (0.25 for a 1:10 model printed at 1:40), or so that its size along axis comes out length mm, the other two in proportion — about the middle of the bottom of its box, then thickens every wall the scale took under a limit back to the limit: minWall (mm) across a wall that stands, minTopBottom (mm) across one that lies, between the two across a slope; 0.8 and 0.6 to start. A wall already under its limit before the scale keeps the thickness it had rather than being brought to the limit; one the scale left thick enough is left as it is. Walls are measured across each triangle. grow: hidden (to start) thickens each wall on its more hidden face — the inside of a hollow body — so the outside keeps its look, half each where both faces are as much in view; both always grows half each way. A wall grows into no more than about half the gap in front of it, so walls do not run together. Scaled up (factor ≥ 1) only scales. Walls to thicken need the mesh closed (mesh.fill_holes or mesh.wrap first). Edits the copy. One undo step. Returns the edit — thickened (triangles whose wall grew) and short (those a narrow gap kept under the limit) — and the mesh after it.
+
+| Field | Type | Req. | Description |
+|---|---|:-:|---|
+| `factor` | number |  | The scale, a factor: 0.25 makes the part a quarter the size. Or give axis and length. (*> 0*) |
+| `axis` | "x" \| "y" \| "z" |  | With length, in place of factor: the axis the size is given along. |
+| `length` | number |  | With axis: the part’s size along it after the scale, mm. (*> 0*) |
+| `minWall` | number |  | The thinnest a standing wall ends, mm; 0 thickens none. (*≥ 0*) |
+| `minTopBottom` | number |  | The thinnest a top or a bottom ends, mm; 0 thickens none. (*≥ 0*) |
+| `grow` | "hidden" \| "both" |  | Which face of a wall grows — the more hidden one (to start), or both, half each. |
+
 <a id="mesh_smooth"></a>
 ### `mesh.smooth`
 
@@ -531,6 +577,22 @@ Smooth a scan’s scatter out: each point moved along its normal onto a surface 
 | `region.skin.thickness` | number |  | The sheet’s thickness, mm — with it, a vertex facing against the skin and behind it within 1.5 times this is the far skin, kept out where an edge was scanned soft. (*> 0*) |
 | `region.facing` | number[3] |  | Of those, only the vertices whose normal points within angleDeg of this direction — [0, 0, 1] for the faces looking up. Narrows a box to one face of the part. (form 2: { box, sphere, vertices, skin, facing, angleDeg }) |
 | `region.angleDeg` | number |  | How far a normal may turn from facing and still face it, degrees — 30 to start. (form 2: { box, sphere, vertices, skin, facing, angleDeg }, *> 0*, *≤ 180*) |
+
+<a id="mesh_stretch"></a>
+### `mesh.stretch`
+
+**Stretch the mesh at a cut** · change — one undo step  
+MCP tool `mesh_stretch` — adds `wait`, `timings`
+
+Cut the mesh across a direction at one place and move everything past the cut out by amount, the cut’s own cross-section extruded across the gap — a spacer lengthened without widening its ends, two holes moved apart without changing their size. A negative amount takes a slab that thick out past the cut instead and closes the part up again: where the cross-section is the same at both ends of the slab the rims meet, where it is not a flat step is left between them. Either way a closed part stays closed. Put the cut where the cross-section does not change, clear of features that must keep their size: a hole the cut goes through becomes a slot (the answer names the measured ones under outOfRound). at left out puts the cut through the middle of the part. piece moves only the piece of the part past the cut that point is on — one leg of a U — and leaves the others. preview answers what it would do — where it cuts, how far the part reaches along the direction before and after — without editing. Edits the copy. One undo step. Returns the edit and the mesh after it.
+
+| Field | Type | Req. | Description |
+|---|---|:-:|---|
+| `along` | string \| integer | ✓ | What to stretch along: a coordinate axis — after a datum alignment, the datum’s — or an element with a direction (a plane’s normal, a cylinder’s, cone’s or line’s axis, a circle’s normal). |
+| `at` | number |  | Where the part is cut, mm along the direction: for an axis its coordinate; for an element, from its centre. Left out: through the middle of the part. |
+| `amount` | number | ✓ | How far the part past the cut moves out, mm — the length of the section put in; negative takes a slab that thick out past the cut. |
+| `piece` | number[3] |  | A point on the piece past the cut to stretch alone, in the scan’s frame, mm. |
+| `preview` | boolean |  | Answer what the stretch would do without making it. |
 
 <a id="mesh_trim"></a>
 ### `mesh.trim`

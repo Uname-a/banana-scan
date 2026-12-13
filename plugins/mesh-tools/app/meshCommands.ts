@@ -2,7 +2,7 @@
 // The Mesh Tools workspace's commands — what an agent cleans a scan up,
 // edits it and reduces it through (src/commands), registered from the
 // plugin's install() under `mesh`, the workspace's id: mesh.cut,
-// mesh.mirror, mesh.fill_holes, mesh.wrap and the rest. Each is the panel's own code path: the
+// mesh.mirror, mesh.stretch, mesh.magic_extend, mesh.fill_holes, mesh.wrap and the rest. Each is the panel's own code path: the
 // tool put in hand, its settings set through the store as the panel's
 // fields set them, and the verb the panel's button runs
 // (meshToolsSession.ts) run inside one step of the undo history
@@ -32,6 +32,7 @@ import type { BooleanOp } from '../core/boolean'
 import type { FillMode, RimPlace } from '../core/fillHoles'
 import { DEFECT_KINDS, type DefectKind, type DefectPlaces } from '../core/meshDoctor'
 import type { ThickenSide } from '../core/offset'
+import type { GrowSide } from '../core/smartScale'
 import type { WrapEdges } from '../core/wrap'
 import { DEFAULT_FACING_DEG } from '../core/select'
 import { SKIN_MIN_RADIUS } from '../core/skin'
@@ -40,7 +41,10 @@ import {
   FLIP_MARK_COLOR,
   MESH_SETTINGS,
   OFFSET_MARK_COLOR,
+  SCALE_LEAST,
+  SCALE_MOST,
   SMOOTH_MARK_COLOR,
+  factorText,
   shellModeOf,
   useMeshTools,
   type CutKeep,
@@ -48,6 +52,9 @@ import {
   type MirrorMode,
   type OffsetDirection,
 } from '../state/meshStore'
+import { featuresCut, stretchSetupOf } from './stretchSetup'
+import { patternAxes } from './patternSetup'
+import { cutValid, snapCut, type PatternFound, type PatternSurvey } from '../core/pattern'
 import { editedCopy } from '../state/editedCopy'
 import { booleanSolids } from './booleanSolids'
 import { buildEditedMesh } from './exportEdited'
@@ -55,7 +62,7 @@ import { buildReducedMesh } from './exportReduced'
 import { buildTrimmedMesh } from './exportTrimmed'
 import { MESH_FORMATS, type MeshFormat } from '../../../src/core/exportMesh'
 import { editOut, partsOut, pieceOut, pointOut, reductionOut, wrapOut } from './meshReadout'
-import { meshToolsSession, type EditLanded, type MeshToolsSession } from './meshToolsSession'
+import { meshToolsSession, type EditLanded, type Marking, type MeshToolsSession } from './meshToolsSession'
 import { errorMessage } from '../../../src/commands/types'
 import { bandFor, buildPatternFile, surfaceOf, unrollable } from './flatPatterns'
 import { patternPointsOf } from '../core/flatPattern'
@@ -438,6 +445,15 @@ const removeIslands: Command<{ size?: number }> = {
     ),
 }
 
+/** A region for what takes triangles — Delete, Flip. The marking on screen
+ *  goes with the triangles that show marked: it tells the two sides of a
+ *  sharp edge apart, which its vertices alone do not. A region named by a
+ *  box, a sphere or vertices is its vertices. */
+function withTriangles(region: RegionIn, vertices: Uint32Array): Uint32Array | Marking {
+  if (region !== 'marked') return vertices
+  return { vertices, triangles: requireScene('A region marked on the part').paintedTriangles() }
+}
+
 const deleteMarked: Command<{ region: RegionIn }> = {
   name: 'delete_marked',
   title: 'Delete surface',
@@ -451,7 +467,7 @@ const deleteMarked: Command<{ region: RegionIn }> = {
     return editAnswer(
       await step('delete surface', 'Deleting the surface', async () => {
         inHand('delete')
-        return session().deleteMarked(vertices, { inStep: true })
+        return session().deleteMarked(withTriangles(region, vertices), { inStep: true })
       }, true),
     )
   },
@@ -470,7 +486,7 @@ const flipNormals: Command<{ region?: RegionIn }> = {
     return editAnswer(
       await step(vertices ? 'flip the normals of a region' : 'flip the normals', 'Flipping', async () => {
         inHand('flip')
-        return session().flipScan(vertices, { inStep: true })
+        return session().flipScan(vertices && region !== undefined ? withTriangles(region, vertices) : null, { inStep: true })
       }, true),
     )
   },
@@ -546,6 +562,160 @@ const mirror: Command<{ plane: Ref; offset?: number; mode?: MirrorMode; keep?: C
         return session().mirrorScan({ inStep: true })
       }, true),
     )
+  },
+}
+
+/** A direction to stretch along: a coordinate axis by name, or an element
+ *  with a direction by id or name. */
+function stretchRefOf(along: Ref): SectionRef {
+  if (typeof along === 'string' && /^[xyz]$/i.test(along.trim())) return along.trim().toLowerCase() as 'x' | 'y' | 'z'
+  const el = findElement(along)
+  if (!el.fit || !cutAxisOf(el.fit)) invalid(`${el.name} has no direction to stretch along — take a plane, a cylinder, a cone, a line or a circle.`)
+  return el.id
+}
+
+const stretch: Command<{ along: Ref; at?: number; amount: number; piece?: Vec3; preview?: boolean }> = {
+  name: 'stretch',
+  title: 'Stretch the mesh at a cut',
+  description:
+    'Cut the mesh across a direction at one place and move everything past the cut out by amount, the cut’s own cross-section extruded across the gap — a spacer lengthened without widening its ends, two holes moved apart without changing their size. A negative amount takes a slab that thick out past the cut instead and closes the part up again: where the cross-section is the same at both ends of the slab the rims meet, where it is not a flat step is left between them. Either way a closed part stays closed. Put the cut where the cross-section does not change, clear of features that must keep their size: a hole the cut goes through becomes a slot (the answer names the measured ones under outOfRound). at left out puts the cut through the middle of the part. piece moves only the piece of the part past the cut that point is on — one leg of a U — and leaves the others. preview answers what it would do — where it cuts, how far the part reaches along the direction before and after — without editing. Edits the copy. One undo step. Returns the edit and the mesh after it.',
+  input: obj(
+    {
+      along: oneOf(
+        [str('A coordinate axis — "X", "Y" or "Z" — or an element’s name.', { minLength: 1 }), int('An element’s id.', { minimum: 1 })],
+        'What to stretch along: a coordinate axis — after a datum alignment, the datum’s — or an element with a direction (a plane’s normal, a cylinder’s, cone’s or line’s axis, a circle’s normal).',
+      ),
+      at: num('Where the part is cut, mm along the direction: for an axis its coordinate; for an element, from its centre. Left out: through the middle of the part.'),
+      amount: num('How far the part past the cut moves out, mm — the length of the section put in; negative takes a slab that thick out past the cut.'),
+      piece: vec3('A point on the piece past the cut to stretch alone, in the scan’s frame, mm.'),
+      preview: bool('Answer what the stretch would do without making it.'),
+    },
+    ['along', 'amount'],
+  ),
+  history: false,
+  run: async ({ along, at, amount, piece, preview }) => {
+    requireScan()
+    const ref = stretchRefOf(along)
+    const elements = useStore.getState().elements
+    const setup = stretchSetupOf(
+      { stretchRef: ref, stretchAt: at ?? 0, stretchAtAuto: at === undefined, stretchAmount: amount, stretchScope: piece ? 'piece' : 'all', stretchPiece: piece ?? null },
+      elements,
+    )
+    if (!setup) invalid('That direction cannot be taken — its element has no direction.')
+    const { settings, axisName } = setup!
+    // Where the cut is — through the middle of the part, worked out on the
+    // mesh, when none is given — for the features it goes through to be
+    // named.
+    let seen
+    try {
+      seen = await client().stretchPreview(settings)
+    } catch (e) {
+      throw new CommandError('invalid_input', errorMessage(e))
+    }
+    const cut = seen.report.at
+    const outOfRound = featuresCut(elements, settings.origin, settings.dir, cut, amount < 0 ? cut - amount : cut)
+    if (preview) return { report: seen.report, outOfRound }
+    const landed = await step(`stretch along ${axisName}`, 'The stretch', async () => {
+      inHand('stretch')
+      m().setStretchRef(ref)
+      if (at !== undefined) m().setStretchAt(at)
+      m().setStretchScope(piece ? 'piece' : 'all')
+      if (piece) m().setStretchPiece(piece)
+      m().setStretchAmount(amount)
+      return session().stretchScan({ inStep: true })
+    }, true)
+    return { ...(await editAnswer(landed)), outOfRound }
+  },
+}
+
+// ---- Magic extend ---------------------------------------------------------------------
+
+/** The repeat the mesh is made of, as the panel's search finds it — and put
+ *  in the store, where the panel and its verb read it. */
+async function patternSurvey(): Promise<PatternSurvey> {
+  try {
+    return await client().patternSurvey(patternAxes())
+  } catch (e) {
+    throw new CommandError('invalid_input', errorMessage(e))
+  }
+}
+
+/** A repeat found, as a command answers it — mm along its direction. */
+const patternOut = (f: PatternFound) => ({
+  along: f.name,
+  direction: f.dir,
+  pitch: f.pitch,
+  extent: f.extent,
+  repeat: f.repeat,
+  units: f.units,
+  cut: f.cut,
+  validCuts: f.valid,
+  mostRemovable: f.maxRemove,
+  mostAddable: f.maxAdd,
+})
+
+const findPatterns: Command = {
+  name: 'find_patterns',
+  title: 'Find the repeating unit',
+  description:
+    'Look for a unit the mesh repeats in a straight line — a row of holders, a rack of fins — along X, Y and Z (after a datum alignment, the datum’s) and the part’s own axes where they lie at an angle. Answers each direction found, the longest repeating stretch first: its pitch, the stretch that repeats and about how many units it holds (mm along the direction), where the cut goes to start, the places a cut may go (validCuts), and the most units that can be taken out or put in. Only clean repeats are given — the same section a pitch on over a band of places, not a single plane. The mesh must be closed. Changes nothing. Feeds mesh.magic_extend.',
+  input: noInput,
+  readOnly: true,
+  run: async () => {
+    requireScan()
+    const survey = await patternSurvey()
+    return { searched: survey.searched, found: survey.found.map(patternOut), volume: survey.volume }
+  },
+}
+
+const magicExtend: Command<{ along?: string; count: number; at?: number; preview?: boolean }> = {
+  name: 'magic_extend',
+  title: 'Put units of a repeating part in or take them out',
+  description:
+    'Put count whole units of the mesh’s repeating unit in — negative, take them out — the ends kept as they are: a row of nine holders made eleven. along names a direction mesh.find_patterns found ("X", or one of the part’s own axes as it names them); left out, the first found. at is where the cut goes, mm along the direction — the unit copied runs from there a pitch on; it must be one of the places a cut may go (validCuts), and is refused with the nearest one otherwise. Left out, where the search put it. preview answers what it would do — the length along the direction and the volume, before and after — without editing. The mesh must be closed. Edits the copy. One undo step. Returns the edit and the mesh after it.',
+  input: obj(
+    {
+      along: str('The direction, as mesh.find_patterns names it.', { minLength: 1 }),
+      count: int('Units to put in; negative takes them out.'),
+      at: num('Where the cut goes, mm along the direction.'),
+      preview: bool('Answer what it would do without making it.'),
+    },
+    ['count'],
+  ),
+  history: false,
+  run: async ({ along, count, at, preview }) => {
+    requireScan()
+    if (count === 0) invalid('count must not be 0 — put units in, or (negative) take them out.')
+    const survey = await patternSurvey()
+    if (survey.found.length === 0) throw new CommandError('invalid_state', `No repeating unit found along ${survey.searched.join(', ')} — the part has no unit repeated in a straight line, the same in every copy.`)
+    const found = along === undefined ? survey.found[0] : survey.found.find((f) => f.name.toLowerCase() === along.trim().toLowerCase())
+    if (!found) invalid(`Nothing repeats along ${along} — found along ${survey.found.map((f) => f.name).join(', ')}.`)
+    const f = found!
+    if (at !== undefined && !cutValid(f, at, 1e-6)) invalid(`The cut cannot go at ${at} mm along ${f.name}: the part is not the same a pitch further on there. The nearest place it can go is ${Math.round(snapCut(f, at) * 1000) / 1000} mm.`)
+    if (count > f.maxAdd) invalid(`At most ${f.maxAdd} units can be put in along ${f.name}.`)
+    if (count < -f.maxRemove) invalid(`At most ${f.maxRemove} unit${f.maxRemove === 1 ? '' : 's'} can be taken out along ${f.name}.`)
+    const settings = { name: f.name, origin: f.origin, dir: f.dir, pitch: f.pitch, cut: at ?? f.cut, count }
+    if (preview) {
+      let seen
+      try {
+        seen = await client().patternPreview(settings)
+      } catch (e) {
+        throw new CommandError('invalid_input', errorMessage(e))
+      }
+      return { report: seen.report, found: patternOut(f) }
+    }
+    const landed = await step(`magic extend along ${f.name}`, 'Magic extend', async () => {
+      inHand('pattern')
+      // The panel searches the part as the tool comes into hand: that
+      // search first, then this one's answer — the same — in the store.
+      await frames()
+      m().setPatternSurvey(await patternSurvey(), 'ready')
+      m().setPatternAlong(f.name)
+      if (at !== undefined) m().setPatternAt(at)
+      m().setPatternCount(count)
+      return session().patternScan({ inStep: true })
+    }, true)
+    return editAnswer(landed)
   },
 }
 
@@ -941,6 +1111,46 @@ const shell: Command<{ thickness?: number; side?: ThickenSide; mode?: 'hollow' |
   },
 }
 
+const smartScale: Command<{ factor?: number; axis?: 'x' | 'y' | 'z'; length?: number; minWall?: number; minTopBottom?: number; grow?: GrowSide }> = {
+  name: 'smart_scale',
+  title: 'Scale, walls kept printable',
+  description:
+    'Scales the part the same in every direction — by factor (0.25 for a 1:10 model printed at 1:40), or so that its size along axis comes out length mm, the other two in proportion — about the middle of the bottom of its box, then thickens every wall the scale took under a limit back to the limit: minWall (mm) across a wall that stands, minTopBottom (mm) across one that lies, between the two across a slope; 0.8 and 0.6 to start. A wall already under its limit before the scale keeps the thickness it had rather than being brought to the limit; one the scale left thick enough is left as it is. Walls are measured across each triangle. grow: hidden (to start) thickens each wall on its more hidden face — the inside of a hollow body — so the outside keeps its look, half each where both faces are as much in view; both always grows half each way. A wall grows into no more than about half the gap in front of it, so walls do not run together. Scaled up (factor ≥ 1) only scales. Walls to thicken need the mesh closed (mesh.fill_holes or mesh.wrap first). Edits the copy. One undo step. Returns the edit — thickened (triangles whose wall grew) and short (those a narrow gap kept under the limit) — and the mesh after it.',
+  input: obj({
+    factor: sizeIn('The scale, a factor: 0.25 makes the part a quarter the size. Or give axis and length.'),
+    axis: enumOf(['x', 'y', 'z'], 'With length, in place of factor: the axis the size is given along.'),
+    length: sizeIn('With axis: the part’s size along it after the scale, mm.'),
+    minWall: num('The thinnest a standing wall ends, mm; 0 thickens none.', { minimum: 0 }),
+    minTopBottom: num('The thinnest a top or a bottom ends, mm; 0 thickens none.', { minimum: 0 }),
+    grow: enumOf(['hidden', 'both'] as GrowSide[], 'Which face of a wall grows — the more hidden one (to start), or both, half each.'),
+  }),
+  history: false,
+  run: async ({ factor, axis, length, minWall, minTopBottom, grow }) => {
+    requireScan()
+    if (factor !== undefined && (axis !== undefined || length !== undefined)) invalid('Give factor, or axis and length — not both.')
+    if ((axis === undefined) !== (length === undefined)) invalid('Give axis and length together — the size along the axis after the scale.')
+    let f = factor
+    if (axis !== undefined && length !== undefined) {
+      const { bounds } = await client().describe()
+      const k = axis === 'x' ? 0 : axis === 'y' ? 1 : 2
+      const now = bounds.max[k] - bounds.min[k]
+      if (!(now > 0)) invalid(`The part has no size along ${axis.toUpperCase()} to scale.`)
+      f = length / now
+    }
+    if (f !== undefined && (f < SCALE_LEAST || f > SCALE_MOST)) invalid(`The scale must be between ${SCALE_LEAST} and ${SCALE_MOST}.`)
+    return editAnswer(
+      await step(`smart scale${f !== undefined ? ` ${factorText(f)}` : ''}`, 'Smart scale', async () => {
+        inHand('scale')
+        if (f !== undefined) m().setScaleFactor(f)
+        if (minWall !== undefined) m().setScaleMinWall(minWall)
+        if (minTopBottom !== undefined) m().setScaleMinTopBottom(minTopBottom)
+        if (grow !== undefined) m().setScaleGrow(grow)
+        return session().smartScaleScan({ inStep: true })
+      }, true),
+    )
+  },
+}
+
 const wrapCommand: Command<{ gap: number; grow?: number; edges?: WrapEdges; tolerance?: number; preview?: boolean }> = {
   name: 'wrap',
   title: 'Wrap the mesh',
@@ -1072,7 +1282,7 @@ const trim: Command<{ body: string; offset?: number; depth?: number; flip?: bool
 /** A pattern as a command answers it: its figures, how true it is, and
  *  what laying it out found. Its points stay in the workspace —
  *  mesh.export_pattern writes them. */
-function patternOut(made: PatternMade): Json {
+function flatPatternOut(made: PatternMade): Json {
   const r = made.report
   const { stray, ...figures } = r.figures
   return {
@@ -1135,7 +1345,7 @@ const unrollCommand: Command<{ element: Ref; region?: RegionIn; band?: number; o
     if (!Number.isFinite(offset)) invalid('The offset must be a number of millimetres.')
     if (surface.kind === 'cylinder' && !(surface.radius + offset > 0)) invalid('An offset that far inside leaves no cylinder.')
     const vertices = region !== undefined ? await regionVertices(region) : null
-    inHand('pattern')
+    inHand('flatten')
     const p = usePattern.getState()
     p.setMode('unroll')
     p.setElement(el.id)
@@ -1143,7 +1353,7 @@ const unrollCommand: Command<{ element: Ref; region?: RegionIn; band?: number; o
     p.setScope(region === 'marked' ? 'marked' : 'surface')
     const made = await session().makeFlatPattern({ mode: 'unroll', element: el, region: vertices, band: band ?? bandFor(el), offset })
     if (!made) throw new CommandError('failed', lastError('The unroll did not go through.'))
-    return { ...patternOut(made), status: useStore.getState().statusText }
+    return { ...flatPatternOut(made), status: useStore.getState().statusText }
   },
 }
 
@@ -1164,11 +1374,11 @@ const flattenCommand: Command<{ region: RegionIn; iterations?: number }> = {
     requireScan()
     requirePatternFree()
     const vertices = await regionVertices(region)
-    inHand('pattern')
+    inHand('flatten')
     usePattern.getState().setMode('flatten')
     const made = await session().makeFlatPattern({ mode: 'flatten', region: vertices, ...(iterations !== undefined ? { iterations } : {}) })
     if (!made) throw new CommandError('failed', lastError('The flattening did not go through.'))
-    return { ...patternOut(made), status: useStore.getState().statusText }
+    return { ...flatPatternOut(made), status: useStore.getState().statusText }
   },
 }
 
@@ -1199,7 +1409,7 @@ const exportPattern: Command<{ format?: 'dxf' | 'svg' }> = {
   run: async ({ format = 'dxf' }) => {
     const made = usePattern.getState().made
     if (!made) throw new CommandError('invalid_state', 'There is no flat pattern — mesh.unroll or mesh.flatten makes one.')
-    const built = buildPatternFile(made, format, 'mm')
+    const built = await buildPatternFile(made, format, 'mm')
     return { file: { name: built.name, mimeType: built.mimeType, bytes: built.bytes }, status: built.status }
   },
 }
@@ -1275,8 +1485,8 @@ const exportPart: Command<{ part: 'edited' | 'reduced' | 'piece'; format?: MeshF
 
 /** The workspace's commands, in the order a cleanup goes: what is there,
  *  islands and marked surface off, the normals the right way, the cut, a
- *  mirror, the holes, smoothing, densifying, a shrink
- *  or an expansion, a boolean, the shell, a wrap, and the reduction last. */
+ *  mirror, a stretch, units of a repeating part, the holes, smoothing, densifying, a shrink
+ *  or an expansion, a boolean, the shell, a smart scale, a wrap, and the reduction last. */
 export const meshCommands = [
   parts,
   show,
@@ -1291,6 +1501,9 @@ export const meshCommands = [
   doctor,
   repair,
   fillHolesPreview,
+  stretch,
+  findPatterns,
+  magicExtend,
   fillHoles,
   bridgeHole,
   smooth,
@@ -1302,6 +1515,7 @@ export const meshCommands = [
   mergeCommand,
   mergeClear,
   shell,
+  smartScale,
   wrapCommand,
   applyWrap,
   reduce,

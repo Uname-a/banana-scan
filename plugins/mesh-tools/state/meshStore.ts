@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Everything the Mesh Tools workspace knows. Its tools come in two kinds.
 // Some edit the scan itself — Remove islands, Delete marked, Flip normals,
-// Cut, Mirror, Fill holes, Smooth, Shrink / expand, Boolean, Shell — and every
+// Cut, Mirror, Stretch, Magic extend, Fill holes, Smooth, Shrink / expand, Boolean, Shell — and every
 // workspace measures the scan as they leave it; each edit
 // is one step of the undo history, and the list of them says what has been
 // done to the file that was opened. Others make something beside the scan and
@@ -25,9 +25,13 @@ import type { CopyDeviationStats } from '../core/edit'
 import type { BooleanOp } from '../core/boolean'
 import { defaultWallThickness } from '../core/hollow'
 import type { ThickenSide } from '../core/offset'
+import type { GrowSide } from '../core/smartScale'
 import { DEFAULT_BREAK_DEPTH, type BreakReport } from '../core/breakSurface'
 import type { TrimReport } from '../core/trimToScan'
 import type { MirrorMode } from '../core/mirror'
+import type { StretchReport } from '../core/stretch'
+import type { PatternReport, PatternSurvey } from '../core/pattern'
+import type { Vec3 } from '../../../src/core/types'
 import { defaultWrapGap, type WrapEdges, type WrapReport } from '../core/wrap'
 
 export type { CopyDeviationStats, MirrorMode }
@@ -46,6 +50,8 @@ export type MeshTool =
   | 'flip'
   | 'cut'
   | 'mirror'
+  | 'stretch'
+  | 'pattern'
   | 'holes'
   | 'smooth'
   | 'densify'
@@ -53,9 +59,10 @@ export type MeshTool =
   | 'boolean'
   | 'trim'
   | 'shell'
+  | 'scale'
   | 'wrap'
   | 'merge'
-  | 'pattern'
+  | 'flatten'
 
 /** What the viewport shows of a reduction: the reduced mesh with its
  *  triangles drawn, the scan painted with how far the reduced mesh strays
@@ -70,9 +77,10 @@ export type CutKeep = 'plus' | 'minus'
 
 /** A change made to the scan, as the list of them tells it. The kinds are
  *  the names a saved project knows them by: `pieces` is Remove islands,
- *  `delete` Delete marked, `flip` Flip normals, `cut`, `mirror`, `fill` Fill holes,
- *  `smooth`, `offset` Shrink / expand, `boolean`, `shell`, `reduce` a
- *  reduction applied, `wrap` a wrap applied. */
+ *  `delete` Delete marked, `flip` Flip normals, `cut`, `mirror`, `stretch`, `pattern` Magic
+ *  extend, `fill` Fill holes,
+ *  `smooth`, `offset` Shrink / expand, `boolean`, `shell`, `scale` Smart
+ *  scale, `reduce` a reduction applied, `wrap` a wrap applied. */
 export type ScanEdit =
   | {
       kind: 'pieces'
@@ -109,6 +117,29 @@ export type ScanEdit =
       plane: string
       /** The triangles the mirror image brought — for whole, every one. */
       triangles: number
+    }
+  | {
+      kind: 'stretch'
+      /** What it was stretched along, as the panel names it: "X", or an
+       *  element's name. */
+      axis: string
+      /** Where it was cut, mm along that direction, and the length put in
+       *  there — or, negative, taken out. */
+      at: number
+      amount: number
+      /** One piece of the part stretched alone. */
+      piece?: boolean
+    }
+  | {
+      kind: 'pattern'
+      /** What the units were put in along, as the panel names it: "X", or
+       *  one of the part's own axes. */
+      axis: string
+      /** The pitch, and the units put in — negative, taken out — at the
+       *  cut, mm along the direction. */
+      pitch: number
+      count: number
+      at: number
     }
   /** Holes closed — those under maxSize, or with chosen the rims named by
    *  number, whatever their size. */
@@ -173,6 +204,19 @@ export type ScanEdit =
       volume?: number
     }
   | {
+      kind: 'scale'
+      /** The scale, a factor, and the thinnest a standing wall and a top or
+       *  bottom were to end, mm; which faces of a wall grew. */
+      factor: number
+      minWall: number
+      minTopBottom: number
+      grow: GrowSide
+      /** Triangles whose wall was thickened, and those a narrow gap kept
+       *  short of the limit. */
+      thickened: number
+      short: number
+    }
+  | {
       kind: 'reduce'
       /** The tolerance asked for, and whether it held; how far 99.9 % of the
        *  mesh then lay from the result either way, mm. */
@@ -202,10 +246,17 @@ export type ScanEdit =
  *  here, or the two part ways. */
 export const MESH_SETTINGS = [
   'tolerance', 'toleranceAuto', 'maxTriangles', 'pieceSize', 'pieceSizeAuto', 'cutRef', 'cutOffset', 'cutOffsetAuto', 'cutKeep',
-  'cutCap', 'mirrorRef', 'mirrorOffset', 'mirrorOffsetAuto', 'mirrorKeep', 'mirrorMode', 'holeSize', 'holeSizeAuto', 'fillMode', 'smoothScope', 'smoothSize', 'smoothSizeAuto', 'smoothLimit', 'smoothLimitAuto',
+  'cutCap', 'mirrorRef', 'mirrorOffset', 'mirrorOffsetAuto', 'mirrorKeep', 'mirrorMode', 'stretchRef', 'stretchAt', 'stretchAtAuto',
+  'stretchAmount', 'stretchScope', 'stretchPiece', 'patternAlong', 'patternAt', 'patternAtAuto', 'patternCount', 'holeSize', 'holeSizeAuto', 'fillMode', 'smoothScope', 'smoothSize', 'smoothSizeAuto', 'smoothLimit', 'smoothLimitAuto',
   'smoothEdges', 'densifyEdge', 'densifyEdgeAuto', 'offsetScope', 'offsetDirection', 'offsetDistance', 'boolOp', 'boolSolids', 'trimSolid', 'trimOffset', 'trimDepth',
-  'trimFlip', 'shellThickness', 'shellThicknessAuto', 'shellSide', 'wrapGap', 'wrapGapAuto', 'wrapGrow', 'wrapEdges',
+  'trimFlip', 'shellThickness', 'shellThicknessAuto', 'shellSide', 'scaleFactor', 'scaleMinWall', 'scaleMinTopBottom', 'scaleGrow',
+  'wrapGap', 'wrapGapAuto', 'wrapGrow', 'wrapEdges',
 ] as const
+
+/** The smallest and largest scale Smart scale takes: past these it is a
+ *  typing slip. */
+export const SCALE_LEAST = 1e-3
+export const SCALE_MOST = 1e3
 
 /** The triangle limit a reduction starts with: a mesh CAD takes in without
  *  a fuss, and fine enough to model a hand-sized part over. */
@@ -231,6 +282,14 @@ export type SmoothScope = 'all' | 'marked'
 /** Surface marked for Shrink / expand to move alone: a violet, neither the
  *  orange of what goes nor the blue of what is smoothed. */
 export const OFFSET_MARK_COLOR = '#9b5cf0'
+
+/** What Stretch stretches: the whole part past the cut, or the one piece of
+ *  it picked. */
+export type StretchScope = 'all' | 'piece'
+
+/** Where Magic extend's search of the part stands: not asked, under way,
+ *  done, or failed — `patternError` says why. */
+export type PatternStatus = 'idle' | 'running' | 'ready' | 'failed'
 
 /** Which way Shrink / expand moves the surface: out, the part growing, or
  *  in. */
@@ -405,6 +464,52 @@ interface MeshState {
   mirrorMode: MirrorMode
   mirrorKeep: CutKeep
 
+  // ---- Stretch ---------------------------------------------------------------
+  /** What the part is stretched along — a coordinate axis, or an element
+   *  with a direction — and where it is cut across it, mm: for an axis, the
+   *  coordinate. While `stretchAtAuto`, through the middle of the part,
+   *  which the preview's report says. */
+  stretchRef: SectionRef
+  stretchAt: number
+  stretchAtAuto: boolean
+  /** The length put in at the cut, mm — or, negative, taken out past it. */
+  stretchAmount: number
+  stretchScope: StretchScope
+  /** The point last clicked on the part, in the frame of the mesh: the
+   *  piece One piece stretches — null for none clicked yet. */
+  stretchPiece: Vec3 | null
+  /** What the stretch the panel shows would do, worked out while Stretch is
+   *  in hand — null while being worked out; or why it cannot be made. */
+  stretchPreview: StretchReport | null
+  stretchError: string | null
+  /** An arrow on the cut is being dragged: the part is shown as it is with
+   *  the cut outlined, and the stretch worked out again once it lets go. */
+  stretchDragging: boolean
+
+  // ---- Magic extend ------------------------------------------------------------
+  /** The direction whose repeat is shown, by name — null for the first the
+   *  survey found. */
+  patternAlong: string | null
+  /** Where the cut is, mm along the direction: the unit copied is from
+   *  there to a pitch on. While `patternAtAuto`, where the survey put it. */
+  patternAt: number
+  patternAtAuto: boolean
+  /** Units to put in — negative, to take out. */
+  patternCount: number
+  /** What the search of the mesh in hand found — null until it is done. */
+  patternSurvey: PatternSurvey | null
+  patternStatus: PatternStatus
+  /** What the edit the panel shows would do, worked out while there is a
+   *  count — null at rest or while being worked out; or why it cannot be
+   *  made, or the search failed. */
+  patternPreview: PatternReport | null
+  patternError: string | null
+  /** A preview being worked out: the last one stands meanwhile. */
+  patternPending: boolean
+  /** An arrow on the cut is being dragged: the cut is outlined on the part
+   *  as it is, and the preview worked out again once it lets go. */
+  patternDragging: boolean
+
   // ---- Fill holes -------------------------------------------------------------
   /** Rims smaller than this across are holes to fill, mm. */
   holeSize: number
@@ -491,6 +596,19 @@ interface MeshState {
   /** The mesh looked at for what Shell will do — null while being looked
    *  at. */
   shellSurvey: ShellSurvey | null
+
+  // ---- Smart scale ------------------------------------------------------------------
+  /** The scale, a factor — 0.25 from 1:10 to 1:40. */
+  scaleFactor: number
+  /** The thinnest a standing wall, and a top or a bottom, is to end, mm. */
+  scaleMinWall: number
+  scaleMinTopBottom: number
+  /** Which face of a wall grows: the more hidden one, the outside kept — or
+   *  both, half each. */
+  scaleGrow: GrowSide
+  /** The size of the mesh Smart scale works on, along X, Y and Z, mm —
+   *  what the sizes it offers are a scale of; null while being looked at. */
+  scaleSize: Vec3 | null
 
   // ---- Wrap ------------------------------------------------------------------------
   /** Openings narrower than this are bridged, mm. */
@@ -579,6 +697,27 @@ interface MeshState {
   setMirrorOffset: (v: number) => void
   setMirrorKeep: (keep: CutKeep) => void
   setMirrorMode: (mode: MirrorMode) => void
+  /** Another direction to stretch along: the cut goes through the middle of
+   *  the part again, and no piece is picked. */
+  setStretchRef: (ref: SectionRef) => void
+  /** Where the part is cut, mm along the direction. */
+  setStretchAt: (v: number) => void
+  setStretchAmount: (v: number) => void
+  setStretchScope: (scope: StretchScope) => void
+  /** A click on the part: the cut there, and the piece clicked. */
+  setStretchPiece: (at: Vec3 | null) => void
+  setStretchPreview: (report: StretchReport | null, error: string | null) => void
+  /** Another direction's repeat shown: the cut goes where the survey put
+   *  it, and the count back to none. */
+  setPatternAlong: (name: string | null) => void
+  /** Where the cut is, mm along the direction. */
+  setPatternAt: (v: number) => void
+  /** The cut back where the survey put it. */
+  resetPatternAt: () => void
+  setPatternCount: (n: number) => void
+  /** The search under way, done, or failed. */
+  setPatternSurvey: (survey: PatternSurvey | null, status: PatternStatus, error?: string | null) => void
+  setPatternPreview: (report: PatternReport | null, error: string | null) => void
   setHoleSize: (v: number) => void
   setFillMode: (mode: FillMode) => void
   setHoleSurvey: (survey: (HoleSurvey & { maxSize: number }) | null) => void
@@ -618,6 +757,11 @@ interface MeshState {
   setShellThickness: (v: number) => void
   setShellSide: (side: ThickenSide) => void
   setShellSurvey: (survey: ShellSurvey | null) => void
+  setScaleFactor: (v: number) => void
+  setScaleMinWall: (v: number) => void
+  setScaleMinTopBottom: (v: number) => void
+  setScaleGrow: (grow: GrowSide) => void
+  setScaleSize: (size: Vec3 | null) => void
   setWrapGap: (v: number) => void
   setWrapGrow: (v: number) => void
   setWrapEdges: (edges: WrapEdges) => void
@@ -653,6 +797,7 @@ const CLEARED = {
   cutPreview: null,
   boolClosed: null,
   shellSurvey: null,
+  scaleSize: null,
   wrapStatus: 'idle' as MeshStatus,
   wrapStage: null,
   wrapMessage: null,
@@ -679,6 +824,19 @@ const CLEARED = {
   // A plane through the middle of whatever comes next.
   cutOffsetAuto: true,
   mirrorOffsetAuto: true,
+  stretchAtAuto: true,
+  stretchPiece: null,
+  stretchPreview: null,
+  stretchError: null,
+  stretchDragging: false,
+  patternAtAuto: true,
+  patternCount: 0,
+  patternSurvey: null,
+  patternStatus: 'idle' as PatternStatus,
+  patternPreview: null,
+  patternError: null,
+  patternPending: false,
+  patternDragging: false,
 }
 
 export const useMeshTools = create<MeshState>()((set) => ({
@@ -709,6 +867,14 @@ export const useMeshTools = create<MeshState>()((set) => ({
   mirrorMode: 'whole',
   mirrorKeep: 'plus',
 
+  stretchRef: 'x',
+  stretchAt: 0,
+  stretchAmount: 0,
+  stretchScope: 'all',
+
+  patternAlong: null,
+  patternAt: 0,
+
   holeSize: 5,
   holeSizeAuto: true,
   fillMode: 'curved',
@@ -730,6 +896,12 @@ export const useMeshTools = create<MeshState>()((set) => ({
   shellThickness: 2,
   shellThicknessAuto: true,
   shellSide: 'in',
+
+  // Two perimeters of a 0.4 mm nozzle, three layers of 0.2 mm.
+  scaleFactor: 0.5,
+  scaleMinWall: 0.8,
+  scaleMinTopBottom: 0.6,
+  scaleGrow: 'hidden',
 
   wrapGap: 1,
   wrapGapAuto: true,
@@ -789,7 +961,16 @@ export const useMeshTools = create<MeshState>()((set) => ({
 
   addEdit: (edit) => set((s) => ({ edits: [...s.edits, edit] })),
 
-  addPending: (edit) => set((s) => ({ pending: [...s.pending, edit] })),
+  // A stretch made leaves nothing more to stretch: the amount goes back to
+  // nothing, the cut stays where it was — in the same step as the edit, so
+  // an undo brings the stretch back to the panel with the mesh.
+  addPending: (edit) =>
+    set((s) => ({
+      pending: [...s.pending, edit],
+      ...(edit.kind === 'stretch' ? { stretchAmount: 0, stretchAt: edit.at, stretchAtAuto: false } : {}),
+      // The part searched again: the cut where the new search puts it.
+      ...(edit.kind === 'pattern' ? { patternCount: 0, patternAtAuto: true, patternPreview: null } : {}),
+    })),
 
   takePending: () => set((s) => ({ edits: [...s.edits, ...s.pending], pending: [] })),
 
@@ -820,6 +1001,29 @@ export const useMeshTools = create<MeshState>()((set) => ({
   setMirrorKeep: (mirrorKeep) => set({ mirrorKeep }),
 
   setMirrorMode: (mirrorMode) => set({ mirrorMode }),
+
+  setStretchRef: (stretchRef) => set({ stretchRef, stretchAtAuto: true, stretchPiece: null }),
+
+  setStretchAt: (v) => set(Number.isFinite(v) ? { stretchAt: v, stretchAtAuto: false } : {}),
+
+  setStretchAmount: (v) => set({ stretchAmount: Number.isFinite(v) ? v : 0 }),
+
+  setStretchScope: (stretchScope) => set({ stretchScope }),
+
+  setStretchPiece: (stretchPiece) => set({ stretchPiece }),
+
+  setStretchPreview: (stretchPreview, stretchError) => set({ stretchPreview, stretchError }),
+
+  setPatternAlong: (patternAlong) => set({ patternAlong, patternAtAuto: true, patternCount: 0 }),
+
+  setPatternAt: (v) => set(Number.isFinite(v) ? { patternAt: v, patternAtAuto: false } : {}),
+  resetPatternAt: () => set({ patternAtAuto: true }),
+
+  setPatternCount: (n) => set({ patternCount: Number.isFinite(n) ? Math.round(n) : 0 }),
+
+  setPatternSurvey: (patternSurvey, patternStatus, error = null) => set({ patternSurvey, patternStatus, patternError: error }),
+
+  setPatternPreview: (patternPreview, patternError) => set({ patternPreview, patternError, patternPending: false }),
 
   setHoleSize: (v) => set({ holeSize: Math.max(1e-3, v), holeSizeAuto: false }),
 
@@ -897,6 +1101,16 @@ export const useMeshTools = create<MeshState>()((set) => ({
 
   setShellSurvey: (shellSurvey) => set({ shellSurvey }),
 
+  setScaleFactor: (v) => set({ scaleFactor: Number.isFinite(v) ? Math.min(SCALE_MOST, Math.max(SCALE_LEAST, v)) : 1 }),
+
+  setScaleMinWall: (v) => set({ scaleMinWall: Number.isFinite(v) ? Math.max(0, v) : 0 }),
+
+  setScaleMinTopBottom: (v) => set({ scaleMinTopBottom: Number.isFinite(v) ? Math.max(0, v) : 0 }),
+
+  setScaleGrow: (scaleGrow) => set({ scaleGrow }),
+
+  setScaleSize: (scaleSize) => set({ scaleSize }),
+
   setWrapGap: (v) => set({ wrapGap: Math.max(1e-3, v), wrapGapAuto: false }),
 
   setWrapGrow: (v) => set({ wrapGrow: Number.isFinite(v) ? Math.max(0, v) : 0 }),
@@ -952,6 +1166,7 @@ export const useMeshTools = create<MeshState>()((set) => ({
       // An element the plane was taken across belonged to the last scan.
       ...(typeof s.cutRef === 'number' ? { cutRef: 'z' as const } : {}),
       ...(typeof s.mirrorRef === 'number' ? { mirrorRef: 'x' as const } : {}),
+      ...(typeof s.stretchRef === 'number' ? { stretchRef: 'x' as const } : {}),
     })),
 }))
 
@@ -995,6 +1210,9 @@ export function trimStale(s: Pick<MeshState, 'trimMade' | 'trimSolid' | 'trimOff
 
 const count = (n: number) => n.toLocaleString('en-US')
 
+/** A scale factor as written, to four figures: ×0.25, ×0.3333. */
+export const factorText = (factor: number) => `×${Number(factor.toPrecision(4))}`
+
 /** Where a cut was made, in `units`. The plane is kept as it was named, in
  *  mm, its figure last ("XY plane, Z 0.5 mm"), so for inches that figure is
  *  named again. */
@@ -1020,6 +1238,10 @@ export function scanEditText(e: ScanEdit, units: DisplayUnits = 'mm'): string {
       return `Cut at ${cutPlaneText(e.plane, units)}${e.capped > 0 ? `, closed flat` : ''}`
     case 'mirror':
       return e.mode === 'whole' ? `Mirrored across ${cutPlaneText(e.plane, units)}` : `Made symmetric about ${cutPlaneText(e.plane, units)}`
+    case 'stretch':
+      return `${e.amount >= 0 ? 'Put' : 'Took'} ${len(Math.abs(e.amount))} ${e.amount >= 0 ? 'in' : 'out'} at ${e.axis} ${len(e.at)}${e.piece ? ', one piece' : ''}`
+    case 'pattern':
+      return `${e.count > 0 ? '+' : '−'}${Math.abs(e.count)} unit${Math.abs(e.count) === 1 ? '' : 's'} along ${e.axis} (${len(e.pitch)} pitch)`
     case 'fill':
       return `Filled ${count(e.holes)} ${e.chosen ? 'chosen ' : ''}hole${e.holes === 1 ? '' : 's'}${e.chosen ? '' : ` under ${len(e.maxSize)}`}${e.mode === 'flat' ? ', flat' : e.mode === 'tangent' ? ', tangent' : ''}`
     case 'bridge':
@@ -1038,6 +1260,8 @@ export function scanEditText(e: ScanEdit, units: DisplayUnits = 'mm'): string {
       return e.mode === 'hollow'
         ? `Hollowed with a ${len(e.thickness)} wall`
         : `Thickened ${len(e.thickness)} ${e.side === 'out' ? 'outward' : e.side === 'both' ? 'to both sides' : 'inward'}`
+    case 'scale':
+      return `Scaled ${factorText(e.factor)}, walls kept to ${len(e.minWall)}, tops and bottoms to ${len(e.minTopBottom)}`
     case 'reduce':
       return `Reduced to within ${e.held ? len(e.tolerance) : fmtLen(e.p999, units, 3)}`
     case 'merge':
@@ -1060,6 +1284,10 @@ export function scanEditFigure(e: ScanEdit, units: DisplayUnits = 'mm'): string 
       return `−${count(e.removed)} △`
     case 'mirror':
       return `⇋ ${count(e.triangles)} △`
+    case 'stretch':
+      return `${e.amount >= 0 ? '+' : '−'}${fmtLen(Math.abs(e.amount), units, 3)}`
+    case 'pattern':
+      return `${e.count > 0 ? '+' : '−'}${fmtLen(Math.abs(e.count) * e.pitch, units, 2)}`
     case 'fill':
     case 'bridge':
       return `+${count(e.triangles)} △`
@@ -1075,6 +1303,8 @@ export function scanEditFigure(e: ScanEdit, units: DisplayUnits = 'mm'): string 
       return `${e.distance > 0 ? '+' : '−'}${fmtLen(Math.abs(e.distance), units, 3)}`
     case 'shell':
       return e.mode === 'hollow' && e.volume !== undefined ? `−${fmtVol(e.volume, units, 1)}` : `+${count(e.triangles)} △`
+    case 'scale':
+      return factorText(e.factor)
     case 'reduce':
       return `−${count(e.triangles)} △`
     case 'merge':

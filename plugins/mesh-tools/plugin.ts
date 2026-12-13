@@ -16,6 +16,7 @@ import { MeshNotices } from './ui/MeshNotices'
 import { meshBusy, meshCommands, stopMeshWork } from './app/meshCommands'
 import { meshToolsSession } from './app/meshToolsSession'
 import { describeMesh } from './app/meshReadout'
+import { patternStepped } from './app/patternSetup'
 import './ui/mesh-tools.css'
 
 const REDUCE_STEP: HintStep = { target: 'reduce-mesh', text: 'Part loaded — reduce the mesh' }
@@ -57,9 +58,16 @@ const plugin: BananaScanPlugin = {
         m.tool === 'trim' ||
         (m.tool === 'smooth' && m.smoothScope === 'marked') ||
         (m.tool === 'offset' && m.offsetScope === 'marked') ||
-        (m.tool === 'pattern' && patternMarks(usePattern.getState()))
+        (m.tool === 'flatten' && patternMarks(usePattern.getState()))
       if (e.key === 'Escape' && marking && useMark.getState().gesture !== null) {
         useMark.getState().setGesture(null)
+        return true
+      }
+      // Plus and minus step Magic extend's units while it is in hand.
+      if (m.tool === 'pattern' && !e.ctrlKey && !e.metaKey && !e.altKey && ['+', '=', '-', '_'].includes(e.key)) {
+        const next = patternStepped(m, e.key === '+' || e.key === '=' ? 1 : -1)
+        if (next === null || m.editing || m.patternStatus !== 'ready') return false
+        m.setPatternCount(next)
         return true
       }
       // Escape stops a wrap being worked out.
@@ -102,9 +110,12 @@ const plugin: BananaScanPlugin = {
           store: useMeshTools,
           label: 'Mesh Tools',
           names: ['setTolerance', 'setMaxTriangles', 'setPieceSize', 'setCutRef', 'setCutOffset', 'setCutKeep', 'setCutCap', 'setMirrorRef', 'setMirrorOffset', 'setMirrorKeep', 'setMirrorMode',
+            'setStretchRef', 'setStretchAt', 'setStretchAmount', 'setStretchScope', 'setStretchPiece',
+            'setPatternAlong', 'setPatternAt', 'resetPatternAt', 'setPatternCount',
             'setHoleSize', 'setFillMode', 'setSmoothScope', 'setSmoothSize', 'setSmoothLimit', 'setSmoothEdges', 'setOffsetScope',
             'setOffsetDirection', 'setOffsetDistance', 'setBoolOp', 'toggleBoolSolid', 'setBoolSolids', 'setTrimSolid', 'toggleTrimSolid',
-            'setTrimOffset', 'setTrimDepth', 'setTrimFlip', 'setShellThickness', 'setShellSide', 'setWrapGap', 'setWrapGrow', 'setWrapEdges'],
+            'setTrimOffset', 'setTrimDepth', 'setTrimFlip', 'setShellThickness', 'setShellSide', 'setScaleFactor', 'setScaleMinWall', 'setScaleMinTopBottom',
+            'setScaleGrow', 'setWrapGap', 'setWrapGrow', 'setWrapEdges'],
         },
       ],
       blocked: () => {

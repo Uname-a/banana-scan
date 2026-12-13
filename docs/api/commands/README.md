@@ -2,21 +2,21 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # Command reference
 
-Every command of Banana Scan 0.11.2 with the plugins in this repository: 168 in all, 72 read-only. An MCP tool's name is the command's with dots as underscores (`element.fit` → `element_fit`). How commands are called, and what answers and refusals look like: [the API overview](../README.md).
+Every command of Banana Scan 0.15.0 with the plugins in this repository: 173 in all, 74 read-only. An MCP tool's name is the command's with dots as underscores (`element.fit` → `element_fit`). How commands are called, and what answers and refusals look like: [the API overview](../README.md).
 
 Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture, **F** returns a file, **L** long (an MCP server runs it as a job), **H** runs headless.
 
 | Namespace | From | Commands |
 |---|---|--:|
 | [`align`](align.md) | the app | 4 |
-| [`deviation`](deviation.md) | the app | 8 |
+| [`deviation`](deviation.md) | the app | 9 |
 | [`dimension`](dimension.md) | the app | 4 |
 | [`element`](element.md) | the app | 7 |
 | [`export`](export.md) | the app | 6 |
 | [`flat`](flat.md) | the app | 15 |
 | [`guide`](guide.md) | the app | 1 |
 | [`history`](history.md) | the app | 4 |
-| [`mesh`](mesh.md) | the [`mesh-tools`](../../../plugins/mesh-tools/) plugin | 36 |
+| [`mesh`](mesh.md) | the [`mesh-tools`](../../../plugins/mesh-tools/) plugin | 40 |
 | [`project`](project.md) | the app | 3 |
 | [`report`](report.md) | the app | 1 |
 | [`reverse`](reverse.md) | the [`reverse`](../../../plugins/reverse/) plugin | 55 |
@@ -45,6 +45,7 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`deviation.hotspots`](deviation.md#deviation_hotspots) | Where the deviation lies over tolerance | R |
 | [`deviation.measure`](deviation.md#deviation_measure) | Measure the deviation map | C |
 | [`deviation.open_reference`](deviation.md#deviation_open_reference) | Open the reference part | C |
+| [`deviation.pre_deform`](deviation.md#deviation_pre_deform) | Export the reference pre-deformed | R F |
 | [`deviation.set_target`](deviation.md#deviation_set_target) | Measure against an element | C |
 | [`deviation.settings`](deviation.md#deviation_settings) | Set how the deviation is read | C |
 | [`deviation.volume`](deviation.md#deviation_volume) | Volume error | R L |
@@ -134,9 +135,11 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`mesh.export_pattern`](mesh.md#mesh_export_pattern) | Export the flat pattern | R F |
 | [`mesh.fill_holes`](mesh.md#mesh_fill_holes) | Fill holes | C |
 | [`mesh.fill_holes_preview`](mesh.md#mesh_fill_holes_preview) | Preview a hole fill | R L |
+| [`mesh.find_patterns`](mesh.md#mesh_find_patterns) | Find the repeating unit | R |
 | [`mesh.flatten`](mesh.md#mesh_flatten) | Flatten a curved sheet | C |
 | [`mesh.flip_normals`](mesh.md#mesh_flip_normals) | Flip normals | C |
 | [`mesh.inspect`](mesh.md#mesh_inspect) | Inspect the mesh | R L |
+| [`mesh.magic_extend`](mesh.md#mesh_magic_extend) | Put units of a repeating part in or take them out | C |
 | [`mesh.mark`](mesh.md#mesh_mark) | Mark surface on the part | R |
 | [`mesh.merge`](mesh.md#mesh_merge) | Merge the other scan into the mesh | C |
 | [`mesh.merge_clear`](mesh.md#mesh_merge_clear) | Let the other scan go | C |
@@ -151,7 +154,9 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`mesh.repair`](mesh.md#mesh_repair) | Repair the mesh | C |
 | [`mesh.shell`](mesh.md#mesh_shell) | Hollow or thicken | C |
 | [`mesh.show`](mesh.md#mesh_show) | Show or hide parts | R |
+| [`mesh.smart_scale`](mesh.md#mesh_smart_scale) | Scale, walls kept printable | C |
 | [`mesh.smooth`](mesh.md#mesh_smooth) | Smooth the mesh | C |
+| [`mesh.stretch`](mesh.md#mesh_stretch) | Stretch the mesh at a cut | C |
 | [`mesh.trim`](mesh.md#mesh_trim) | Trim a body to the scan | C |
 | [`mesh.unroll`](mesh.md#mesh_unroll) | Unroll a cylinder or cone | C |
 | [`mesh.use_edited`](mesh.md#mesh_use_edited) | Use the edited mesh for analysis | C |

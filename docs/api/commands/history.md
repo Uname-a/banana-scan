@@ -2,7 +2,7 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # `history.*` commands
 
-4 commands, from the app, Banana Scan 0.11.2. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
+4 commands, from the app, Banana Scan 0.15.0. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
 
 - [`history.checkpoint`](#history_checkpoint) — Mark the history
 - [`history.redo`](#history_redo) — Redo

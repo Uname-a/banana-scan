@@ -9,9 +9,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { bodyMaker, dependentsOf, type Feature, type PlaneRef, type SketchFeature } from '../core/features'
 import { describePlaneRef } from '../core/resolve'
-import { worldPlaneName, type WorldAxis } from '../../../src/core/section/frame'
-import { AXIS_COLORS } from '../../../src/viewer/axisGizmo'
-import { bodyColor, coordinatePlaneShown, describeSketch, editingFeatureId, openFeatureEditor, reEditorOpen, selectionItems, useReverse, type FeatureDraft } from '../state/reStore'
+import { bodyColor, describeSketch, editingFeatureId, openFeatureEditor, reEditorOpen, selectionItems, useReverse, type FeatureDraft } from '../state/reStore'
 import type { FeatureResult } from '../core/build'
 import { SuppressedRow, SuppressKey, useFeatureMenu } from './FeatureMenu'
 import { SweepIcon } from './SweepFields'
@@ -22,6 +20,7 @@ import type { SketchChains } from '../app/useReverseWorkspace'
 import { ElementRow } from '../../../src/ui/ElementRow'
 import { Icon } from '../../../src/ui/icons'
 import { InfoDot } from '../../../src/ui/InfoDot'
+import { OriginGroup } from '../../../src/ui/OriginGroup'
 import { ModelSlot } from '../../../src/ui/ModelSlot'
 import { SketchEditor } from './SketchEditor'
 import { ParameterList } from './ParameterList'
@@ -33,7 +32,7 @@ import { ThreadIcon } from './ThreadIcon'
 import { bodyFeatureReading, FEATURE_ICONS, keyParameter } from './featureReading'
 import { PlaybackBar, PlaybackKey } from './Playback'
 import { KeyIcon } from './reIcons'
-import { StepFileKey } from './featureFields'
+import { StepFileKey, trimJoinText } from './featureFields'
 import { PlaneSelect } from './PlaneSelect'
 import { PathPlanes } from './PathPlanes'
 import { ExtrudeEditor } from './ExtrudeEditor'
@@ -45,10 +44,6 @@ import { RevolveEditor } from './RevolveEditor'
 import { FeatureEditor } from './FeatureEditor'
 import { NoteList } from './NoteList'
 import { fittedOf, useFitMarks } from '../app/reFitMarks'
-
-/** The coordinate planes' rows in the body list, in CAD's order: XY, XZ, YZ. */
-const PLANE_ROWS: readonly WorldAxis[] = ['z', 'y', 'x']
-const axisColor = (axis: WorldAxis) => `#${AXIS_COLORS[axis].toString(16).padStart(6, '0')}`
 
 /** The expressions behind a feature's numbers, for its row's tooltip:
  *  " · extent.to = height + 5", or nothing. */
@@ -100,22 +95,17 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
   const results = useReverse((s) => s.results)
   const bodies = useReverse((s) => s.bodies)
   const bodyStyles = useReverse((s) => s.bodyStyles)
-  const planesShown = useReverse((s) => s.planesShown)
   const building = useReverse((s) => s.building)
   const buildError = useReverse((s) => s.buildError)
-  const sketchDraft = useReverse((s) => s.sketchDraft)
-  const extrudeDraft = useReverse((s) => s.extrudeDraft)
-  const revolveDraft = useReverse((s) => s.revolveDraft)
-  const featureDraft = useReverse((s) => s.featureDraft)
   const len = useLength()
   const re = useReverse
   // Draw the rows again when a number is marked fitted or forgotten.
   useFitMarks((s) => s.version)
-  const editorOpen = reEditorOpen({ sketchDraft, extrudeDraft, revolveDraft, featureDraft })
+  const editorOpen = useReverse(reEditorOpen)
   const scope = useReverse((s) => s.parameterTable.scope)
   /** The feature reopened for editing: the rows after it are drawn set
    *  aside, as the part is built without them while the box is open. */
-  const editingId = editingFeatureId({ sketchDraft, extrudeDraft, revolveDraft, featureDraft })
+  const editingId = useReverse(editingFeatureId)
   const editingAt = editingId === null ? -1 : features.findIndex((f) => f.id === editingId)
   // The box opens above the list, where a row edited from the bottom of a
   // long list cannot see it: the panel scrolls up to it.
@@ -345,7 +335,7 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
               <Icon name="draft" />
               <span>Draft</span>
             </button>
-            <button data-test="feature-move-face" disabled={!hasBody} title="Offset faces of the body by a distance — a flat face along its normal, a round face in radius; several picked together grow or shrink as a whole, a cylinder's wall and its ends. One face can be snapped onto the scan instead: pick it, take Snap to scan, and click the scan where it should lie" onClick={() => re.getState().startFeature('moveFace')}>
+            <button data-test="feature-move-face" disabled={!hasBody} title="Offset faces of the body by a distance — a cylinder in radius, any other face along its outward normal; several picked together grow or shrink as a whole, a cylinder's wall and its ends. One face can be snapped onto the scan instead: pick it, take Snap to scan, and click the scan where it should lie" onClick={() => re.getState().startFeature('moveFace')}>
               <Icon name="moveFace" />
               <span>Move face</span>
             </button>
@@ -487,7 +477,8 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
                   ? `${resultText(f, r)} · ${keyParameter(f, len.units)}${exprNote(f)} · ${f.kind === 'extrude' && f.face ? `pulls a face of ${bodyNames(f.face.body)}` : `${f.regions.length} profile${f.regions.length === 1 ? '' : 's'} of ${features.find((g) => g.id === f.sketchId)?.name ?? 'a sketch'}`}`
                   : (() => {
                       const b = bodyFeatureReading(f, bodyNames, { sections, elements }, len.units)
-                      const extra = r?.surface ? ` · σ ${len.fmt(r.surface.rms, 3)}` : r?.trim ? (r.trim.closed ? ` · solid, ${r.trim.kept} of ${r.trim.faces} faces` : ` · open, ${r.trim.openEdges.length} open edge${r.trim.openEdges.length === 1 ? '' : 's'}`) : ''
+                      const trimIssues = r?.trim && !r.trim.closed ? trimJoinText(r.trim) : ''
+                      const extra = r?.surface ? ` · σ ${len.fmt(r.surface.rms, 3)}` : r?.trim ? (r.trim.closed ? ` · solid, ${r.trim.kept} of ${r.trim.faces} faces` : ` · surface${trimIssues ? `, ${trimIssues}` : ''}`) : ''
                       return `${b.text}${extra} — ${b.title}`
                     })()
             // A number an agent had fitted to the scan: said so, with how well.
@@ -502,7 +493,7 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
                 </b>
               ) : r?.trim && !r.trim.closed ? (
                 <b className="warn" title={about}>
-                  ⚠ open
+                  ⚠ surface
                 </b>
               ) : warned ? (
                 <b className="warn" data-test="feature-warned" title={`Built, with ${r.stepsBetween?.length ? `${r.stepsBetween.length} step${r.stepsBetween.length === 1 ? '' : 's'} between features` : 'a warning'} — open it (✎) to see ${r.stepsBetween?.length === 1 || !r.stepsBetween?.length ? 'it' : 'them'}`}>
@@ -593,23 +584,10 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
 
       {featureMenu}
 
-      {/* The coordinate planes head the list the bodies land in, as CAD's
-          browser has its origin planes over its bodies. */}
+      {/* The origin heads the list the bodies land in, as CAD's browser has
+          its origin planes over its bodies. */}
       <BodyList bodies={bodies}>
-        {PLANE_ROWS.map((axis) => {
-          const shown = coordinatePlaneShown(planesShown, axis, fileName !== null)
-          const name = worldPlaneName(axis)
-          return (
-            <div key={axis} className={'kv planerow' + (shown ? '' : ' ghost')} data-test="plane-row" title={`The ${name} through the origin — click it in the viewport to sketch on it`}>
-              <span className="dot plane" style={{ background: axisColor(axis) }} />
-              <span className="name">{name}</span>
-              <b>{axis} = 0</b>
-              <button className={'x eye' + (shown ? '' : ' off')} data-test="plane-visible" title={shown ? `Hide the ${name}` : `Show the ${name} at the origin`} onClick={() => re.getState().setPlaneShown(axis, !shown)}>
-                <Icon name={shown ? 'eye' : 'eyeOff'} size={14} />
-              </button>
-            </div>
-          )
-        })}
+        <OriginGroup planeTitle={(name) => `The ${name} through the origin — click it in the viewport to sketch on it`} />
       </BodyList>
 
       {/* What the person wants of the part, pinned on it for the agent — while

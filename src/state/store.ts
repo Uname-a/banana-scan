@@ -9,7 +9,6 @@
 // navigation, the colour scheme, the export forms, the sharp edges.
 
 import { create } from 'zustand'
-import { elementKindInfo } from '../core/elements/kinds'
 import {
   creationMethod,
   takesSurface,
@@ -84,7 +83,8 @@ import type {
 } from '../core/types'
 import { blockedRefs, defaultMethod, dependentsOf, type DimensionDraft, type Draft, draftFromElement, type Element, elementColor, evalConstructDraft, freshCounters, freshDraft, keptOf, nextPointPick, reevaluateConstructions, type SelectMode, transformSource, unlinkedSource, withoutRegion } from './elementModel'
 import { type AlignDraft, type AlignmentProposal, alignSlotPicks, withSlotPicks, withSlotRef } from './alignModel'
-import { centreShadowDraft, dimensionRefsOf, type Section, sectionMeasureRefs, type SectionDraft, sectionDraftReady, sectionKeyOf, type SectionKind, specFields, settleSectionDraft } from './sectionModel'
+import { msg, t as inLanguage, type Words } from '../i18n'
+import { basePlaneRefs, centreShadowDraft, constructionRefsOf, dimensionRefsOf, type Section, sectionMeasureRefs, type SectionDraft, sectionDraftReady, sectionKeyOf, type SectionKind, specFields, settleSectionDraft } from './sectionModel'
 export { type Section, type SectionDraft, sectionDraftColorOf, sectionDraftReady } from './sectionModel'
 export { alignCenterOf, type AlignDraft, alignmentPreview, type AlignmentProposal, type AlignPreview, alignSlotPicks } from './alignModel'
 export { blockedRefs, type DimensionDraft, type Draft, draftColorOf, draftHolds, type Element, orientedDraft, picksItsPoints, type SelectMode } from './elementModel'
@@ -102,7 +102,7 @@ interface AppState {
   vertexCount: number
   triangleCount: number
   /** Half the scan's bounding-box diagonal — the scale constructed elements
-   *  without an inherent size are drawn at. */
+   *  without an inherent size are drawn at. NO_SCAN_SIZE with no scan. */
   modelSize: number
   /** Centre of the scan's bounding box, carried through every applied
    *  alignment — what a first alignment centres on the origin. */
@@ -113,11 +113,11 @@ interface AppState {
    *  plane — as the word the viewport shows over the part meanwhile, or
    *  null. The strip's status line says what is being searched for. */
   working: string | null
-  statusText: string
+  statusText: Words
   /** How far the job the status line describes has got, 0 to 1, when it
    *  says — a progress message from the worker — or null. */
   progress: number | null
-  errorText: string | null
+  errorText: Words | null
   elements: Element[]
   draft: Draft | null
   /** The last draft closed unfinished with a marked surface still on it. A
@@ -224,8 +224,8 @@ interface AppState {
   /** Imprint & privacy dialog, opened from the status strip. */
   imprintOpen: boolean
 
-  setStatus: (text: string) => void
-  setError: (text: string | null) => void
+  setStatus: (text: Words) => void
+  setError: (text: Words | null) => void
   setWorking: (label: string | null) => void
   beginLoad: (name: string) => void
   finishLoad: (
@@ -234,9 +234,9 @@ interface AppState {
     modelSize: number,
     modelCenter: Vec3,
   ) => void
-  loadFailed: (message: string) => void
+  loadFailed: (message: Words) => void
   resolveFit: (id: number, r: FitOutput) => void
-  failFit: (id: number, message: string) => void
+  failFit: (id: number, message: Words) => void
   removeElement: (id: number) => void
   /** A constructed element frozen where it stands — see unlinkedSource. */
   unlinkElement: (id: number) => void
@@ -274,10 +274,10 @@ interface AppState {
   setDraftParam: (index: number, value: number) => void
   /** Every number of a construction at once — what a search on the scan
    *  hands back — with a note on how it was got. */
-  setDraftParams: (params: number[], note?: string) => void
+  setDraftParams: (params: number[], note?: Words) => void
   /** The draft is waiting on the scan: a centroid being measured, a symmetry
    *  plane being searched for. */
-  setDraftWorking: (note?: string) => void
+  setDraftWorking: (note?: Words) => void
   setDraftSeed: (id: number | null) => void
   /** Extend the open draft's cylinder or plane by one side, in millimetres
    *  past the measured surface. Driven by both the panel's fields and the
@@ -302,7 +302,7 @@ interface AppState {
   setDraftOrientRef: (ref: number | null) => void
   setDraftOrientRelation: (relation: OrientRelation) => void
   resolveDraft: (r: FitOutput) => void
-  failDraft: (message: string) => void
+  failDraft: (message: Words) => void
   cancelDraft: () => void
   /** The box emptied and the kind kept in hand — same method, same
    *  settings: what Create leaves behind for the next element, and Escape's
@@ -342,7 +342,7 @@ interface AppState {
    *  draft has since moved on from is kept as the preview until the next one
    *  lands, but does not make the draft ready. */
   resolveSectionDraft: (cutKey: string, cut: SectionCut) => void
-  failSectionDraft: (message: string) => void
+  failSectionDraft: (message: Words) => void
   /** Turn the draft into a section, or write it back over the one being
    *  edited. Returns the section's id, or null if not ready. */
   commitSection: () => number | null
@@ -352,13 +352,13 @@ interface AppState {
   /** A cut taken for a section whose frame is `cutKey` — on project load,
    *  where the frames are saved and the polylines cut again. */
   resolveSection: (id: number, cutKey: string, cut: SectionCut) => void
-  failSection: (id: number, message: string) => void
+  failSection: (id: number, message: Words) => void
   startAlignment: () => void
   /** Open the alignment editor on a proposal: every slot filled with its
    *  picks — the face the part stands on facing down, X along the second
    *  direction — and `note` saying what the proposal was read from. Nothing
    *  moves until it is applied, and every choice can still be changed. */
-  proposeAlignment: (proposal: AlignmentProposal, note: string) => void
+  proposeAlignment: (proposal: AlignmentProposal, note: Words) => void
   cancelAlignment: () => void
   setAlignmentRef: (slot: AlignSlot, id: number | null) => void
   setAlignmentAxis: (slot: 'primary' | 'secondary', axis: AxisDir) => void
@@ -538,7 +538,7 @@ function freshScanState() {
 /** The constructions and alignments worked out again over `elements`, the
  *  sections standing in as the planes they were cut on. */
 function rebuilt(elements: Element[], s: Pick<AppState, 'modelSize' | 'sections'>): Element[] {
-  return reevaluateConstructions(elements, s.modelSize, sectionMeasureRefs(s.sections))
+  return reevaluateConstructions(elements, s.modelSize, [...sectionMeasureRefs(s.sections), ...basePlaneRefs(s.modelSize)])
 }
 
 /** What deleting `doomed` — elements, and a section if one is among them —
@@ -597,7 +597,7 @@ function withoutRefs(s: AppState, doomed: ReadonlySet<number>): Partial<AppState
                 ...s.draft,
                 refs: s.draft.refs.map((r) => (r !== null && doomed.has(r) ? null : r)),
               }),
-              dimensionRefsOf(elements, sections),
+              constructionRefsOf(elements, sections, s.modelSize),
               s.modelSize,
             )
           : s.draft
@@ -606,12 +606,17 @@ function withoutRefs(s: AppState, doomed: ReadonlySet<number>): Partial<AppState
   }
 }
 
+/** The size things are drawn at with no scan loaded — a hand's width, as
+ *  the stage a model with no scan starts on: a plane constructed off the XY
+ *  plane before any scan is a plane to see, not a millimetre's speck. */
+export const NO_SCAN_SIZE = 50
+
 export const useStore = create<AppState>()((set, get) => ({
   projectName: null,
   setProjectName: (name) => set({ projectName: name?.trim() || null }),
   fileName: null,
   ...freshScanState(),
-  modelSize: 1,
+  modelSize: NO_SCAN_SIZE,
   modelCenter: [0, 0, 0],
   busy: false,
   working: null,
@@ -646,7 +651,7 @@ export const useStore = create<AppState>()((set, get) => ({
     set({
       busy: true,
       fileName: name,
-      statusText: 'Reading file…',
+      statusText: msg('status.reading'),
       errorText: null,
       ...freshScanState(),
     }),
@@ -716,7 +721,7 @@ export const useStore = create<AppState>()((set, get) => ({
 
   startDraft: (kind) =>
     set((s) => ({
-      draft: freshDraft(kind, defaultMethod(kind), s.settings),
+      draft: freshDraft(kind, defaultMethod(kind, s.fileName !== null), s.settings),
       discarded: null,
       dimDraft: null,
       alignDraft: null,
@@ -732,7 +737,7 @@ export const useStore = create<AppState>()((set, get) => ({
     set((s) => {
       const el = s.elements.find((e) => e.id === id)
       if (!el) return {}
-      const draft = draftFromElement(el, dimensionRefsOf(s.elements, s.sections), s.modelSize, s.settings)
+      const draft = draftFromElement(el, constructionRefsOf(s.elements, s.sections, s.modelSize), s.modelSize, s.settings)
       return {
         draft,
         discarded: null,
@@ -814,7 +819,7 @@ export const useStore = create<AppState>()((set, get) => ({
             fit: undefined,
             message: undefined,
             note: selection
-              ? `The search is confined to the ${selection.length.toLocaleString('en-US')} marked points.`
+              ? msg('status.confined', { n: selection.length })
               : undefined,
             status: 'empty' as const,
           },
@@ -838,7 +843,7 @@ export const useStore = create<AppState>()((set, get) => ({
       // built on it.
       if (id !== null && blockedRefs(s.draft.editId, s.elements).has(id)) return {}
       const refs = s.draft.refs.map((r, i) => (i === slot ? id : r))
-      const draft = evalConstructDraft({ ...s.draft, refs }, dimensionRefsOf(s.elements, s.sections), s.modelSize)
+      const draft = evalConstructDraft({ ...s.draft, refs }, constructionRefsOf(s.elements, s.sections, s.modelSize), s.modelSize)
       // A slot filled from the list or by a click on an element hands the
       // pick on to the next empty one, as a click on the scan does.
       const waiting = s.draft.pickSlot
@@ -853,7 +858,7 @@ export const useStore = create<AppState>()((set, get) => ({
       if (m.mode !== 'construct' || m.slots[slot]?.role !== 'point') return {}
       const refs = s.draft.refs.map((r, i) => (i === slot ? null : r))
       return {
-        draft: { ...evalConstructDraft({ ...s.draft, refs }, dimensionRefsOf(s.elements, s.sections), s.modelSize), pickSlot: slot },
+        draft: { ...evalConstructDraft({ ...s.draft, refs }, constructionRefsOf(s.elements, s.sections, s.modelSize), s.modelSize), pickSlot: slot },
         errorText: null,
       }
     }),
@@ -876,7 +881,7 @@ export const useStore = create<AppState>()((set, get) => ({
         {
           id,
           kind: 'point' as const,
-          name: `${elementKindInfo('point').label} ${ofKind}`,
+          name: `${inLanguage('kind.point')} ${ofKind}`,
           color: elementColor(num),
           source: { type: 'picked' } as ElementSource,
           status: 'done' as const,
@@ -885,7 +890,7 @@ export const useStore = create<AppState>()((set, get) => ({
         },
       ]
       const refs = s.draft.refs.map((r, i) => (i === slot ? id : r))
-      const draft = evalConstructDraft({ ...s.draft, refs, pickSlot: null }, dimensionRefsOf(elements, s.sections), s.modelSize)
+      const draft = evalConstructDraft({ ...s.draft, refs, pickSlot: null }, constructionRefsOf(elements, s.sections, s.modelSize), s.modelSize)
       return {
         nextId: id + 1,
         nextNumber: num + 1,
@@ -901,14 +906,14 @@ export const useStore = create<AppState>()((set, get) => ({
     set((s) => {
       if (!s.draft) return {}
       const params = s.draft.params.map((p, i) => (i === index ? value : p))
-      return { draft: evalConstructDraft({ ...s.draft, params }, dimensionRefsOf(s.elements, s.sections), s.modelSize) }
+      return { draft: evalConstructDraft({ ...s.draft, params }, constructionRefsOf(s.elements, s.sections, s.modelSize), s.modelSize) }
     }),
 
   setDraftParams: (params, note) =>
     set((s) => {
       if (!s.draft) return {}
       return {
-        draft: { ...evalConstructDraft({ ...s.draft, params }, dimensionRefsOf(s.elements, s.sections), s.modelSize), note },
+        draft: { ...evalConstructDraft({ ...s.draft, params }, constructionRefsOf(s.elements, s.sections, s.modelSize), s.modelSize), note },
       }
     }),
 
@@ -1021,7 +1026,7 @@ export const useStore = create<AppState>()((set, get) => ({
           ...d,
           ...edit,
           seed: alive(d.seed) || (d.seed != null && d.seed < 0) ? d.seed : null,
-          refs: d.refs.map((r) => (alive(r) ? r : null)),
+          refs: d.refs.map((r) => (alive(r) || (r != null && basePlaneOf(r) !== undefined) ? r : null)),
           orient:
             d.orient && (alive(d.orient.ref) || basePlaneOf(d.orient.ref) !== undefined)
               ? d.orient
@@ -1120,18 +1125,22 @@ export const useStore = create<AppState>()((set, get) => ({
     // point picked for a dimension slot is the exception: a one-off, and
     // the box goes back to the dimension.
     const forSlot = get().dimDraft?.pickSlot != null && d.kind === 'point'
+    // A known diameter is the element's own: the next one starts free.
+    const { knownDiameter, ...free } = d.settings
+    const nextSettings = knownDiameter === undefined ? d.settings : free
     set((s) => ({
       nextId: id + 1,
       nextNumber: num + 1,
       nextOfKind: { ...s.nextOfKind, [d.kind]: ofKind + 1 },
-      draft: forSlot ? null : freshDraft(d.kind, d.method, d.settings),
+      draft: forSlot ? null : freshDraft(d.kind, d.method, nextSettings),
       elements: rebuilt(
         [
           ...s.elements,
           {
             id,
             kind: d.kind,
-            name: `${elementKindInfo(d.kind).label} ${ofKind}`,
+            // The name typed in the box, or the kind's next one.
+            name: d.name?.trim() || `${inLanguage(`kind.${d.kind}`)} ${ofKind}`,
             color: elementColor(num),
             source,
             status: 'done' as const,
@@ -1382,7 +1391,7 @@ export const useStore = create<AppState>()((set, get) => ({
         ...s.sections,
         {
           id,
-          name: `Section ${n}`,
+          name: d.name?.trim() || inLanguage('section.name', { no: n }),
           color: elementColor(num),
           visible: true,
           frame,
@@ -1787,7 +1796,9 @@ export const useStore = create<AppState>()((set, get) => ({
         const renamed = Boolean(typed) && typed !== old?.name
         const regroup =
           !renamed && old !== undefined && stemKey(dimensionTypeInfo(old.type)) !== key
-        const name = regroup ? `${info.stem} ${n}` : typed || (old?.name ?? '')
+        // A default name is written once, in the language on screen, and is the
+        // person's own from then on. i18n-ok: the type's word and a number
+        const name = regroup ? `${inLanguage.words(info.stem)} ${n}` : typed || (old?.name ?? '')
         return {
           dimensions: s.dimensions.map((d) =>
             d.id === dd.editId
@@ -1812,7 +1823,8 @@ export const useStore = create<AppState>()((set, get) => ({
           {
             id: s.nextDimensionId,
             type: dd.type,
-            name: `${info.stem} ${n}`,
+            // i18n-ok: the type's word and a number, as above
+            name: dd.name?.trim() || `${inLanguage.words(info.stem)} ${n}`,
             refs: dd.refs as number[],
             anchor: dd.anchor,
             visible: true,

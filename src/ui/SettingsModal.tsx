@@ -12,6 +12,8 @@ import { COLORMAPS, colormapById, cssRgb, legendGradient } from '../core/field/c
 import { CREASE_ANGLE_DEG, CREASE_ANGLE_MAX, CREASE_ANGLE_MIN, CREASE_ANGLE_STEP, type CreaseMode } from '../core/geometry/crease'
 import { MESH_UNITS, type MeshUnits } from '../core/meshUnits'
 import { DISPLAY_UNITS } from '../core/units'
+import { LANGUAGES, setLanguage } from '../i18n/languages'
+import { useLanguage, useT } from '../i18n/react'
 import { AGENT_STATUS, useAgentLink } from '../commands/agentLink'
 import { betaOn, betaPlugins, pluginEnabled, plugins, setBetaOn } from '../plugins/registry'
 import { useHintPrefs } from '../state/hintStore'
@@ -29,7 +31,7 @@ import {
   type SpaceMouseAxisId,
 } from '../viewer/spaceMouse'
 import { VIEW_THEMES, themeById } from '../viewer/viewThemes'
-import { useDismiss } from './useDismiss'
+import { useModal } from './modalFocus'
 import { NumberInput } from './NumberField'
 
 /** The puck's six motions by 3Dconnexion's names, in the order its trainer
@@ -96,6 +98,8 @@ export function SettingsModal() {
   const setColormap = usePrefs((s) => s.setColormap)
   const sectionLines = usePrefs((s) => s.sectionLines)
   const markSize = usePrefs((s) => s.markSize)
+  const t = useT()
+  const lang = useLanguage()
   const setMarkSize = usePrefs((s) => s.setMarkSize)
   const setSectionLines = usePrefs((s) => s.setSectionLines)
   const sheetLines = usePrefs((s) => s.sheetLines)
@@ -109,6 +113,8 @@ export function SettingsModal() {
   const supportAskOffUntil = usePrefs((s) => s.supportAskOffUntil)
   const askStlUnits = usePrefs((s) => s.askStlUnits)
   const setAskStlUnits = usePrefs((s) => s.setAskStlUnits)
+  const saveRevisions = usePrefs((s) => s.saveRevisions)
+  const setSaveRevisions = usePrefs((s) => s.setSaveRevisions)
   const stlUnits = usePrefs((s) => s.stlUnits)
   const units = usePrefs((s) => s.units)
   const setUnits = usePrefs((s) => s.setUnits)
@@ -125,7 +131,6 @@ export function SettingsModal() {
   const setHintsOn = useHintPrefs((s) => s.setOn)
   const agentLink = usePrefs((s) => s.agentLink)
   const setAgentLink = usePrefs((s) => s.setAgentLink)
-  const agentDataAsking = usePrefs((s) => s.agentDataAsking)
   const agentPort = usePrefs((s) => s.agentPort)
   const setAgentPort = usePrefs((s) => s.setAgentPort)
   const agentToken = usePrefs((s) => s.agentToken)
@@ -138,10 +143,10 @@ export function SettingsModal() {
   const puckReverse = usePrefs((s) => s.spaceMouseReverse)
   const setPuckReversed = usePrefs((s) => s.setSpaceMouseReversed)
 
-  // Escape closes it. Captured, like the imprint's, so the workspace's own
-  // Escape handling — which would discard the draft behind the dialog — never
-  // sees the key. With the agent warning up over it, the key is the warning's.
-  useDismiss(open && !agentDataAsking, () => close(false))
+  // Escape closes it, and never reaches the workspace, whose Escape would
+  // discard the draft behind. With the agent warning up over it, the key is
+  // the warning's: modalFocus gives it to the dialog on top.
+  const dialog = useModal(open, () => close(false))
 
   if (!open) return null
   const scheme = schemeById(navScheme)
@@ -150,9 +155,12 @@ export function SettingsModal() {
   return (
     <div className="modalback" onClick={() => close(false)}>
       <div
+        ref={dialog}
         className="modal settings"
         data-test="settings-modal"
         role="dialog"
+        aria-modal="true"
+        tabIndex={-1}
         aria-labelledby="settings-title"
         onClick={(e) => e.stopPropagation()}
       >
@@ -171,6 +179,27 @@ export function SettingsModal() {
           How the instrument looks and behaves. Remembered in this browser — nothing here is a
           property of the part, and none of it is saved with a project.
         </p>
+
+        <h3>{t('settings.language')}</h3>
+        <div className="setting">
+          <span id="language-label">{t('settings.language.label')}</span>
+          <select
+            data-test="language"
+            aria-labelledby="language-label"
+            value={lang}
+            onChange={(e) => void setLanguage(e.target.value)}
+          >
+            {LANGUAGES.map((l) => (
+              <option key={l.id} value={l.id} lang={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+          <small>
+            {t('settings.language.note')}
+            {LANGUAGES.find((l) => l.id === lang)?.partial && ` ${t('settings.language.partial')}`}
+          </small>
+        </div>
 
         <h3>Units</h3>
         <div className="setting">
@@ -376,6 +405,19 @@ export function SettingsModal() {
         )}
 
         <h3>Files</h3>
+        <label className="checkrow settings-check">
+          <input
+            type="checkbox"
+            data-test="toggle-save-revisions"
+            checked={saveRevisions}
+            onChange={(e) => setSaveRevisions(e.target.checked)}
+          />
+          <span>
+            <b>Number saved projects</b> — Save Project suggests Part-001, Part-002 and so on,
+            carrying on from the file that was opened, so no save takes the name of the one
+            before. Off, every save suggests the project&rsquo;s own name.
+          </span>
+        </label>
         <label className="checkrow settings-check">
           <input
             type="checkbox"

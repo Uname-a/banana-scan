@@ -62,6 +62,34 @@ const ICONS = {
       <path className="i-ds" d="M2 12h20" />
     </>
   ),
+  // A channel drawn large in a thin sheet, dashed, and the same channel a
+  // third the size with walls as thick as they were: scaled down, its walls
+  // kept.
+  smartScale: (
+    <>
+      <path className="i-ds" d="M3 3v12h12V3" />
+      <path className="i-g" d="M11 11v10h10V11h-3v7h-4v-7Z" />
+      <path className="i-a" d="m4.5 4.5 4.5 4.5m0 0V6.7m0 2.3H6.7" />
+    </>
+  ),
+  // A part's two ends kept as they are, and the band between them made
+  // longer: the arrow over it says which way.
+  stretch: (
+    <>
+      <path className="i-g" d="M2.5 8h5v10h-5ZM16.5 8h5v10h-5Z" />
+      <path className="i-f" d="M7.5 11h9v4h-9Z" />
+      <path className="i-a" d="M7.5 4.5h9M7.5 4.5l2-2M7.5 4.5l2 2M16.5 4.5l-2-2M16.5 4.5l-2 2" />
+    </>
+  ),
+  // Three blocks in a row, and a fourth dashed where the row goes on: a
+  // unit of a repeating part, put in once more.
+  magicExtend: (
+    <>
+      <path className="i-g" d="M1.5 10h4v8h-4ZM6.5 10h4v8h-4ZM11.5 10h4v8h-4Z" />
+      <path className="i-a i-ds" d="M17 10h5v8h-5Z" />
+      <path className="i-a" d="M17 5h5M19.5 2.5v5" />
+    </>
+  ),
   // A part cut open: a wall the same thickness all round a sealed hollow.
   shellSolid: (
     <>

@@ -3,22 +3,29 @@
 // wrap Wrap made with its bridges tinted, the
 // islands Remove islands would take, the rims Fill holes would close — a
 // click on a hole's ring fills that hole — the cap a cut would close the
-// part with, the part's mirror image Mirror would make, the solids Boolean and Trim to scan are offered, and the piece
+// part with, the part's mirror image Mirror would make, the part as Stretch
+// would leave it, the units Magic extend found tinted on the part, the solids Boolean and Trim to scan are offered, and the piece
 // Trim to scan made. One layer of the SceneManager (src/viewer/sceneLayers.ts),
 // first in line: the rings are drawn through the part, so picked through it,
 // ahead of everything behind.
 
 import * as THREE from 'three'
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js'
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js'
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js'
 import type { SceneManager } from '../../../src/viewer/SceneManager'
 import type { SceneLayer, SceneLayerHost } from '../../../src/viewer/sceneLayers'
 import { rigidApplyToPoints } from '../../../src/core/deviation/rigid'
 import { applyFinish, setSurfaceColor, type ViewTheme } from '../../../src/viewer/viewThemes'
 import { patchWireframe, setSurfaceOpacity } from '../../../src/viewer/surfaceModes'
+import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 import { CAP_SLOT, CapSet, cutColor, type CapPart } from '../../../src/viewer/sliceCap'
 import { clipTree } from '../../../src/viewer/clipTree'
 import { refitAfterRigid } from '../../../src/viewer/bvh'
 import { paintField, type Colormap, type FieldScale } from '../../../src/core/field/colormap'
 import type { SectionFrame } from '../../../src/core/section/frame'
+import type { Vec3 } from '../../../src/core/types'
+import { unstretch } from '../core/stretch'
 
 /** The islands a removal would take: a warning orange, unlit, so it stands
  *  off the scan's grey under every scheme. */
@@ -47,6 +54,30 @@ const SOLID_OFFER_COLOR = 0x8b95a3
 const MIRROR_COLOR = 0x8e6bd8
 /** Another scan placed on the mesh to be merged into it. */
 const OTHER_SCAN_COLOR = 0xe8833a
+/** The band Stretch stretches, and its ends: a magenta none of the other
+ *  tools' colours nor the markings' are, and far from the surface's own
+ *  blue-grey under every scheme. */
+const STRETCH_COLOR = 0xd6409f
+/** How much of that magenta the section put in takes on. */
+const STRETCH_TINT = 0.5
+/** The outline of the cut on the part, px: where it is in view, and where
+ *  it is drawn faintly through the part. */
+const STRETCH_RIM_PX = 3
+const STRETCH_RIM_THROUGH_PX = 1.5
+/** Magic extend's units, in Stretch's magenta: the units of the repeating
+ *  stretch in two shades of it by turns — far enough apart that each unit
+ *  stands out from the next — the unit copied, or the units put in,
+ *  stronger, and the places a cut may go faintly while the cut is dragged.
+ *  How much of the magenta each takes on. */
+const PATTERN_SHADES = [0.08, 0.42] as const
+const PATTERN_STRONG = 0.75
+const PATTERN_VALID = 0.22
+/** How far Magic extend's + and − on the stage stand off the middle of the
+ *  cut, across the arrows on it, px. */
+const PATTERN_STEP_PX = 40
+/** At most this many stretches where a cut may go are drawn. */
+const PATTERN_VALID_MAX = 8
+
 /** Where the wrap bridges an opening rather than lying on the part: an amber
  *  that reads as surface made, not as a warning — and none of the
  *  markings' colours. */
@@ -104,6 +135,36 @@ export class MeshScene {
    *  from: drawn again whenever another mesh is on show (see tick). */
   private mirrorWanted: { frame: SectionFrame; symmetric: boolean } | null = null
   private mirrorSource: Float32Array | null = null
+  /** The part as Stretch would leave it, and how a point picked on it is
+   *  taken back to where it was — see setStretchPreview. */
+  private stretch: THREE.Group | null = null
+  private stretchMesh: THREE.Mesh | null = null
+  private stretchShown: StretchShown | null = null
+  /** The outline's line materials, sized to the canvas on every frame. */
+  private stretchLines: LineMaterial[] = []
+  /** The part as Magic extend shows it — as it is, or as the edit would
+   *  leave it — its units tinted by where they lie along the direction, and
+   *  the outlines of the cuts or joints: see setPatternView. */
+  private pattern: THREE.Group | null = null
+  private patternMesh: THREE.Mesh | null = null
+  private patternSource: Float32Array | null = null
+  private patternLines: LineMaterial[] = []
+  private patternRim: Float32Array | null = null
+  private patternUniforms = {
+    uPatOrigin: { value: new THREE.Vector3() },
+    uPatDir: { value: new THREE.Vector3(1, 0, 0) },
+    uPatPitch: { value: 1 },
+    uPatCut: { value: 0 },
+    uPatFrom: { value: 0 },
+    uPatTo: { value: 0 },
+    uPatStrongFrom: { value: 0 },
+    uPatStrongTo: { value: -1 },
+    uPatValid: { value: Array.from({ length: PATTERN_VALID_MAX }, () => new THREE.Vector2(0, -1)) },
+    uPatColor: { value: new THREE.Color(STRETCH_COLOR) },
+  }
+  /** The outline alone while the cut is dragged — see setStretchGuide. */
+  private stretchGuide: THREE.Group | null = null
+  private guideLines: LineMaterial[] = []
   /** The solids Boolean can make one with the mesh, those in hand and the
    *  one under the cursor — see setBooleanSolids. */
   private booleanSolids: DrawnSolid[] = []
@@ -126,6 +187,24 @@ export class MeshScene {
   onHolePick: ((index: number) => void) | null = null
   /** A click on one of the solids Boolean is offered, by its key. */
   onSolidPick: ((key: string) => void) | null = null
+  /** A click on the part as Stretch would leave it: the point clicked, taken
+   *  back to where it is on the mesh before the stretch, in its frame. */
+  onStretchPick: ((at: Vec3) => void) | null = null
+  /** A click on the part as Magic extend shows it: the point clicked, in
+   *  the mesh's frame. */
+  onPatternPick: ((at: Vec3) => void) | null = null
+  /** Where reach puts a part's sphere in world coordinates. */
+  private reachSphere = new THREE.Sphere()
+  private reachPart = new THREE.Sphere()
+  /** Magic extend's + or − on the stage clicked: one unit more, or fewer. */
+  onPatternStep: ((by: 1 | -1) => void) | null = null
+  /** Those two buttons, beside the arrows on the cut — see setPatternSteps. */
+  private patternSteps: {
+    group: THREE.Group
+    at: THREE.Vector3
+    dir: THREE.Vector3
+    buttons: { by: 1 | -1; label: CSS2DObject; button: HTMLButtonElement; placed: string }[]
+  } | null = null
 
   /** The viewport, for the mesh on show — see setMirrorPreview. */
   private manager: SceneManager
@@ -140,6 +219,20 @@ export class MeshScene {
     return {
       order: 10,
       click: (x, y) => {
+        if (this.patternMesh && this.onPatternPick) {
+          const at = this.patternAt(x, y)
+          if (at) {
+            this.onPatternPick(at)
+            return true
+          }
+        }
+        if (this.stretchMesh && this.onStretchPick) {
+          const at = this.stretchAt(x, y)
+          if (at) {
+            this.onStretchPick(at)
+            return true
+          }
+        }
         const hole = this.holeAt(x, y)
         if (hole !== null) {
           this.onHolePick?.(hole)
@@ -175,6 +268,8 @@ export class MeshScene {
       },
       themeChanged: (theme) => {
         if (this.mirrorImage && this.mirrorSymmetric) this.dressMirrorImage(this.mirrorImage.material as THREE.MeshStandardMaterial, theme)
+        if (this.stretchMesh) this.dressStretch(this.stretchMesh.material as THREE.MeshStandardMaterial[], theme)
+        if (this.patternMesh) this.dressPattern(this.patternMesh.material as THREE.MeshStandardMaterial, theme)
         for (const child of this.cutCap?.children ?? []) {
           if (child instanceof THREE.Mesh) this.dressCutCap(child.material as THREE.MeshStandardMaterial, theme)
         }
@@ -203,7 +298,11 @@ export class MeshScene {
         this.sectionPlanes = section ? planes : null
         this.dressSection()
       },
-      tick: () => {
+      tick: (width, height) => {
+        for (const m of this.stretchLines) m.resolution.set(width, height)
+        for (const m of this.patternLines) m.resolution.set(width, height)
+        for (const m of this.guideLines) m.resolution.set(width, height)
+        this.placePatternSteps(width, height)
         this.dressSection()
         // The mesh on show changed under the mirror image — an edit landed,
         // another scan opened: drawn again from the one now on show.
@@ -213,8 +312,12 @@ export class MeshScene {
       // moves with the scan, and the deviation measured between them is a
       // distance no rigid move changes. So do the islands marked on it.
       partMoved: (m) => {
-        // Moved in place: the mirror image is drawn again on the next frame.
+        // Moved in place: the mirror image is drawn again on the next frame,
+        // and the stretch asked for again in the new place.
         this.mirrorSource = null
+        this.disposeStretch()
+        this.disposePattern()
+        this.disposePatternSteps()
         for (const made of [this.reducedMesh, this.piece, this.wrap, this.otherMesh]) {
           if (!made) continue
           const geometry = made.geometry as THREE.BufferGeometry
@@ -243,12 +346,40 @@ export class MeshScene {
         this.disposeHoles()
         this.disposeCutCap()
         this.disposeMirror()
+        this.disposeStretch()
+        this.disposeStretchGuide()
+        this.disposePattern()
+        this.disposePatternSteps()
         this.disposeBooleanSolids()
         this.disposeOther()
       },
       // An orbit pivots on the reduced mesh while it stands in for the scan,
       // and on the piece while it is shown.
-      navTargets: () => [this.reducedMesh, this.piece, this.wrap].filter((m): m is THREE.Mesh => m?.visible === true),
+      // The part Stretch or Magic extend shows lengthened reaches past the
+      // scan: the clip range takes it in.
+      reach: () => {
+        let reach: THREE.Sphere | null = null
+        for (const part of [this.stretchMesh, this.patternMesh]) {
+          const sphere = part ? (part.geometry as THREE.BufferGeometry).boundingSphere : null
+          if (!part || !sphere) continue
+          part.updateWorldMatrix(true, false)
+          const world = this.reachPart.copy(sphere).applyMatrix4(part.matrixWorld)
+          reach = reach ? reach.union(world) : this.reachSphere.copy(world)
+        }
+        return reach
+      },
+      // So on the part Stretch or Magic extend draws in the scan's place —
+      // its tree built at the first turn, as at the first pick.
+      navTargets: () => {
+        const targets = [this.reducedMesh, this.piece, this.wrap].filter((m): m is THREE.Mesh => m?.visible === true)
+        for (const part of [this.stretchMesh, this.patternMesh]) {
+          if (!part) continue
+          const geometry = part.geometry as THREE.BufferGeometry
+          if (!geometry.boundsTree) geometry.computeBoundsTree()
+          targets.push(part)
+        }
+        return targets
+      },
       dispose: () => {
         this.disposeReduced()
         this.disposeWrap()
@@ -257,6 +388,10 @@ export class MeshScene {
         this.disposeHoles()
         this.disposeCutCap()
         this.disposeMirror()
+        this.disposeStretch()
+        this.disposeStretchGuide()
+        this.disposePattern()
+        this.disposePatternSteps()
         this.disposeBooleanSolids()
         this.disposeOther()
         this.caps.dispose()
@@ -273,7 +408,7 @@ export class MeshScene {
     const planes = this.sectionPlanes
     if (!planes && !this.sectionDressed) return
     this.sectionDressed = planes !== null
-    const roots = [this.reducedMesh, this.piece, this.wrap, this.islands, this.holes, this.holeHighlight, this.cutCap, ...this.booleanSolids.map((d) => d.group)]
+    const roots = [this.reducedMesh, this.piece, this.wrap, this.islands, this.holes, this.holeHighlight, this.cutCap, this.pattern, ...this.booleanSolids.map((d) => d.group)]
     for (const root of roots) if (root) clipTree(root, planes)
     const parts: CapPart[] = []
     // The reduced mesh stands in for the scan, and is cut in its colour.
@@ -930,6 +1065,438 @@ export class MeshScene {
     this.host.invalidate()
   }
 
+  /**
+   * The part as Stretch would leave it, drawn in the scan's place — the
+   * workspace hides the scan while it is shown: the mesh the worker worked
+   * out (core/stretch), the stretch's very result, the section put in tinted
+   * magenta, and the outline of the cut drawn on the part — and,
+   * lengthening, where the section put in ends: bold where it is in view,
+   * faint through the part. `shown` says how a point
+   * picked on it goes back to where it was before the stretch (see
+   * onStretchPick). Null takes it away. In scan coordinates; taken away when
+   * the part moves, for the workspace to ask for it again.
+   */
+  setStretchPreview(
+    mesh: { positions: Float32Array; indices: Uint32Array; slab: Uint8Array; rim: Float32Array } | null,
+    shown: StretchShown | null = null,
+  ): void {
+    this.disposeStretch()
+    if (!mesh || !shown) {
+      this.host.invalidate()
+      return
+    }
+    const triangles = mesh.slab.length
+    // The band's triangles drawn in a group of their own, after the rest:
+    // `order` says which triangle each drawn one is.
+    const order = new Uint32Array(triangles)
+    const indices = new Uint32Array(mesh.indices.length)
+    let at = 0
+    for (const inBand of [false, true]) {
+      for (let t = 0; t < triangles; t++) {
+        if ((mesh.slab[t] === 2) !== inBand) continue
+        order[at] = t
+        indices.set(mesh.indices.subarray(t * 3, t * 3 + 3), at * 3)
+        at++
+      }
+    }
+    let rest = 0
+    for (let t = 0; t < triangles; t++) if (mesh.slab[t] !== 2) rest++
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3))
+    geometry.setIndex(new THREE.BufferAttribute(indices, 1))
+    geometry.addGroup(0, rest * 3, 0)
+    geometry.addGroup(rest * 3, (triangles - rest) * 3, 1)
+    geometry.computeBoundingBox()
+    geometry.computeBoundingSphere()
+    const materials = [0, 1].map(() => new THREE.MeshStandardMaterial({ flatShading: true, side: THREE.DoubleSide }))
+    this.dressStretch(materials, this.host.theme())
+    const part = new THREE.Mesh(geometry, materials)
+    part.userData.order = order
+    part.userData.slab = mesh.slab
+
+    const group = new THREE.Group()
+    group.add(part)
+    if (mesh.rim.length > 0) for (const lines of this.outline(mesh.rim, this.stretchLines)) group.add(lines)
+    this.stretch = group
+    this.stretchMesh = part
+    this.stretchShown = shown
+    this.host.partGroup.add(group)
+    this.host.invalidate()
+  }
+
+  /**
+   * The part as Magic extend shows it, drawn in the scan's place — the
+   * workspace hides the scan meanwhile: the mesh on show at rest, or the
+   * edit's very result with a count. Its units are tinted by where each
+   * point lies along the direction, worked out in the shader: a mesh from
+   * CAD has long triangles that span several units, and a colour per
+   * triangle would smear across them. `rim` is drawn on it, bold where in
+   * view and faint through the part: the cuts, or the joints. A mesh given
+   * again (the same positions) is kept and only tinted afresh — a cut
+   * dragged moves the tint frame by frame. Null takes it all away.
+   */
+  setPatternView(mesh: { positions: Float32Array; indices: Uint32Array } | null, shown: PatternShown | null = null, rim: Float32Array | null = null): void {
+    if (!mesh || !shown) {
+      this.disposePattern()
+      this.host.invalidate()
+      return
+    }
+    if (mesh.positions !== this.patternSource || !this.patternMesh) {
+      this.disposePattern()
+      const geometry = new THREE.BufferGeometry()
+      geometry.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3))
+      // A copy of the triangles: a pick's tree reorders them in place, and
+      // the mesh on show lends its own.
+      geometry.setIndex(new THREE.BufferAttribute(mesh.indices.slice(), 1))
+      geometry.computeBoundingBox()
+      geometry.computeBoundingSphere()
+      const material = new THREE.MeshStandardMaterial({ flatShading: true, side: THREE.DoubleSide })
+      material.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, this.patternUniforms)
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vPatPos;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPatPos = position;')
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+varying vec3 vPatPos;
+uniform vec3 uPatOrigin;
+uniform vec3 uPatDir;
+uniform float uPatPitch;
+uniform float uPatCut;
+uniform float uPatFrom;
+uniform float uPatTo;
+uniform float uPatStrongFrom;
+uniform float uPatStrongTo;
+uniform vec2 uPatValid[${PATTERN_VALID_MAX}];
+uniform vec3 uPatColor;`,
+          )
+          .replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+{
+  float s = dot(vPatPos - uPatOrigin, uPatDir);
+  float tint = 0.0;
+  if (s >= uPatFrom && s <= uPatTo) tint = mod(floor((s - uPatCut) / uPatPitch), 2.0) < 0.5 ? ${PATTERN_SHADES[1].toFixed(3)} : ${PATTERN_SHADES[0].toFixed(3)};
+  if (s >= uPatStrongFrom && s <= uPatStrongTo) tint = ${PATTERN_STRONG.toFixed(3)};
+  for (int i = 0; i < ${PATTERN_VALID_MAX}; i++) {
+    if (s >= uPatValid[i].x && s <= uPatValid[i].y) tint = max(tint, ${PATTERN_VALID.toFixed(3)});
+  }
+  diffuseColor.rgb = mix(diffuseColor.rgb, uPatColor, tint);
+}`,
+          )
+      }
+      // One program for every pattern view: the uniforms change, not the
+      // code.
+      material.customProgramCacheKey = () => 'mesh-tools-pattern'
+      this.dressPattern(material, this.host.theme())
+      const part = new THREE.Mesh(geometry, material)
+      const group = new THREE.Group()
+      group.add(part)
+      this.pattern = group
+      this.patternMesh = part
+      this.patternSource = mesh.positions
+      this.host.partGroup.add(group)
+    }
+    const u = this.patternUniforms
+    const n = new THREE.Vector3(...shown.dir).normalize()
+    u.uPatOrigin.value.set(...shown.origin)
+    u.uPatDir.value.copy(n)
+    u.uPatPitch.value = shown.pitch
+    u.uPatCut.value = shown.cut
+    u.uPatFrom.value = shown.repeat.from
+    u.uPatTo.value = shown.repeat.to
+    u.uPatStrongFrom.value = shown.strong ? shown.strong.from : 0
+    u.uPatStrongTo.value = shown.strong ? shown.strong.to : -1
+    for (let i = 0; i < PATTERN_VALID_MAX; i++) {
+      const band = shown.valid?.[i]
+      u.uPatValid.value[i].set(band ? band[0] : 0, band ? band[1] : -1)
+    }
+    if (rim !== this.patternRim) {
+      const group = this.pattern!
+      const old = group.children.filter((child) => child !== this.patternMesh) as LineSegments2[]
+      // The two outlines, in view and through the part, share a geometry.
+      old[0]?.geometry.dispose()
+      for (const lines of old) {
+        ;(lines.material as THREE.Material).dispose()
+        group.remove(lines)
+      }
+      this.patternLines = []
+      if (rim && rim.length > 0) for (const lines of this.outline(rim, this.patternLines)) group.add(lines)
+      this.patternRim = rim
+    }
+    this.host.invalidate()
+  }
+
+  /**
+   * Magic extend's + and − on the stage: at `at`, the middle of the cut, one
+   * either side of the arrows on it — + towards the top of the screen —
+   * each standing off as far as the view turns. `less` and `more` say
+   * whether a unit can be taken out or put in. Null takes them away.
+   */
+  setPatternSteps(steps: { at: Vec3; dir: Vec3; less: boolean; more: boolean } | null): void {
+    if (!steps) {
+      this.disposePatternSteps()
+      return
+    }
+    if (!this.patternSteps) {
+      const group = new THREE.Group()
+      const buttons = ([1, -1] as const).map((by) => {
+        const holder = document.createElement('div')
+        holder.className = 'pattern-step'
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.textContent = by > 0 ? '+' : '−'
+        button.title = by > 0 ? 'One unit more (+)' : 'One unit fewer (−)'
+        button.dataset.test = by > 0 ? 'pattern-stage-more' : 'pattern-stage-less'
+        // The label layer takes no pointer events, and a press on the
+        // button is not one on the stage beneath it.
+        button.style.pointerEvents = 'auto'
+        const stop = (e: Event) => {
+          e.stopPropagation()
+          e.preventDefault()
+        }
+        button.addEventListener('pointerdown', stop)
+        button.addEventListener('pointerup', (e) => e.stopPropagation())
+        button.addEventListener('click', (e) => {
+          e.stopPropagation()
+          this.onPatternStep?.(by)
+        })
+        holder.append(button)
+        const label = new CSS2DObject(holder)
+        group.add(label)
+        return { by, label, button, placed: '' }
+      })
+      this.host.partGroup.add(group)
+      this.patternSteps = { group, at: new THREE.Vector3(), dir: new THREE.Vector3(1, 0, 0), buttons }
+    }
+    const p = this.patternSteps
+    p.at.set(...steps.at)
+    p.dir.set(...steps.dir).normalize()
+    for (const b of p.buttons) {
+      b.label.position.copy(p.at)
+      b.button.disabled = b.by > 0 ? !steps.more : !steps.less
+    }
+    this.host.invalidate()
+  }
+
+  /** The + and − across the arrows on the screen as the view now turns:
+   *  the arrows run along the direction, so the buttons stand off square to
+   *  it, + on the side towards the top. */
+  private placePatternSteps(width: number, height: number): void {
+    const p = this.patternSteps
+    if (!p) return
+    const camera = this.host.camera()
+    this.host.partGroup.updateMatrixWorld()
+    const a = this.host.partGroup.localToWorld(p.at.clone()).project(camera)
+    const b = this.host.partGroup.localToWorld(p.at.clone().add(p.dir)).project(camera)
+    const dx = ((b.x - a.x) * width) / 2
+    const dy = (-(b.y - a.y) * height) / 2
+    const l = Math.hypot(dx, dy)
+    // Square to the direction on the screen; looked at end on, straight up.
+    let ux = 0
+    let uy = -1
+    if (l > 1e-6) {
+      ux = -dy / l
+      uy = dx / l
+      if (uy > 1e-6 || (Math.abs(uy) <= 1e-6 && ux < 0)) {
+        ux = -ux
+        uy = -uy
+      }
+    }
+    for (const s of p.buttons) {
+      const x = Math.round(s.by * ux * PATTERN_STEP_PX)
+      const y = Math.round(s.by * uy * PATTERN_STEP_PX)
+      const placed = `translate(-50%, -50%) translate(${x}px, ${y}px)`
+      if (placed !== s.placed) {
+        s.button.style.transform = placed
+        s.placed = placed
+      }
+    }
+  }
+
+  private disposePatternSteps(): void {
+    const p = this.patternSteps
+    if (!p) return
+    for (const b of p.buttons) {
+      p.group.remove(b.label)
+      b.label.element.remove()
+    }
+    this.host.partGroup.remove(p.group)
+    this.patternSteps = null
+    this.host.invalidate()
+  }
+
+  /** The part's surface as the scan's: the tint is the shader's. */
+  private dressPattern(material: THREE.MeshStandardMaterial, theme: ViewTheme): void {
+    setSurfaceColor(material.color, theme)
+    applyFinish(material, theme)
+    material.needsUpdate = true
+  }
+
+  /** The point of the part Magic extend shows under a client point, in the
+   *  mesh's frame — null off it. */
+  private patternAt(clientX: number, clientY: number): Vec3 | null {
+    const part = this.patternMesh
+    if (!part) return null
+    const geometry = part.geometry as THREE.BufferGeometry
+    // Built on the first pick, not with every view: most are never clicked.
+    if (!geometry.boundsTree) geometry.computeBoundsTree()
+    const rect = this.host.canvas.getBoundingClientRect()
+    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1)
+    this.host.partGroup.updateMatrixWorld(true)
+    this.raycaster.setFromCamera(ndc, this.host.camera())
+    const hit = this.raycaster.intersectObject(part, false)[0]
+    if (!hit) return null
+    const p = this.host.partGroup.worldToLocal(hit.point.clone())
+    return [p.x, p.y, p.z]
+  }
+
+  private disposePattern(): void {
+    if (!this.pattern) return
+    const geometries = new Set<THREE.BufferGeometry>()
+    for (const child of this.pattern.children as (THREE.Mesh | LineSegments2)[]) {
+      geometries.add(child.geometry as THREE.BufferGeometry)
+      for (const m of ([] as THREE.Material[]).concat(child.material as THREE.Material | THREE.Material[])) m.dispose()
+    }
+    for (const geometry of geometries) {
+      geometry.disposeBoundsTree?.()
+      geometry.dispose()
+    }
+    this.patternLines = []
+    this.host.partGroup.remove(this.pattern)
+    this.pattern = null
+    this.patternMesh = null
+    this.patternSource = null
+    this.patternRim = null
+    this.host.invalidate()
+  }
+
+  /**
+   * The outline of the cut alone, on the part as it is, while the cut is
+   * dragged: where the plane meets the mesh on show, worked out frame by
+   * frame as the hand moves (core/stretch cutOutline) — the stretch itself is
+   * worked out once the hand lets go. The same lines in place each frame,
+   * on new points. Null takes it away.
+   */
+  setStretchGuide(segments: Float32Array | null): void {
+    if (!segments || segments.length === 0) {
+      this.disposeStretchGuide()
+      this.host.invalidate()
+      return
+    }
+    if (!this.stretchGuide) {
+      const group = new THREE.Group()
+      for (const lines of this.outline(segments, this.guideLines)) group.add(lines)
+      this.stretchGuide = group
+      this.host.partGroup.add(group)
+    } else {
+      const geometry = new LineSegmentsGeometry()
+      geometry.setPositions(segments)
+      const lines = this.stretchGuide.children as LineSegments2[]
+      lines[0].geometry.dispose()
+      for (const l of lines) l.geometry = geometry
+    }
+    this.host.invalidate()
+  }
+
+  private disposeStretchGuide(): void {
+    if (!this.stretchGuide) return
+    const lines = this.stretchGuide.children as LineSegments2[]
+    lines[0]?.geometry.dispose()
+    for (const l of lines) (l.material as THREE.Material).dispose()
+    this.host.partGroup.remove(this.stretchGuide)
+    this.stretchGuide = null
+    this.guideLines = []
+  }
+
+  /** An outline on the part, segments six floats each: bold where it is in
+   *  view, faint through the part — its materials kept in `materials` to be
+   *  sized to the canvas. */
+  private outline(segments: Float32Array, materials: LineMaterial[]): LineSegments2[] {
+    const geometry = new LineSegmentsGeometry()
+    geometry.setPositions(segments)
+    const size = this.host.canvas
+    return [true, false].map((inView) => {
+      const material = new LineMaterial({
+        color: STRETCH_COLOR,
+        linewidth: inView ? STRETCH_RIM_PX : STRETCH_RIM_THROUGH_PX,
+        transparent: true,
+        opacity: inView ? 1 : 0.35,
+        depthTest: inView,
+        depthWrite: false,
+        worldUnits: false,
+      })
+      // Over the surface it lies on, not into it.
+      material.polygonOffset = true
+      material.polygonOffsetFactor = -4
+      material.polygonOffsetUnits = -4
+      material.resolution.set(size.width, size.height)
+      materials.push(material)
+      const lines = new LineSegments2(geometry, material)
+      lines.renderOrder = inView ? 5 : 4
+      lines.raycast = () => {}
+      return lines
+    })
+  }
+
+  /** The part's surface as the scan's, and the band's with the stretch's
+   *  magenta in it. */
+  private dressStretch(materials: THREE.MeshStandardMaterial[], theme: ViewTheme): void {
+    materials.forEach((material, i) => {
+      setSurfaceColor(material.color, theme)
+      if (i === 1) material.color.lerp(new THREE.Color(STRETCH_COLOR), STRETCH_TINT)
+      applyFinish(material, theme)
+      material.needsUpdate = true
+    })
+  }
+
+  /** The point of the stretched part under a client point, taken back to
+   *  where it lies on the mesh before the stretch — null off it. */
+  private stretchAt(clientX: number, clientY: number): Vec3 | null {
+    const part = this.stretchMesh
+    const shown = this.stretchShown
+    if (!part || !shown) return null
+    const geometry = part.geometry as THREE.BufferGeometry
+    // Built on the first pick, not with every preview: most are never
+    // clicked.
+    if (!geometry.boundsTree) geometry.computeBoundsTree()
+    const rect = this.host.canvas.getBoundingClientRect()
+    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1)
+    this.host.partGroup.updateMatrixWorld(true)
+    this.raycaster.setFromCamera(ndc, this.host.camera())
+    const hit = this.raycaster.intersectObject(part, false)[0]
+    if (!hit || hit.faceIndex == null) return null
+    const order = part.userData.order as Uint32Array
+    const slab = (part.userData.slab as Uint8Array)[order[hit.faceIndex]]
+    const p = this.host.partGroup.worldToLocal(hit.point.clone())
+    const n = new THREE.Vector3(...shown.dir).normalize()
+    const s = p.clone().sub(new THREE.Vector3(...shown.origin)).dot(n)
+    const was = unstretch(s, slab, shown.at, shown.amount)
+    p.addScaledVector(n, was - s)
+    return [p.x, p.y, p.z]
+  }
+
+  private disposeStretch(): void {
+    if (!this.stretch) return
+    const geometries = new Set<THREE.BufferGeometry>()
+    for (const child of this.stretch.children as (THREE.Mesh | LineSegments2)[]) {
+      geometries.add(child.geometry as THREE.BufferGeometry)
+      for (const m of ([] as THREE.Material[]).concat(child.material as THREE.Material | THREE.Material[])) m.dispose()
+    }
+    for (const geometry of geometries) {
+      geometry.disposeBoundsTree?.()
+      geometry.dispose()
+    }
+    this.stretchLines = []
+    this.host.partGroup.remove(this.stretch)
+    this.stretch = null
+    this.stretchMesh = null
+    this.stretchShown = null
+    this.host.invalidate()
+  }
+
   /** The mirror image made solid, for Symmetric: the surface's colour with a
    *  touch of the mirror's violet in it, to say it is not the part's yet. */
   private dressMirrorImage(material: THREE.MeshStandardMaterial, theme: ViewTheme): void {
@@ -1076,4 +1643,29 @@ export function meshSceneOf(scene: SceneManager | null): MeshScene | null {
     scenes.set(scene, mesh)
   }
   return mesh
+}
+
+/** Magic extend's tint as the scene draws it: the direction, through
+ *  `origin`, the pitch and the cut the units are counted from, mm along it;
+ *  the repeating stretch on the mesh shown, the units by turns in two
+ *  shades; the stretch drawn stronger — the unit copied, or the units put
+ *  in — and the places a cut may go, drawn faintly while it is dragged. */
+export interface PatternShown {
+  origin: Vec3
+  dir: Vec3
+  pitch: number
+  cut: number
+  repeat: { from: number; to: number }
+  strong: { from: number; to: number } | null
+  valid?: readonly (readonly [number, number])[] | null
+}
+
+/** A stretch as the scene draws it: the direction, through `origin`, the
+ *  place it is cut, mm along it, and the length put in there (negative,
+ *  taken out) — what takes a point back to where it was. */
+export interface StretchShown {
+  origin: Vec3
+  dir: Vec3
+  at: number
+  amount: number
 }

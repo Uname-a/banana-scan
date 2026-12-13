@@ -8,6 +8,9 @@ page.on('dialog', (dialog) => dialog.accept())
 try {
   const checks = await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.ts')
+    const { english } = await import('/src/i18n/index.ts')
+    // The status line holds a string or a message to translate: read it in English.
+    const status = () => english(useStore.getState().statusText)
     const { useDeviation } = await import('/src/state/deviationStore.ts')
     const { useFlat } = await import('/src/state/flatStore.ts')
     const { useShell } = await import('/src/state/shellStore.ts')
@@ -108,7 +111,7 @@ try {
     candidate.manifest.flat.image = null
     candidate.manifest.scan.appliedAlignment = { r: [1,0,0,0,1,0,0,0,1], t: [10,0,0] }
     drop(new File([packProject(candidate.manifest, await readMembers(candidate.members))], 'aligned.bananascan'))
-    await wait(() => !useStore.getState().busy && useStore.getState().statusText.includes('Project opened'))
+    await wait(() => !useStore.getState().busy && status().includes('Project opened'))
     record(useStore.getState().fileName === 'replacement.obj' && useStore.getState().triangleCount === 1 && useStore.getState().modelCenter[0] > 10,
       'a successful project commits its geometry and saved alignment')
 
@@ -139,7 +142,7 @@ try {
     }
     try {
       drop(new File([packProject(blank, [])], 'empty.bananascan'))
-      await wait(() => !useStore.getState().busy && useStore.getState().statusText.includes('empty.bananascan'))
+      await wait(() => !useStore.getState().busy && status().includes('empty.bananascan'))
       record(useStore.getState().fileName === null && useStore.getState().triangleCount === 0 && useDeviation.getState().nominalName === null && useFlat.getState().imageName === null && workerAfterClear === 'empty',
         'a project with absent members clears old scan, reference, image and worker geometry')
     } finally { MeshWorkerClient.prototype.commitImport = commit }
@@ -187,7 +190,7 @@ try {
       press('units-remember')
       press('units-open')
       await wait(() => !useStore.getState().busy && useStore.getState().fileName === 'inches.stl')
-      record(inInches() && useStore.getState().statusText.includes('inches'),
+      record(inInches() && status().includes('inches'),
         'the answer scales the part to millimetres and the status line says so')
       record(!asks() && assumed() === 'in', "Don't ask again remembers the answer for every STL")
       drop(new File([stlBytes(1)], 'second.stl'))

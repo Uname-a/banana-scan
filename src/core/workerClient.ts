@@ -249,6 +249,16 @@ export class MeshWorkerClient {
     return res.result
   }
 
+  /** Stop what the worker is doing, without waiting for it to finish — a
+   *  plugin's long request, say: the worker is shut down, every request
+   *  open rejects with WorkerStopped (core/workerRpc), and it is started
+   *  again with the scan, the reference and every plugin's onRestore put
+   *  back. Resolves once it is back. */
+  async stop(): Promise<void> {
+    this.rpc.stop()
+    await this.ready()
+  }
+
   /** Put something of a plugin's back in the worker after it restarts, once
    *  the scan and the reference are back; the returned function stops it. */
   onRestore(restore: (channel: RestoreChannel) => Promise<void>): () => void {
@@ -574,6 +584,39 @@ export class MeshWorkerClient {
     )
     if (this.scanToken !== asked) throw new StaleScan()
     return res.vectors
+  }
+
+  /** How many triangles the reference has once cut to `maxEdge` — see
+   *  deviation/preDeform.ts refineMesh. Exact; the cut is kept in the worker
+   *  for the export that follows. */
+  async preDeformPlan(maxEdge: number): Promise<{ triangles: number; capped: boolean; longest: number }> {
+    await this.ready()
+    const requestId = this.nextId++
+    const res = await this.request<Extract<WorkerResponse, { type: 'pre-deform-plan-ok' }>>({ type: 'pre-deform-plan', requestId, maxEdge })
+    return { triangles: res.triangles, capped: res.capped, longest: res.longest }
+  }
+
+  /** The reference moved against the deformation `values` and `directions`
+   *  show, cut to `maxEdge` — see deviation/preDeform.ts preDeform. An answer
+   *  about a scan moved or replaced while it was worked out rejects with
+   *  StaleScan. */
+  async preDeform(
+    values: Float32Array,
+    directions: Int8Array,
+    opts: { maxDistance: number; smoothing: number; transform: Rigid; scale: number; maxEdge: number },
+    positions?: () => Float32Array | null,
+  ): Promise<{ positions: Float32Array; indices: Uint32Array; unmoved: number; maxMove: number; capped: boolean; longest: number }> {
+    await this.ready()
+    const asked = this.scanToken
+    const own = this.renderParity ? null : (positions?.()?.slice() ?? null)
+    const requestId = this.nextId++
+    const res = await this.request<Extract<WorkerResponse, { type: 'pre-deform-ok' }>>(
+      { type: 'pre-deform', requestId, values, directions, ...opts, ...(own ? { positions: own } : {}) },
+      own ? [own.buffer] : [],
+    )
+    if (this.scanToken !== asked) throw new StaleScan()
+    const { positions: p, indices, unmoved, maxMove, capped, longest } = res
+    return { positions: p, indices, unmoved, maxMove, capped, longest }
   }
 
   /** The map against a fitted element — see deviation/elementField.ts

@@ -4,6 +4,7 @@
 // The checks are exported for the plugins' parts, which a plugin checks
 // itself when a project is opened (see app/projectSections.ts).
 
+import { basePlaneOf } from '../basePlanes'
 import { dimensionTypes } from '../dimensions'
 import { CREATION_METHODS } from '../elements/construct'
 import { FLAT_METHODS } from '../flat/construct'
@@ -58,6 +59,13 @@ export function fields(value: RecordValue, names: string, type: 'number' | 'stri
 }
 export function indices(value: unknown, path: string): void {
   for (const index of array(value, path)) if (!Number.isSafeInteger(index) || (index as number) < 0) invalid(path)
+}
+/** A construction's sources: element ids, or a coordinate plane's (negative)
+ *  id — see core/basePlanes. */
+function constructionRefs(value: unknown, path: string): void {
+  for (const id of array(value, path)) {
+    if (!Number.isSafeInteger(id) || ((id as number) < 0 && basePlaneOf(id as number) === undefined)) invalid(path)
+  }
 }
 export function vector(value: unknown, size: number, path: string): void {
   const values = array(value, path)
@@ -231,7 +239,7 @@ export function validateProjectParts(raw: unknown): void {
       const source = object(e.source, 'element.source')
       if (!['picked', 'fitted', 'constructed'].includes(source.type as string)) invalid('element.source.type')
       if (source.type === 'fitted') indices(source.seeds, 'element.seeds')
-      if (source.type === 'constructed') { indices(source.refs, 'element.refs'); array(source.params, 'element.params') }
+      if (source.type === 'constructed') { constructionRefs(source.refs, 'element.refs'); array(source.params, 'element.params') }
       if (source.selection !== undefined) indices(source.selection, 'element.selection')
       known(e.kind, PROJECT_NAMES.elementKinds, 'element kind')
       if (source.type === 'constructed') known(`${e.kind}:${source.method}`, PROJECT_NAMES.creationMethods, 'construction')
@@ -260,7 +268,12 @@ export function validateProjectParts(raw: unknown): void {
   if (!['reference', 'element'].includes(d.source as string) || !['all', 'marked'].includes(d.targetScope as string)) invalid('deviation source or scope')
   if (d.mapFacingDeg !== undefined && d.mapFacingDeg !== null && typeof d.mapFacingDeg !== 'number') invalid('deviation.mapFacingDeg')
   file(d.reference, 'deviation.reference')
-  positive(d, 'range maxDistance tolerance', 'deviation')
+  // The scale's ends set apart may sit either side of zero; only together
+  // is `range` a half-width, and positive.
+  if (d.rangeLow !== undefined && d.rangeLow !== null) {
+    if (typeof d.rangeLow !== 'number' || !Number.isFinite(d.rangeLow) || !((d.range as number) > d.rangeLow)) invalid('deviation.rangeLow')
+    positive(d, 'maxDistance tolerance', 'deviation')
+  } else positive(d, 'range maxDistance tolerance', 'deviation')
   bands(d.bands, 'deviation.bands')
   oneOf(d.targetSide, [1, -1], 'deviation.targetSide')
   for (const pair of array(d.pairs, 'deviation.pairs')) {

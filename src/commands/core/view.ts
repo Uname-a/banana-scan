@@ -15,6 +15,7 @@ import { useComb } from '../../state/combStore'
 import { useCurvature } from '../../state/curvatureStore'
 import { ensureCurvature } from '../../app/curvatureShading'
 import { useDeviation } from '../../state/deviationStore'
+import { anyPlaneShown, type PlanesShown, useOrigin } from '../../state/originStore'
 import { usePrefs } from '../../state/prefsStore'
 import { sectionViewFrames, useSectionView } from '../../state/sectionViewStore'
 import { useShell, type Workspace } from '../../state/shellStore'
@@ -73,6 +74,9 @@ export function baseToggles(scene: SceneManager): ViewToggle[] {
     { key: 'sections', description: 'the sections cut through the scan', shown: () => scene.sectionsShown(), show: (on) => scene.setSectionsShown(on) },
     { key: 'elements', description: 'the measured elements and dimensions drawn on the part', shown: () => scene.elementsShown(), show: (on) => scene.setElementsShown(on) },
     { key: 'labels', description: 'the name tags and readouts over the part', shown: () => scene.labelsShown(), show: (on) => scene.setLabelsVisible(on) },
+    // The coordinate frame as the Origin rows and the gizmo's menu switch it.
+    { key: 'axes', description: 'the X Y Z axis arrows out of the zero point', shown: () => useOrigin.getState().axes, show: (on) => useOrigin.getState().setAxes(on) },
+    { key: 'planes', description: 'the coordinate planes X = 0, Y = 0 and Z = 0', shown: () => anyPlaneShown(useOrigin.getState().planes), show: (on) => useOrigin.getState().setPlanes(on), save: () => useOrigin.getState().planes, restore: (saved) => useOrigin.getState().setPlanes(saved as PlanesShown) },
     // One comb for both views, as its switch in either panel is.
     { key: 'comb', description: 'the curvature comb along the sections and the 2D sheet’s edges and curves (flat.curvature reads it in numbers)', shown: () => useComb.getState().on, show: (on) => useComb.getState().setOn(on) },
     // Curvature shading, the Measure workspace's: its switch, and the
@@ -101,12 +105,12 @@ export function baseToggles(scene: SceneManager): ViewToggle[] {
   ]
 }
 
-const BASE_KEYS = ['scan', 'reference', 'sections', 'elements', 'labels', 'comb', 'curvature', 'map']
+const BASE_KEYS = ['scan', 'reference', 'sections', 'elements', 'labels', 'axes', 'planes', 'comb', 'curvature', 'map']
 
 const showSchema = (): JsonSchema => ({
   type: 'object',
   description:
-    'Keys to show (true) or put away (false): scan, reference, sections, elements (with dimensions), labels, comb (the curvature comb), curvature (curvature shading, in Measure), map (the deviation map, in Deviation and in Reverse engineer), and a workspace’s own (view.set lists every key standing now).',
+    'Keys to show (true) or put away (false): scan, reference, sections, elements (with dimensions), labels, axes and planes (the X Y Z arrows and the X = 0, Y = 0, Z = 0 planes at the zero point), comb (the curvature comb), curvature (curvature shading, in Measure), map (the deviation map, in Deviation and in Reverse engineer), and a workspace’s own (view.set lists every key standing now).',
   properties: Object.fromEntries(BASE_KEYS.map((k) => [k, bool()])),
 })
 

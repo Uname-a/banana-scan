@@ -58,6 +58,9 @@ export class ReScene {
   /** The Start and End of a varying round's edges, named on the part. */
   private varyingEnds: VaryingEnds
   private planePick = false
+  /** Whether these coordinate planes stand in for the viewport's own — see
+   *  setDrawsCoordinatePlanes. */
+  private drawsPlanes = false
   /** The bodies dimmed while a pick is on for the others. */
   private dimmedBodies = new Set<number>()
   /** Bodies a feature's preview stands in for — see setBodyPreview. */
@@ -358,6 +361,7 @@ export class ReScene {
         if (this.planes.setHovered(axis)) this.host.setCursor(axis ? 'pointer' : '')
         return axis !== null
       },
+      drawsCoordinatePlanes: () => this.drawsPlanes,
       dispose: () => this.planes.dispose(),
     }
   }
@@ -963,6 +967,15 @@ export class ReScene {
   setCoordinatePlanes(axes: readonly WorldAxis[]): void {
     this.planes.setShown(axes)
     this.host.requestHover()
+    this.host.coordinatePlanesChanged()
+  }
+
+  /** Take the viewport's coordinate planes over — its own then stand down,
+   *  these drawn from the same switches — or, with false, hand them back. */
+  setDrawsCoordinatePlanes(on: boolean): void {
+    if (on === this.drawsPlanes) return
+    this.drawsPlanes = on
+    this.host.coordinatePlanesChanged()
   }
 
   /** Whether a click on a coordinate plane is reported through

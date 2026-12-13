@@ -2,7 +2,7 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # `element.*` commands
 
-7 commands, from the app, Banana Scan 0.11.2. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
+7 commands, from the app, Banana Scan 0.15.0. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
 
 - [`element.construct`](#element_construct) — Construct an element
 - [`element.fit`](#element_fit) — Fit an element
@@ -40,7 +40,7 @@ Construct an element from others and typed-in numbers, as the panel’s creation
 **Fit an element** · change — one undo step  
 MCP tool `element_fit` — adds `wait`, `timings`
 
-Fit an element on the scan where the panel would take a click: a plane, sphere, cylinder, cone or torus grows its surface from the place (or places) in at and is best-fitted to it; a point is the place itself; a circle goes through three or more places, or round an open rim (rim, numbered by scan.qa). A place is { vertex } or { point: [x, y, z] } (mm, current frame; the nearest vertex is taken). Trap: a seed near an edge can land on the wrong surface — say what is sought with side, radius, axis or within, and surfaces that do not match are passed over; that guide stays with the element, which is fitted with it again when the project reopens. Returns the element with its fit, the seeds used (inRegion, offMm, deg), the region grown (area, box, normalSpreadDeg, fill, sagitta) and a warning when the points look like two surfaces, a bore steps or is closed at an end, or a plane is a bead’s crown — the measure-reference guide (Elements) says how to read each. One undo step.
+Fit an element on the scan where the panel would take a click: a plane, sphere, cylinder, cone or torus grows its surface from the place (or places) in at and is best-fitted to it; a point is the place itself; a circle goes through three or more places, or round an open rim (rim, numbered by scan.qa). A place is { vertex } or { point: [x, y, z] } (mm, current frame; the nearest vertex is taken). Trap: a seed near an edge can land on the wrong surface — say what is sought with side, radius, axis or within, and surfaces that do not match are passed over; that guide stays with the element, which is fitted with it again when the project reopens. Returns the element with its fit, the seeds used (inRegion, offMm, deg), the region grown (area, box, normalSpreadDeg, fill, sagitta) and a warning when the points look like two surfaces, a bore steps or is closed at an end, or a plane is a bead’s crown — the measure-reference guide (Elements) says how to read each. A cylinder too scattered to fit whole is read again in slices square to its axis: answered on the slices that agree (from: "slices", levels), or refused saying what they saw — flats round the axis (a hexagon, with its size across flats and its axis), a radius running along it, or roughness all along. One undo step.
 
 | Field | Type | Req. | Description |
 |---|---|:-:|---|
@@ -57,7 +57,7 @@ Fit an element on the scan where the panel would take a click: a plane, sphere, 
 | `mark` | boolean |  | Leave the grown region marked for element.fit_marked. |
 | `rim` | integer |  | Circle: an open rim of the scan by its scan.qa number, in place of at. (*≥ 0*) |
 | `sigma` | 3 \| 2 \| 1 \| 0 |  | Outlier cut-off, sigma: 3 (the default), 2, 1, or 0 for all points. |
-| `knownDiameter` | number |  | Sphere: a known diameter held, mm (a gauge ball); the centre alone is fitted. (*> 0*) |
+| `knownDiameter` | number |  | Sphere or cylinder: a known diameter held, mm (a gauge ball, a gauge pin); the centre or the axis alone is fitted. (*> 0*) |
 | `assumed` | number |  | The designed diameter, mm: drawn and exported at it, reported as measured. (*> 0*) |
 | `orient` | object |  | Align the direction to a plane, as designed; the measured fit is kept beside it. |
 | `orient.to` | integer \| string | ✓ | A plane element, a section, or "XY", "YZ", "XZ". |
@@ -91,7 +91,7 @@ Fit a plane, sphere, cylinder, cone or torus to exactly the scan vertices given,
 | `normal.dir` | number[3] | ✓ | A direction, any length. |
 | `normal.withinDeg` | number |  | Degrees; 30 by default. (*> 0*, *≤ 180*) |
 | `sigma` | 3 \| 2 \| 1 \| 0 |  | Outlier cut-off, sigma: 3 (the default), 2, 1, or 0 for all points. |
-| `knownDiameter` | number |  | Sphere: a known diameter held, mm (a gauge ball); the centre alone is fitted. (*> 0*) |
+| `knownDiameter` | number |  | Sphere or cylinder: a known diameter held, mm (a gauge ball, a gauge pin); the centre or the axis alone is fitted. (*> 0*) |
 | `assumed` | number |  | The designed diameter, mm: drawn and exported at it, reported as measured. (*> 0*) |
 | `orient` | object |  | Align the direction to a plane, as designed; the measured fit is kept beside it. |
 | `orient.to` | integer \| string | ✓ | A plane element, a section, or "XY", "YZ", "XZ". |

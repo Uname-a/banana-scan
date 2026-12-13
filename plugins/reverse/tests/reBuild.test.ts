@@ -127,6 +127,46 @@ describe('building features', () => {
     builder.dispose()
   })
 
+  it('reaches to a plane behind the sketch, against its normal (#153)', async () => {
+    const s = rectangleSketch(1, 40, 20)
+    // Taper or none, the extrusion goes the way the plane lies.
+    for (const draftDeg of [0, 5]) {
+      const { result, builder, k } = await build([s, { ...extrudeAll(2, 'To plane below', s, { kind: 'toPlane', from: 0, plane: { kind: 'plane', id: 10 } }), draftDeg }], ctx([planeAt(10, -15)]))
+      expect(result.results[0].status).toBe('ok')
+      const b = k.bounds(builder.body(2)!)
+      expect(b.min[2]).toBeCloseTo(-15, 4)
+      expect(b.max[2]).toBeCloseTo(0, 4)
+      if (draftDeg === 0) expect(result.bodies[0].volume).toBeCloseTo(40 * 20 * 15, 2)
+      builder.dispose()
+    }
+  })
+
+  it('keeps what lies between two planes wherever the sketch is (#153)', async () => {
+    const s = rectangleSketch(1, 40, 20)
+    const down = (p: { id: number; fit: PlaneFit }) => ({ ...p, fit: { ...p.fit, normal: [0, 0, -1] as [number, number, number] } })
+    // The sketch on one of the planes, whichever way that plane faces and a
+    // hair to either side of it, and to one side of both: taper or none.
+    const cases: [{ id: number; fit: PlaneFit }, { id: number; fit: PlaneFit }, number, number][] = [
+      [planeAt(10, 0), planeAt(11, 15), 0, 15],
+      [down(planeAt(10, 0)), planeAt(11, 15), 0, 15],
+      [planeAt(10, 1e-12), planeAt(11, 15), 0, 15],
+      [planeAt(10, -1e-12), planeAt(11, 15), 0, 15],
+      [planeAt(10, 5), planeAt(11, 15), 5, 15],
+      [planeAt(10, -5), planeAt(11, -15), -15, -5],
+    ]
+    for (const [a, b, min, max] of cases) {
+      for (const draftDeg of [0, 5]) {
+        const { result, builder, k } = await build([s, { ...extrudeAll(2, 'Between', s, { kind: 'betweenPlanes', a: { kind: 'plane', id: 10 }, b: { kind: 'plane', id: 11 } }), draftDeg }], ctx([a, b]))
+        expect(result.results[0].status).toBe('ok')
+        const box = k.bounds(builder.body(2)!)
+        expect(box.min[2]).toBeCloseTo(min, 4)
+        expect(box.max[2]).toBeCloseTo(max, 4)
+        if (draftDeg === 0) expect(result.bodies[0].volume).toBeCloseTo(40 * 20 * (max - min), 2)
+        builder.dispose()
+      }
+    }
+  })
+
   it('trims an extrusion to a tilted plane with a half-space', async () => {
     const tilted: { id: number; fit: PlaneFit } = {
       id: 12,

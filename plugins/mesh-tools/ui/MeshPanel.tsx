@@ -2,8 +2,8 @@
 // The Mesh Tools faceplate: the scan, the tools, the tool in hand — or with
 // none, the parts in the viewport — and the edited copy. The tools are of the two kinds the workspace has — the edits,
 // which change a copy of the scan until it is taken into use for every
-// workspace (Remove islands, Delete marked, Flip normals, Cut, Mirror, Fill holes,
-// Smooth, Shrink / expand, Boolean, Merge scans, Shell, and Wrap once applied), and those that leave the instrument as
+// workspace (Remove islands, Delete marked, Flip normals, Cut, Mirror, Stretch, Magic extend, Fill holes,
+// Smooth, Shrink / expand, Boolean, Merge scans, Shell, Smart scale, and Wrap once applied), and those that leave the instrument as
 // geometry for somebody else's: Reduce mesh, the scan reduced to a light mesh
 // to model over in CAD, held within a tolerance and measured to prove it, and
 // Trim to scan, a body cut to fit the scan's break, to print and glue in. Each tool is laid out like the
@@ -24,6 +24,7 @@ import { Icon } from '../../../src/ui/icons'
 import { MeshIcon } from './meshIcons'
 import { InfoDot } from '../../../src/ui/InfoDot'
 import { ModelSlot } from '../../../src/ui/ModelSlot'
+import { OriginGroup } from '../../../src/ui/OriginGroup'
 import { count } from './meshFormat'
 import { PartsList } from './PartsList'
 import { EditedCopy } from './EditedCopy'
@@ -33,6 +34,8 @@ import { DeleteTool } from './tools/DeleteTool'
 import { FlipTool, type FlipScope } from './tools/FlipTool'
 import { CutTool } from './tools/CutTool'
 import { MirrorTool } from './tools/MirrorTool'
+import { StretchTool } from './tools/StretchTool'
+import { MagicExtendTool } from './tools/MagicExtendTool'
 import { BooleanTool } from './tools/BooleanTool'
 import { TrimTool } from './tools/TrimTool'
 import { HolesTool } from './tools/HolesTool'
@@ -40,6 +43,7 @@ import { SmoothTool } from './tools/SmoothTool'
 import { DensifyTool } from './tools/DensifyTool'
 import { OffsetTool } from './tools/OffsetTool'
 import { ShellTool } from './tools/ShellTool'
+import { ScaleTool } from './tools/ScaleTool'
 import { WrapTool } from './tools/WrapTool'
 import { MergeTool } from './tools/MergeTool'
 import { PatternTool } from './tools/PatternTool'
@@ -81,6 +85,18 @@ const TOOLS: { id: MeshTool; icon: ReactNode; label: string; title: string }[] =
     icon: <Icon name="mirror" />,
     label: 'Mirror',
     title: 'Reflect the scan across a plane — the whole part, a left hand made of a right — or keep one side and mirror it onto the other to make the part symmetric',
+  },
+  {
+    id: 'stretch',
+    icon: <MeshIcon name="stretch" />,
+    label: 'Stretch',
+    title: 'Make one band of the part longer or shorter along a direction, the rest kept as it is — a spacer lengthened without widening its ends, two holes moved apart without changing their size',
+  },
+  {
+    id: 'pattern',
+    icon: <MeshIcon name="magicExtend" />,
+    label: 'Magic extend',
+    title: 'Find the unit a part repeats — a row of holders, a rack of fins — and add or take out whole units, the ends kept as they are',
   },
   {
     id: 'holes',
@@ -131,13 +147,19 @@ const TOOLS: { id: MeshTool; icon: ReactNode; label: string; title: string }[] =
     title: 'Hollow a closed part, leaving a wall of a thickness you set round a sealed cavity — or thicken an open surface into a solid',
   },
   {
+    id: 'scale',
+    icon: <MeshIcon name="smartScale" />,
+    label: 'Smart scale',
+    title: 'Scale the part — a 1:10 model to 1:40 — and thicken every wall the scale takes under a limit you set back to it, so it still prints',
+  },
+  {
     id: 'wrap',
     icon: <MeshIcon name="wrapSkin" />,
     label: 'Wrap',
     title: 'One closed skin round the part — everything inside dropped, every opening narrower than a gap you set bridged — for an assembly in one file, a part full of channels, a cracked scan',
   },
   {
-    id: 'pattern',
+    id: 'flatten',
     icon: <MeshIcon name="unrollFlat" />,
     label: 'Unroll/flatten',
     title: 'A flat pattern of the scan, true to size, as a DXF or an SVG — a cylinder or cone unrolled by the element fitted to it, or a bent sheet flattened to its blank',
@@ -156,11 +178,14 @@ export function MeshPanel({
   onClearMarking,
   onCut,
   onMirror,
+  onStretch,
+  onMagicExtend,
   onFillHoles,
   onSmooth,
   onDensify,
   onOffset,
   onShell,
+  onScale,
   onWrap,
   onCancelWrap,
   onApplyWrap,
@@ -191,11 +216,15 @@ export function MeshPanel({
   onClearMarking: () => void
   onCut: () => void
   onMirror: () => void
+  onStretch: () => void
+  onMagicExtend: () => void
   onFillHoles: () => void
   onSmooth: () => void
   onDensify: () => void
   onOffset: () => void
   onShell: (mode: 'hollow' | 'thicken') => void
+  /** Scale the part, its walls kept to their limits. */
+  onScale: () => void
   /** Wrap the mesh, stop the wrap running, make it the edited copy, or put
    *  it away. */
   onWrap: () => void
@@ -244,8 +273,8 @@ export function MeshPanel({
               from the scan where it stands, and exported there.
             </p>
             <p>
-              <b>Remove islands</b>, <b>Delete marked</b>, <b>Flip normals</b>, <b>Cut</b>, <b>Mirror</b>, <b>Fill holes</b>,{' '}
-              <b>Smooth</b>, <b>Densify</b>, <b>Shrink/expand</b>, <b>Boolean</b> and <b>Shell/hollow</b> edit a copy of the scan, shown
+              <b>Remove islands</b>, <b>Delete marked</b>, <b>Flip normals</b>, <b>Cut</b>, <b>Mirror</b>, <b>Stretch</b>, <b>Magic extend</b>, <b>Fill holes</b>,{' '}
+              <b>Smooth</b>, <b>Densify</b>, <b>Shrink/expand</b>, <b>Boolean</b>, <b>Shell/hollow</b> and <b>Smart scale</b> edit a copy of the scan, shown
               here in its place; every other workspace
               goes on measuring the scan as it was until <b>Use for analysis</b> takes the copy into
               use. <b>Reduce mesh</b> makes a light mesh beside it — of the copy, when there is one —
@@ -261,9 +290,12 @@ export function MeshPanel({
           detail={`${count(scanTriangles)} triangles${edits.length > 0 ? ' · edited' : ''}`}
           dotColor="#8b9099"
           busy={busy}
+          emptyLabel="No mesh loaded"
           onOpen={onOpenScan}
         />
-        {!scanName && <p className="hint">Drop it anywhere in the window.</p>}
+        {/* The coordinate frame, off here until switched on: the part being
+            edited is what is looked at. */}
+        {scanName && <OriginGroup />}
       </div>
 
       <div className="group">
@@ -315,6 +347,10 @@ export function MeshPanel({
         <CutTool ready={Boolean(scanName)} busy={busy} onCut={onCut} />
       ) : tool === 'mirror' ? (
         <MirrorTool ready={Boolean(scanName)} busy={busy} onMirror={onMirror} />
+      ) : tool === 'stretch' ? (
+        <StretchTool ready={Boolean(scanName)} busy={busy} onStretch={onStretch} />
+      ) : tool === 'pattern' ? (
+        <MagicExtendTool ready={Boolean(scanName)} busy={busy} onExtend={onMagicExtend} />
       ) : tool === 'holes' ? (
         <HolesTool ready={Boolean(scanName)} busy={busy} onFill={onFillHoles} />
       ) : tool === 'boolean' ? (
@@ -329,8 +365,10 @@ export function MeshPanel({
         <ShellTool ready={Boolean(scanName)} busy={busy} onShell={onShell} />
       ) : tool === 'merge' ? (
         <MergeTool ready={Boolean(scanName)} busy={busy} onOpen={onOpenOther} onPlace={onPlaceOther} onMerge={onMergeOther} onClose={onCloseOther} />
-      ) : tool === 'pattern' ? (
+      ) : tool === 'flatten' ? (
         <PatternTool ready={Boolean(scanName)} busy={busy} onMake={onMakePattern} onExport={onExportPattern} onClear={onClearMarking} />
+      ) : tool === 'scale' ? (
+        <ScaleTool ready={Boolean(scanName)} busy={busy} onScale={onScale} />
       ) : tool === 'wrap' ? (
         <WrapTool ready={Boolean(scanName)} busy={busy} onWrap={onWrap} onCancel={onCancelWrap} onApply={onApplyWrap} onDiscard={onDiscardWrap} />
       ) : (
