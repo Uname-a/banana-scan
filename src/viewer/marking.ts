@@ -10,7 +10,7 @@
  * frame, and the drag claim on the camera.
  */
 import * as THREE from 'three'
-import { INTERSECTED, NOT_INTERSECTED } from 'three-mesh-bvh'
+import { INTERSECTED, NOT_INTERSECTED, type MeshBVH } from 'three-mesh-bvh'
 import { growFace } from '../core/geometry/faceGrow'
 import { triangleAdjacency } from '../core/geometry/triangleAdjacency'
 import type { RegionColors } from './regionColors'
@@ -823,7 +823,9 @@ export class SurfaceMarking {
     const brush = this.paint
     if (!mesh || !brush) return
     const geometry = mesh.geometry as THREE.BufferGeometry
-    const bvh = geometry.boundsTree
+    // The tree is typed as any geometry BVH; the one built here is a MeshBVH,
+    // whose shapecast hands over whole triangles.
+    const bvh = geometry.boundsTree as MeshBVH | undefined
     const index = geometry.getIndex()
     if (!bvh || !index) return
 

@@ -3,7 +3,7 @@
 // building one off the main thread.
 
 import type * as THREE from 'three'
-import { computeBoundsTree, MeshBVH, type MeshBVHOptions } from 'three-mesh-bvh'
+import { computeBoundsTree, MeshBVH, type BVHOptions } from 'three-mesh-bvh'
 import type { SerializedTree } from '../core/workerProtocol'
 
 /**
@@ -41,7 +41,7 @@ export function refitAfterRigid(geometry: THREE.BufferGeometry): void {
 /** A tree that sorts its own list of triangle numbers and never the index:
  *  the index is drawn and read by triangle — the section caps, the picks —
  *  so a tree built over a part already shown must leave it as it is. */
-const INDIRECT = { indirect: true } as MeshBVHOptions
+const INDIRECT = { indirect: true } as BVHOptions
 
 /** A tree sent from the worker, laid over the geometry it was built for,
  *  whose index it reads as it stands. */

@@ -60,7 +60,7 @@ import { autoAlign } from './autoAlign'
 import { workerPlugins } from './workerPlugins'
 import type { WorkerContext } from './workerPluginApi'
 import * as THREE from 'three'
-import { MeshBVH, type MeshBVHOptions } from 'three-mesh-bvh'
+import { MeshBVH, type BVHOptions } from 'three-mesh-bvh'
 import { reply } from './workerRpc'
 import { firstHits, firstHitsAt, localNoise, scanRim, scanRims, tessellationOf } from './geometry/scanQa'
 import { sheetReading, type SheetReading } from './geometry/sheet'
@@ -645,7 +645,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute('position', new THREE.BufferAttribute(msg.positions, 3))
     geometry.setIndex(new THREE.BufferAttribute(msg.indices, 1))
-    const { version, roots, indirectBuffer } = MeshBVH.serialize(new MeshBVH(geometry, { indirect: true } as MeshBVHOptions), { cloneBuffers: false }) as unknown as SerializedTree
+    const { version, roots, indirectBuffer } = MeshBVH.serialize(new MeshBVH(geometry, { indirect: true } as BVHOptions), { cloneBuffers: false }) as unknown as SerializedTree
     post({ type: 'bounds-tree-ok', requestId: msg.requestId, tree: { version, roots, indirectBuffer } }, [...roots, indirectBuffer.buffer as ArrayBuffer])
     return
   }
