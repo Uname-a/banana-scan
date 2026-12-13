@@ -63,6 +63,10 @@ export const TEXTURE_FILE_LIMITS: TextureFileLimits = {
 
 const PREVIEW_SIDE = 256
 
+/** A manifest while it is put together: the credit comes last in the
+ *  written order, so it is added last. */
+type Building = Omit<TextureManifest, 'credit'> & { credit?: TextureManifest['credit'] }
+
 /** Lengths to a nanometre in the manifest: a tile's width read back as
  *  cols × (width / cols) can come out a hair off in its last bit, and the
  *  manifest is to read the same each time it is written. */
@@ -102,7 +106,7 @@ export function textureManifest(texture: Texture): TextureManifest {
     if (h < min) min = h
     if (h > max) max = h
   }
-  const manifest: TextureManifest = {
+  const manifest: Building = {
     format: 'bananatex',
     version: 1,
     name: texture.name,
@@ -120,7 +124,7 @@ export function textureManifest(texture: Texture): TextureManifest {
   if (texture.recipe) manifest.recipe = texture.recipe.map((s) => ({ ...s }))
   if (texture.raw) manifest.raw = { file: RAW_MEMBER, cols: texture.raw.cols, rows: texture.raw.rows, cell: texture.raw.cell }
   manifest.credit = { author: texture.credit?.author ?? '', licence: texture.credit?.licence ?? '' }
-  return manifest
+  return manifest as TextureManifest
 }
 
 /** A small shaded picture of the tile, 8-bit grey, at most `maxSide` pixels
@@ -305,7 +309,7 @@ export function validateManifest(v: unknown, limits: TextureFileLimits = TEXTURE
       (depth.zero !== 'mean' && depth.zero !== 'floor' && depth.zero !== 'peak')) bad('depth', depth)
   const tiles = v.tiles
   if (!isObject(tiles) || typeof tiles.u !== 'boolean' || typeof tiles.v !== 'boolean') bad('tiles', tiles)
-  const out: TextureManifest = {
+  const out: Building = {
     format: 'bananatex',
     version: 1,
     name: v.name,
@@ -352,7 +356,7 @@ export function validateManifest(v: unknown, limits: TextureFileLimits = TEXTURE
   const credit = v.credit ?? { author: '', licence: '' }
   if (!isObject(credit) || typeof credit.author !== 'string' || typeof credit.licence !== 'string') bad('credit', credit)
   out.credit = { author: credit.author, licence: credit.licence }
-  return out
+  return out as TextureManifest
 }
 
 function readManifest(bytes: Uint8Array, limits: TextureFileLimits, alsoPreview: boolean): { manifest: TextureManifest; preview?: Uint8Array } {
