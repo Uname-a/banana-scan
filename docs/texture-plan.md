@@ -11,8 +11,27 @@ tried in a browser, and not yet on `dev`.
 | Built, a first form | T9 (marked region or a box; no whole-scan choice), T11 (no colour ramp legend), T12 (no `picture`), T21 (PNG and JPEG in, PNG out; no ideaMaker `.texture`), T26 (no hardness), T28 (core whole; in the panel only keep-clear, the bed and the edge guard), T30 (the part coloured by height; no displaced preview mesh), T36 (STL only; no "use as the scan" or "compare with the original"), T41 (one part at a time), T43 (guide; no `texture.fill { part }`, smart_apply instead) |
 | Not built | T2 (the seven-tab top bar not checked in a browser), T18 (no undo steps for the Texture workspace's changes), T24 (no working copy: a coarse CAD STL is painted on its own vertices, refined only at the bake), T44, T45 (wait for unroll and flatten on `dev`), T46 (this table, the README, the changelog: done; the user guide chapter not), T47 |
 
-Open problems the builders noted are in the hand-over note of 2026-12-12
-and in each core file's header.
+Open problems noted while building:
+
+- **Capture.** A cone is unrolled true only at its middle ring (`stretched`
+  warns past 5 %); a full turn's seam is closed to within half a cell; a
+  plane or curved base reads steep slopes foreshortened (`steep` warns past
+  35°) and misses undercuts; the inside of a bore is untested.
+- **Tile and cleanup.** Median and bilateral denoise cost the window's area
+  per cell: wide ones on a large tile take seconds (they run in the worker).
+  The narrowest-feature readout reads a few per cent wide with only a few
+  repeats; the steepest slope is a plain maximum, so denoise first.
+- **Apply.** A texture cut in at a convex sharp edge (or raised at a concave
+  one) deeper than about an edge length is backed off there by the fold
+  guard, so the edge ends shallower than its faces: the edge guard is the
+  remedy until a trimmed offset is built. Surface distance reads up to 0.7
+  of the true path round a fold. With a rotation, cylindrical and wrapped
+  repeats do not close.
+- **Smart tool.** Read on test shapes only, not yet on real scans; about 3 s
+  for 335,000 triangles in the worker, so a few million wants a reduced
+  copy. On a coarse CAD STL a part lists only the mesh's own vertices (T24
+  would cure it). Tapped threads and lettering on curved faces are not
+  found.
 
 The request: open a scan of a textured surface, lift the texture off it with
 tools and clean it up, save it in a form that can be loaded again, then open
