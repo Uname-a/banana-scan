@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Where a file goes when it arrives without a slot being named — dropped
-// anywhere, or fetched from a link: a project, a flatbed image, the reference
-// while the deviation workspace is comparing against one, else the scan.
+// anywhere, or fetched from a link: a project, a file of a plugin's own kind
+// (pluginFiles), a flatbed image, the reference while the deviation workspace
+// is comparing against one, else the scan.
 
 import { isImageFile, isModelFile, isPtxFile, isStepFile } from '../core/formats'
 import { useStore } from '../state/store'
 import { useDeviation } from '../state/deviationStore'
 import { useShell } from '../state/shellStore'
 import { holdsProject, isProjectFile } from './useProject'
+import { fileKindOf } from './pluginFiles'
 
 export interface OpenHandlers {
   openFile: (file: File) => Promise<void>
@@ -20,6 +22,9 @@ export interface OpenHandlers {
 export async function openAnyFile(file: File, { openFile, openNominal, openImage, openProject }: OpenHandlers): Promise<void> {
   // A project says for itself what it holds and where it goes.
   if (isProjectFile(file.name)) return openProject(file)
+  // A file only a plugin reads — a texture — goes to that plugin.
+  const kind = fileKindOf(file.name)
+  if (kind) return kind.open(file)
   // An image can only ever be a flatbed scan, so it opens the 2D Measure
   // workspace with itself — dropped from anywhere.
   if (isImageFile(file.name)) return openImage(file)

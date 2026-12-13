@@ -1,0 +1,8 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The Texture workspace's own rules, on top of the app's stylesheet
+   (src/styles.css), whose tokens and base rules they use. */
+
+/* The two halves side by side, as wide as the panel. */
+.texture-panel .kindrow.featurekeys {
+  grid-template-columns: 1fr 1fr;
+}

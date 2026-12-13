@@ -9,6 +9,7 @@ not in this repository.
 |---|---|
 | [reverse/](reverse/) | The Reverse engineer workspace — scan to solid STEP body |
 | [mesh-tools/](mesh-tools/) | The Mesh Tools workspace — clean up and reduce a scan |
+| [texture/](texture/) | The Texture workspace (beta) — lift a texture off a scan, paint it onto a part |
 
 ## The rules
 
@@ -61,6 +62,7 @@ it allows. `?plugins=none` in the address runs the app without any.
 | `worker.ts` | `plugins/<id>/worker.ts` | operations in the mesh worker (`MeshWorkerClient.pluginCall`) |
 | `MapLegend` `marks` | `src/ui/MapLegend.tsx` | a value called out on a map's ramp — a line across it and its figure, and with `to` the stretch from it hatched along the ramp: a band read differently inside the scale |
 | `SceneManager.addLayer` | `src/viewer/sceneLayers.ts` | drawing and picking in the 3D viewport — and, with `cycle` and `cycling`, what the arrow keys step through under the cursor; with the host's `claimDrag`, the plain left-drag while the cursor is over what the layer drags |
+| `registerFileKind` | `src/app/pluginFiles.ts` | a file of the plugin's own kind, by extension — dropped anywhere or opened from a link — handed to the plugin before the app's own guesses at where it goes (`.bananatex` for the Texture workspace) |
 | `offerSolids` | `src/app/solids.ts` | closed bodies a workspace lends the others as triangles — the Reverse engineer's bodies for Mesh Tools' Boolean |
 | `ci.json` | `plugins/<id>/ci.json` | browser checks `npm run e2e:ci` runs |
 

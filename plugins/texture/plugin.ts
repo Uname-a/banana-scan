@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The Texture workspace, as the app finds it: see src/plugins/api.ts for what
+// each part of this is to the app, and docs/texture-plan.md for the plan it
+// is built to. In beta — switched on in Settings — until a texture can be
+// lifted, saved, painted on and exported.
+
+import { registerBusy, registerCommands, registerFileKind, registerStateSection, type BananaScanPlugin } from '../../src/plugins/api'
+import { registerHistory } from '../../src/state/historyStore'
+import { registerProjectSection } from '../../src/app/projectSections'
+import { useShell } from '../../src/state/shellStore'
+import { textureSection } from './app/projectSection'
+import { describeTexture } from './app/textureReadout'
+import { useTexturePlugin } from './app/useTexturePlugin'
+import { textureBusy, useTexture } from './state/textureStore'
+import './ui/texture.css'
+
+/** The workspace's id: the shell's `workspace` while it is open. */
+export const TEXTURE_WORKSPACE = 'texture'
+
+const plugin: BananaScanPlugin = {
+  id: 'texture',
+  name: 'Texture',
+  beta: true,
+  workspace: {
+    id: TEXTURE_WORKSPACE,
+    label: 'Texture',
+    title: 'Lift a texture off a scan, clean it up, and paint it onto a part',
+    icon: 'wsTexture',
+    // Between the Reverse engineer (10) and Mesh Tools (20): beside the
+    // scan-to-CAD workspace, as the plan has it.
+    order: 15,
+  },
+  usePlugin: useTexturePlugin,
+  install() {
+    registerProjectSection(textureSection)
+    registerCommands('texture', [])
+    registerStateSection('texture', describeTexture)
+    registerBusy('texture', textureBusy, [useTexture])
+    registerHistory({
+      blocked: () => useTexture.getState().running !== null,
+    })
+    // A texture dropped anywhere opens the workspace; the library takes it
+    // once there is one (T20).
+    registerFileKind({
+      extensions: ['bananatex'],
+      label: 'Texture',
+      open: async () => {
+        useShell.getState().setWorkspace(TEXTURE_WORKSPACE)
+      },
+    })
+  },
+}
+
+export default plugin
