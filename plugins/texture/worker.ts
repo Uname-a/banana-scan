@@ -7,6 +7,7 @@ import { TEXTURE, type TextureOps } from './core/protocol'
 import { floodByNormal } from '../../src/core/fit/regionGrow'
 import { bucketSurface } from './core/bucket'
 import { bakeTextures, type BakeStage } from './core/bake'
+import { previewHeights } from './core/preview'
 import { buildBinaryStl } from '../../src/core/exportStl'
 
 const STAGE_SAYS: Record<BakeStage, string> = {
@@ -50,6 +51,20 @@ const handlers: { [K in keyof TextureOps]: Handler } = {
     const stl = run.mesh ? new Uint8Array(buildBinaryStl(run.mesh.positions, run.mesh.indices, null, title)) : null
     const result: TextureOps['bake']['result'] = { stl, triangles: run.mesh ? run.mesh.indices.length / 3 : 0, report: run.report }
     return { result, transfer: stl ? [stl.buffer] : [] }
+  },
+  heights: (payload, ctx) => {
+    const { layers, weights } = payload as TextureOps['heights']['payload']
+    const g = scanOf(ctx, 'The preview')
+    ctx.progress('Reading the textures onto the part')
+    const heights = previewHeights(g.positions, g.indices, g.normals, layers, weights)
+    let low = Infinity
+    let high = -Infinity
+    for (const h of heights) {
+      if (h < low) low = h
+      if (h > high) high = h
+    }
+    const result: TextureOps['heights']['result'] = { heights, low: Number.isFinite(low) ? low : 0, high: Number.isFinite(high) ? high : 0 }
+    return { result, transfer: [heights.buffer] }
   },
 }
 

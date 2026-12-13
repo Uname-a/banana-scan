@@ -12,6 +12,7 @@ import { NumberField } from '../../../src/ui/NumberField'
 import { useLibrary } from '../state/libraryStore'
 import { maskCount, useApply, type ApplyTool, type BucketMode } from '../state/applyStore'
 import { useTexture } from '../state/textureStore'
+import { usePreview } from '../app/applyPreview'
 
 const TOOLS: { id: ApplyTool; label: string; title: string }[] = [
   { id: 'brush', label: 'Brush', title: 'Paint where the layer goes with the marking tools: brush, window or lasso' },
@@ -37,6 +38,8 @@ export function ApplyCard({ onClearMask, smart }: { onClearMask: () => void; sma
   const pickedEntry = entries.find((e) => e.id === picked) ?? null
   const active = a.layers.find((l) => l.id === a.active) ?? null
   const hasPart = vertexCount > 0
+  const previewOn = usePreview((s) => s.on)
+  const setPreview = usePreview((s) => s.setOn)
 
   return (
     <>
@@ -79,6 +82,11 @@ export function ApplyCard({ onClearMask, smart }: { onClearMask: () => void; sma
               </li>
             ))}
           </ul>
+        )}
+        {a.layers.length > 0 && (
+          <label className="checkrow" title="Colour the part by how far each point would move: the texture's look and reach, before it is baked">
+            <input type="checkbox" checked={previewOn} data-test="texture-preview" onChange={(e) => setPreview(e.target.checked)} /> Show the texture by height
+          </label>
         )}
         <div className="toolrow">
           <button

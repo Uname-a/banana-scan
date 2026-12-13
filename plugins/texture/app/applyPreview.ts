@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The Apply half's preview (T30): the part coloured by the height each
+// vertex would be moved by, read in the worker from the painted layers.
+// It is dropped whenever a layer changes — painted, moved, hidden, placed
+// differently — and read again while the preview is on.
+
+import type { RefObject } from 'react'
+import { create } from 'zustand'
+import type { FieldScale } from '../../../src/core/field/colormap'
+import type { MeshWorkerClient } from '../../../src/core/workerClient'
+import { useStore } from '../../../src/state/store'
+import { TEXTURE, type TextureOps } from '../core/protocol'
+import { useApply } from '../state/applyStore'
+import { useTexture } from '../state/textureStore'
+import { bakeInputs, paintedLayers } from './applyExport'
+
+interface PreviewState {
+  on: boolean
+  /** The heights read, with their range; null until read, or once a layer
+   *  changed. */
+  read: { values: Float32Array; low: number; high: number } | null
+  setOn: (on: boolean) => void
+  setRead: (read: PreviewState['read']) => void
+}
+
+export const usePreview = create<PreviewState>((set) => ({
+  on: false,
+  read: null,
+  setOn: (on) => set({ on }),
+  setRead: (read) => set({ read }),
+}))
+
+// Any change to the layers drops what was read.
+useApply.subscribe((s, was) => {
+  if (s.layers !== was.layers) usePreview.getState().setRead(null)
+})
+
+/** The scale the preview is coloured through: the heights' own range,
+ *  with nothing outside it — uncovered vertices are NaN, bare. */
+export function previewScale(low: number, high: number): FieldScale {
+  const span = high > low ? 0 : Math.max(Math.abs(low), 1e-3)
+  return { low: low - span, high: high + span, bands: null, validMin: -Infinity, validMax: Infinity }
+}
+
+/** Read the heights again for the layers as they stand. */
+export async function readPreview(client: RefObject<MeshWorkerClient | null>): Promise<void> {
+  const worker = client.current
+  const tex = useTexture.getState()
+  if (!worker || tex.running) return
+  const layers = paintedLayers()
+  if (layers.length === 0) {
+    usePreview.getState().setRead(null)
+    return
+  }
+  tex.setRunning('reading the textures onto the part')
+  try {
+    const { layers: full, weights } = await bakeInputs(layers)
+    const r = await worker.pluginCall<TextureOps['heights']['result']>(TEXTURE, 'heights', { layers: full, weights } satisfies TextureOps['heights']['payload'], weights.map((w) => w.buffer))
+    usePreview.getState().setRead({ values: r.heights, low: r.low, high: r.high })
+  } catch (e) {
+    useStore.getState().setStatus(e instanceof Error ? e.message : String(e))
+  } finally {
+    useTexture.getState().setRunning(null)
+  }
+}

@@ -3,7 +3,7 @@
 // src/plugins/api.ts. Each half adds its stage, its marking and its
 // colouring of the part as it is built.
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import type { PluginHost, PluginRuntime } from '../../../src/plugins/api'
 import { useLength } from '../../../src/app/useUnits'
 import { useStore } from '../../../src/state/store'
@@ -14,6 +14,7 @@ import { ExportCard } from '../ui/ExportCard'
 import { TexturePanel } from '../ui/TexturePanel'
 import { exportTextured } from './applyExport'
 import { brushChanged, bucketClick, showActiveMask } from './applyPaint'
+import { previewScale, readPreview, usePreview } from './applyPreview'
 
 export function useTexturePlugin(host: PluginHost): PluginRuntime {
   const half = useTexture((s) => s.half)
@@ -23,6 +24,16 @@ export function useTexturePlugin(host: PluginHost): PluginRuntime {
   const activeColor = useApply((s) => s.layers.find((l) => l.id === s.active)?.color ?? null)
   const applying = half === 'apply'
   const len = useLength()
+  const previewOn = usePreview((s) => s.on)
+  const preview = usePreview((s) => s.read)
+  const running = useTexture((s) => s.running)
+  const previewRgb = useRef<Uint8Array | null>(null)
+  const showPreview = applying && previewOn && preview !== null
+
+  // The preview is read again whenever it is on and a change dropped it.
+  useEffect(() => {
+    if (applying && previewOn && preview === null && running === null) void readPreview(host.clientRef)
+  }, [applying, previewOn, preview, running, host.clientRef])
 
   // A part of another size leaves the layers' masks meaningless.
   useEffect(() => {
@@ -64,6 +75,8 @@ export function useTexturePlugin(host: PluginHost): PluginRuntime {
       />
     ),
     marking: applying && activeColor ? { color: activeColor, gestures: tool === 'brush' } : null,
+    field: showPreview ? { values: preview.values, rgb: previewRgb, scale: previewScale(preview.low, preview.high) } : null,
+    fieldVersion: showPreview ? preview : null,
     paintChange: () => brushChanged(host.sceneRef.current),
     pick: (hit) => {
       if (applying && tool === 'bucket') void bucketClick(hit, host.clientRef, host.sceneRef)

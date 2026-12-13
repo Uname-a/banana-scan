@@ -29,6 +29,9 @@ export interface TextureOps {
     payload: { layers: Layer[]; weights: Float32Array[]; options: Omit<BakeOptions, 'onProgress'>; title: string }
     result: { stl: Uint8Array | null; triangles: number; report: BakeReport }
   }
+  /** The preview: the height each vertex would be moved by, mm, NaN where
+   *  no layer goes. */
+  heights: { payload: { layers: Layer[]; weights: Float32Array[] }; result: { heights: Float32Array; low: number; high: number } }
 }
 
 export type TextureOp = keyof TextureOps

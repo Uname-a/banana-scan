@@ -11,7 +11,7 @@ import { useStore } from '../../../src/state/store'
 import type { BakeReport } from '../core/bake'
 import { TEXTURE, type TextureOps } from '../core/protocol'
 import type { Layer } from '../core/types'
-import { maskCount, useApply } from '../state/applyStore'
+import { maskCount, useApply, type LayerState } from '../state/applyStore'
 import { useTexture } from '../state/textureStore'
 import { textureOf } from './libraryActions'
 
@@ -44,6 +44,22 @@ export function describeFindings(report: BakeReport, len: (mm: number) => string
   })
 }
 
+/** The layers as the worker takes them — each texture read whole — and a
+ *  weight per vertex from each mask. */
+export async function bakeInputs(layers: LayerState[]): Promise<{ layers: Layer[]; weights: Float32Array[] }> {
+  const full: Layer[] = []
+  const weights: Float32Array[] = []
+  for (const l of layers) {
+    const { textureId: _t, color: _c, mask, ...rest } = l
+    full.push({ ...rest, texture: await textureOf(l.textureId) })
+    weights.push(Float32Array.from(mask))
+  }
+  return { layers: full, weights }
+}
+
+/** The visible layers that cover anything. */
+export const paintedLayers = () => useApply.getState().layers.filter((l) => l.visible && maskCount(l.mask) > 0)
+
 /** Bake the visible layers and save the part; `len` writes a length in
  *  the display units. Answers the report, or null
  *  when there was nothing to bake. */
@@ -52,20 +68,14 @@ export async function exportTextured(client: RefObject<MeshWorkerClient | null>,
   const store = useStore.getState()
   const tex = useTexture.getState()
   if (!worker || tex.running) return null
-  const layers = useApply.getState().layers.filter((l) => l.visible && maskCount(l.mask) > 0)
+  const layers = paintedLayers()
   if (layers.length === 0) {
     store.setStatus('No layer covers any of the part: paint a layer first.')
     return null
   }
   tex.setRunning('baking the textures')
   try {
-    const full: Layer[] = []
-    const weights: Float32Array[] = []
-    for (const l of layers) {
-      const { textureId: _t, color: _c, mask, ...rest } = l
-      full.push({ ...rest, texture: await textureOf(l.textureId) })
-      weights.push(Float32Array.from(mask))
-    }
+    const { layers: full, weights } = await bakeInputs(layers)
     const stem = (store.fileName ?? 'part').replace(/\.[^.]+$/, '')
     const payload: TextureOps['bake']['payload'] = {
       layers: full,
