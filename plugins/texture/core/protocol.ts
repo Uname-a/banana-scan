@@ -7,6 +7,11 @@
 
 import type { BakeOptions, BakeReport } from './bake'
 import type { BucketKind } from './bucket'
+import type { BaseChoice, BaseSurface } from './baseSurface'
+import type { FinishOptions, Finished } from './finish'
+import type { PeriodFound } from './period'
+import type { CaptureWarning } from './signal'
+import type { CleanStep, HeightField } from './types'
 import type { Layer } from './types'
 
 /** The plugin's id, which the worker routes its requests by. */
@@ -32,6 +37,16 @@ export interface TextureOps {
   /** The preview: the height each vertex would be moved by, mm, NaN where
    *  no layer goes. */
   heights: { payload: { layers: Layer[]; weights: Float32Array[] }; result: { heights: Float32Array; low: number; high: number } }
+  /** The Capture half's lift: the relief of the marked region off its base
+   *  surface, as a height field. */
+  capture: {
+    payload: { region: Uint32Array; base: BaseChoice; cell?: number }
+    result: { field: HeightField; base: BaseSurface; warnings: CaptureWarning[]; noise: number; depth: number; emptyShare: number; edge: number }
+  }
+  /** The repeat of a relief, after the recipe. */
+  period: { payload: { field: HeightField; recipe: CleanStep[] }; result: PeriodFound }
+  /** Crop, clean and tile: the texture's field and readouts. */
+  finish: { payload: { field: HeightField; options: FinishOptions }; result: Finished }
 }
 
 export type TextureOp = keyof TextureOps

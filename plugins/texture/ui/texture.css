@@ -182,3 +182,23 @@
   margin: 8px 0 0;
   padding-left: 16px;
 }
+
+/* The flat view beside the part in Capture: the relief with its crop, or
+   the tile made, three by three. */
+.texture-split {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--stage);
+}
+
+.texture-split > .moderow {
+  align-self: flex-start;
+  margin: 8px;
+}
+
+.texture-split > :last-child {
+  flex: 1;
+  min-height: 0;
+}

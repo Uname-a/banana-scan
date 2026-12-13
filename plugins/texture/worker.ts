@@ -8,6 +8,8 @@ import { floodByNormal } from '../../src/core/fit/regionGrow'
 import { bucketSurface } from './core/bucket'
 import { bakeTextures, type BakeStage } from './core/bake'
 import { previewHeights } from './core/preview'
+import { captureTexture } from './core/capture'
+import { finishTexture, periodOf } from './core/finish'
 import { buildBinaryStl } from '../../src/core/exportStl'
 
 const STAGE_SAYS: Record<BakeStage, string> = {
@@ -65,6 +67,25 @@ const handlers: { [K in keyof TextureOps]: Handler } = {
     }
     const result: TextureOps['heights']['result'] = { heights, low: Number.isFinite(low) ? low : 0, high: Number.isFinite(high) ? high : 0 }
     return { result, transfer: [heights.buffer] }
+  },
+  capture: (payload, ctx) => {
+    const { region, base, cell } = payload as TextureOps['capture']['payload']
+    const g = scanOf(ctx, 'Lifting a texture')
+    ctx.progress('Lifting the texture off the scan')
+    const r = captureTexture(g, { region, base, cell })
+    const result: TextureOps['capture']['result'] = { field: r.field, base: r.base, warnings: r.warnings, noise: r.noise, depth: r.depth, emptyShare: r.emptyShare, edge: r.edge }
+    return { result, transfer: [r.field.heights.buffer] }
+  },
+  period: (payload, ctx) => {
+    const { field, recipe } = payload as TextureOps['period']['payload']
+    ctx.progress('Looking for the repeat')
+    return { result: periodOf(field, recipe) satisfies TextureOps['period']['result'] }
+  },
+  finish: (payload, ctx) => {
+    const { field, options } = payload as TextureOps['finish']['payload']
+    ctx.progress('Cleaning the texture and making the tile')
+    const result = finishTexture(field, options)
+    return { result: result satisfies TextureOps['finish']['result'], transfer: [result.field.heights.buffer] }
   },
 }
 

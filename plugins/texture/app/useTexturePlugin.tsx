@@ -10,11 +10,18 @@ import { useStore } from '../../../src/state/store'
 import { activeLayer, useApply } from '../state/applyStore'
 import { useTexture } from '../state/textureStore'
 import { ApplyCard } from '../ui/ApplyCard'
+import { CaptureCard } from '../ui/CaptureCard'
+import { HeightView } from '../ui/HeightView'
+import { useCapture } from '../state/captureStore'
+import { findRepeat, keepTexture, liftTexture, makeTexture } from './captureActions'
 import { ExportCard } from '../ui/ExportCard'
 import { TexturePanel } from '../ui/TexturePanel'
 import { exportTextured } from './applyExport'
 import { brushChanged, bucketClick, showActiveMask } from './applyPaint'
 import { previewScale, readPreview, usePreview } from './applyPreview'
+
+/** The colour the textured surface is marked in, in Capture. */
+const CAPTURE_MARK = '#e0a526'
 
 export function useTexturePlugin(host: PluginHost): PluginRuntime {
   const half = useTexture((s) => s.half)
@@ -29,6 +36,14 @@ export function useTexturePlugin(host: PluginHost): PluginRuntime {
   const running = useTexture((s) => s.running)
   const previewRgb = useRef<Uint8Array | null>(null)
   const showPreview = applying && previewOn && preview !== null
+  const relief = useCapture((s) => s.relief)
+  const crop = useCapture((s) => s.crop)
+  const period = useCapture((s) => s.period)
+  const finished = useCapture((s) => s.finished)
+  const view = useCapture((s) => s.view)
+  const setCrop = useCapture((s) => s.setCrop)
+  const capturing = half === 'capture' && vertexCount > 0
+  const showTile = view === 'tile' && finished !== null
 
   // The preview is read again whenever it is on and a change dropped it.
   useEffect(() => {
@@ -66,6 +81,15 @@ export function useTexturePlugin(host: PluginHost): PluginRuntime {
     panel: (
       <TexturePanel
         onOpenModel={(f) => void host.openScan(f)}
+        capture={
+          <CaptureCard
+            onLift={() => void liftTexture(host.clientRef, host.sceneRef.current)}
+            onFindRepeat={() => void findRepeat(host.clientRef)}
+            onMake={() => void makeTexture(host.clientRef)}
+            onKeep={() => void keepTexture()}
+            onClearMark={() => host.sceneRef.current?.clearPaint()}
+          />
+        }
         apply={
           <>
             <ApplyCard onClearMask={clearMask} />
@@ -74,10 +98,30 @@ export function useTexturePlugin(host: PluginHost): PluginRuntime {
         }
       />
     ),
-    marking: applying && activeColor ? { color: activeColor, gestures: tool === 'brush' } : null,
+    split:
+      half === 'capture' && relief ? (
+        <div className="texture-split">
+          {finished && (
+            <div className="moderow" role="radiogroup" aria-label="Shown">
+              <button role="radio" aria-checked={!showTile} className={!showTile ? 'on' : undefined} onClick={() => useCapture.getState().setView('relief')}>
+                Lifted
+              </button>
+              <button role="radio" aria-checked={showTile} className={showTile ? 'on' : undefined} onClick={() => useCapture.getState().setView('tile')}>
+                Tile
+              </button>
+            </div>
+          )}
+          {showTile ? (
+            <HeightView field={finished.field} period={finished.period ?? null} repeat />
+          ) : (
+            <HeightView field={relief.field} crop={crop} onCrop={setCrop} period={period && period.confidence >= 0.5 ? period : null} />
+          )}
+        </div>
+      ) : null,
+    marking: capturing ? { color: CAPTURE_MARK, gestures: true } : applying && activeColor ? { color: activeColor, gestures: tool === 'brush' } : null,
     field: showPreview ? { values: preview.values, rgb: previewRgb, scale: previewScale(preview.low, preview.high) } : null,
     fieldVersion: showPreview ? preview : null,
-    paintChange: () => brushChanged(host.sceneRef.current),
+    paintChange: () => capturing || brushChanged(host.sceneRef.current),
     pick: (hit) => {
       if (applying && tool === 'bucket') void bucketClick(hit, host.clientRef, host.sceneRef)
     },
