@@ -1,0 +1,115 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Keeps an eye on ScanRuler, the project Banana Scan is a fork of. Once a
+# week it merges ScanRuler's main into a branch off `dev` with
+# scripts/upstream-sync.mjs (docs/upstream.md), and then:
+#  - with nothing left in conflict, pushes the branch `sync/scanruler-<version>`
+#    and opens a pull request into `dev`, for the owner to review and test;
+#  - otherwise, or when GitHub will not take the push or the pull request,
+#    opens one issue (or brings the open one up to date) saying what is left,
+#    and how to finish the merge in a checkout;
+#  - when `dev` has caught up, closes that issue.
+# It never merges anything into `dev`. It runs no code from the merged tree:
+# no install and no tests (run CI on the branch by hand, as ci.yml says).
+#
+# GitHub runs a scheduled workflow from the default branch only, so this one
+# starts once it reaches `main`. Its token cannot push a change to a workflow
+# file, and opens pull requests only with the repository setting "Allow GitHub
+# Actions to create and approve pull requests" on; without them it opens the
+# issue instead.
+name: ScanRuler watch
+
+on:
+  schedule:
+    - cron: '23 6 * * 1' # Mondays, 06:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: upstream-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    # Not in a fork of Banana Scan.
+    if: github.repository == 'Uname-a/banana-scan'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Merge ScanRuler's main into a branch off dev
+        id: sync
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898283+github-actions[bot]@users.noreply.github.com'
+          node scripts/upstream-sync.mjs --base origin/dev --upstream upstream/main \
+            --abort-on-conflict --report "$RUNNER_TEMP/report.md" --output "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open a pull request, or say what is left
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          STATUS: ${{ steps.sync.outputs.status }}
+          VERSION: ${{ steps.sync.outputs.version }}
+          BEHIND: ${{ steps.sync.outputs.behind }}
+          BRANCH: ${{ steps.sync.outputs.branch }}
+          WORKFLOWS: ${{ steps.sync.outputs.workflows }}
+          REPORT: ${{ runner.temp }}/report.md
+        run: |
+          marker='<!-- upstream-watch -->'
+          issue=$(gh issue list --repo "$REPO" --state open --limit 100 --json number,body \
+            --jq "[.[] | select(.body | contains(\"$marker\"))][0].number // empty")
+
+          say() { # the open issue, brought up to date, or a new one
+            local title="ScanRuler $VERSION to take in ($BEHIND commits)"
+            if [ -n "$issue" ]; then
+              gh issue edit "$issue" --repo "$REPO" --title "$title" --body-file "$1"
+            else
+              gh issue create --repo "$REPO" --title "$title" --body-file "$1"
+            fi
+          }
+
+          if [ "$STATUS" = up-to-date ]; then
+            if [ -n "$issue" ]; then
+              gh issue close "$issue" --repo "$REPO" --comment "\`dev\` has everything in ScanRuler $VERSION now."
+            fi
+            echo "Up to date with ScanRuler $VERSION." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # A pull request for this version already open: a person may be
+          # working on its branch, so leave it be.
+          pr=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json url --jq '.[0].url // empty')
+          if [ -n "$pr" ]; then
+            echo "A pull request is open for ScanRuler $VERSION: $pr" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [ "$STATUS" = merged ] && [ "$WORKFLOWS" != true ]; then
+            if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
+              { echo; echo "The branch \`$BRANCH\` is on GitHub already, without an open pull request; this run left it as it is."; } >> "$REPORT"
+              say "$REPORT"
+              exit 0
+            fi
+            git push origin "HEAD:refs/heads/$BRANCH"
+            if pr=$(gh pr create --repo "$REPO" --base dev --head "$BRANCH" \
+                --title "Take in ScanRuler $VERSION" --body-file "$REPORT"); then
+              if [ -n "$issue" ]; then
+                gh issue close "$issue" --repo "$REPO" --comment "The merge is in a pull request: $pr"
+              fi
+              exit 0
+            fi
+            { echo; echo "The merge is pushed as \`$BRANCH\`, but GitHub did not let this workflow open the pull request (the repository setting \"Allow GitHub Actions to create and approve pull requests\"): open it from https://github.com/$REPO/compare/dev...$BRANCH"; } >> "$REPORT"
+          fi
+          say "$REPORT"
