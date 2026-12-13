@@ -6,6 +6,18 @@ import type { WorkerContext, WorkerPlugin, WorkerReply } from '../../src/core/wo
 import { TEXTURE, type TextureOps } from './core/protocol'
 import { floodByNormal } from '../../src/core/fit/regionGrow'
 import { bucketSurface } from './core/bucket'
+import { bakeTextures, type BakeStage } from './core/bake'
+import { buildBinaryStl } from '../../src/core/exportStl'
+
+const STAGE_SAYS: Record<BakeStage, string> = {
+  prepare: 'Getting the layers ready',
+  refine: 'Refining the part where the textures go',
+  masks: 'Fading the layers in',
+  check: 'Checking walls and rounds',
+  displace: 'Pressing the textures in',
+  verify: 'Checking the result',
+  reduce: 'Reducing the flat areas',
+}
 
 /** The scan the worker holds, or a refusal naming what wanted it. */
 const scanOf = (ctx: WorkerContext, what: string) => {
@@ -27,6 +39,17 @@ const handlers: { [K in keyof TextureOps]: Handler } = {
     const { seed } = payload as TextureOps['fillSurface']['payload']
     const found = bucketSurface(scanOf(ctx, 'The bucket'), seed)
     return { result: found satisfies TextureOps['fillSurface']['result'], transfer: found ? [found.vertices.buffer] : [] }
+  },
+  bake: async (payload, ctx) => {
+    const { layers, weights, options, title } = payload as TextureOps['bake']['payload']
+    const g = scanOf(ctx, 'Baking the textures')
+    const run = await bakeTextures({ positions: g.positions, indices: g.indices }, layers, weights, {
+      ...options,
+      onProgress: (stage, fraction) => ctx.progress(STAGE_SAYS[stage], fraction),
+    })
+    const stl = run.mesh ? new Uint8Array(buildBinaryStl(run.mesh.positions, run.mesh.indices, null, title)) : null
+    const result: TextureOps['bake']['result'] = { stl, triangles: run.mesh ? run.mesh.indices.length / 3 : 0, report: run.report }
+    return { result, transfer: stl ? [stl.buffer] : [] }
   },
 }
 

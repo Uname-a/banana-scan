@@ -5,11 +5,14 @@
 
 import { useEffect } from 'react'
 import type { PluginHost, PluginRuntime } from '../../../src/plugins/api'
+import { useLength } from '../../../src/app/useUnits'
 import { useStore } from '../../../src/state/store'
 import { activeLayer, useApply } from '../state/applyStore'
 import { useTexture } from '../state/textureStore'
 import { ApplyCard } from '../ui/ApplyCard'
+import { ExportCard } from '../ui/ExportCard'
 import { TexturePanel } from '../ui/TexturePanel'
+import { exportTextured } from './applyExport'
 import { brushChanged, bucketClick, showActiveMask } from './applyPaint'
 
 export function useTexturePlugin(host: PluginHost): PluginRuntime {
@@ -19,6 +22,7 @@ export function useTexturePlugin(host: PluginHost): PluginRuntime {
   const activeId = useApply((s) => s.active)
   const activeColor = useApply((s) => s.layers.find((l) => l.id === s.active)?.color ?? null)
   const applying = half === 'apply'
+  const len = useLength()
 
   // A part of another size leaves the layers' masks meaningless.
   useEffect(() => {
@@ -34,6 +38,12 @@ export function useTexturePlugin(host: PluginHost): PluginRuntime {
     else scene.clearPaint()
   }, [applying, activeId, vertexCount, host.sceneRef])
 
+  const clearMask = () => {
+    const layer = activeLayer()
+    if (layer) useApply.getState().setMask(layer.id, new Uint32Array(0), vertexCount)
+    host.sceneRef.current?.clearPaint()
+  }
+
   return {
     startPane: {
       title: half === 'capture' ? 'Open a scan of a texture' : 'Open a part to put a texture on',
@@ -46,13 +56,10 @@ export function useTexturePlugin(host: PluginHost): PluginRuntime {
       <TexturePanel
         onOpenModel={(f) => void host.openScan(f)}
         apply={
-          <ApplyCard
-            onClearMask={() => {
-              const layer = activeLayer()
-              if (layer) useApply.getState().setMask(layer.id, new Uint32Array(0), vertexCount)
-              host.sceneRef.current?.clearPaint()
-            }}
-          />
+          <>
+            <ApplyCard onClearMask={clearMask} />
+            <ExportCard onExport={(choices) => exportTextured(host.clientRef, choices, (mm) => len.fmt(mm, 3))} />
+          </>
         }
       />
     ),

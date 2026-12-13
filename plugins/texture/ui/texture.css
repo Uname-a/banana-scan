@@ -176,3 +176,9 @@
   font-family: var(--mono);
   font-size: 11px;
 }
+
+/* What the bake's checks found. */
+.texture-findings {
+  margin: 8px 0 0;
+  padding-left: 16px;
+}
