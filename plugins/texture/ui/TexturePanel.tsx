@@ -9,6 +9,7 @@ import { InfoDot } from '../../../src/ui/InfoDot'
 import { ModelSlot } from '../../../src/ui/ModelSlot'
 import { Icon, type IconName } from '../../../src/ui/icons'
 import { useTexture, type TextureHalf } from '../state/textureStore'
+import { LibraryCard } from './LibraryCard'
 
 const HALVES: { id: TextureHalf; icon: IconName; label: string; title: string }[] = [
   { id: 'capture', icon: 'scan', label: 'Capture', title: 'Lift a texture off a scan of a textured surface, make it tile and clean it up' },
@@ -84,6 +85,8 @@ export function TexturePanel({ onOpenModel, capture, apply }: { onOpenModel: (fi
       </div>
 
       {half === 'capture' ? capture : apply}
+
+      <LibraryCard />
     </aside>
   )
 }

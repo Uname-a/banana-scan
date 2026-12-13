@@ -8,7 +8,9 @@ import { registerBusy, registerCommands, registerFileKind, registerStateSection,
 import { registerHistory } from '../../src/state/historyStore'
 import { registerProjectSection } from '../../src/app/projectSections'
 import { useShell } from '../../src/state/shellStore'
+import { libraryError, openTextureFile } from './app/libraryActions'
 import { textureSection } from './app/projectSection'
+import { useLibrary } from './state/libraryStore'
 import { describeTexture } from './app/textureReadout'
 import { useTexturePlugin } from './app/useTexturePlugin'
 import { textureBusy, useTexture } from './state/textureStore'
@@ -44,8 +46,15 @@ const plugin: BananaScanPlugin = {
     registerFileKind({
       extensions: ['bananatex'],
       label: 'Texture',
-      open: async () => {
+      // A .bananatex dropped or opened anywhere goes into the library, and
+      // the workspace opens on it.
+      open: async (file) => {
         useShell.getState().setWorkspace(TEXTURE_WORKSPACE)
+        try {
+          await openTextureFile(file)
+        } catch (e) {
+          useLibrary.getState().setError(libraryError(e))
+        }
       },
     })
   },
