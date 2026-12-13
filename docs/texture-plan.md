@@ -603,6 +603,9 @@ Not asked for; each stands alone and can be taken or left.
 - **Q7 Order.** Capture first (phases 1–3) as written, or Apply first
   (phases 4–5 with the generated textures of T22), which gives a usable
   texturing tool sooner?
+  *Answered 2026-12-12: Apply first.* The answer came after both halves
+  were built in one go (see the status at the top), so it changed no order;
+  it says which half to finish, try and take out of beta first.
 - **Q8 When to move the shared code (T3).** Other branches have Mesh Tools
   open (`feature/unroll-flatten` and others); the move is safest right
   after they merge.

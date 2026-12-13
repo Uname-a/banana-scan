@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest'
 import { makeProcedural } from '../core/procedural'
-import { previewHeights } from '../core/preview'
+import { previewHeights, previewRead } from '../core/preview'
 import type { Layer } from '../core/types'
 
 /** A flat square of n × n cells, 1 mm each, facing +z. */
@@ -55,5 +55,16 @@ describe('the preview', () => {
       expect(covered[v]).toBeCloseTo(two[v], 6)
       expect(added[v]).toBeCloseTo(one[v] + two[v], 6)
     }
+  })
+
+  it('names a layer finer than the points lie apart, and not one they carry', () => {
+    const ribs = (pitch: number, width: number): Layer => ({ ...layer(3, 0.5, 'cover'), name: `ribs ${pitch}`, texture: makeProcedural({ kind: 'ribs', params: { width, height: width, depth: 0.5, pitch } }) })
+    // 0.7 mm, not 0.5: ribs of half the grid's step would be read at the
+    // same phase at every point, and look flat read sharp as well.
+    const fine = previewRead(m.positions, m.indices, m.normals, [ribs(0.7, 4.2)], [all])
+    expect(fine.tooFine).toEqual(['ribs 0.7'])
+    expect(fine.spacing).toBeGreaterThan(1)
+    expect(fine.spacing).toBeLessThan(1.3)
+    expect(previewRead(m.positions, m.indices, m.normals, [ribs(8, 16)], [all]).tooFine).toEqual([])
   })
 })

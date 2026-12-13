@@ -13,6 +13,8 @@ import { useLibrary } from '../state/libraryStore'
 import { maskCount, useApply, type ApplyTool, type BucketMode } from '../state/applyStore'
 import { useTexture } from '../state/textureStore'
 import { usePreview } from '../app/applyPreview'
+import type { FittedKind } from '../core/fitMapping'
+import { LayerSettings } from './LayerSettings'
 
 const TOOLS: { id: ApplyTool; label: string; title: string }[] = [
   { id: 'brush', label: 'Brush', title: 'Paint where the layer goes with the marking tools: brush, window or lasso' },
@@ -27,7 +29,10 @@ const BUCKET_MODES: { id: BucketMode; label: string; title: string }[] = [
 
 const count = (n: number) => n.toLocaleString('en-US')
 
-export function ApplyCard({ onClearMask, smart }: { onClearMask: () => void; smart?: ReactNode }) {
+/** One empty list for a selector to answer, so the store sees no change. */
+const NONE: readonly string[] = []
+
+export function ApplyCard({ onClearMask, onFit, smart }: { onClearMask: () => void; onFit: (kind: FittedKind) => void; smart?: ReactNode }) {
   const a = useApply()
   const vertexCount = useStore((s) => s.vertexCount)
   const scanBusy = useStore((s) => s.busy)
@@ -40,6 +45,7 @@ export function ApplyCard({ onClearMask, smart }: { onClearMask: () => void; sma
   const hasPart = vertexCount > 0
   const previewOn = usePreview((s) => s.on)
   const setPreview = usePreview((s) => s.setOn)
+  const tooFine = usePreview((s) => s.read?.tooFine ?? NONE)
 
   return (
     <>
@@ -87,6 +93,12 @@ export function ApplyCard({ onClearMask, smart }: { onClearMask: () => void; sma
           <label className="checkrow" title="Colour the part by how far each point would move: the texture's look and reach, before it is baked">
             <input type="checkbox" checked={previewOn} data-test="texture-preview" onChange={(e) => setPreview(e.target.checked)} /> Show the texture by height
           </label>
+        )}
+        {a.layers.length > 0 && previewOn && <div className="hint">Painting waits while the texture shows by height.</div>}
+        {a.layers.length > 0 && previewOn && tooFine.length > 0 && (
+          <div className="hint warn" data-test="texture-preview-fine">
+            {tooFine.join(', ')} {tooFine.length > 1 ? 'are' : 'is'} finer than the part's points lie apart: the colours show only its average there. The export refines the part first, so it comes out true.
+          </div>
         )}
         <div className="toolrow">
           <button
@@ -145,6 +157,7 @@ export function ApplyCard({ onClearMask, smart }: { onClearMask: () => void; sma
           {a.tool === 'smart' && smart}
         </div>
       )}
+      {active && <LayerSettings layer={active} onFit={onFit} />}
     </>
   )
 }

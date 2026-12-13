@@ -6,8 +6,9 @@ import type { WorkerContext, WorkerPlugin, WorkerReply } from '../../src/core/wo
 import { TEXTURE, type TextureOps } from './core/protocol'
 import { floodByNormal } from '../../src/core/fit/regionGrow'
 import { bucketSurface } from './core/bucket'
+import { mappingForRegion } from './core/fitMapping'
 import { bakeTextures, type BakeStage } from './core/bake'
-import { previewHeights } from './core/preview'
+import { previewRead } from './core/preview'
 import { captureTexture } from './core/capture'
 import { finishTexture, periodOf } from './core/finish'
 import { findParts } from './core/smart'
@@ -44,6 +45,16 @@ const handlers: { [K in keyof TextureOps]: Handler } = {
     const found = bucketSurface(scanOf(ctx, 'The bucket'), seed)
     return { result: found satisfies TextureOps['fillSurface']['result'], transfer: found ? [found.vertices.buffer] : [] }
   },
+  fitMapping: (payload, ctx) => {
+    const { vertices, kind } = payload as TextureOps['fitMapping']['payload']
+    let result: TextureOps['fitMapping']['result']
+    try {
+      result = mappingForRegion(scanOf(ctx, 'Fitting the mapping'), vertices, kind)
+    } catch (e) {
+      result = { error: e instanceof Error ? e.message : String(e) }
+    }
+    return { result }
+  },
   bake: async (payload, ctx) => {
     const { layers, weights, options, title } = payload as TextureOps['bake']['payload']
     const g = scanOf(ctx, 'Baking the textures')
@@ -59,14 +70,14 @@ const handlers: { [K in keyof TextureOps]: Handler } = {
     const { layers, weights } = payload as TextureOps['heights']['payload']
     const g = scanOf(ctx, 'The preview')
     ctx.progress('Reading the textures onto the part')
-    const heights = previewHeights(g.positions, g.indices, g.normals, layers, weights)
+    const { heights, spacing, tooFine } = previewRead(g.positions, g.indices, g.normals, layers, weights)
     let low = Infinity
     let high = -Infinity
     for (const h of heights) {
       if (h < low) low = h
       if (h > high) high = h
     }
-    const result: TextureOps['heights']['result'] = { heights, low: Number.isFinite(low) ? low : 0, high: Number.isFinite(high) ? high : 0 }
+    const result: TextureOps['heights']['result'] = { heights, low: Number.isFinite(low) ? low : 0, high: Number.isFinite(high) ? high : 0, spacing, tooFine }
     return { result, transfer: [heights.buffer] }
   },
   capture: (payload, ctx) => {

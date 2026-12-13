@@ -22,6 +22,7 @@ import { textureOf } from './libraryActions'
 import { applySmartPart, findSmartParts, showSmartPart } from './smartActions'
 import { brushChanged, bucketClick, showActiveMask } from './applyPaint'
 import { previewScale, readPreview, usePreview } from './applyPreview'
+import { fitLayerMapping } from './applyMapping'
 
 /** The colour the textured surface is marked in, in Capture. */
 const CAPTURE_MARK = '#e0a526'
@@ -65,13 +66,14 @@ export function useTexturePlugin(host: PluginHost): PluginRuntime {
   }, [vertexCount])
 
   // The marking shows the active layer's mask: put it there whenever the
-  // layer changes, and take it away out of the Apply half.
+  // layer changes, and take it away out of the Apply half and while the
+  // preview shows, whose colours the mask's paint would cover.
   useEffect(() => {
     const scene = host.sceneRef.current
     if (!scene) return
-    if (applying) showActiveMask(scene)
+    if (applying && !showPreview) showActiveMask(scene)
     else scene.clearPaint()
-  }, [applying, activeId, vertexCount, host.sceneRef])
+  }, [applying, showPreview, activeId, vertexCount, host.sceneRef])
 
   const clearMask = () => {
     const layer = activeLayer()
@@ -103,6 +105,7 @@ export function useTexturePlugin(host: PluginHost): PluginRuntime {
           <>
             <ApplyCard
               onClearMask={clearMask}
+              onFit={(kind) => void fitLayerMapping(kind, host.clientRef)}
               smart={
                 <SmartCard
                   onFind={() => void findSmartParts(host.clientRef)}
@@ -136,12 +139,16 @@ export function useTexturePlugin(host: PluginHost): PluginRuntime {
           )}
         </div>
       ) : null,
-    marking: capturing ? { color: CAPTURE_MARK, gestures: true } : applying && activeColor ? { color: activeColor, gestures: tool === 'brush' } : null,
+    marking: capturing
+      ? { color: CAPTURE_MARK, gestures: true }
+      : applying && activeColor && !showPreview
+        ? { color: activeColor, gestures: tool === 'brush' }
+        : null,
     field: showPreview ? { values: preview.values, rgb: previewRgb, scale: previewScale(preview.low, preview.high) } : null,
     fieldVersion: showPreview ? preview : null,
     paintChange: () => capturing || brushChanged(host.sceneRef.current),
     pick: (hit) => {
-      if (applying && tool === 'bucket') void bucketClick(hit, host.clientRef, host.sceneRef)
+      if (applying && tool === 'bucket' && !showPreview) void bucketClick(hit, host.clientRef, host.sceneRef)
     },
   }
 }

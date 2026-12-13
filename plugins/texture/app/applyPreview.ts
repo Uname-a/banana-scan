@@ -19,7 +19,7 @@ interface PreviewState {
   on: boolean
   /** The heights read, with their range; null until read, or once a layer
    *  changed. */
-  read: { values: Float32Array; low: number; high: number } | null
+  read: { values: Float32Array; low: number; high: number; spacing: number; tooFine: string[] } | null
   setOn: (on: boolean) => void
   setRead: (read: PreviewState['read']) => void
 }
@@ -61,7 +61,12 @@ export async function readPreview(client: RefObject<MeshWorkerClient | null>): P
   try {
     const { layers: full, weights } = await bakeInputs(layers)
     const r = await worker.pluginCall<TextureOps['heights']['result']>(TEXTURE, 'heights', { layers: full, weights } satisfies TextureOps['heights']['payload'], weights.map((w) => w.buffer))
-    usePreview.getState().setRead({ values: r.heights, low: r.low, high: r.high })
+    usePreview.getState().setRead({ values: r.heights, low: r.low, high: r.high, spacing: r.spacing, tooFine: r.tooFine })
+    useStore.getState().setStatus(
+      r.tooFine.length > 0
+        ? `Shown by height. ${r.tooFine.join(', ')} is finer than the part's points lie apart, so the colours show its average there; the export refines the part first.`
+        : 'Shown by height: blue low, red high.',
+    )
   } catch (e) {
     useStore.getState().setStatus(e instanceof Error ? e.message : String(e))
   } finally {

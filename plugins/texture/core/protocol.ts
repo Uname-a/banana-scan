@@ -6,7 +6,8 @@
 // as each half is built.
 
 import type { BakeOptions, BakeReport } from './bake'
-import type { BucketKind } from './bucket'
+import type { BucketFound } from './bucket'
+import type { FittedKind } from './fitMapping'
 import type { BaseChoice, BaseSurface } from './baseSurface'
 import type { FinishOptions, Finished } from './finish'
 import type { PeriodFound } from './period'
@@ -14,7 +15,7 @@ import type { WorldBox } from './extract'
 import type { CaptureWarning } from './signal'
 import type { CleanStep, HeightField, SmartPart } from './types'
 import type { Vec3 } from '../../../src/core/types'
-import type { Layer } from './types'
+import type { Layer, Mapping } from './types'
 
 /** The plugin's id, which the worker routes its requests by. */
 export const TEXTURE = 'texture'
@@ -28,7 +29,14 @@ export interface TextureOps {
   flood: { payload: { seed: number; angleDeg: number }; result: { vertices: Uint32Array } }
   /** The bucket by surface: the whole fitted plane, cylinder, cone or
    *  sphere under a vertex, however it is faceted. */
-  fillSurface: { payload: { seed: number }; result: { vertices: Uint32Array; kind: BucketKind; sigma: number } | null }
+  fillSurface: { payload: { seed: number }; result: BucketFound | null }
+  /** A plane or a cylinder fitted to a layer's painted vertices, as the
+   *  mapping that lays a texture square onto it; `error` in the fit's own
+   *  words when the area is not that shape. */
+  fitMapping: {
+    payload: { vertices: Uint32Array; kind: FittedKind }
+    result: { mapping: Mapping; radius?: number } | { error: string }
+  }
   /** The layers baked into the part the worker holds: each with its
    *  weight per vertex (0 out, 1 in). Answers the baked part as a binary
    *  STL, or no bytes when the run stopped short of its budget. */
@@ -38,7 +46,7 @@ export interface TextureOps {
   }
   /** The preview: the height each vertex would be moved by, mm, NaN where
    *  no layer goes. */
-  heights: { payload: { layers: Layer[]; weights: Float32Array[] }; result: { heights: Float32Array; low: number; high: number } }
+  heights: { payload: { layers: Layer[]; weights: Float32Array[] }; result: { heights: Float32Array; low: number; high: number; spacing: number; tooFine: string[] } }
   /** The Capture half's lift: the relief of the marked region off its base
    *  surface, as a height field. */
   capture: {

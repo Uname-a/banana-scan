@@ -11,6 +11,8 @@ import { useStore } from '../../../src/state/store'
 import { TEXTURE, type TextureOps } from '../core/protocol'
 import { activeLayer, maskCount, maskVertices, useApply } from '../state/applyStore'
 import { useTexture } from '../state/textureStore'
+import type { Mapping } from '../core/types'
+import { mappingWords, withRepeats } from './applyMapping'
 
 /** The vertex a click lands nearest: the corner of the hit triangle with
  *  the largest weight. */
@@ -59,6 +61,7 @@ export async function bucketFill(seed: number, client: RefObject<MeshWorkerClien
   try {
     let vertices: Uint32Array
     let said: string
+    let mapping: Mapping | undefined
     if (s.bucketMode === 'angle') {
       const r = await worker.pluginCall<TextureOps['flood']['result']>(TEXTURE, 'flood', { seed, angleDeg: s.bucketAngle } satisfies TextureOps['flood']['payload'])
       vertices = r.vertices
@@ -71,13 +74,20 @@ export async function bucketFill(seed: number, client: RefObject<MeshWorkerClien
       }
       vertices = r.vertices
       said = r.kind === 'face' ? 'the flat face' : `the ${r.kind}`
+      if (r.mapping) mapping = withRepeats(r.mapping, r.radius, layer)
     }
     const erase = useMark.getState().erase
+    // A layer's first fill lays it square onto the surface filled, unless
+    // its mapping was already chosen: triplanar blurs a face that is not
+    // square to the axes, and a round grip wants its repeats round it.
+    const first = maskCount(layer.mask) === 0 && layer.mapping.kind === 'triplanar' && !erase
     useApply.getState().fill(layer.id, vertices, erase)
+    if (first && mapping) useApply.getState().updateLayer(layer.id, { mapping })
     showActiveMask(scene.current)
     const after = activeLayer()
     const covers = maskCount(after?.mask ?? new Uint8Array())
-    store.setStatus(`${erase ? 'Took' : 'Filled'} ${said} — ${vertices.length.toLocaleString('en-US')} vertices; ${after?.name ?? 'the layer'} covers ${covers.toLocaleString('en-US')}.`)
+    const laid = first && mapping ? `, laid ${mappingWords(mapping)}` : ''
+    store.setStatus(`${erase ? 'Took' : 'Filled'} ${said} — ${vertices.length.toLocaleString('en-US')} vertices; ${after?.name ?? 'the layer'} covers ${covers.toLocaleString('en-US')}${laid}.`)
     return { vertices: vertices.length, kind: said, covers }
   } catch (e) {
     store.setStatus(e instanceof Error ? e.message : String(e))
