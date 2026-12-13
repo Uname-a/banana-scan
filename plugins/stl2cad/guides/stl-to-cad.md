@@ -1,0 +1,47 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+# STL to CAD: an exported mesh back into a solid
+
+The STL to CAD workspace takes an STL that was exported from CAD and gives
+back a solid with every face on its exact surface, saved as STEP. It is for
+a part whose CAD model is lost but whose STL is not. It is not for a scan:
+a scan's vertices are measured, noise and all, and lie on no surface
+exactly. Model a scan in the Reverse engineer instead.
+
+## The steps
+
+1. Open the STL (`scan.open`) and switch to the workspace
+   (`workspace.set` `stl2cad`) if you want the person to watch.
+2. `stl2cad.find_faces` splits the mesh into the faces of the part, each
+   named by its surface: plane, cylinder, cone, sphere, torus, or freeform.
+   Its answer lists every face with its surface's figures in millimetres
+   and degrees.
+3. `stl2cad.build_solid` makes the faces into a solid. Read `valid`,
+   `bodies` and the volume beside the mesh's: a solid within a fraction of
+   a percent of the mesh's volume (a little more, since the mesh's facets
+   cut the rounds' chords) is the part.
+4. `stl2cad.export_step` gives the STEP file (AP214, millimetres).
+
+## Judging the faces
+
+- **Freeform faces stop the build.** A freeform face is one no simple
+  surface holds: a spline surface in the CAD model, or a round cut so
+  coarsely that its facets meet at sharper angles than `smoothDeg` (40° by
+  default). For the second, find the faces again with a larger `smoothDeg`
+  — 60° takes most coarse exports. A real spline surface cannot be built
+  by this workspace.
+- **Too many small faces of one kind** — tens of little cylinders round a
+  fillet — mean a round was not taken whole. Try a larger `tolerance` (by
+  default a fifty-thousandth of the part's size): an STL written with few
+  digits holds its vertices less exactly.
+- `farthest` on each face is how far its farthest vertex lies off the
+  surface. On a mesh exported from CAD it is far below a micrometre; much
+  more than that is a face read on the wrong surface.
+
+## How the solid is built
+
+Each face is put on its surface and trimmed there by its edges, which the
+mesh gives — an exported mesh's vertices lie on the CAD model's edges —
+and the faces are sewn together (`route: sewn`). Where they will not sew
+shut, the space round the part is cut up by the faces' surfaces and the
+pieces inside the mesh put together (`route: cut`); that route cannot take
+surfaces that touch tangentially, which every fillet does.

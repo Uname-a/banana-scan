@@ -9,6 +9,7 @@ not in this repository.
 |---|---|
 | [reverse/](reverse/) | The Reverse engineer workspace — scan to solid STEP body |
 | [mesh-tools/](mesh-tools/) | The Mesh Tools workspace — clean up and reduce a scan |
+| [stl2cad/](stl2cad/) | The STL to CAD workspace — an STL exported from CAD back into a solid STEP (beta) |
 
 ## The rules
 
@@ -27,7 +28,8 @@ not in this repository.
    comment; JSON has no comments and goes without).
 5. **A plugin's dependencies** go in the root `package.json` like the app's,
    and the dependency licence policy in CONTRIBUTING.md holds for them too. The
-   one exception it records is Open CASCADE in the Reverse engineer.
+   one exception it records is Open CASCADE in the Reverse engineer and STL
+   to CAD.
 6. **Changes go in the top-level `CHANGELOG.md`**, a plugin's documentation in
    its `README.md`.
 

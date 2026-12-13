@@ -61,7 +61,7 @@ that decides how an exact CAD surface becomes triangles a measurement is taken
 against.
 
 **The one LGPL dependency is loaded, not linked.** The CAD kernel of the Reverse
-engineer workspace is [Open CASCADE Technology](https://dev.opencascade.org/)
+engineer and STL to CAD workspaces is [Open CASCADE Technology](https://dev.opencascade.org/)
 (LGPL-2.1 with the Open CASCADE exception), compiled to WebAssembly by
 [`occt-wasm`](https://github.com/andymai/occt-wasm) (MIT / Apache-2.0). The
 "never LGPL" rule above assumes the bundler links everything into one file; this
