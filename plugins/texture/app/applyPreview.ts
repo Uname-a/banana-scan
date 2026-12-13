@@ -13,6 +13,7 @@ import { TEXTURE, type TextureOps } from '../core/protocol'
 import { useApply } from '../state/applyStore'
 import { useTexture } from '../state/textureStore'
 import { bakeInputs, paintedLayers } from './applyExport'
+import { useSmart } from './smartActions'
 
 interface PreviewState {
   on: boolean
@@ -30,9 +31,13 @@ export const usePreview = create<PreviewState>((set) => ({
   setRead: (read) => set({ read }),
 }))
 
-// Any change to the layers drops what was read.
+// Any change to the layers, or to what is kept clear of them, drops what
+// was read.
 useApply.subscribe((s, was) => {
   if (s.layers !== was.layers) usePreview.getState().setRead(null)
+})
+useSmart.subscribe((s, was) => {
+  if (s.parts !== was.parts || s.keepClear !== was.keepClear) usePreview.getState().setRead(null)
 })
 
 /** The scale the preview is coloured through: the heights' own range,

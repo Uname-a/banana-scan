@@ -11,6 +11,7 @@ import type { ProjectSection } from '../../../src/app/projectSections'
 import { array, fields, invalid, isMemberName, object, vector } from '../../../src/core/project/validation'
 import { readTextureFile, writeTextureFile } from '../core/textureFile'
 import { LAYER_COLORS, useApply, type LayerState } from '../state/applyStore'
+import type { Mapping } from '../core/types'
 import { TEXTURE_HALVES, useTexture, type TextureHalf } from '../state/textureStore'
 import { cachedTexture, refreshLibrary } from './libraryActions'
 import { loadTexture, saveTexture } from './library'
@@ -30,6 +31,8 @@ interface LayerPart {
   depth?: number
   placement: LayerState['placement']
   falloff: LayerState['falloff']
+  /** How the tile goes on; triplanar when absent. A uv mapping is not kept. */
+  mapping?: Exclude<Mapping, { kind: 'uv' }>
 }
 
 export interface TexturePart {
@@ -42,6 +45,32 @@ export interface TexturePart {
 
 const textureMember = (id: string) => `texture-${id.replace(/[^\w.-]+/g, '_')}.bananatex`
 const maskMember = (id: number) => `texture-layer-${id}.mask`
+
+/** A mapping as read from a file, checked: every vector three numbers. */
+function mappingOf(value: unknown, path: string): void {
+  const m = object(value, path)
+  const vectors = (names: string, optional = '') => {
+    for (const n of names.split(' ').filter(Boolean)) vector(m[n], 3, `${path}.${n}`)
+    for (const n of optional.split(' ').filter(Boolean)) if (m[n] !== undefined) vector(m[n], 3, `${path}.${n}`)
+  }
+  switch (m.kind) {
+    case 'triplanar':
+      if (m.sharpness !== undefined) fields(m, 'sharpness', 'number', path)
+      return
+    case 'planar':
+      return vectors('origin normal', 'u')
+    case 'cylindrical':
+      vectors('origin axis', 'seam')
+      if (m.repeats !== undefined) fields(m, 'repeats', 'number', path)
+      return
+    case 'wrapped':
+      vectors('origin axis', 'seam')
+      fields(m, 'repeats', 'number', path)
+      return
+    default:
+      invalid(`${path}.kind`)
+  }
+}
 
 const DIRECTIONS = ['out', 'in', 'both'] as const
 const BLENDS = ['cover', 'add'] as const
@@ -79,6 +108,7 @@ export const textureSection: ProjectSection<TexturePart> = {
           depth: l.depth,
           placement: l.placement,
           falloff: l.falloff,
+          mapping: l.mapping.kind === 'uv' ? undefined : l.mapping,
         }
       })
       part.active = a.active
@@ -122,6 +152,7 @@ export const textureSection: ProjectSection<TexturePart> = {
         const f = object(l.falloff, `${path}.falloff`)
         fields(f, 'distance', 'number', `${path}.falloff`)
         if (!CURVES.includes(f.curve as never)) invalid(`${path}.falloff.curve`)
+        if (l.mapping !== undefined) mappingOf(l.mapping, `${path}.mapping`)
         layers.push(l as unknown as LayerPart)
       })
     }
@@ -141,7 +172,7 @@ export const textureSection: ProjectSection<TexturePart> = {
           depth: l.depth,
           placement: l.placement,
           falloff: l.falloff,
-          mapping: { kind: 'triplanar' },
+          mapping: l.mapping ?? { kind: 'triplanar' },
           mask: ctx.members.get(l.mask)!.slice(),
         })),
         active,

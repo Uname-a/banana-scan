@@ -15,9 +15,11 @@ import { HeightView } from '../ui/HeightView'
 import { useCapture } from '../state/captureStore'
 import { findRepeat, keepTexture, liftTexture, makeTexture } from './captureActions'
 import { ExportCard } from '../ui/ExportCard'
+import { SmartCard } from '../ui/SmartCard'
 import { TexturePanel } from '../ui/TexturePanel'
 import { exportTextured } from './applyExport'
 import { textureOf } from './libraryActions'
+import { applySmartPart, findSmartParts, showSmartPart } from './smartActions'
 import { brushChanged, bucketClick, showActiveMask } from './applyPaint'
 import { previewScale, readPreview, usePreview } from './applyPreview'
 
@@ -99,7 +101,16 @@ export function useTexturePlugin(host: PluginHost): PluginRuntime {
         }
         apply={
           <>
-            <ApplyCard onClearMask={clearMask} />
+            <ApplyCard
+              onClearMask={clearMask}
+              smart={
+                <SmartCard
+                  onFind={() => void findSmartParts(host.clientRef)}
+                  onApply={(id) => applySmartPart(id, host.sceneRef.current)}
+                  onShow={(id) => showSmartPart(id, host.sceneRef.current)}
+                />
+              }
+            />
             <ExportCard onExport={(choices) => exportTextured(host.clientRef, choices, (mm) => len.fmt(mm, 3))} />
           </>
         }

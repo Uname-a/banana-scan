@@ -11,7 +11,8 @@ import type { BaseChoice, BaseSurface } from './baseSurface'
 import type { FinishOptions, Finished } from './finish'
 import type { PeriodFound } from './period'
 import type { CaptureWarning } from './signal'
-import type { CleanStep, HeightField } from './types'
+import type { CleanStep, HeightField, SmartPart } from './types'
+import type { Vec3 } from '../../../src/core/types'
 import type { Layer } from './types'
 
 /** The plugin's id, which the worker routes its requests by. */
@@ -47,6 +48,10 @@ export interface TextureOps {
   period: { payload: { field: HeightField; recipe: CleanStep[] }; result: PeriodFound }
   /** Crop, clean and tile: the texture's field and readouts. */
   finish: { payload: { field: HeightField; options: FinishOptions }; result: Finished }
+  /** The smart tool: the part's handles, knobs, levers and faces, and what
+   *  to keep clear, each with its vertices and the mapping that suits it
+   *  for a tile `tileWidth` mm wide. */
+  smart: { payload: { tileWidth: number; up?: Vec3; front?: Vec3 }; result: SmartPart[] }
 }
 
 export type TextureOp = keyof TextureOps

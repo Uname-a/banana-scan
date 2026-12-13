@@ -14,6 +14,7 @@ import type { Layer } from '../core/types'
 import { maskCount, useApply, type LayerState } from '../state/applyStore'
 import { useTexture } from '../state/textureStore'
 import { textureOf } from './libraryActions'
+import { keepClearMask } from './smartActions'
 
 export interface ExportChoices {
   /** Keep the face the part stands on flat and out of every layer. */
@@ -45,14 +46,18 @@ export function describeFindings(report: BakeReport, len: (mm: number) => string
 }
 
 /** The layers as the worker takes them — each texture read whole — and a
- *  weight per vertex from each mask. */
+ *  weight per vertex from each mask, nothing where the smart tool keeps
+ *  clear. */
 export async function bakeInputs(layers: LayerState[]): Promise<{ layers: Layer[]; weights: Float32Array[] }> {
   const full: Layer[] = []
   const weights: Float32Array[] = []
+  const clear = keepClearMask()
   for (const l of layers) {
     const { textureId: _t, color: _c, mask, ...rest } = l
     full.push({ ...rest, texture: await textureOf(l.textureId) })
-    weights.push(Float32Array.from(mask))
+    const w = Float32Array.from(mask)
+    if (clear) for (let v = 0; v < w.length && v < clear.length; v++) if (clear[v]) w[v] = 0
+    weights.push(w)
   }
   return { layers: full, weights }
 }

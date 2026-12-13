@@ -202,3 +202,8 @@
   flex: 1;
   min-height: 0;
 }
+
+/* The smart tool's parts found. */
+.texture-smart .texture-layers {
+  margin-top: 6px;
+}

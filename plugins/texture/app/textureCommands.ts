@@ -21,6 +21,7 @@ import { useLibrary } from '../state/libraryStore'
 import { TEXTURE_WORKSPACE, useTexture } from '../state/textureStore'
 import { bakeFile } from './applyExport'
 import { bucketFill, showActiveMask } from './applyPaint'
+import { applySmartPart, findSmartParts, useSmart } from './smartActions'
 import { describeWarnings, findRepeat, keepTexture, liftTexture, makeTexture } from './captureActions'
 import { deleteFromLibrary, makeStarter, refreshLibrary, renameInLibrary } from './libraryActions'
 
@@ -234,7 +235,7 @@ const layerSet: Command<{ layer: number; visible?: boolean; direction?: 'out' | 
   name: 'layer_set',
   title: 'Change a layer',
   description:
-    'Apply: changes a layer (id from texture.layer_add or texture.layers) and makes it active. direction: out (raised), in (cut in), both (about its mean). blend: cover (covers earlier layers) or add. depth: peak to valley on the part, mm. scale [u, v], rotation (degrees) and offset [u, v] mm place the tile. The tile goes on by triplanar projection. Returns the layer.',
+    'Apply: changes a layer (id from texture.layer_add or texture.layers) and makes it active. direction: out (raised), in (cut in), both (about its mean). blend: cover (covers earlier layers) or add. depth: peak to valley on the part, mm. scale [u, v], rotation (degrees) and offset [u, v] mm place the tile. The tile goes on as the layer’s mapping says: triplanar, or what texture.smart_apply set. Returns the layer.',
   input: obj(
     {
       layer: int('The layer’s id.'),
@@ -342,4 +343,53 @@ const exportStl: Command<{ bed?: boolean; edgeGuard?: number; reduce?: boolean }
   },
 }
 
-export const textureCommands = [library, makeStarterCommand, renameCommand, deleteCommand, captureLift, captureTile, captureKeep, layers, layerAdd, layerSet, fill, exportStl] as Command<never>[]
+const smartFind: Command<Record<string, never>> = {
+  name: 'smart_find',
+  title: 'Find the handles, knobs and faces',
+  description:
+    'Apply: reads the part for its handles, knobs, levers and faces, and what a texture should keep off — bores, threads, lettering (detail), mating faces, the bed. The tile width wrapped mappings close on is the active layer’s texture’s. Returns each part: id, kind, score (0–1), vertex count, length and girth (mm) where it has an axis, and why (note). The keep-clear parts are kept out of every layer at the export while texture.smart_keep_clear is on (to start). Takes seconds on a large part.',
+  input: obj({}),
+  history: false,
+  long: true,
+  run: async () => {
+    requireScan()
+    requireIdle()
+    open('apply')
+    const parts = await findSmartParts(session().clientRef)
+    if (!parts) throw new CommandError('failed', said() || 'The part could not be read.')
+    return { parts: parts.map((p) => ({ id: p.id, kind: p.kind, score: p.score, vertices: p.vertices.length, length: p.length, girth: p.girth, mapping: p.mapping?.kind, note: p.note })) }
+  },
+}
+
+const smartApply: Command<{ part: number; layer?: number }> = {
+  name: 'smart_apply',
+  title: 'Texture a part found',
+  description: 'Apply, after texture.smart_find: puts a layer (the active one by default) on a part found — its vertices into the layer’s mask, its mapping (a handle or knob wrapped about its own axis in whole repeats, a face square to it) and its fade off the ends onto the layer. Returns the layer.',
+  input: obj({ part: int('The part’s id from texture.smart_find.'), layer: int('The layer’s id.') }, ['part']),
+  history: false,
+  run: async ({ part, layer }) => {
+    const a = useApply.getState()
+    if (layer !== undefined) {
+      if (!a.layers.some((l) => l.id === layer)) throw new CommandError('not_found', `No layer ${layer}.`)
+      a.setActive(layer)
+    }
+    if (!activeLayer()) throw new CommandError('invalid_state', 'No layer — texture.layer_add first.')
+    if (!useSmart.getState().parts) throw new CommandError('invalid_state', 'No parts found yet — texture.smart_find first.')
+    if (!applySmartPart(part, session().sceneRef.current)) throw new CommandError('not_found', `No part ${part}.`)
+    return { layer: layerOut(activeLayer()!.id) }
+  },
+}
+
+const smartKeepClear: Command<{ on: boolean }> = {
+  name: 'smart_keep_clear',
+  title: 'Keep the found keep-clear parts clear',
+  description: 'Apply: whether the bores, threads, details, mating faces and bed texture.smart_find found are kept out of every layer at the export and in the preview.',
+  input: obj({ on: bool() }, ['on']),
+  history: false,
+  run: async ({ on }) => {
+    useSmart.getState().setKeepClear(on)
+    return { keepClear: on }
+  },
+}
+
+export const textureCommands = [library, makeStarterCommand, renameCommand, deleteCommand, captureLift, captureTile, captureKeep, layers, layerAdd, layerSet, fill, smartFind, smartApply, smartKeepClear, exportStl] as Command<never>[]

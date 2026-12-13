@@ -10,6 +10,7 @@ import { bakeTextures, type BakeStage } from './core/bake'
 import { previewHeights } from './core/preview'
 import { captureTexture } from './core/capture'
 import { finishTexture, periodOf } from './core/finish'
+import { findParts } from './core/smart'
 import { buildBinaryStl } from '../../src/core/exportStl'
 
 const STAGE_SAYS: Record<BakeStage, string> = {
@@ -86,6 +87,13 @@ const handlers: { [K in keyof TextureOps]: Handler } = {
     ctx.progress('Cleaning the texture and making the tile')
     const result = finishTexture(field, options)
     return { result: result satisfies TextureOps['finish']['result'], transfer: [result.field.heights.buffer] }
+  },
+  smart: (payload, ctx) => {
+    const { tileWidth, up, front } = payload as TextureOps['smart']['payload']
+    const g = scanOf(ctx, 'The smart tool')
+    ctx.progress('Finding the handles, knobs and faces')
+    const parts = findParts(g, { tileWidth, up, front })
+    return { result: parts satisfies TextureOps['smart']['result'], transfer: parts.map((p) => p.vertices.buffer) }
   },
 }
 
