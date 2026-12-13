@@ -23,7 +23,7 @@ import { allFeatures, bodyNamed, re, ready, type Ref } from './reCommandCore'
 import { bodyRef } from './reSchemas'
 import type { ReverseSession } from './reSession'
 
-type VolumeIn = { bodies?: Ref[]; tolerance?: number; cell?: number; regions?: number; within?: { min: Vec3; max: Vec3 }; kinds?: ('excess' | 'missing' | 'unsure')[] }
+type VolumeIn = { bodies?: Ref[]; tolerance?: number; cell?: number; regions?: number; within?: { min: Vec3; max: Vec3 }; kinds?: ('excess' | 'missing' | 'unsure')[]; limit?: number }
 
 export const volumeCompare: Command<VolumeIn> = {
   name: 'volume_compare',
@@ -41,11 +41,12 @@ export const volumeCompare: Command<VolumeIn> = {
     // units-ok: as above.
     within: obj({ min: vec3('The lowest corner, mm.'), max: vec3('The highest corner, mm.') }, ['min', 'max'], 'Only this box, in the scan’s frame.'),
     kinds: arr(enumOf(['excess', 'missing', 'unsure'], 'A kind of region.'), 'Only regions of these kinds named; all by default. The totals are of all.'),
+    limit: num('Seconds the measurement may take: past them it is given up on, the call failing saying so, and the engine free at once — rather than held to the command’s own 600 s. A coarser cell, or within a box, measures faster.', { exclusiveMinimum: 0 }),
   }),
   readOnly: true,
   long: true,
   timeoutMs: 600_000,
-  run: async ({ bodies, tolerance, cell, regions = VOLUME_REGIONS, within, kinds }, ctx) => {
+  run: async ({ bodies, tolerance, cell, regions = VOLUME_REGIONS, within, kinds, limit }, ctx) => {
     if (!useStore.getState().fileName) throw new CommandError('no_scan', 'There is no scan to compare the bodies with.')
     if (within) for (let k = 0; k < 3; k++) if (!(within.min[k] < within.max[k])) invalid('within: min must lie below max on every axis.')
     const s = await ready()
@@ -53,7 +54,7 @@ export const volumeCompare: Command<VolumeIn> = {
     if (picked.length === 0) throw new CommandError('invalid_state', 'There is no solid body to compare — build one first.')
     const sheet = picked.find((b) => b.surface)
     if (sheet) invalid(`bodies: ${sheet.name} is a sheet — a volume error needs solids, which have an inside.`)
-    const out = await measureVolume(s, picked, { tolerance: tolerance ?? useRePrefs.getState().liveMapRange, cell, regions, within, kinds }, ctx.progress)
+    const out = await measureVolume(s, picked, { tolerance: tolerance ?? useRePrefs.getState().liveMapRange, cell, regions, within, kinds, ...(limit !== undefined ? { limitMs: limit * 1000 } : {}) }, ctx.progress)
     return { bodies: picked.map((b) => ({ id: b.id, name: b.name })), ...out }
   },
 }
@@ -70,7 +71,7 @@ export type VolumeMeasured = Awaited<ReturnType<typeof measureVolume>>
  * their deepest point, and the measurement kept for the comparisons after
  * (volumeInView).
  */
-export async function measureVolume(s: ReverseSession, picked: readonly { id: number; name: string }[], { tolerance: tol, cell, regions = VOLUME_REGIONS, within, kinds }: { tolerance: number; cell?: number; regions?: number; within?: { min: Vec3; max: Vec3 }; kinds?: ('excess' | 'missing' | 'unsure')[] }, progress: (text: string) => void = () => {}) {
+export async function measureVolume(s: ReverseSession, picked: readonly { id: number; name: string }[], { tolerance: tol, cell, regions = VOLUME_REGIONS, within, kinds, limitMs }: { tolerance: number; cell?: number; regions?: number; within?: { min: Vec3; max: Vec3 }; kinds?: ('excess' | 'missing' | 'unsure')[]; limitMs?: number }, progress: (text: string) => void = () => {}) {
   const kernel = s.client()
   const scanClient = commandHost().session.clientRef.current
   if (!kernel || !scanClient) throw new CommandError('unavailable', 'The CAD kernel or the mesh worker is not running.')
@@ -102,7 +103,7 @@ export async function measureVolume(s: ReverseSession, picked: readonly { id: nu
   let volume
   try {
     // The bodies were built on the scan, in its frame.
-    volume = await scanClient.deviateVolume(identityRigid(), tol, { mesh: { positions, indices }, ...(cell !== undefined ? { cell } : {}), ...(within ? { within } : {}) })
+    volume = await scanClient.deviateVolume(identityRigid(), tol, { mesh: { positions, indices }, ...(cell !== undefined ? { cell } : {}), ...(within ? { within } : {}), ...(limitMs !== undefined ? { limitMs } : {}) })
   } catch (e) {
     throw new CommandError('failed', errorMessage(e))
   }

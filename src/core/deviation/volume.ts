@@ -80,7 +80,23 @@ export interface VolumeDeviationOptions {
   scanTree?: WindingTree
   /** What it is doing, and how far it has got over all, 0 to 1. */
   onProgress?: (text: string, fraction: number) => void
+  /** The time it is given, ms, from `since` (performance.now(); now by
+   *  default): past it it gives up at its next mark of progress — throwing
+   *  VolumeLate — so that the thread it holds is let go rather than held
+   *  for a measurement nobody waits for any more. */
+  limit?: { ms: number; since?: number }
 }
+
+/** A measurement given up on past its time (VolumeDeviationOptions.limit). */
+export class VolumeLate extends Error {
+  constructor(seconds: number) {
+    super(`${VOLUME_LATE} ${Math.round(seconds)} s it was given (limit).`)
+    this.name = 'VolumeLate'
+  }
+}
+/** How a VolumeLate's message begins — what is left of it once it has
+ *  crossed from the worker as text. */
+export const VOLUME_LATE = 'The volume error did not finish within the'
 
 export interface VolumeRegion {
   kind: VolumeKind
@@ -217,8 +233,13 @@ export function defaultCell(tolerance: number, longest: number): number {
 }
 
 export function volumeDeviation(o: VolumeDeviationOptions): VolumeDeviation {
-  const progress = o.onProgress ?? (() => {})
   const tStart = performance.now()
+  // Each mark of progress is where a measurement past its time stops.
+  const until = o.limit ? (o.limit.since ?? tStart) + o.limit.ms : Infinity
+  const progress = (text: string, fraction: number) => {
+    if (performance.now() > until) throw new VolumeLate(o.limit!.ms / 1000)
+    o.onProgress?.(text, fraction)
+  }
   const T = o.tolerance
   const [unsureLo, unsureHi] = o.unsure ?? DEFAULT_UNSURE
   const toScan = rigidInvert(o.toReference)

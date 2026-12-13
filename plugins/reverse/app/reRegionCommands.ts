@@ -18,8 +18,8 @@ import { type RegionDeviation, regionDeviation } from '../core/regionCheck'
 import { boxPlanes, type NetworkRegion, type RegionMesh, regionMesh, type RegionPlane } from '../core/regionMesh'
 import { DEFAULT_NETWORK_FIT, emptyNetworkDraft } from '../state/reNetworkDraft'
 import { bodiesChanged, bodyRows, failures } from './reCommandAnswers'
-import { re, ready } from './reCommandCore'
-import { requireFreeName } from './reFeatureCommands'
+import { re, ready, withLimit } from './reCommandCore'
+import { limitNow, requireFreeName } from './reFeatureCommands'
 import { commitNetwork, scanPaths } from './reNetworkCommands'
 import { featureBrief, resultOut } from './reReadout'
 
@@ -57,6 +57,7 @@ interface FreeformIn {
   smoothness?: number
   name?: string
   detail?: 'none' | 'brief'
+  limit?: number
 }
 
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4
@@ -114,12 +115,14 @@ export const freeformBody: Command<FreeformIn> = {
       smoothness: num('Fairing weight (0.001): 0.01 fairs a noisy scan more.', { minimum: 0 }),
       name: str('The feature’s name. Unique across sketches and features.', { minLength: 1 }),
       detail: enumOf(['none', 'brief'], 'none: id, status, closed, valid, the per cent within tolerance; brief (the default): all of it.'),
+      limit: num('Seconds for the layouts tried, together, and again for the body’s build, its meshing with it: no layout is tried past them (the best so far is kept; a try under way runs to its end), and a build past them is stopped, the body suppressed and the part built without it — the call fails saying so. Left out, the tries stop after 180 s and the build has the engine’s own limit.', { exclusiveMinimum: 0 }),
     },
     ['at'],
   ),
   label: ({ name }) => `freeform body${typeof name === 'string' ? ` “${name}”` : ''}`,
-  run: async (input) => {
-    const { at, planes = [], box, sink = 1, tolerance = 0.1, tries = TRIES_USUAL, smoothness, name, detail = 'brief' } = input
+  run: async (input, ctx) => {
+    const { at, planes = [], box, sink = 1, tolerance = 0.1, tries = TRIES_USUAL, smoothness, name, detail = 'brief', limit } = input
+    limitNow(limit, ctx?.deferred)
     requireFreeName(name)
     if (box && box.min.some((x, k) => !(x < box.max[k]))) invalid('box: each of min is to be under max.')
     const bounds: RegionPlane[] = [
@@ -145,10 +148,11 @@ export const freeformBody: Command<FreeformIn> = {
     const client = s.client()
     if (!client) throw new CommandError('unavailable', 'The CAD kernel is not up.')
     const began = performance.now()
+    const longMs = limit !== undefined ? Math.min(LONG_MS, limit * 1000) : LONG_MS
     const tried: Tried[] = []
     let best: Tried | null = null
     for (const t of TRIES.slice(0, tries)) {
-      if (tried.length > 0 && performance.now() - began > LONG_MS) break
+      if (tried.length > 0 && performance.now() - began > longMs) break
       const from = performance.now()
       const row: Tried = { ...t, closed: false, ms: 0 }
       tried.push(row)
@@ -172,7 +176,9 @@ export const freeformBody: Command<FreeformIn> = {
     const triedOut = tried.map((t) => ({ density: t.density, lines: t.lines, closed: t.closed, ...(t.report ? { patches: t.report.patches.length } : {}), ...(t.deviation ? { pctWithin: pct(held(t)), p95: r4(t.deviation.p95) } : {}), ms: t.ms, ...(t.why ? { why: t.why } : {}) }))
     if (!best) throw new CommandError('failed', `No layout of the region closes into a solid: ${triedOut.map((t) => t.why ?? 'open').join('; ')}. Nothing was changed.`)
     const before = bodyRows(s)
-    const id = await commitNetwork(s, { ...emptyNetworkDraft(), fit, region: { ...region, laid: { density: best.density, lines: best.lines } } }, { ...(name !== undefined ? { name } : {}) })
+    // What the limit holds: the body this call makes.
+    const there = new Set(re().features.map((x) => x.id))
+    const id = await withLimit(limit, (x) => !there.has(x), () => commitNetwork(s, { ...emptyNetworkDraft(), fit, region: { ...region, laid: { density: best!.density, lines: best!.lines } } }, { ...(name !== undefined ? { name } : {}) }), { whole: true })
     const f = re().features.find((x) => x.id === id)
     const report = re().results[id]?.network
     const body = re().bodies.find((b) => b.id === id)

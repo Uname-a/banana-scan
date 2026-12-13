@@ -30,8 +30,8 @@ import { addCurve, addSeeds, cloneData, emptyNetworkDraft, insertGrip, moveGrip,
 import type { NetworkDraft } from '../state/reTypes'
 import { networkStatus } from '../ui/NetworkEditor'
 import { barOut, bodiesChanged, bodyRows, failures } from './reCommandAnswers'
-import { bodyNamed, change, edgePicked, type EdgePickIn, facePicked, type FacePickIn, facePickIn, featureNamed, type Json, re, ready, type Ref, session } from './reCommandCore'
-import { requireFreeName } from './reFeatureCommands'
+import { bodyNamed, change, edgePicked, type EdgePickIn, facePicked, type FacePickIn, facePickIn, featureNamed, type Json, re, ready, type Ref, session, withLimit } from './reCommandCore'
+import { limitNow, requireFreeName } from './reFeatureCommands'
 import { featureBrief, resultOut } from './reReadout'
 import { bodyRef, featureRef } from './reSchemas'
 import type { ReverseSession } from './reSession'
@@ -814,6 +814,7 @@ export const networkSuggestCreases: Command<{ box?: { min: Vec3; max: Vec3 }; st
 
 interface AutoIn {
   name?: string
+  limit?: number
   creases?: boolean
   strongDeg?: number
   weakDeg?: number
@@ -914,11 +915,13 @@ export const networkAuto: Command<AutoIn> = {
     weakDeg: num('The fold a crease is followed on along, degrees (12); under strongDeg.', { exclusiveMinimum: 0, maximum: 180 }),
     fit: fitIn,
     detail: detailIn,
+    limit: num('Seconds the network’s build may take, its fitting and meshing with it: past them the build is stopped, the network suppressed (its layout kept) and the part built without it, and the call fails saying so. Left out, only the engine’s own limit.', { exclusiveMinimum: 0 }),
   }),
   label: ({ name }) => `lay out patch network${typeof name === 'string' ? ` “${name}”` : ''}`,
-  run: async (input) => {
-    const { name, creases, strongDeg, weakDeg, fit, detail = 'brief' } = input
+  run: async (input, ctx) => {
+    const { name, creases, strongDeg, weakDeg, fit, detail = 'brief', limit } = input
     if (strongDeg !== undefined && weakDeg !== undefined && weakDeg > strongDeg) invalid(`weakDeg (${weakDeg}) is over strongDeg (${strongDeg}) — a crease is followed on at a fold no larger than the one it starts on.`)
+    limitNow(limit, ctx?.deferred)
     requireFreeName(name)
     const s = await ready()
     const layout = autoLayout(scanPaths(s), { ...(creases !== undefined ? { creases } : {}), ...(strongDeg !== undefined ? { strongDeg } : {}), ...(weakDeg !== undefined ? { weakDeg } : {}) })
@@ -929,7 +932,9 @@ export const networkAuto: Command<AutoIn> = {
     let d: NetworkDraft = { ...emptyNetworkDraft(), nodes: layout.nodes, curves: layout.curves, cells: layout.cells, nextId: layout.nextId }
     if (fit) d = setNetworkFit(d, fit)
     const before = bodyRows(s)
-    const id = await commitNetwork(s, d, { ...(name !== undefined ? { name } : {}) })
+    // What the limit holds: the network this call makes.
+    const there = new Set(re().features.map((x) => x.id))
+    const id = await withLimit(limit, (x) => !there.has(x), () => commitNetwork(s, d, { ...(name !== undefined ? { name } : {}) }), { whole: true })
     const f = re().features.find((x) => x.id === id) as NetworkFeature | undefined
     const report = reportOf(id)
     const answer = changedAnswer(s, id, {}, detail, before)
