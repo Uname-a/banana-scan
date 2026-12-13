@@ -5,7 +5,7 @@
 // here, for the panel.
 
 import type { RefObject } from 'react'
-import { saveBuilt } from '../../../src/app/exports'
+import { saveBuilt, type BuiltFile } from '../../../src/app/exports'
 import type { MeshWorkerClient } from '../../../src/core/workerClient'
 import { useStore } from '../../../src/state/store'
 import type { BakeReport } from '../core/bake'
@@ -60,18 +60,20 @@ export async function bakeInputs(layers: LayerState[]): Promise<{ layers: Layer[
 /** The visible layers that cover anything. */
 export const paintedLayers = () => useApply.getState().layers.filter((l) => l.visible && maskCount(l.mask) > 0)
 
-/** Bake the visible layers and save the part; `len` writes a length in
- *  the display units. Answers the report, or null
- *  when there was nothing to bake. */
-export async function exportTextured(client: RefObject<MeshWorkerClient | null>, choices: ExportChoices, len: (mm: number) => string): Promise<BakeReport | null> {
+/** The visible layers baked into the part, as an STL file not yet saved.
+ *  `len` writes a length in the display units. Answers the file (null
+ *  when nothing was baked — the status line says why) and the report
+ *  (null when nothing was run). Failures throw. */
+export async function bakeFile(client: RefObject<MeshWorkerClient | null>, choices: ExportChoices, len: (mm: number) => string): Promise<{ file: BuiltFile | null; report: BakeReport | null; triangles: number }> {
   const worker = client.current
   const store = useStore.getState()
   const tex = useTexture.getState()
-  if (!worker || tex.running) return null
+  if (!worker) throw new Error('The mesh worker is not running.')
+  if (tex.running) throw new Error(`The Texture workspace is busy ${tex.running}.`)
   const layers = paintedLayers()
   if (layers.length === 0) {
     store.setStatus('No layer covers any of the part: paint a layer first.')
-    return null
+    return { file: null, report: null, triangles: 0 }
   }
   tex.setRunning('baking the textures')
   try {
@@ -89,21 +91,31 @@ export async function exportTextured(client: RefObject<MeshWorkerClient | null>,
     }
     const r = await worker.pluginCall<TextureOps['bake']['result']>(TEXTURE, 'bake', payload, weights.map((w) => w.buffer))
     if (!r.stl) {
-      const s = r.report.stopped
+      const st = r.report.stopped
       store.setStatus(
-        s
-          ? `Baking would make ${s.estimate.toLocaleString('en-US')} triangles, over the ${s.budget.toLocaleString('en-US')} allowed — paint less, or make the texture larger.`
+        st
+          ? `Baking would make ${st.estimate.toLocaleString('en-US')} triangles, over the ${st.budget.toLocaleString('en-US')} allowed — paint less, or make the texture larger.`
           : 'Nothing was baked.',
       )
-      return r.report
+      return { file: null, report: r.report, triangles: 0 }
     }
     const name = `${stem} textured.stl`
-    saveBuilt({ name, mimeType: 'model/stl', bytes: r.stl, status: `Saved ${name} — ${r.triangles.toLocaleString('en-US')} triangles, edges of ${len(r.report.targetEdge)} where textured.` })
-    return r.report
-  } catch (e) {
-    store.setStatus(e instanceof Error ? e.message : String(e))
-    return null
+    const status = `Saved ${name} — ${r.triangles.toLocaleString('en-US')} triangles, edges of ${len(r.report.targetEdge)} where textured.`
+    return { file: { name, mimeType: 'model/stl', bytes: r.stl, status }, report: r.report, triangles: r.triangles }
   } finally {
     useTexture.getState().setRunning(null)
+  }
+}
+
+/** Bake the visible layers and save the part. Answers the report, or null
+ *  when nothing was run. */
+export async function exportTextured(client: RefObject<MeshWorkerClient | null>, choices: ExportChoices, len: (mm: number) => string): Promise<BakeReport | null> {
+  try {
+    const { file, report } = await bakeFile(client, choices, len)
+    if (file) saveBuilt(file)
+    return report
+  } catch (e) {
+    useStore.getState().setStatus(e instanceof Error ? e.message : String(e))
+    return null
   }
 }

@@ -40,13 +40,20 @@ export function brushChanged(scene: SceneManager | null): boolean {
 /** A click with the bucket: fill (or, with the marking's erase on, take
  *  away) the surface under it on the active layer. */
 export async function bucketClick(hit: PickHit, client: RefObject<MeshWorkerClient | null>, scene: RefObject<SceneManager | null>): Promise<void> {
+  if (useApply.getState().tool !== 'bucket') return
+  // A failure is already on the status line.
+  await bucketFill(seedOf(hit), client, scene).catch(() => null)
+}
+
+/** The bucket from a vertex, as the panel's settings say; answers the
+ *  vertices filled (or taken away), or null when it did nothing. */
+export async function bucketFill(seed: number, client: RefObject<MeshWorkerClient | null>, scene: RefObject<SceneManager | null>): Promise<{ vertices: number; kind: string; covers: number } | null> {
   const s = useApply.getState()
   const layer = activeLayer(s)
   const worker = client.current
-  if (!layer || !worker || s.tool !== 'bucket') return
+  if (!layer || !worker) return null
   const tex = useTexture.getState()
-  if (tex.running) return
-  const seed = seedOf(hit)
+  if (tex.running) return null
   const store = useStore.getState()
   tex.setRunning('filling')
   try {
@@ -60,7 +67,7 @@ export async function bucketClick(hit: PickHit, client: RefObject<MeshWorkerClie
       const r = await worker.pluginCall<TextureOps['fillSurface']['result']>(TEXTURE, 'fillSurface', { seed } satisfies TextureOps['fillSurface']['payload'])
       if (!r) {
         store.setStatus('No plane, cylinder, cone or sphere fits there — use the bucket by angle, or the brush, on a freeform surface.')
-        return
+        return null
       }
       vertices = r.vertices
       said = r.kind === 'face' ? 'the flat face' : `the ${r.kind}`
@@ -69,9 +76,12 @@ export async function bucketClick(hit: PickHit, client: RefObject<MeshWorkerClie
     useApply.getState().fill(layer.id, vertices, erase)
     showActiveMask(scene.current)
     const after = activeLayer()
-    store.setStatus(`${erase ? 'Took' : 'Filled'} ${said} — ${vertices.length.toLocaleString('en-US')} vertices; ${after?.name ?? 'the layer'} covers ${maskCount(after?.mask ?? new Uint8Array()).toLocaleString('en-US')}.`)
+    const covers = maskCount(after?.mask ?? new Uint8Array())
+    store.setStatus(`${erase ? 'Took' : 'Filled'} ${said} — ${vertices.length.toLocaleString('en-US')} vertices; ${after?.name ?? 'the layer'} covers ${covers.toLocaleString('en-US')}.`)
+    return { vertices: vertices.length, kind: said, covers }
   } catch (e) {
     store.setStatus(e instanceof Error ? e.message : String(e))
+    throw e
   } finally {
     useTexture.getState().setRunning(null)
   }

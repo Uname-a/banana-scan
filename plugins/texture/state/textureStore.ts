@@ -8,6 +8,9 @@ import { create } from 'zustand'
 
 /** The workspace's two halves: lift a texture off a scan, or put textures
  *  on a part. */
+/** The workspace's id, as the top bar and the shell name it. */
+export const TEXTURE_WORKSPACE = 'texture'
+
 export type TextureHalf = 'capture' | 'apply'
 
 export const TEXTURE_HALVES: readonly TextureHalf[] = ['capture', 'apply']

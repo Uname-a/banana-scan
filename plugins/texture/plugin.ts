@@ -13,11 +13,11 @@ import { textureSection } from './app/projectSection'
 import { useLibrary } from './state/libraryStore'
 import { describeTexture } from './app/textureReadout'
 import { useTexturePlugin } from './app/useTexturePlugin'
-import { textureBusy, useTexture } from './state/textureStore'
+import { TEXTURE_WORKSPACE, textureBusy, useTexture } from './state/textureStore'
+import { textureCommands } from './app/textureCommands'
 import './ui/texture.css'
 
-/** The workspace's id: the shell's `workspace` while it is open. */
-export const TEXTURE_WORKSPACE = 'texture'
+export { TEXTURE_WORKSPACE }
 
 const plugin: BananaScanPlugin = {
   id: 'texture',
@@ -35,7 +35,7 @@ const plugin: BananaScanPlugin = {
   usePlugin: useTexturePlugin,
   install() {
     registerProjectSection(textureSection)
-    registerCommands('texture', [])
+    registerCommands('texture', textureCommands)
     registerStateSection('texture', describeTexture)
     registerBusy('texture', textureBusy, [useTexture])
     registerHistory({
