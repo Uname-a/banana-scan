@@ -22,6 +22,7 @@ import {
   renameInLibrary,
   TEXTURE_EXTENSION,
   textureFileOf,
+  texturePngOf,
 } from '../app/libraryActions'
 import { LibraryGrid } from './LibraryGrid'
 
@@ -229,6 +230,9 @@ export function LibraryCard({ title = 'Library' }: { title?: string }) {
             <div className="toolrow">
               <button disabled={busy} data-test="texture-save-file" onClick={() => void act('saving the texture', async () => saveBuilt(await textureFileOf(entry.id)))}>
                 Save as file
+              </button>
+              <button disabled={busy} title="A 16-bit greyscale height map, white high, for other programs" onClick={() => void act('saving the height map', async () => saveBuilt(await texturePngOf(entry.id, (mm) => len.fmt(mm, 3))))}>
+                PNG
               </button>
               <button disabled={busy} onClick={() => setNaming(entry.name)}>
                 Rename

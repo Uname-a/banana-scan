@@ -7,6 +7,7 @@ import type { RefObject } from 'react'
 import type { MeshWorkerClient } from '../../../src/core/workerClient'
 import { useStore } from '../../../src/state/store'
 import type { SceneManager } from '../../../src/viewer/SceneManager'
+import type { WorldBox } from '../core/extract'
 import { cropField } from '../core/heightField'
 import { TEXTURE, type TextureOps } from '../core/protocol'
 import type { CaptureWarning } from '../core/signal'
@@ -43,17 +44,17 @@ function captureError(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
-/** Lift the marked region's relief. */
-export async function liftTexture(client: RefObject<MeshWorkerClient | null>, scene: SceneManager | null): Promise<void> {
-  const region = scene?.paintedVertices() ?? new Uint32Array(0)
-  if (region.length < 3) {
+/** Lift the relief of the marked region, or of the scan inside a box. */
+export async function liftTexture(client: RefObject<MeshWorkerClient | null>, scene: SceneManager | null, box?: WorldBox): Promise<void> {
+  const region = box ? undefined : (scene?.paintedVertices() ?? new Uint32Array(0))
+  if (region && region.length < 3) {
     useStore.getState().setStatus('Mark the textured surface first, with the brush, window or lasso.')
     return
   }
   const c = useCapture.getState()
   const r = await step(
     'lifting the texture',
-    (w) => w.pluginCall<TextureOps['capture']['result']>(TEXTURE, 'capture', { region, base: c.base, cell: c.cell ?? undefined } satisfies TextureOps['capture']['payload']),
+    (w) => w.pluginCall<TextureOps['capture']['result']>(TEXTURE, 'capture', { region, box, base: c.base, cell: c.cell ?? undefined } satisfies TextureOps['capture']['payload']),
     client,
   )
   if (r) useCapture.getState().setRelief(r)

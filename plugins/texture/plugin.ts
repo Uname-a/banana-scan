@@ -15,6 +15,7 @@ import { describeTexture } from './app/textureReadout'
 import { useTexturePlugin } from './app/useTexturePlugin'
 import { TEXTURE_WORKSPACE, textureBusy, useTexture } from './state/textureStore'
 import { textureCommands } from './app/textureCommands'
+import { registerTextureGuides } from './guides/guides'
 import './ui/texture.css'
 
 export { TEXTURE_WORKSPACE }
@@ -36,6 +37,7 @@ const plugin: BananaScanPlugin = {
   install() {
     registerProjectSection(textureSection)
     registerCommands('texture', textureCommands)
+    registerTextureGuides()
     registerStateSection('texture', describeTexture)
     registerBusy('texture', textureBusy, [useTexture])
     registerHistory({

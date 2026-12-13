@@ -70,10 +70,10 @@ const handlers: { [K in keyof TextureOps]: Handler } = {
     return { result, transfer: [heights.buffer] }
   },
   capture: (payload, ctx) => {
-    const { region, base, cell } = payload as TextureOps['capture']['payload']
+    const { region, box, base, cell } = payload as TextureOps['capture']['payload']
     const g = scanOf(ctx, 'Lifting a texture')
     ctx.progress('Lifting the texture off the scan')
-    const r = captureTexture(g, { region, base, cell })
+    const r = captureTexture(g, { region, box, base, cell })
     const result: TextureOps['capture']['result'] = { field: r.field, base: r.base, warnings: r.warnings, noise: r.noise, depth: r.depth, emptyShare: r.emptyShare, edge: r.edge }
     return { result, transfer: [r.field.heights.buffer] }
   },

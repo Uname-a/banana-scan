@@ -7,7 +7,7 @@
 import { fileResult, invalid } from '../../../src/commands/core/common'
 import { commandHost } from '../../../src/commands/host'
 import { locationSchema, requireScan, resolveLocation, type Location } from '../../../src/commands/refs'
-import { arr, bool, enumOf, int, num, obj, str } from '../../../src/commands/schema'
+import { arr, bool, enumOf, int, num, obj, str, vec3 } from '../../../src/commands/schema'
 import { CommandError, type Command } from '../../../src/plugins/api'
 import { useShell } from '../../../src/state/shellStore'
 import { useStore } from '../../../src/state/store'
@@ -114,22 +114,27 @@ const deleteCommand: Command<{ id: string }> = {
   },
 }
 
-const captureLift: Command<{ base?: BaseChoice; cell?: number }> = {
+const captureLift: Command<{ box?: { min: number[]; max: number[] }; base?: BaseChoice; cell?: number }> = {
   name: 'capture_lift',
   title: 'Lift a texture off the scan',
   description:
-    'Capture: lifts the relief of the marked region (mark it first: scan marking, or the panel’s brush) off its base surface — auto (the simplest that holds), plane, curved, cylinder, cone, or follow (everything wider than the texture is shape). cell is the grid spacing, mm; left out, half the scan’s edge length. Returns the base taken, the relief’s size, depth and the scan’s scatter, and warnings in words.',
-  input: obj({ base: enumOf(['auto', 'plane', 'curved', 'cylinder', 'cone', 'follow'] as const), cell: num('Grid spacing, mm.', { exclusiveMinimum: 0 }) }),
+    'Capture: lifts the relief of the scan inside box ({ min: [x, y, z], max: [x, y, z] } mm, the current frame), or of the region the person marked with the panel’s brush when box is left out, off its base surface — auto (the simplest that holds), plane, curved, cylinder, cone, or follow (everything wider than the texture is shape). cell is the grid spacing, mm; left out, half the scan’s edge length. Returns the base taken, the relief’s size, depth and the scan’s scatter, and warnings in words.',
+  input: obj({
+    box: obj({ min: vec3('[x, y, z] mm.'), max: vec3('[x, y, z] mm.') }, ['min', 'max'], 'The scan inside this box.'),
+    base: enumOf(['auto', 'plane', 'curved', 'cylinder', 'cone', 'follow'] as const),
+    cell: num('Grid spacing, mm.', { exclusiveMinimum: 0 }),
+  }),
   history: false,
-  run: async ({ base, cell }) => {
+  run: async ({ box, base, cell }) => {
     requireScan()
     requireIdle()
     open('capture')
     const c = useCapture.getState()
     if (base) c.setBase(base)
     if (cell !== undefined) c.setCell(cell)
-    if ((session().sceneRef.current?.paintedVertices().length ?? 0) < 3) throw new CommandError('invalid_state', 'Nothing is marked: mark the textured surface first.')
-    await liftTexture(session().clientRef, session().sceneRef.current)
+    if (box && box.min.some((v, i) => !(v < box.max[i]))) invalid('box.min must be below box.max on every axis.')
+    if (!box && (session().sceneRef.current?.paintedVertices().length ?? 0) < 3) throw new CommandError('invalid_state', 'Nothing is marked: give a box, or have the textured surface marked with the brush.')
+    await liftTexture(session().clientRef, session().sceneRef.current, box ? { min: box.min as [number, number, number], max: box.max as [number, number, number] } : undefined)
     const r = useCapture.getState().relief
     if (!r) throw new CommandError('failed', said() || 'The lift failed.')
     return {

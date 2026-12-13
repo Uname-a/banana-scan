@@ -10,6 +10,7 @@ import type { BucketKind } from './bucket'
 import type { BaseChoice, BaseSurface } from './baseSurface'
 import type { FinishOptions, Finished } from './finish'
 import type { PeriodFound } from './period'
+import type { WorldBox } from './extract'
 import type { CaptureWarning } from './signal'
 import type { CleanStep, HeightField, SmartPart } from './types'
 import type { Vec3 } from '../../../src/core/types'
@@ -41,7 +42,7 @@ export interface TextureOps {
   /** The Capture half's lift: the relief of the marked region off its base
    *  surface, as a height field. */
   capture: {
-    payload: { region: Uint32Array; base: BaseChoice; cell?: number }
+    payload: { region?: Uint32Array; box?: WorldBox; base: BaseChoice; cell?: number }
     result: { field: HeightField; base: BaseSurface; warnings: CaptureWarning[]; noise: number; depth: number; emptyShare: number; edge: number }
   }
   /** The repeat of a relief, after the recipe. */

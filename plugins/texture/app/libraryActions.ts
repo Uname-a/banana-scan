@@ -7,7 +7,7 @@
 // texture is read from IndexedDB once.
 
 import { decodePng, TextureFormatError } from '../core/png'
-import { textureFromImage, type ImageSamples } from '../core/heightImage'
+import { textureFromImage, textureToPng, type ImageSamples } from '../core/heightImage'
 import { makeProcedural, type ProceduralKind, type ProceduralValues } from '../core/procedural'
 import { readTextureFile, writeTextureFile } from '../core/textureFile'
 import type { Texture } from '../core/types'
@@ -99,6 +99,22 @@ export async function textureFileOf(id: string, raw = true): Promise<BuiltFile> 
   const stem = t.name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'texture'
   const name = `${stem}.${TEXTURE_EXTENSION}`
   return { name, mimeType: 'application/zip', bytes: writeTextureFile(t, { raw }), status: `Texture saved as ${name}` }
+}
+
+/** A texture of the library as a 16-bit greyscale PNG height map, white
+ *  high. A PNG holds neither the tile's size nor its depth: the status says
+ *  them, in `len`'s words, for whoever opens it elsewhere. */
+export async function texturePngOf(id: string, len: (mm: number) => string): Promise<BuiltFile> {
+  const t = await textureOf(id)
+  const png = textureToPng(t, { bitDepth: 16 })
+  const stem = t.name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'texture'
+  const name = `${stem}.png`
+  return {
+    name,
+    mimeType: 'image/png',
+    bytes: png.bytes,
+    status: `Height map saved as ${name}: the tile is ${len(png.width)} by ${len(png.height)}, black ${len(png.min)} and white ${len(png.max)}.`,
+  }
 }
 
 export async function renameInLibrary(id: string, name: string): Promise<void> {
