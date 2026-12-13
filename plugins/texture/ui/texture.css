@@ -124,3 +124,55 @@
 .texture-picked .toolrow input[type='text'] {
   flex: 1;
 }
+
+/* The Apply half's layers, earliest first. */
+.texture-layers {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--well);
+}
+
+.texture-layers li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.texture-layers li + li {
+  border-top: 1px solid var(--line);
+}
+
+.texture-layers li.on {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.texture-layers button {
+  padding: 1px 6px;
+  font-size: 11px;
+}
+
+.texture-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.texture-layer-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.texture-layer-count {
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 11px;
+}
