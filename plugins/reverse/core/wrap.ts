@@ -356,6 +356,7 @@ function coneReach(profiles: readonly Profile[], dev: Development): number {
 
 function offSurfaceWords(s: WrapSurface): string {
   if (s.kind === 'region') return 'The sketch reaches past the marked region — mark more of the surface round it, or move the sketch onto it.'
+  // units-ok: build message, also the agent's answer
   if (s.kind === 'cylinder') return `The sketch is wider than half a turn round the cylinder either way from where it touches — ${round2(Math.PI * s.radius)} mm of arc each way at R${round2(s.radius)}. Move it, or wrap it in pieces.`
   if (s.kind === 'cone') return 'The sketch reaches past the cone’s apex, or further round it than half a turn either way from where it touches — move it onto the cone.'
   return 'The sketch does not lie on the plane.'
@@ -624,10 +625,12 @@ export function wrapDepthProblem(g: Pick<WrapGeometry, 'surface' | 'from' | 'to'
   const lo = Math.min(g.from, g.to)
   const hi = Math.max(g.from, g.to)
   if (!(hi - lo > 1e-6)) return 'The wrap needs a depth above zero.'
+  // units-ok: build message, also the agent's answer
   if (g.surface.kind === 'cylinder' && !(g.surface.radius + lo > 1e-3)) return `The cut goes ${round3(-lo)} mm in — as deep as the cylinder’s radius R${round3(g.surface.radius)} or deeper.`
   for (const p of wrapped)
     for (const loop of [p.outer, ...p.holes])
       for (const piece of loop.pieces)
+        // units-ok: build message, also the agent's answer
         for (const f of piece.flat) if (!dev.place(f[0], f[1], lo)) return g.surface.kind === 'cone' ? `The cut goes ${round3(-lo)} mm in, past the cone’s axis under the sketch — less depth, or the sketch further from the apex.` : `The cut goes ${round3(-lo)} mm in, past what the surface allows under the sketch — less depth.`
   return null
 }

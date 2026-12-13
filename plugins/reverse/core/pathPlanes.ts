@@ -161,6 +161,7 @@ export function curveOfPieces(pieces: readonly LoopPiece[]): PathCurve | string 
       const end = out[out.length - 1].end
       if (len(sub(span.end, end)) < len(sub(span.start, end))) span = reversed(span)
       const gap = len(sub(span.start, end))
+      // units-ok: build message, also the agent's answer
       if (gap > JOIN_MM) return `The path’s pieces do not join end to end — a gap of ${round3(gap)} mm.`
     }
     out.push(span)
@@ -249,6 +250,7 @@ export function stationLengths(c: PathCurve, ask: StationsAsk): number[] | strin
   if ('at' in ask) {
     out = ask.at.slice()
     const off = out.find((s) => !c.closed && (s < -1e-9 || s > total + 1e-9))
+    // units-ok: build message, also the agent's answer
     if (off !== undefined) return `Station ${round3(off)} mm lies off the path, which runs 0 to ${round3(total)} mm.`
   } else if ('count' in ask) {
     const n = Math.round(ask.count)
