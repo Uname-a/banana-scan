@@ -1,38 +1,180 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The Texture workspace's part of a project file, under the key `texture`:
-// which half was open. Each half adds what it keeps as it is built — the
-// textures the layers use go into the archive as .bananatex members of
-// their own. Absent in projects saved before the workspace existed, and in
-// one saved with nothing of it worth keeping.
+// which half was open and the Apply half's layers. Each layer's mask is a
+// member of its own, a byte per vertex of the part — kept only with the
+// scan, which it is about — and each texture a layer uses goes in as a
+// .bananatex member, so the project opens on another computer whose library
+// lacks it: it is put back into the library there. Absent in projects saved
+// before the workspace existed, and in one saved with nothing of it to keep.
 
 import type { ProjectSection } from '../../../src/app/projectSections'
-import { fields, invalid, object } from '../../../src/core/project/validation'
+import { array, fields, invalid, isMemberName, object, vector } from '../../../src/core/project/validation'
+import { readTextureFile, writeTextureFile } from '../core/textureFile'
+import { LAYER_COLORS, useApply, type LayerState } from '../state/applyStore'
 import { TEXTURE_HALVES, useTexture, type TextureHalf } from '../state/textureStore'
+import { cachedTexture, refreshLibrary } from './libraryActions'
+import { loadTexture, saveTexture } from './library'
+
+interface LayerPart {
+  id: number
+  name: string
+  textureId: string
+  /** The member holding the texture, or null when it was not in hand at
+   *  the save: the library is looked in on open. */
+  texture: string | null
+  mask: string
+  color: string
+  visible: boolean
+  direction: LayerState['direction']
+  blend: LayerState['blend']
+  depth?: number
+  placement: LayerState['placement']
+  falloff: LayerState['falloff']
+}
 
 export interface TexturePart {
   half: TextureHalf
+  layers?: LayerPart[]
+  active?: number | null
+  /** The vertex count the masks are for. */
+  vertexCount?: number
 }
+
+const textureMember = (id: string) => `texture-${id.replace(/[^\w.-]+/g, '_')}.bananatex`
+const maskMember = (id: number) => `texture-layer-${id}.mask`
+
+const DIRECTIONS = ['out', 'in', 'both'] as const
+const BLENDS = ['cover', 'add'] as const
+const CURVES = ['linear', 'smooth', 'ease'] as const
 
 export const textureSection: ProjectSection<TexturePart> = {
   key: 'texture',
-  collect() {
+  collect({ scanSaved, addMember }) {
     const { half } = useTexture.getState()
-    // The half open is not work: a project holds the section only once a
-    // half has something of its own to keep.
-    return half === 'capture' ? undefined : { half }
+    const a = useApply.getState()
+    // Masks are about the scan's vertices: without the scan they mean nothing.
+    const layers = scanSaved ? a.layers : []
+    if (half === 'capture' && layers.length === 0) return undefined
+    const part: TexturePart = { half }
+    if (layers.length > 0) {
+      const written = new Set<string>()
+      part.layers = layers.map((l) => {
+        addMember(maskMember(l.id), l.mask)
+        const t = cachedTexture(l.textureId)
+        const member = t ? textureMember(l.textureId) : null
+        if (t && member && !written.has(member)) {
+          addMember(member, writeTextureFile(t, { raw: false }))
+          written.add(member)
+        }
+        return {
+          id: l.id,
+          name: l.name,
+          textureId: l.textureId,
+          texture: member,
+          mask: maskMember(l.id),
+          color: l.color,
+          visible: l.visible,
+          direction: l.direction,
+          blend: l.blend,
+          depth: l.depth,
+          placement: l.placement,
+          falloff: l.falloff,
+        }
+      })
+      part.active = a.active
+      part.vertexCount = a.vertexCount
+    }
+    return part
   },
-  prepare(value) {
-    if (value === undefined) return () => useTexture.setState({ half: 'capture' })
+  members: (value) => (value.layers ?? []).flatMap((l) => (l.texture ? [l.mask, l.texture] : [l.mask])),
+  prepare(value, ctx) {
+    if (value === undefined) {
+      return () => {
+        useTexture.setState({ half: 'capture' })
+        useApply.getState().reset()
+      }
+    }
     const part = object(value, 'texture')
     fields(part, 'half', 'string', 'texture')
-    const half = part.half
-    if (!TEXTURE_HALVES.includes(half as TextureHalf)) invalid('texture.half')
-    return () => useTexture.setState({ half: half as TextureHalf })
+    const half = part.half as TextureHalf
+    if (!TEXTURE_HALVES.includes(half)) invalid('texture.half')
+    const layers: LayerPart[] = []
+    if (part.layers !== undefined) {
+      fields(part, 'vertexCount', 'number', 'texture')
+      const vertexCount = part.vertexCount as number
+      if (!Number.isInteger(vertexCount) || vertexCount < 0) invalid('texture.vertexCount')
+      array(part.layers, 'texture.layers').forEach((raw, i) => {
+        const path = `texture.layers[${i}]`
+        const l = object(raw, path)
+        fields(l, 'id', 'number', path)
+        fields(l, 'name textureId mask color direction blend', 'string', path)
+        fields(l, 'visible', 'boolean', path)
+        if (!isMemberName(l.mask as string) || !ctx.members.has(l.mask as string)) invalid(`${path}.mask`)
+        if (ctx.members.get(l.mask as string)!.length !== vertexCount) invalid(`${path}.mask`)
+        if (l.texture !== null && (typeof l.texture !== 'string' || !isMemberName(l.texture) || !ctx.members.has(l.texture))) invalid(`${path}.texture`)
+        if (!DIRECTIONS.includes(l.direction as never)) invalid(`${path}.direction`)
+        if (!BLENDS.includes(l.blend as never)) invalid(`${path}.blend`)
+        if (l.depth !== undefined && !(typeof l.depth === 'number' && l.depth > 0)) invalid(`${path}.depth`)
+        const p = object(l.placement, `${path}.placement`)
+        vector(p.scale, 2, `${path}.placement.scale`)
+        vector(p.offset, 2, `${path}.placement.offset`)
+        fields(p, 'rotationDeg', 'number', `${path}.placement`)
+        const f = object(l.falloff, `${path}.falloff`)
+        fields(f, 'distance', 'number', `${path}.falloff`)
+        if (!CURVES.includes(f.curve as never)) invalid(`${path}.falloff.curve`)
+        layers.push(l as unknown as LayerPart)
+      })
+    }
+    const active = typeof part.active === 'number' && layers.some((l) => l.id === part.active) ? (part.active as number) : (layers.at(-1)?.id ?? null)
+    const vertexCount = (part.vertexCount as number | undefined) ?? 0
+    return () => {
+      useTexture.setState({ half })
+      useApply.setState({
+        layers: layers.map((l, i) => ({
+          id: l.id,
+          name: l.name,
+          textureId: l.textureId,
+          color: l.color || LAYER_COLORS[i % LAYER_COLORS.length],
+          visible: l.visible,
+          direction: l.direction,
+          blend: l.blend,
+          depth: l.depth,
+          placement: l.placement,
+          falloff: l.falloff,
+          mapping: { kind: 'triplanar' },
+          mask: ctx.members.get(l.mask)!.slice(),
+        })),
+        active,
+        vertexCount,
+        nextId: layers.reduce((m, l) => Math.max(m, l.id), 0) + 1,
+        tool: layers.length ? 'brush' : null,
+      })
+    }
   },
-  hasContent: () => false,
+  async restore(value, ctx) {
+    // A texture the library here lacks is put back into it, under its id.
+    for (const l of value.layers ?? []) {
+      if (!l.texture || (await loadTexture(l.textureId))) continue
+      const { texture } = readTextureFile(ctx.members.get(l.texture)!)
+      await saveTexture(texture, l.textureId)
+    }
+    if (value.layers?.length) await refreshLibrary()
+  },
+  hasContent: (value) => (value.layers?.length ?? 0) > 0,
+  holds: (): Record<string, number> => {
+    const n = useApply.getState().layers.length
+    return n ? { 'texture layers': n } : {}
+  },
   watch(changed) {
-    return useTexture.subscribe((s, prev) => {
+    const a = useTexture.subscribe((s, prev) => {
       if (s.half !== prev.half) changed()
     })
+    const b = useApply.subscribe((s, prev) => {
+      if (s.layers !== prev.layers || s.active !== prev.active) changed()
+    })
+    return () => {
+      a()
+      b()
+    }
   },
 }

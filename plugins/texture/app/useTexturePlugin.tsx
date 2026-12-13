@@ -17,6 +17,7 @@ import { findRepeat, keepTexture, liftTexture, makeTexture } from './captureActi
 import { ExportCard } from '../ui/ExportCard'
 import { TexturePanel } from '../ui/TexturePanel'
 import { exportTextured } from './applyExport'
+import { textureOf } from './libraryActions'
 import { brushChanged, bucketClick, showActiveMask } from './applyPaint'
 import { previewScale, readPreview, usePreview } from './applyPreview'
 
@@ -49,6 +50,12 @@ export function useTexturePlugin(host: PluginHost): PluginRuntime {
   useEffect(() => {
     if (applying && previewOn && preview === null && running === null) void readPreview(host.clientRef)
   }, [applying, previewOn, preview, running, host.clientRef])
+
+  // Every layer's texture read into memory, for the project's save to find.
+  const textureIds = useApply((s) => s.layers.map((l) => l.textureId).join('|'))
+  useEffect(() => {
+    for (const id of new Set(textureIds.split('|').filter(Boolean))) void textureOf(id).catch(() => undefined)
+  }, [textureIds])
 
   // A part of another size leaves the layers' masks meaningless.
   useEffect(() => {

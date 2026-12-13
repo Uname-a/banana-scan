@@ -27,6 +27,11 @@ export async function refreshLibrary(): Promise<LibraryEntry[]> {
   return entries
 }
 
+/** A texture already read, or undefined: what a synchronous reader — the
+ *  project's save — can have. The workspace reads every layer's texture
+ *  as the layer is made (useTexturePlugin), so it is there. */
+export const cachedTexture = (id: string): Texture | undefined => cache.get(id)
+
 /** A texture of the library, whole — from the cache once it has been read. */
 export async function textureOf(id: string): Promise<Texture> {
   const kept = cache.get(id)
