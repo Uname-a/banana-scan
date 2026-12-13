@@ -23,6 +23,20 @@ the same number as `appVersion`. How a release is cut is in
   go at once. The review holds its volume compare to 300 s, or its own
   `limit`, and past it answers without it (`volume` null, `volumeWhy`).
 
+- **STL to CAD, a new workspace in beta** (2026-12-13). An STL exported
+  from CAD back into a solid STEP, every face on its exact surface, as
+  ScanRuler 0.15.0 offers on its website (not in its open-source code, so
+  this one is Banana Scan's own). **Find faces** names each face's surface —
+  plane, cylinder, cone, sphere, torus, or freeform — and colours them by
+  kind; **Build solid** trims the faces on their surfaces by the mesh's
+  edges and sews them shut, and **Save STEP…** writes the result. A box,
+  a turned part with a cone and a bore, a box with every edge filleted, and
+  a boss with a torus fillet come back as valid solids within 0.01 % of the
+  CAD model's volume, in about a second each. Not yet: editing faces by
+  hand, thread flanks, spline faces, the deviation views. Switch it on in
+  Settings; agents get `stl2cad.find_faces`, `stl2cad.build_solid`,
+  `stl2cad.export_step` and the guide `stl-to-cad`.
+
 - **ScanRuler 0.11.3 to 0.15.0 taken in** (2026-12-12). Everything
   ScanRuler added since the fork, under its own version headings below:
   among it Stretch, Magic extend and Smart scale in Mesh Tools, PDF
