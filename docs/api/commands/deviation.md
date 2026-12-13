@@ -2,13 +2,14 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # `deviation.*` commands
 
-8 commands, from the app, Banana Scan 0.11.2. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
+9 commands, from the app, Banana Scan 0.15.0. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
 
 - [`deviation.align`](#deviation_align) — Best-fit the scan onto the reference
 - [`deviation.export`](#deviation_export) — Export the deviation as data
 - [`deviation.hotspots`](#deviation_hotspots) — Where the deviation lies over tolerance
 - [`deviation.measure`](#deviation_measure) — Measure the deviation map
 - [`deviation.open_reference`](#deviation_open_reference) — Open the reference part
+- [`deviation.pre_deform`](#deviation_pre_deform) — Export the reference pre-deformed
 - [`deviation.set_target`](#deviation_set_target) — Measure against an element
 - [`deviation.settings`](#deviation_settings) — Set how the deviation is read
 - [`deviation.volume`](#deviation_volume) — Volume error
@@ -81,6 +82,20 @@ Open the nominal part the scan is compared with — STEP from CAD, or STL, PLY, 
 | `bytes` | bytes | ✓ | The file’s contents. |
 | `name` | string | ✓ | The file's name with its extension — "bracket.step". |
 | `units` | "mm" \| "cm" \| "m" \| "in" |  | The file’s units: mm (the default), cm, m or in. Everything is measured in mm once read. |
+
+<a id="deviation_pre_deform"></a>
+### `deviation.pre_deform`
+
+**Export the reference pre-deformed** · read-only · returns a file  
+MCP tool `deviation_pre_deform` — adds `path`
+
+The reference part moved the opposite way to the deformation the map shows, as an STL in the reference’s frame — the model to make for a process that warps the part as the scan did. Every vertex moves by minus scale times the smoothed deformation (smoothed as the animation is, but every reading counted in full where the animation caps it at the colour range; exact where the deformation is even over the smoothing length, averaged across edges and walls thinner than about twice it), after the reference is cut so no edge is longer than maxEdge mm (the file stops at 2 M triangles and says so). scale defaults to the panel’s (1: exactly as far as it is out), maxEdge to a hundredth of the part’s diagonal, smoothing (mm: how far the deformation is averaged over the part, low keeping the scan’s noise and high only the broad warp) to the panel’s. Needs a map against the reference part (deviation.align). Returns the file with triangles, smoothing, longest (the longest edge left, mm), capped, unmoved (vertices beyond the scan, not moved) and maxMove (mm). Changes nothing.
+
+| Field | Type | Req. | Description |
+|---|---|:-:|---|
+| `scale` | number |  | How many times the measured deformation is undone, 0.1–10; 1 (the panel’s) by default. (*≥ 0.1*, *≤ 10*) |
+| `maxEdge` | number |  | The longest edge left in the model, mm; a hundredth of the part’s diagonal by default. (*> 0*) |
+| `smoothing` | number |  | How far the deformation is averaged over the part, mm; the panel’s by default, a hundredth of the part’s diagonal until set. Held to 0.2 % to 20 % of the diagonal. (*> 0*) |
 
 <a id="deviation_set_target"></a>
 ### `deviation.set_target`

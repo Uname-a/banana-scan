@@ -7,6 +7,8 @@ import { SHADOW_SMOOTH_DEG, SHADOW_TOLERANCE, shiftShadow } from '../core/sectio
 import type { SectionCut } from '../core/section/slice'
 import type { ElementKind, FitData, Vec3 } from '../core/types'
 import { elementColor } from './elementModel'
+import { BASE_PLANES, basePlaneFit } from '../core/basePlanes'
+import type { Words } from '../i18n'
 
 /** What a section is of the scan: a cut, where the plane passes through it,
  *  or a shadow, the whole part projected along the plane's normal onto it —
@@ -102,7 +104,7 @@ export interface Section extends SectionSpec {
    *  re-taken. */
   cut?: SectionCut
   cutKey?: string
-  message?: string
+  message?: Words
 }
 
 /** A section in the making, or one re-opened: the line it slides along
@@ -124,7 +126,7 @@ export interface SectionDraft extends SectionSpec {
   status: 'empty' | 'slicing' | 'ready' | 'failed'
   cut?: SectionCut
   cutKey?: string
-  message?: string
+  message?: Words
   editId?: number
   name?: string
 }
@@ -165,6 +167,24 @@ export function dimensionRefsOf(
   sections: readonly Section[],
 ): MeasureRef[] {
   return sections.length === 0 ? [...elements] : [...elements, ...sectionMeasureRefs(sections)]
+}
+
+/** The coordinate planes as references, through the origin and drawn across
+ *  the part's size. */
+export function basePlaneRefs(modelSize: number): MeasureRef[] {
+  return BASE_PLANES.map((p) => ({ id: p.id, name: p.name, kind: 'plane' as const, color: p.color, fit: basePlaneFit(p, modelSize) }))
+}
+
+/** What a construction can stand on: what a dimension can, and the
+ *  coordinate planes — an offset plane is as often taken off the XY plane as
+ *  off a measured face. A construction on one stays with the coordinate
+ *  frame: an alignment that moves the part leaves it where it is. */
+export function constructionRefsOf(
+  elements: readonly MeasureRef[],
+  sections: readonly Section[],
+  modelSize: number,
+): MeasureRef[] {
+  return [...basePlaneRefs(modelSize), ...dimensionRefsOf(elements, sections)]
 }
 
 /** The draft's frame and status, re-derived after any change: ready when the

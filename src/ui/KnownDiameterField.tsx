@@ -1,18 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The diameter a sphere is known to be — a gauge ball's, a ballbar's — for
-// the fit to hold. Empty until one is typed: holding a diameter that is not
-// the ball's would move the centre with it, so nothing is suggested. Under
-// it, once the fit holds one, the diameter the same points give when it is
-// free and how far holding it moved the centre — the check that the scan
-// and the number agree.
+// The diameter a sphere or a cylinder is known to be — a gauge ball's, a
+// ballbar's, a gauge pin's, a reamed bore's — for the fit to hold. Empty
+// until one is typed: holding a diameter that is not the feature's would
+// move the centre or the axis with it, so nothing is suggested. Under it,
+// once the fit holds one, the diameter the same points give when it is free
+// and how far holding it moved the centre or the axis — the check that the
+// scan and the number agree.
 
 import { useRef } from 'react'
 import { InfoDot } from './InfoDot'
 import { useStore } from '../state/store'
 import { useLength, type BoundLength } from '../app/useUnits'
 import { useFieldUnits } from './NumberField'
+import { useT } from '../i18n/react'
 
-export function KnownDiameterField({ busy, onChange }: { busy: boolean; onChange: (mm: number | undefined) => void }) {
+export function KnownDiameterField({
+  kind,
+  busy,
+  onChange,
+}: {
+  kind: 'sphere' | 'cylinder'
+  busy: boolean
+  onChange: (mm: number | undefined) => void
+}) {
   const known = useStore((s) => s.draft?.settings.knownDiameter)
   const fit = useStore((s) => s.draft?.fit)
   const ref = useRef<HTMLInputElement>(null)
@@ -20,7 +30,8 @@ export function KnownDiameterField({ busy, onChange }: { busy: boolean; onChange
   const len = useLength()
   const u = useFieldUnits('length', undefined)
   const shown = known === undefined ? '' : u.text(known)
-  const held = fit?.kind === 'sphere' ? fit.held : undefined
+  const held = fit?.kind === kind ? fit.held : undefined
+  const t = useT()
 
   const commit = (text: string) => {
     if (text.trim() === '') {
@@ -37,35 +48,22 @@ export function KnownDiameterField({ busy, onChange }: { busy: boolean; onChange
     <>
       <label className="field">
         <span>
-          Known Ø
-          <InfoDot title="Known Ø">
-            <p>
-              The ball's diameter as it is <b>known</b> — a precision sphere, a gauge ball, the balls
-              of a ballbar. The fit then holds this diameter and places only the centre.
-            </p>
-            <p>
-              On a ball scanned only partly, the free fit's diameter and the centre's position
-              along the scanned cap trade off against each other: a surface that reads a few µm off
-              towards the edge of the cap moves both by several times that. Holding the true
-              diameter takes that freedom away, so centre distances come out right.
-            </p>
-            <p>
-              The other way round: a scan that reads uniformly large or small (spray, a scanner
-              offset) moves a held centre by about that much towards the scanned side. The
-              diameter the points give when it is free is shown below — it should be close to the
-              known one.
-            </p>
-            <p>Leave it empty for a free fit. It belongs to this sphere alone.</p>
+          {t('field.known')}
+          <InfoDot title={t('field.known')}>
+            <p>{t.rich(kind === 'sphere' ? 'field.known.info.sphere' : 'field.known.info.cylinder')}</p>
+            <p>{t('field.known.info.partly', { kind })}</p>
+            <p>{t('field.known.info.uniform', { kind })}</p>
+            <p>{t('field.known.info.empty', { kind })}</p>
           </InfoDot>
         </span>
         <span className="unitfield">
           <input
             ref={ref}
-            type="number"
+            type="number" lang="en"
             data-test="known-diameter"
             step={u.step(0.001)}
             min={u.min(0.001)}
-            placeholder="free"
+            placeholder={t('field.known.placeholder')}
             disabled={busy}
             defaultValue={shown}
             key={shown}
@@ -82,8 +80,12 @@ export function KnownDiameterField({ busy, onChange }: { busy: boolean; onChange
       </label>
       {held && known !== undefined && (
         <p className="dro-note" data-test="known-diameter-free">
-          Free fit Ø {len.fmt(held.freeDiameter, 4)} ({fine(held.freeDiameter - known, len, true)}) · centre moved{' '}
-          {fine(held.shift, len, false)} by holding it
+          {t('field.known.free', {
+            kind,
+            diameter: len.fmt(held.freeDiameter, 4),
+            delta: fine(held.freeDiameter - known, len, true),
+            shift: fine(held.shift, len, false),
+          })}
         </p>
       )}
     </>
@@ -95,5 +97,5 @@ export function KnownDiameterField({ busy, onChange }: { busy: boolean; onChange
 function fine(mm: number, len: BoundLength, signed: boolean): string {
   const sign = signed ? (mm < 0 ? '−' : '+') : ''
   if (len.units === 'in') return `${sign}${len.fmt(Math.abs(mm), 4)}`
-  return `${sign}${(Math.abs(mm) * 1000).toFixed(1)} µm`
+  return `${sign}${(Math.abs(mm) * 1000).toFixed(1)} µm` // i18n-ok: a figure and its unit
 }

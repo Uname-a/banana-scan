@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { datumTraces } from '../core/datums'
 import { addEntity, emptySketch, fixedEntityOf, fixedPieces, fixId } from '../core/sketch'
 import type { SectionFrame } from '../../../src/core/section/frame'
-import { coordinatePlaneShown, editingFeatureId, featuresToBuild, gripFieldValue, nameBodies, sketchHoverAt, useReverse, withKeyParameter } from '../state/reStore'
+import { editingFeatureId, featuresToBuild, gripFieldValue, nameBodies, sketchHoverAt, useReverse, withKeyParameter } from '../state/reStore'
 import { islandId } from '../core/features'
 import { useStore } from '../../../src/state/store'
 import { XY } from './reKit'
@@ -841,21 +841,6 @@ describe('the body list', () => {
     // order — a cut through a bar's waist in Extrude 1's place.
     const named = nameBodies([body(islandId(2, 1)), body(3), body(2), body(islandId(2, 2))], s().features)
     expect(named.map((b) => b.name)).toEqual(['Solid 2', 'Solid 4', 'Solid 1', 'Solid 3'])
-  })
-
-  it('shows the coordinate planes on a blank stage and hides them over a scan, until an eye says otherwise', () => {
-    useReverse.setState({ planesShown: {} })
-    expect(coordinatePlaneShown(s().planesShown, 'z', false)).toBe(true)
-    expect(coordinatePlaneShown(s().planesShown, 'z', true)).toBe(false)
-    s().setPlaneShown('z', false)
-    s().setPlaneShown('x', true)
-    expect(coordinatePlaneShown(s().planesShown, 'z', false)).toBe(false)
-    expect(coordinatePlaneShown(s().planesShown, 'x', true)).toBe(true)
-    // The plane left alone still follows the stage.
-    expect(coordinatePlaneShown(s().planesShown, 'y', true)).toBe(false)
-    // A new scan starts from the stage's own say again.
-    s().reset()
-    expect(s().planesShown).toEqual({})
   })
 })
 

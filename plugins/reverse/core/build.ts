@@ -20,9 +20,10 @@ import { emptyHit } from '../../../src/core/deviation/surface'
 import type { Vec3 } from '../../../src/core/types'
 import { addScaled, cross, dot, len, normalize, scale, sub } from '../../../src/core/vec'
 import { frameKey, sketchFrameOn } from '../../../src/core/section/frame'
-import { bodyMaker, farReach, frameMap, ISLAND_IDS, islandId, liftPoint, liftRegions, loftProfile, moveProfiles, profileMiddle, profilesMeetAxis, profileSpan, routeSweepGeometry, sketchPieces, sweepPath, toolsOf, type BuildStep, type VariableEdge, type FaceProfile, type PlaneGeometry, type TrimPrimitive } from './features'
+import { bodyMaker, farReach, frameMap, ISLAND_IDS, islandId, liftPoint, liftRegions, loftProfile, moveProfiles, profileMiddle, profilesMeetAxis, profileSpan, routeSweepGeometry, sketchChains, sweepPath, toolsOf, type BuildStep, type VariableEdge, type FaceProfile, type PlaneGeometry, type TrimPrimitive } from './features'
 import { grazingJoinsWords, lostPickWords, mendNearTangent, mendPoles, mendWords, type NearTangentJoin, openEndsWords, poleWords, profileAcrossAxis } from './profiles'
 import { foldWords, loftFoldRefusal, sectionsNormal } from './loftFold'
+import { DraggedFaces } from './kernelFaces'
 import { composeHistory, rectangleLoop, type FaceHistory, type KernelMesh, type LoopPiece, type ReKernel, type Shape, type StepCheck, type StepLabel, type StepMend, type StepPart, type Tracked } from './kernel'
 import type { StepSchema } from './occtTypes'
 import { mergeMeshes, movedMesh } from './move'
@@ -42,7 +43,7 @@ import { cylinderSolid, primitiveSolid } from './primitives'
 import { regionWrapSolid, wrapSolid } from './buildWrap'
 import { profilesMiddle, wrapOfGeometry, type WrapSurface } from './wrap'
 import { layOutRegion, regionDevelopment, type RegionLayout, stretchProblem, stretchUnder, WRAP_REGION_MAX_STRETCH_PCT, WRAP_REGION_WARN_STRETCH_PCT } from './wrapRegion'
-import { extrudeUpTo, fuseAll, outlineOf, reachAlong, taperedPrism, taperLimitOf, taperRefusal, trimByPlanes } from './buildExtrude'
+import { buriedReach, extrudeUpTo, fuseAll, outlineOf, reachAlong, taperedPrism, taperLimitOf, taperRefusal, trimByPlanes } from './buildExtrude'
 import { NOTHING, noteRead, ReadMap, readsStand, ReadSet, replay, type StateName, type StepReads } from './buildReads'
 import { objectsOf, readPart, type PartExport, type Tokens, writePart } from './buildTransfer'
 import { diagnoseDraft, diagnoseOffset, diagnoseRound, diagnoseShell, faceMiddle, NO_AREA_MM2, roundDiagnosisBudget, shellDiagnosisBudget, withoutCallName } from './diagnose'
@@ -56,7 +57,7 @@ import { sharedSolid } from './overlapMesh'
 import { volumeRefusal, type GuardAsk } from './booleanGuard'
 import { type PieceSaid, planeWords, sideOfBox, SPLIT_TIE, splitWords, takesAllWords } from './splitWords'
 import { FUZZY_COARSE_MM, FUZZY_MM, isTrap, KernelError, KernelTrap } from './kernelOps'
-import { edgesAsked, type TrapEdges } from './trapEdges'
+import { edgesAsked, type RoundsAround, type TrapEdges } from './trapEdges'
 import { copyMarkOf, copyMotions, markCopy, traceCopies } from './patternCopies'
 import type { ManifoldToplevel } from 'manifold-3d'
 import { HAIR_MM, JOINING, stepsOfJoin, type StepBetween } from './stepsBetween'
@@ -119,20 +120,6 @@ const SLIVER_MM = 0.01
  *  — reverse.body.check's own `tinyArea` by default. */
 const TINY_FACE_MM2 = 0.01
 
-/** How near, mm, a face's centroid lies to one of a step's inputs, its
- *  area alike to a millionth, for the two to be one face (see
- *  stoodBefore) — the kernel's own tolerance at a face. */
-const SAME_FACE_MM = 1e-4
-
-/** The faces of what went into a step, to know again in what came out —
- *  see Builder.stoodBefore. */
-interface StoodBefore {
-  /** Their hashes: a face that kept one is the face it was. */
-  hashes: ReadonlySet<number>
-  /** Whether a face of the result is one of them. */
-  has(face: { hash: number; area: number; centroid: Vec3 }): boolean
-}
-
 /** How long reverse.body.check { roundTrip: "find" } writes and reads
  *  back the stages of a body, ms, before it answers with as far as it got. */
 const ROUND_TRIP_FIND_MS = 30_000
@@ -164,6 +151,11 @@ const MEET_SAMPLES = 64
 /** How far apart the pieces of one sheet may lie and still be sewn into
  *  one, mm: they share the edges the cut left, a hair apart at most. */
 const SHEET_SEW_MM = 1e-3
+
+/** A face fragment needs scan support along its surface. A perpendicular
+ *  neighbour, such as the floor just above a wall's cut-off, cannot count. */
+const TRIM_MIN_NORMAL_DOT = Math.SQRT1_2
+type TrimPlane = Extract<TrimPrimitive, { kind: 'plane' }>
 
 /** How far apart two sheets joined may lie along where they meet, tried
  *  one after another, mm: each was split by the other, one of them carried
@@ -253,6 +245,10 @@ export class Builder {
    *  say which step a build that never finished was on, and stop it
    *  (reService.ts). */
   onStep: ((id: number | null) => void) | null = null
+  /** Told the edges a round or a chamfer is about to hand the kernel, with
+   *  the earlier rounds they meet — what the page says of a round it stops
+   *  (reSession.ts stop), when the worker can say nothing more. */
+  onEdges: ((edges: TrapEdges) => void) | null = null
   /** The edges the step the kernel trapped on was rounding or chamfering,
    *  for the step's failure to say where (trapEdgesText); null for any
    *  other step. */
@@ -270,6 +266,15 @@ export class Builder {
    *  diagnosis names a feature by. */
   nameOf(id: number): string | undefined {
     return this.names.get(id)
+  }
+  /** A round or a chamfer of the last build, by its id: its kind and the
+   *  size it asks — what a diagnosis says of the faces it made beside
+   *  another round. Null for a step of any other kind. */
+  roundOf(id: number): { kind: 'fillet' | 'chamfer'; size: number } | null {
+    const s = this.stepsInPlay.find((x) => x.id === id)
+    if (s?.kind === 'fillet') return { kind: 'fillet', size: s.radius }
+    if (s?.kind === 'chamfer') return { kind: 'chamfer', size: s.distance }
+    return null
   }
   /** The Combine — a cut or an intersect — that took the body a feature
    *  made in as its tool and went into `body`, played before step
@@ -363,7 +368,7 @@ export class Builder {
    *  two triangles however large, and the plug of a pocket — four walls on
    *  the scan, a roof and a floor where the scan has nothing — counted
    *  eight triangles on and four off. Null with no scan to test against. */
-  private onScanShare(shape: Shape, tolerance: number, leaveOut?: (p: Vec3) => boolean): number | null {
+  private onScanShare(shape: Shape, tolerance: number, { leaveOut, matchNormals = false }: { leaveOut?: (p: Vec3) => boolean; matchNormals?: boolean } = {}): number | null {
     const scan = this.scan
     if (!scan) return null
     const k = this.kernel
@@ -399,6 +404,10 @@ export class Builder {
       const count = Math.floor(due) - before
       if (count === 0) continue
       const a = mesh.indices[t * 3] * 3, b = mesh.indices[t * 3 + 1] * 3, c = mesh.indices[t * 3 + 2] * 3
+      const normal = matchNormals ? normalize(cross(
+        [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]],
+        [p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]],
+      )) : null
       for (let i = 0; i < count; i++) {
         // The Halton points of bases 2 and 3, folded into the triangle: the
         // same points every build, spread evenly whatever their number.
@@ -412,7 +421,7 @@ export class Builder {
         const x = w * p[a] + u * p[b] + v * p[c], y = w * p[a + 1] + u * p[b + 1] + v * p[c + 1], z = w * p[a + 2] + u * p[b + 2] + v * p[c + 2]
         if (leaveOut?.([x, y, z])) continue
         taken++
-        if (scan.closest(x, y, z, hit, tolerance)) hits++
+        if (normal ? scan.hasAlignedSurface(x, y, z, ...normal, TRIM_MIN_NORMAL_DOT, hit, tolerance) : scan.closest(x, y, z, hit, tolerance)) hits++
       }
     }
     return taken > 0 ? hits / taken : 0
@@ -493,12 +502,15 @@ export class Builder {
       // region did, grown by a share, and two such patches need not reach
       // each other at a corner the scan rounded off.
       const whole: TrimPrimitive[] = []
+      const planes: { plane: TrimPlane; patch: Shape }[] = []
       for (const id of step.bodies) {
         const b = this.bodyById(id)
         if (!b) throw new Error('A surface this trim closes is gone, or failed to build.')
         const p = this.fittedFor(id, b, 'trim')
-        if (p) whole.push(p)
-        else tools.push(b.shape)
+        if (p) {
+          whole.push(p)
+          if (p.kind === 'plane' && (p.footprint?.length ?? 0) >= 3) planes.push({ plane: p, patch: b.shape })
+        } else tools.push(b.shape)
       }
       const box = this.trimBox(tools)
       const diagonal = Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2])
@@ -510,22 +522,91 @@ export class Builder {
       const solidBox = k.box(box.min, box.max)
       made.push(solidBox)
       const faces = k.splitFaces(solidBox, tools)
+      made.push(...faces)
       const kept: Shape[] = []
+      const rejected: Shape[] = []
+      const support = (face: Shape) => this.onScanShare(face, step.tolerance, { matchNormals: true }) ?? 0
       for (const f of faces) {
-        const share = this.onScanShare(f, step.tolerance)
-        if (share !== null && share >= step.overlap) kept.push(f)
-        else k.release(f)
+        const share = support(f)
+        if (share >= step.overlap) kept.push(f)
+        else rejected.push(f)
       }
       // units-ok: build message, also the agent's answer
       if (kept.length === 0) throw new Error(`None of the ${faces.length} faces the tools cut lies on the scan within ${step.tolerance} mm — widen the tolerance, or add the surfaces the part still lacks.`)
-      const sewn = k.sewFaces(kept, step.tolerance)
-      k.release(...kept)
-      const closed = k.isClosedSolid(sewn)
-      const openEdges = closed ? [] : k.edges(sewn, meshDeflection(diagonalOf(this.kernel, sewn))).filter((e) => e.faceHashes.length < 2).map((e) => e.polyline)
-      return { shape: sewn, report: { faces: faces.length, kept: kept.length, closed, openEdges }, surface: !closed }
+      // Scan scatter decides which faces to keep. Their joins come from
+      // the same split and only need CAD sewing precision.
+      const solid = k.sewTrimSolid(kept, SHEET_SEW_MM)
+      if (solid !== null) return { shape: solid, report: { faces: faces.length, kept: kept.length, closed: true, openEdges: [], nonManifoldEdges: [] }, surface: false }
+      this.trimRemainders(kept, rejected, planes, (face) => support(face) >= step.overlap, made)
+      // Preserve the selected skin for repair when it cannot form a solid.
+      const { shape } = k.sewSheet(kept, SHEET_SEW_MM)
+      try {
+        return { shape, report: { faces: faces.length, kept: kept.length, closed: false, ...this.trimJoins(shape) }, surface: true }
+      } catch (error) {
+        k.release(shape)
+        throw error
+      }
     } finally {
       k.release(...made)
     }
+  }
+
+  /** A long fragment can dilute the scan coverage of a measured wall
+   *  beyond a cut. Retest the part inside the wall's marked footprint,
+   *  across an unjoined edge of the same wall. */
+  private trimRemainders(kept: Shape[], rejected: readonly Shape[], planes: readonly { plane: TrimPlane; patch: Shape }[], supported: (face: Shape) => boolean, made: Shape[]): void {
+    if (planes.length === 0 || rejected.length === 0) return
+    const k = this.kernel
+    const owners = new Map<number, Shape | null>()
+    for (const face of kept) {
+      for (const edge of new Set(k.edgeHashes(face))) owners.set(edge, owners.has(edge) ? null : face)
+    }
+    const onPlane = (face: RawFace | undefined, plane: TrimPlane) => face?.kind === 'plane' &&
+      Math.abs(dot(face.dir, plane.normal)) >= 1 - 1e-6 && Math.abs(dot(sub(face.centroid, plane.origin), plane.normal)) <= SHEET_SEW_MM
+    const footprints = new Map<TrimPlane, Shape>()
+    for (const face of rejected) {
+      const neighbours = k.edgeHashes(face).map((edge) => owners.get(edge))
+      if (neighbours.includes(null) || !neighbours.some((owner) => owner !== undefined)) continue
+      const surface = k.faces(face)[0]
+      const pieces: Shape[] = []
+      for (const { plane, patch } of planes) {
+        if (!plane.footprint || !onPlane(surface, plane) || !neighbours.some((owner) => owner != null && onPlane(k.faces(owner)[0], plane))) continue
+        let footprint = footprints.get(plane)
+        if (footprint === undefined) {
+          const points = plane.footprint
+          footprint = k.face({ outer: points.map((a, i) => ({ kind: 'line', a, b: points[(i + 1) % points.length] })), holes: [] })
+          footprints.set(plane, footprint)
+          made.push(footprint)
+        }
+        const clipped = k.commonFaces(face, footprint)
+        made.push(...clipped)
+        if (clipped.length !== 1) {
+          pieces.push(...clipped.filter(supported))
+          continue
+        }
+        if (!supported(clipped[0])) continue
+        // The footprint establishes support. Keep up to the fitted
+        // sheet's original margin so the wall can still meet another tool.
+        const bounded = k.commonFaces(face, patch)
+        made.push(...bounded)
+        pieces.push(...(bounded.length === 1 ? bounded : clipped))
+      }
+      const recovered = pieces.length > 1 ? k.unionFaces(pieces) : pieces
+      if (recovered !== pieces) made.push(...recovered)
+      kept.push(...recovered)
+    }
+  }
+
+  private trimJoins(shape: Shape): Pick<TrimReport, 'openEdges' | 'nonManifoldEdges'> {
+    const k = this.kernel
+    const odd = k.oddEdges(shape).edges.filter((edge) => edge.kind === 'free' || edge.kind === 'nonManifold')
+    const openEdges: Float32Array[] = []
+    const nonManifoldEdges: Float32Array[] = []
+    if (odd.length > 0) {
+      const lines = new Map(k.edges(shape, meshDeflection(diagonalOf(k, shape))).map((edge) => [edge.hash, edge.polyline]))
+      for (const edge of odd) (edge.kind === 'free' ? openEdges : nonManifoldEdges).push(lines.get(edge.hash) ?? new Float32Array())
+    }
+    return { openEdges, nonManifoldEdges }
   }
 
   /** The plane or cylinder a surface was fitted as, for its sheet `b` to
@@ -757,7 +838,7 @@ export class Builder {
       return {
         face,
         report: { rms: fit.rms, max: fit.max, net: { u: 0, v: 0 }, points, shape: 'plane', rmsFree: fit.rmsFree, relations: fit.relations },
-        primitive: { kind: 'plane', origin: fit.origin, normal: fit.normal, basisU: patch.u, basisV: patch.v },
+        primitive: { kind: 'plane', origin: fit.origin, normal: fit.normal, basisU: patch.u, basisV: patch.v, footprint: patch.footprint },
       }
     }
     const fit = constrainCylinder(xyz, refs, step.constrain)
@@ -767,7 +848,7 @@ export class Builder {
     const pieces: LoopPiece[] = patch.full
       ? [{ kind: 'circle', center: fit.origin, normal: fit.axis, radius: fit.radius }]
       : [{ kind: 'arc', a: on(patch.start), m: on(patch.start + patch.sweep / 2), b: on(patch.start + patch.sweep) }]
-    const face = k.sheet(pieces, fit.axis, patch.from, patch.to)
+    const face = k.sheet([pieces], fit.axis, patch.from, patch.to)
     return {
       face,
       report: { rms: fit.rms, max: fit.max, net: { u: 0, v: 0 }, points, shape: 'cylinder', radius: fit.radius, rmsFree: fit.rmsFree, relations: fit.relations },
@@ -1535,7 +1616,7 @@ export class Builder {
       const origin = sides.reduce((o, f) => Math.max(o, f.origin), -1)
       const fingerprint: EdgeFingerprint = { kind: e.kind, mid: e.mid, dir: e.dir, length: e.length, faces: sides.map((f) => ({ kind: f.kind, dir: f.dir })), origin }
       if (e.radius !== undefined) fingerprint.radius = e.radius
-      return { hash: e.hash, fingerprint, faces: e.faceHashes, ends: e.ends, endTangents: e.endTangents, polyline: e.polyline }
+      return { hash: e.hash, fingerprint, faces: e.faceHashes, ends: e.ends, endTangents: e.endTangents, polyline: e.polyline, ...(e.path ? { path: e.path } : {}) }
     })
     return { faces, edges }
   }
@@ -2010,7 +2091,7 @@ export class Builder {
   private sheetPlaced(step: Extract<BuildStep, { kind: 'sheet' }>): Extract<BuildStep, { kind: 'sheet' }> {
     const placed = this.placed.get(step.sketchId)
     if (!placed?.changed) return step
-    return { ...step, pieces: sketchPieces(placed), dir: placed.frame.normal }
+    return { ...step, chains: sketchChains(placed), dir: placed.frame.normal }
   }
 
   /** A loft's profiles from its sketches as the build placed them. */
@@ -2361,6 +2442,19 @@ export class Builder {
     return out
   }
 
+  /** What a round's or a chamfer's edges are read against for the rounds
+   *  made before it that they meet (trapEdges.ts roundsMet): the other
+   *  rounds and chamfers of the build, the faces' areas, the size asked. */
+  private roundsAround(step: Extract<BodyStep, { kind: 'fillet' | 'chamfer' }>, faces: readonly FaceInfo[]): RoundsAround {
+    const others = this.stepsInPlay.filter((o) => o.id !== step.id && (o.kind === 'fillet' || o.kind === 'chamfer'))
+    return {
+      rounds: new Set(others.map((o) => o.id)),
+      chamfers: new Set(others.flatMap((o) => (o.kind === 'chamfer' ? [o.id] : []))),
+      areas: new Map(faces.map((f) => [f.hash, f.fingerprint.area])),
+      size: step.kind === 'fillet' ? step.radius : step.distance,
+    }
+  }
+
   private applyToBody(step: BodyStep): Tracked & { consumed?: number[]; edges?: EdgeBrief[]; copies?: Map<number, number>; patches?: Map<number, number>; fit?: SurfaceFitResult; offScan?: OffScanReport[] } {
     const k = this.kernel
     const body = this.bodyFor(step)
@@ -2368,6 +2462,11 @@ export class Builder {
       case 'shell': {
         const found = this.findFaces(step.body, step.faces, step.id, { asked: step.facesWhere })
         if ('lost' in found) throw new Error(`The face this shell opens is gone (was: ${found.lost}).`)
+        // Faces asked for and none found — optional picks all missed on the
+        // body as it stands now: shelled, the body would come out closed
+        // and hollow, and the cuts after it take it whole (33_underRider).
+        if (found.hashes.length === 0 && (step.faces.length > 0 || (step.facesWhere?.length ?? 0) > 0))
+          throw new Error(`None of the faces this shell opens is found on ${body.name} now — every pick is optional and missed. Shelled so, it would be closed and hollow: pick the faces to open again, or give no faces for a closed hollow body.`)
         return k.shellTracked(body.shape, found.hashes, step.thickness)
       }
       case 'fillet':
@@ -2395,7 +2494,8 @@ export class Builder {
           return [{ kind: fp.kind, mid: fp.mid, length: fp.length, ...(fp.radius !== undefined ? { radius: fp.radius } : {}) }]
         }
         const edges = hashes.flatMap(brief)
-        this.edgesInPlay = edgesAsked(step.kind === 'fillet' ? 'round' : 'bevel', [...hashes, ...at], all, body.origins, [...found.hashes, ...at])
+        this.edgesInPlay = edgesAsked(step.kind === 'fillet' ? 'round' : 'bevel', [...hashes, ...at], all, body.origins, [...found.hashes, ...at], this.roundsAround(step, topology.faces))
+        this.onEdges?.(this.edgesInPlay)
         if (step.skipFailing && varying.length === 0) return this.roundWhatHolds(step, body, hashes, all, splitEdges(topology), brief)
         if (step.kind === 'chamfer' && step.mode) return { ...this.chamferSided(step, body, hashes), edges }
         if (varying.length === 0) {
@@ -2527,7 +2627,16 @@ export class Builder {
       case 'moveFace': {
         const found = this.findFaces(step.body, step.faces, step.id, { asked: step.facesWhere })
         if ('lost' in found) throw new Error(`A face this feature moves is gone (was: ${found.lost}).`)
-        return k.offsetFacesTracked(body.shape, found.hashes, step.offset)
+        try {
+          return k.offsetFacesTracked(body.shape, found.hashes, step.offset)
+        } catch (e) {
+          if (!(e instanceof DraggedFaces)) throw e
+          // Which faces would have gone along, by name.
+          const now = new Map(this.topology(body, 1).faces.map((f) => [f.hash, f.fingerprint]))
+          const named = e.hashes.flatMap((h) => (now.has(h) ? [describeFace(now.get(h)!)] : []))
+          const these = step.faces.length === 1 ? 'this face' : 'these faces'
+          throw new Error(`Moving ${these} would move ${e.hashes.length === 1 ? 'a face' : `${e.hashes.length} faces`} not picked with ${step.faces.length === 1 ? 'it' : 'them'}: ${named.join('; ')}. A face tangent to a moved one moves with it — a round, and the wall past the round. Pick ${e.hashes.length === 1 ? 'it' : 'them'} too, or move a flat face or a whole cylinder, which moves on its own.`)
+        }
       }
       case 'deleteFace': {
         const found = this.findFaces(step.body, step.faces, step.id, { asked: step.facesWhere })
@@ -2807,49 +2916,32 @@ export class Builder {
     return current
   }
 
-  /** The faces of what went into a step (`before`), to tell a face of its
-   *  result that stood before it from one it made: by hash where the
-   *  kernel kept the face, and where it built the face anew by the same
-   *  area at the same centroid. Unifying a solid's faces (see tracked)
-   *  builds every face of it anew once it merges any — occt-wasm 5.17 on —
-   *  so a face the step never came near can come out under a new hash.
-   *  The faces of `before` are read only when a face of a new hash is
-   *  asked of, and once. */
-  private stoodBefore(before: readonly Shape[]): StoodBefore {
+  /** The faces of a shape a step made that are slivers: narrower than
+   *  SLIVER_MM, twice the area over the perimeter. Two bodies cut by one
+   *  freeform sheet meet along it a hair apart, and a Combine of them
+   *  leaves strips of their walls there, far thinner than anything the
+   *  part has, which block a round on the edges beside them. A face that
+   *  stood before the step — a face of `before`, by hash or copied
+   *  untouched (stoodBefore) — stays out, however narrow. */
+  private sliversOf(shape: Shape, before: readonly Shape[]): { hash: number; area: number; width: number; centroid: Vec3 }[] {
     const k = this.kernel
-    const hashes = new Set(before.flatMap((s) => k.faceHashes(s)))
-    let faces: RawFace[] | null = null
-    return {
-      hashes,
-      has: (f) => {
-        if (hashes.has(f.hash)) return true
-        faces ??= before.flatMap((s) => k.faces(s))
-        return faces.some((g) => Math.abs(g.area - f.area) <= 1e-6 * Math.max(g.area, f.area) && len(sub(g.centroid, f.centroid)) <= SAME_FACE_MM)
-      },
-    }
-  }
-
-  /** The faces of a shape a step made (not `stood` before it) that are
-   *  slivers: narrower than SLIVER_MM, twice the area over the perimeter.
-   *  Two bodies cut by one freeform sheet meet along it a hair apart, and
-   *  a Combine of them leaves strips of their walls there, far thinner
-   *  than anything the part has, which block a round on the edges beside
-   *  them. A face that stood before the step stays out, however narrow. */
-  private sliversOf(shape: Shape, stood: StoodBefore): { hash: number; area: number; width: number; centroid: Vec3 }[] {
-    return this.kernel.narrowFaces(shape, SLIVER_MM, stood.hashes).filter((f) => !stood.has(f))
+    const thin = k.narrowFaces(shape, SLIVER_MM, new Set(before.flatMap((b) => k.faceHashes(b))))
+    if (thin.length === 0) return thin
+    const stood = k.stoodBefore(before, shape, thin.map((f) => f.hash))
+    return thin.filter((f) => !stood.has(f.hash))
   }
 
   /** A combine's or a join's result held to leaving no slivers
-   *  (sliversOf) among the faces it made — the faces of what went in
-   *  (`stood`) stay out. On one it is played again fuzzy (`replay`), finer
-   *  then coarser, and the first try that closes, `stands` and leaves none
-   *  is taken, which the row says; when none does, the result stays and
-   *  the row names the slivers. Two pieces whose walls lie a hair apart — a
+   *  (sliversOf) among the faces it made — the faces of `before`, what
+   *  went in, stay out. On one it is played again fuzzy (`replay`), finer then
+   *  coarser, and the first try that closes, `stands` and leaves none is
+   *  taken, which the row says; when none does, the result stays and the
+   *  row names the slivers. Two pieces whose walls lie a hair apart — a
    *  root built of overlapping pieces, two bodies cut by one sheet — meet
    *  that way. */
-  private withoutSlivers<T extends Tracked>(result: T, stood: StoodBefore, replay: () => T, stands: (shape: Shape) => boolean, what: string): T {
+  private withoutSlivers<T extends Tracked>(result: T, before: readonly Shape[], replay: () => T, stands: (shape: Shape) => boolean, what: string): T {
     const k = this.kernel
-    const thin = this.sliversOf(result.shape, stood)
+    const thin = this.sliversOf(result.shape, before)
     if (thin.length === 0) return result
     const n = thin.length
     const s = n === 1 ? '' : 's'
@@ -2861,7 +2953,7 @@ export class Builder {
         if (isTrap(e)) throw e
         continue
       }
-      if (k.isClosedSolid(again.shape) && stands(again.shape) && this.sliversOf(again.shape, stood).length === 0) {
+      if (k.isClosedSolid(again.shape) && stands(again.shape) && this.sliversOf(again.shape, before).length === 0) {
         k.release(result.shape)
         // units-ok: build message, also the agent's answer
         this.stepWarnings.push(`The ${what} was played again fuzzy: the first result left ${n} sliver face${s}, under ${SLIVER_MM} mm wide.`)
@@ -2883,10 +2975,15 @@ export class Builder {
    *  change with any edit upstream. */
   private shellSlivers(shape: Shape, body: Body): void {
     const k = this.kernel
-    const stood = this.stoodBefore([body.shape])
-    const narrow = new Set(this.sliversOf(shape, stood).map((f) => f.hash))
+    const own = new Set(k.faceHashes(body.shape))
+    const narrow = new Set(this.sliversOf(shape, [body.shape]).map((f) => f.hash))
     const faces = k.faces(shape)
-    const tiny = faces.map((f, index) => ({ f, index })).filter(({ f }) => narrow.has(f.hash) || (f.area < TINY_FACE_MM2 && !stood.has(f)))
+    const small = faces.map((f, index) => ({ f, index })).filter(({ f }) => !own.has(f.hash) && (narrow.has(f.hash) || f.area < TINY_FACE_MM2))
+    if (small.length === 0) return
+    // A face the shell left as it was keeps no hash when the kernel merged
+    // others: it is the body's own all the same, and stays out.
+    const stood = k.stoodBefore([body.shape], shape, small.map(({ f }) => f.hash))
+    const tiny = small.filter(({ f }) => !stood.has(f.hash))
     if (tiny.length === 0) return
     const n = tiny.length
     const named = tiny
@@ -2989,7 +3086,7 @@ export class Builder {
     if (step.keep === 'scan' && scan) {
       const kept: Shape[] = []
       for (const f of fragments) {
-        const share = this.onScanShare(f, step.tolerance, leaveOut)
+        const share = this.onScanShare(f, step.tolerance, { leaveOut })
         if (share !== null && share >= step.overlap) kept.push(f)
       }
       return kept
@@ -3552,10 +3649,13 @@ export class Builder {
       }
       slowest = Math.max(slowest, performance.now() - started)
     }
+    // The rounds its edges meet, as the last try read them: the same edges
+    // at every size.
+    const met = this.edgesInPlay?.rounds ? { ...this.edgesInPlay.rounds, count: this.edgesInPlay.count } : undefined
     // What the tries left for a step's row, no step played them.
     this.stepWarnings = []
     this.edgesInPlay = null
-    return { tries, ...(crashed !== undefined ? { crashed } : {}) }
+    return { tries, ...(crashed !== undefined ? { crashed } : {}), ...(met ? { rounds: met } : {}) }
   }
 
   /** The bodies of the last build with these ids, whole, as the build
@@ -3686,7 +3786,11 @@ export class Builder {
       const was = uncut.get(id)
       if (b === was || b.surface || ![...b.origins.values()].some(mine)) continue
       const { faces, edges } = this.topology(b, (b.fit ? surfaceMeshDeflection : meshDeflection)(this.diagonal(b)))
-      const made = (f: FaceInfo) => mine(f.fingerprint.origin) && !was?.origins.has(f.hash)
+      // A face the body had before keeps no hash when the kernel merged
+      // faces on one surface (stoodBefore): it is not the cut's for that.
+      const fresh = (f: FaceInfo) => mine(f.fingerprint.origin) && !was?.origins.has(f.hash)
+      const stood = was ? this.kernel.stoodBefore([was.shape], b.shape, faces.filter(fresh).map((f) => f.hash)) : new Set<number>()
+      const made = (f: FaceInfo) => fresh(f) && !stood.has(f.hash)
       const said = cutElsewhereWords(step.name, cutsElsewhere(faces, edges, made), todo)
       if (said) this.stepWarnings.push(said)
     }
@@ -4089,7 +4193,7 @@ export class Builder {
       if (step.kind === 'boolean' && !body.surface) {
         result = this.withoutSlivers(
           result,
-          this.stoodBefore([...intoBodies, ...tools].map((b) => b.shape)),
+          [...intoBodies, ...tools].map((b) => b.shape),
           () => this.applyToBody(step),
           (shape) => {
             const ask = combineAsk(shape)
@@ -4272,8 +4376,7 @@ export class Builder {
     let joined: Tracked
     try {
       joined = this.guarded(fuseNear, (result) => ({ kind: 'join', parts, result }), 'Joining', [{ name, shape: solid }, ...near.map(([, b]) => b)])
-      const stood = this.stoodBefore([solid, ...near.map(([, b]) => b.shape)])
-      joined = this.withoutSlivers(joined, stood, fuseNear, (shape) => volumeRefusal({ kind: 'join', parts, result: this.volumeOf(shape) }) === null, 'join')
+      joined = this.withoutSlivers(joined, [solid, ...near.map(([, b]) => b.shape)], fuseNear, (shape) => volumeRefusal({ kind: 'join', parts, result: this.volumeOf(shape) }) === null, 'join')
     } finally {
       k.release(solid)
     }
@@ -4398,7 +4501,12 @@ export class Builder {
         const settled = this.settle(c.id, c.body.name, c.shape, c.origins, stepId, false, [], true)
         this.saySplit('The cut', c.body.name, settled, stepId)
         ids.push(...settled)
-      } else this.bodies.delete(c.id)
+      } else {
+        // Said, not left to be found: the features after it that work on
+        // the body fail as on one gone (33_underRider).
+        this.stepWarnings.push(`The cut takes the whole of ${c.body.name}: nothing of it is left, and a feature after this one that works on it fails.`)
+        this.bodies.delete(c.id)
+      }
     }
     return ids
   }
@@ -4436,7 +4544,7 @@ export class Builder {
     let combined: Tracked
     try {
       combined = this.guarded(combine, (result) => (step.op === 'join' ? { kind: 'join', parts, result } : { kind: 'cut', body: parts[0], result }), step.op === 'join' ? 'Joining' : 'The cut', [target, { name: step.name, shape: solid }])
-      if (step.op === 'join') combined = this.withoutSlivers(combined, this.stoodBefore([target.shape, solid]), combine, (shape) => volumeRefusal({ kind: 'join', parts, result: this.volumeOf(shape) }) === null, 'join')
+      if (step.op === 'join') combined = this.withoutSlivers(combined, [target.shape, solid], combine, (shape) => volumeRefusal({ kind: 'join', parts, result: this.volumeOf(shape) }) === null, 'join')
       // A join on one body that meets none of it would stand beside it as a
       // body of its own — refused, as a cut that takes nothing is (31_pleuel
       // made a second body so, unseen).
@@ -4535,7 +4643,7 @@ export class Builder {
   /** A sheet of a sketch's pieces, from the sketch as the build placed it. */
   private sheetOf(step: Extract<BuildStep, { kind: 'sheet' }>): Shape {
     const placed = this.sheetPlaced(step)
-    return this.kernel.sheet(placed.pieces, placed.dir, placed.from, placed.to)
+    return this.kernel.sheet(placed.chains, placed.dir, placed.from, placed.to)
   }
 
   /** A loft through sketches' profiles, from the sketches as the build
@@ -4604,6 +4712,11 @@ export class Builder {
       if (!body) throw new Error('The body this extrusion reaches to is gone, or failed to build.')
       return this.extrudeToShape(step, faces, body, null, step.until.reverse)
     }
+    if (step.until?.kind === 'fromBody') {
+      const body = this.bodyBefore(step.id, step.until.body)
+      if (!body) throw new Error('The body this extrusion starts from is gone, or failed to build.')
+      return this.extrudeFromBody(step, faces, body, step.until.reverse)
+    }
     if (step.until && step.until.kind !== 'face') return this.extrudeUntil(step, step.until, faces)
     const planes: PlaneGeometry[] = []
     if (typeof step.from !== 'number') planes.push(step.from)
@@ -4625,14 +4738,39 @@ export class Builder {
     if (!toFace && typeof step.from === 'number' && typeof step.to === 'number' && Math.abs(step.to - step.from) < 1e-9) {
       throw new Error('The extrusion has no length.')
     }
-    if (Math.abs(step.draftDeg) > 1e-9) return trimByPlanes(this.kernel, taperedPrism(this.kernel, step, faces, toFace), planes, step.origin)
+    /** The profile's middle, and where the line through it along the
+     *  extrusion meets a plane, as an offset along it from the sketch. */
+    const middle = (): Vec3 => {
+      const middles = faces.flatMap((f) => k.faces(f).map((x) => x.centroid))
+      return middles.length > 0 ? scale(middles.reduce((a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]), 1 / middles.length) : step.origin
+    }
+    const meetsAt = (plane: PlaneGeometry, at: Vec3): number => {
+      const c = dot(step.dir, plane.normal)
+      if (Math.abs(c) < 1e-9) throw new Error('A plane this extrusion reaches to runs along it, so it never ends it.')
+      return dot(sub(at, step.origin), step.dir) + dot(sub(plane.origin, at), plane.normal) / c
+    }
+    // Between two planes, what lies between them is kept wherever the sketch
+    // is — on one of them, or to one side of both: each plane trims what is
+    // past it seen from midway between the two, not from the sketch
+    // (Uname-a/banana-scan#153).
+    let seenFrom = step.origin
+    if (!toFace && typeof step.from !== 'number' && typeof step.to !== 'number') {
+      const at = middle()
+      const a = meetsAt(step.from, at)
+      const b = meetsAt(step.to, at)
+      if (Math.abs(a - b) < 1e-9) throw new Error('The extrusion has no length.')
+      seenFrom = addScaled(at, step.dir, (a + b) / 2 - dot(sub(at, step.origin), step.dir))
+    }
+    if (Math.abs(step.draftDeg) > 1e-9) return trimByPlanes(this.kernel, taperedPrism(this.kernel, step, faces, toFace), planes, seenFrom)
     const far = planes.length > 0 ? farReach(step.origin, step.dir, sketch ?? { entities: [], constraints: [], nextId: 1 }, planes) : 0
     const lo = typeof step.from === 'number' ? step.from : -far
     let hi = typeof step.to === 'number' ? step.to : far
-    // Towards the face, whichever side of the sketch it lies on.
-    if (toFace) hi = dot(sub(toFace.origin, step.origin), step.dir) >= lo ? far : -far
+    // Towards the plane or face it reaches to, whichever side of the sketch
+    // it lies on — where the line through the profile's middle meets it.
+    const end = toFace ?? (typeof step.from === 'number' && typeof step.to !== 'number' ? step.to : null)
+    if (end) hi = meetsAt(end, middle()) >= lo ? far : -far
     const parts = faces.map((f) => k.extrude(f, step.dir, Math.min(lo, hi), Math.max(lo, hi)))
-    return trimByPlanes(this.kernel, fuseAll(this.kernel, parts), planes, step.origin)
+    return trimByPlanes(this.kernel, fuseAll(this.kernel, parts), planes, seenFrom)
   }
 
   /** An extrude up to a curved face of a body (`face`), or up to the body
@@ -4651,6 +4789,44 @@ export class Builder {
     } finally {
       if (face) k.release(limit)
     }
+  }
+
+  /**
+   * An extrude from a body's skin to the end typed (`step.to`): each region
+   * of the profile run from the end towards the body until all of it lies
+   * in it — out of it, for a cut (buildExtrude buriedReach) — so a fitting
+   * stays on the part under it when that part changes, and welds to a
+   * curved skin with no gap. The body is looked for the way it lies from
+   * the end; where it lies both ways, back past the sketch from the end
+   * (against the normal from the sketch itself), the other way with
+   * `reverse`.
+   */
+  private extrudeFromBody(step: Extract<BuildStep, { kind: 'extrude' }>, faces: Shape[], body: Body, reverse: boolean): Shape {
+    const k = this.kernel
+    if (body.surface) throw new Error(`${body.name} is a surface — an extrude starts in a solid's skin; extrude up to a surface (To a body) instead.`)
+    const end = typeof step.to === 'number' ? step.to : 0
+    const reach = reachAlong(k, [body.shape], step.origin, step.dir)
+    const back: 1 | -1 = end < 0 ? 1 : -1
+    const toward: 1 | -1 = reach.max <= end + 1e-6 ? -1 : reach.min >= end - 1e-6 ? 1 : reverse ? (-back as 1 | -1) : back
+    const cutting = step.op === 'cut'
+    const parts: Shape[] = []
+    try {
+      // Each region starts where it meets the skin itself: three bosses on
+      // a dome are buried each as deep as it needs.
+      faces.forEach((f, i) => {
+        const start = buriedReach(k, f, step.origin, step.dir, end, body.shape, toward, cutting, body.name)
+        if (start === null) {
+          const at = faces.length > 1 ? k.faces(f)[0]?.centroid : undefined
+          const which = at ? `The profile's region about (${at.map((x) => x.toFixed(2)).join(', ')})` : faces.length > 1 ? `The profile's region ${i + 1} of ${faces.length}` : 'The profile'
+          throw new Error(cutting ? `${which} lies outside ${body.name} already at To — there is nothing of it to cut. Put To in the body.` : `${which} lies in ${body.name} already at To — nothing of it would stand out. Put To outside the body.`)
+        }
+        parts.push(k.extrude(f, step.dir, start, end))
+      })
+    } catch (e) {
+      k.release(...parts)
+      throw e
+    }
+    return fuseAll(k, parts)
   }
 
   /**

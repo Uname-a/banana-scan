@@ -26,7 +26,7 @@ import type { SweepRoute } from './sweepRoute'
 import type { NetworkRegion } from './regionMesh'
 import { type ResolveContext } from './buildSteps'
 import type { GearSpec } from '../../../src/core/geometry/gear'
-export { farReach, frameMap, liftPoint, liftRegions, loftProfile, moveProfiles, pickedProfiles, profileMiddle, profilesMeetAxis, profileSpan, routeSweepGeometry, sideOf, sketchPieces, sweepPath } from './profiles'
+export { farReach, frameMap, liftPoint, liftRegions, loftProfile, moveProfiles, pickedProfiles, profileMiddle, profilesMeetAxis, profileSpan, routeSweepGeometry, sideOf, sketchChains, sweepPath } from './profiles'
 export { type BuildStep, type PlaneGeometry, type ResolveContext, type SketchOnFace, SURFACE_MIN_REGION } from './buildSteps'
 
 /** A face or an edge of a body as a feature stores its pick: a
@@ -163,6 +163,13 @@ export type ExtrudeExtent =
    *  meets it, or a sheet — the way the body lies from the sketch, against
    *  the normal with `reverse` where it lies both ways. */
   | { kind: 'toBody'; from: number; body: number; reverse?: boolean }
+  /** From a body's skin to an offset: the profile run from `to` towards
+   *  the body until all of it lies in the body — out of it, for a cut — so
+   *  that the solid starts on the skin wherever the body stands, welded to
+   *  it with no gap on a curved one. The body is looked for the way it lies
+   *  from `to`; where it lies both ways, back past the sketch from `to`
+   *  (against the normal for a `to` of 0) — the other way with `reverse`. */
+  | { kind: 'fromBody'; to: number; body: number; reverse?: boolean }
   /** Until the profile first meets the body it joins or cuts (or any body,
    *  for a new one) along the normal — against it with `reverse`. */
   | { kind: 'toNext'; from: number; reverse?: boolean }
@@ -178,12 +185,15 @@ export function extentEndsOnPart(e: ExtrudeExtent): e is Extract<ExtrudeExtent, 
 
 /** Where an extrude ends when its end is found on the bodies rather than
  *  given: a face of one, a body's surface, the next face of those it is
- *  measured against, or their far end. `against` names the bodies — the
+ *  measured against, or their far end — or where it starts, on a body's
+ *  skin. `against` names the bodies — the
  *  one joined or cut, or every body for a new one; `cutting` says whether
  *  the solid is wanted inside them (a cut) or outside (a boss). */
 export type ExtrudeUntil =
   | { kind: 'face'; body: number; face: FaceRef }
   | { kind: 'body'; body: number; reverse: boolean }
+  /** The start found on a body instead: `to` is the typed end. */
+  | { kind: 'fromBody'; body: number; reverse: boolean }
   | { kind: 'next' | 'last'; reverse: boolean; against: number[] | 'all'; cutting: boolean }
 
 /** What every feature carries beside its own fields. */
@@ -1168,7 +1178,11 @@ export interface TrimFeature extends FeatureFlags {
 /** A measured element as a trim tool, resolved: a plane by its frame,
  *  the others as the primitives Extract makes, which the builder oversizes
  *  to reach past the part. */
-export type TrimPrimitive = { kind: 'plane'; origin: Vec3; normal: Vec3; basisU: Vec3; basisV: Vec3 } | Exclude<Primitive, { kind: 'slab' | 'prism' | 'gear' }>
+export type TrimPrimitive = {
+  kind: 'plane'; origin: Vec3; normal: Vec3; basisU: Vec3; basisV: Vec3
+  /** Convex outline of the marked region projected onto a fitted plane. */
+  footprint?: Vec3[]
+} | Exclude<Primitive, { kind: 'slab' | 'prism' | 'gear' }>
 
 export type BodyFeature = ShellFeature | FilletFeature | ChamferFeature | HoleFeature | ThreadFeature | CutPlaneFeature | MirrorFeature | BooleanFeature | SplitFeature | PatternFeature | DraftFeature | MoveFaceFeature | DeleteFaceFeature | OffsetBodyFeature
 export type Feature = SketchFeature | ExtrudeFeature | RevolveFeature | ExtractFeature | GearFeature | SheetFeature | LoftFeature | SweepFeature | WrapFeature | ThickenFeature | SurfaceFeature | NetworkFeature | TrimFeature | ImportFeature | MoveBodyFeature | BodyFeature
@@ -1193,14 +1207,6 @@ export type Primitive =
 export function frameOnFace(face: FaceFingerprint): SectionFrame | null {
   if (face.kind !== 'plane') return null
   return sketchFrameOn({ origin: face.centroid, normal: face.dir })
-}
-
-/** Whether Move face takes a face: a flat one, or a round one with a
- *  radius to change. That a round face goes the whole way round is the
- *  kernel's to tell — the fingerprint does not say; a face read off a
- *  build does (partialRound). */
-export function movableFace(face: FaceFingerprint): boolean {
-  return face.kind === 'plane' || face.kind === 'cylinder'
 }
 
 /** Whether a face of a build is a round one known to stop short of a full
@@ -1234,7 +1240,7 @@ export function referencesOf(f: Feature): number[] {
     case 'extrude': {
       const refs = f.face ? [f.face.body] : [f.sketchId]
       if (f.target !== undefined && !refs.includes(f.target)) refs.push(f.target)
-      return (f.extent.kind === 'toFace' || f.extent.kind === 'toBody') && !refs.includes(f.extent.body) ? [...refs, f.extent.body] : refs
+      return (f.extent.kind === 'toFace' || f.extent.kind === 'toBody' || f.extent.kind === 'fromBody') && !refs.includes(f.extent.body) ? [...refs, f.extent.body] : refs
     }
     case 'revolve':
       return f.target === undefined ? [f.sketchId] : [f.sketchId, f.target]

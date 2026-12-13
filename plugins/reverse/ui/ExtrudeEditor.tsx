@@ -3,6 +3,7 @@
 // plane or a face, the taper, the direction and the body operation, with
 // the preview and the live map.
 
+import { nameFor } from '../state/reFeatureHelpers'
 import { useLength } from '../../../src/app/useUnits'
 import { Icon } from '../../../src/ui/icons'
 import { InfoDot } from '../../../src/ui/InfoDot'
@@ -18,6 +19,8 @@ import { useEffect, useRef } from 'react'
 
 export function ExtrudeEditor() {
   const draft = useReverse((s) => s.extrudeDraft)
+  // The name a new extrude gets when none is typed, greyed in the field.
+  const nextName = useReverse((s) => nameFor(s, 'extrude').name)
   const features = useReverse((s) => s.features)
   const bodies = useReverse((s) => s.bodies)
   const preview = useReverse((s) => s.preview)
@@ -57,7 +60,7 @@ export function ExtrudeEditor() {
   return (
     <div className="draftbox" data-test="extrude-editor" ref={box}>
       <div className="sec-head">{draft.featureId !== undefined ? `Edit ${draft.name}` : 'New extrude'}</div>
-      {draft.featureId !== undefined && <NameField value={draft.name ?? ''} testId="extrude-name" onChange={(name) => set({ name })} />}
+      <NameField value={draft.name ?? ''} testId="extrude-name" fallback={draft.featureId === undefined ? nextName : undefined} onChange={(name) => set({ name })} />
       <BuildSays featureId={draft.featureId} />
       {draft.face ? (
         <div className="field">
@@ -110,6 +113,8 @@ export function ExtrudeEditor() {
                         ? { kind, from: 0, body: -1, face: null as unknown as FaceRef }
                         : kind === 'toBody'
                           ? { kind, from: 0, body: -1 }
+                          : kind === 'fromBody'
+                          ? { kind, to: start, body: -1 }
                           : kind === 'toNext' || kind === 'toLast'
                           ? { kind, from: 0 }
                           : { kind: 'betweenPlanes', a: null as unknown as PlaneRef, b: null as unknown as PlaneRef },
@@ -120,6 +125,7 @@ export function ExtrudeEditor() {
           <option value="toPlane">To a plane</option>
           <option value="toFace">To a face of a body</option>
           <option value="toBody">To a body</option>
+          <option value="fromBody">From a body</option>
           <option value="toNext">To next</option>
           <option value="toLast">To last / through all</option>
           <option value="betweenPlanes">Between two planes</option>
@@ -130,11 +136,11 @@ export function ExtrudeEditor() {
         <button
           className="withicon"
           data-test="extrude-flip"
-          disabled={extent.kind !== 'distance' && extent.kind !== 'toNext' && extent.kind !== 'toLast' && extent.kind !== 'toBody'}
+          disabled={extent.kind !== 'distance' && extent.kind !== 'toNext' && extent.kind !== 'toLast' && extent.kind !== 'toBody' && extent.kind !== 'fromBody'}
           title={
             extent.kind === 'distance'
               ? 'Extrude the other way along the sketch plane’s normal — From and To change sign, and the ghost turns over'
-              : extent.kind === 'toNext' || extent.kind === 'toLast' || extent.kind === 'toBody'
+              : extent.kind === 'toNext' || extent.kind === 'toLast' || extent.kind === 'toBody' || extent.kind === 'fromBody'
                 ? 'Look for the body the other way along the sketch plane’s normal'
               : extent.kind === 'symmetric'
                 ? 'A symmetric extrude has no direction to reverse'
@@ -206,6 +212,23 @@ export function ExtrudeEditor() {
             </select>
           </label>
           <p className="hint" data-test="extrude-until">Runs until the profile meets the body’s surface — a solid’s skin or a sheet — the way the body lies; the body has to lie under the whole profile.</p>
+        </>
+      )}
+      {extent.kind === 'fromBody' && (
+        <>
+          <Num label="To" testId="extrude-to" slot="extent.to" value={extent.to} nominal="length" passKeys={{ enter: create }} onCommit={(v) => set({ extent: { ...extent, to: v } })} hint="How far along the sketch plane's normal the extrude ends — the end that stays put while the body it starts from changes." />
+          <label className="field">
+            <span>From</span>
+            <select data-test="extrude-from-body" value={extent.body >= 0 ? extent.body : ''} onChange={(e) => set({ extent: { ...extent, body: e.target.value === '' ? -1 : Number(e.target.value) } })}>
+              <option value="">Choose the body…</option>
+              {targets.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="hint" data-test="extrude-until">Starts on the body’s skin, found there at every build: the profile runs from To towards the body until all of it lies in it{draft.op === 'cut' ? ' — out of it, for a cut' : ''}, so it welds to a curved skin and stays on the body when the body changes. No taper.</p>
         </>
       )}
       {(extent.kind === 'toNext' || extent.kind === 'toLast') && (

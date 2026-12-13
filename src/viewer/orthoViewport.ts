@@ -10,10 +10,12 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js'
 import { spreadLabels } from './labelSpread'
+import { placeCallouts } from './pinCallout'
 import type { LinkedView } from './cameraLink'
 import { FrameLoop } from './frameLoop'
+import { setWirePixelRatio } from './surfaceModes'
 import type { ControlScheme } from './navSchemes'
-import { OrthoNavigator } from './orthoNav'
+import { OrthoNavigator, type ClipSphere } from './orthoNav'
 import {
   aimSpaceMouse,
   listenForSpaceMouse,
@@ -211,7 +213,7 @@ export class OrthoViewport {
   readonly raycaster = new THREE.Raycaster()
   /** Sphere enclosing everything drawn, handed to the navigator by reference so
    *  re-framing a new model just writes to it. */
-  readonly clipSphere = { center: new THREE.Vector3(), radius: 1 }
+  readonly clipSphere: ClipSphere = { center: new THREE.Vector3(), radius: 1, aboutOrigin: 0 }
   /** Skips rendering entirely while the viewport is hidden (behind the
    *  split-screen picker, or kept alive behind `hidden` after its split or 2D
    *  view was closed); everything loaded stays loaded. A paused viewport asks
@@ -474,10 +476,12 @@ export class OrthoViewport {
     this.keyLight.target.position.copy(this.controls.target)
     this.renderer.setViewport(0, 0, w, h)
     const view = this.view
+    setWirePixelRatio(this.renderer.getPixelRatio())
     this.renderer.render(this.scene, view)
     this.opts.onAfterRender?.(w, h)
     this.labelRenderer.render(this.scene, view)
     spreadLabels(this.labelRenderer.domElement)
+    placeCallouts(this.labelRenderer.domElement, w, h)
     return true
   }
 
@@ -979,6 +983,7 @@ export class OrthoViewport {
     this.keyLight.intensity = key * PICTURE_KEY_SHARE
     this.ambientLight.intensity = fill + PICTURE_FILL_MORE
     this.renderer.setViewport(0, 0, width, height)
+    setWirePixelRatio(1)
     this.renderer.render(this.scene, this.view)
     this.opts.onAfterRender?.(width, height)
     const blob = new Promise<Blob>((resolve, reject) =>

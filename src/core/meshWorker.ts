@@ -10,6 +10,7 @@
 
 import type { MeshGraph, ParsedMesh, TextureNote, Vec3 } from './types'
 import type { SerializedTree, WorkerRequest, WorkerResponse } from './workerProtocol'
+import { MessageError, type Message } from '../i18n'
 import { parseSTL } from './parsers/stl'
 import { parsePLY } from './parsers/ply'
 import { parseOBJ } from './parsers/obj'
@@ -33,6 +34,7 @@ import {
 import type { Steps } from './deviation/steps'
 import { computeDeviation, defaultMaxDistance, suggestRange } from './deviation/deviation'
 import { deflectionVectors } from './deviation/deflection'
+import { preDeform, refineMesh, type RefinedMesh } from './deviation/preDeform'
 import { computeElementDeviation } from './deviation/elementField'
 import { GPU_MIN_VERTICES, gpuNearestFaces } from './deviation/gpuNearest'
 import { icpPoolFor } from './deviation/icpPool'
@@ -78,6 +80,10 @@ const PREPARE_SHARE = 0.3
  *  across requests so an alignment and the deviation map that follows it do
  *  not each pay for the tree. */
 let nominal: NominalSurface | null = null
+/** The reference cut to the last edge length asked for, for the pre-deformed
+ *  export (deviation/preDeform.ts); it goes when the reference does, since it
+ *  is keyed by it. */
+let refinedCache: { of: NominalSurface; edge: number; cut: RefinedMesh & { capped: boolean; longest: number } } | null = null
 /** A tree over the scan itself, for the wall thickness rays. Built on first
  *  use — most sessions never ask for it — and dropped whenever the scan's
  *  vertices change under it. */
@@ -290,7 +296,7 @@ function answer(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
   try {
     handle(msg)
   } catch (e) {
-    post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+    post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
   }
 }
 
@@ -325,7 +331,7 @@ const scanReplaced = () => {
 }
 
 /** What the worker lends a plugin's request. */
-const contextOf = (progress: (t: string) => void): WorkerContext => ({
+const contextOf = (progress: (t: string, fraction?: number) => void): WorkerContext => ({
   scan: () => graph,
   takeStaged: (id) => {
     const g = stagedScans.get(id)
@@ -337,7 +343,7 @@ const contextOf = (progress: (t: string) => void): WorkerContext => ({
 })
 
 function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
-  const progress = (text: string, fraction?: number) => post({ type: 'progress', text, ...(fraction !== undefined ? { fraction } : {}) })
+  const progress = (text: string, fraction?: number) => post({ type: 'progress', requestId: msg.requestId, text, ...(fraction !== undefined ? { fraction } : {}) })
 
   if (msg.type === 'discard-import') {
     for (const id of msg.ids) { stagedScans.delete(id); stagedNominals.delete(id) }
@@ -381,7 +387,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       if (msg.staged) stagedScans.set(msg.requestId, candidate)
       else { graph = candidate; scanSolid = null; scanReplaced() }
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
     return
   }
@@ -394,7 +400,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     try {
       postScan(msg.requestId, graph, msg.crease, progress)
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
     return
   }
@@ -408,7 +414,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       const result = getFitter(msg.elementType)(graph, msg.seeds, msg.settings, msg.window, msg.guide)
       post({ type: 'fit-ok', requestId: msg.requestId, result }, [result.region.buffer])
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
     return
   }
@@ -436,7 +442,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       )
       post({ type: 'fit-ok', requestId: msg.requestId, result }, [result.region.buffer])
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
     return
   }
@@ -480,7 +486,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       if (msg.staged) stagedNominals.set(msg.requestId, candidate)
       else nominal = candidate
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
     return
   }
@@ -538,7 +544,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       pumpAlign()
     } catch (e) {
       pool?.close()
-      post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
     return
   }
@@ -589,7 +595,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         post({ type: 'segment-ok', requestId: msg.requestId, result }, [result.vertices.buffer, result.offsets.buffer])
       }
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
     return
   }
@@ -604,7 +610,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       if (!at) throw new Error('Name a vertex or a point.')
       post({ type: 'nearest-ok', requestId: msg.requestId, result: scanSpot(graph, at) })
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
     return
   }
@@ -664,6 +670,49 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     return
   }
 
+  if (msg.type === 'pre-deform-plan' || msg.type === 'pre-deform') {
+    if (!nominal) {
+      post({ type: 'error', requestId: msg.requestId, message: 'Load a reference geometry first.' })
+      return
+    }
+    try {
+      // The reference cut once per edge length: the count beside the slider
+      // and the file written from it come of the same cut.
+      let cut = refinedCache && refinedCache.of === nominal && refinedCache.edge === msg.maxEdge ? refinedCache.cut : null
+      if (!cut) {
+        progress('Cutting the reference to the density asked for…')
+        cut = refineMesh(nominal.positions, nominal.index, msg.maxEdge)
+        refinedCache = { of: nominal, edge: msg.maxEdge, cut }
+      }
+      if (msg.type === 'pre-deform-plan') {
+        post({ type: 'pre-deform-plan-ok', requestId: msg.requestId, triangles: cut.indices.length / 3, capped: cut.capped, longest: cut.longest })
+        return
+      }
+      if (!graph) {
+        post({ type: 'error', requestId: msg.requestId, message: 'No scan loaded.' })
+        return
+      }
+      progress('Moving the reference against the scan’s deformation…')
+      const out = preDeform(msg.values, msg.directions, {
+        model: { positions: nominal.positions, indices: nominal.index },
+        refined: cut,
+        scanPositions: msg.positions ?? graph.positions,
+        transform: msg.transform,
+        scale: msg.scale,
+        maxEdge: msg.maxEdge,
+        maxDistance: msg.maxDistance,
+        smoothing: msg.smoothing,
+      })
+      // The cut stays here for the next ask, so what is sent is a copy of its
+      // triangles: transferred, the cached ones would be detached under it.
+      const indices = out.indices.slice()
+      post({ type: 'pre-deform-ok', requestId: msg.requestId, ...out, indices }, [out.positions.buffer, indices.buffer])
+    } catch (e) {
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
+    }
+    return
+  }
+
   if (msg.type === 'element-deviation') {
     // Over the scan's vertices as held here, which are the render thread's
     // own bit for bit (see `deflection`), and the normals it sent, which are
@@ -692,7 +741,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         [values.buffer, directions.buffer],
       )
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
     return
   }
@@ -761,7 +810,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         post({ type: 'scan-qa-ok', requestId: msg.requestId, rims, noise, tessellation, ...(sheet ? { sheet } : {}) })
       }
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
     return
   }
@@ -806,7 +855,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       })
       post({ type: 'principal-curvature-ok', requestId: msg.requestId, k1, k2, area, radius, spacing, noise, noiseFloor }, [k1.buffer, k2.buffer, area.buffer])
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
     return
   }
@@ -826,7 +875,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       }
       post({ type: 'centroid-ok', requestId: msg.requestId, result: meshCentroid(graph.positions, indices) })
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
     return
   }
@@ -872,14 +921,14 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       })
       post({ type: 'symmetry-ok', requestId: msg.requestId, result })
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
     return
   }
 
   if (msg.type === 'plugin') {
     const plugin = workerPlugins.find((p) => p.id === msg.plugin)
-    const fail = (e: unknown) => post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+    const fail = (e: unknown) => post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     if (!plugin) {
       fail(new Error(`No worker part for the plugin "${msg.plugin}".`))
       return
@@ -914,7 +963,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       progress('Reading the part’s directions…')
       post({ type: 'auto-align-ok', requestId: msg.requestId, result: autoAlign(graph) })
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
     return
   }
@@ -935,7 +984,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         cut.normals ? [cut.points.buffer, cut.offsets.buffer, cut.normals.buffer] : [cut.points.buffer, cut.offsets.buffer],
       )
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
     return
   }
@@ -953,7 +1002,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         cut.normals ? [cut.points.buffer, cut.offsets.buffer, cut.normals.buffer] : [cut.points.buffer, cut.offsets.buffer],
       )
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
     return
   }
@@ -1001,7 +1050,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
           // Helpers that would not start, or died: measure the ordinary way.
           .catch(() => computeThickness(solid, positions, normals, options, onFraction))
           .then(finish)
-          .catch((e) => post({ type: 'error', requestId: msg.requestId, message: errorText(e) }))
+          .catch((e) => post({ type: 'error', requestId: msg.requestId, ...errorOf(e) }))
           .finally(() => {
             holding = false
             drainQueue()
@@ -1010,7 +1059,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       }
       finish(computeThickness(solid, positions, normals, options, onFraction))
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
     return
   }
@@ -1043,7 +1092,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         [samples.positions.buffer, samples.normals.buffer, samples.indices.buffer, samples.parent.buffer, values.buffer],
       )
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
     return
   }
@@ -1083,7 +1132,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       const shells = volume.meshes ? Object.values(volume.meshes) : []
       post({ type: 'volume-deviation-ok', requestId: msg.requestId, volume }, shells.flatMap((m) => [m.positions.buffer, m.indices.buffer, m.region.buffer]))
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, message: errorText(e) })
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
     return
   }
@@ -1131,7 +1180,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
           [values.buffer, directions.buffer],
         )
       }
-      const fail = (e: unknown) => post({ type: 'error', requestId, message: errorText(e) })
+      const fail = (e: unknown) => post({ type: 'error', requestId, ...errorOf(e) })
       try {
         // Faces from the GPU leave only the readings, quick on one thread; a
         // CPU search is sliced across helpers (parallel.ts) when big enough.
@@ -1216,11 +1265,13 @@ function pumpAlign(): void {
     }
   } catch (e) {
     end()
-    post({ type: 'error', requestId: run.requestId, message: errorText(e) })
+    post({ type: 'error', requestId: run.requestId, ...errorOf(e) })
   }
   drainQueue()
 }
 
-function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e)
+/** Why a request failed, as it crosses to the page: the English, and the
+ *  error's own words where it has them, to be shown in the language there. */
+function errorOf(e: unknown): { message: string; words?: Message } {
+  return { message: e instanceof Error ? e.message : String(e), ...(e instanceof MessageError ? { words: e.words } : {}) }
 }

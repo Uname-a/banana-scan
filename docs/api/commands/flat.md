@@ -2,7 +2,7 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # `flat.*` commands
 
-15 commands, from the app, Banana Scan 0.11.2. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
+15 commands, from the app, Banana Scan 0.15.0. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
 
 - [`flat.calibrate`](#flat_calibrate) — Calibrate the image
 - [`flat.curvature`](#flat_curvature) — Read how an edge bends
@@ -172,7 +172,7 @@ The separate parts on the flatbed image, parted from the background by a grey le
 **Open a flatbed image** · change — one undo step  
 MCP tool `flat_open_image` — takes `path` in place of `bytes` — adds `wait`, `timings`
 
-Open a flatbed scan of a part — PNG or JPEG, at the highest optical resolution — on the 2D sheet, in place of the image there was. The scale it declares about itself is taken until it is calibrated. Needs the browser. Returns the 2D state. Not undoable: a new image starts a new history.
+Open a flatbed scan of a part — PNG, JPEG or a PDF a scanner wrote (the scan on its first page), at the highest optical resolution — on the 2D sheet, in place of the image there was. The scale it declares about itself (a PDF: the size the scan is drawn at on its page) is taken until it is calibrated. Needs the browser. Returns the 2D state. Not undoable: a new image starts a new history.
 
 | Field | Type | Req. | Description |
 |---|---|:-:|---|

@@ -42,6 +42,10 @@ export interface OcctLike {
   makeVertex(x: number, y: number, z: number): number
   makeCompound(shapes: number[]): number
   unifySameDomain(shape: number): number
+  /** unifySameDomain, with what each face of `faces` became: a merged
+   *  face several old ones, and — when anything merged — every face left
+   *  alone one to one, as it comes back a copy under a new hash. */
+  unifySameDomainWithHistory(shape: number, faces: number[], upper: number): { result: number; modified: number[] }
   getSubShapes(shape: number, type: 'solid' | 'shell' | 'face' | 'edge' | 'vertex'): number[]
   vertexPosition(vertex: number): XYZ
   /** The point of the face's surface nearest `point` — its foot, which may
@@ -106,6 +110,9 @@ export interface OcctLike {
   chamferWithHistory(solid: number, edges: number[], distance: number, faces: number[], upper: number): { result: number; modified: number[] }
   shellWithHistory(solid: number, removed: number[], thickness: number, tolerance: number, faces: number[], upper: number): { result: number; modified: number[] }
   mirrorWithHistory(shape: number, point: XYZ, normal: XYZ, faces: number[], upper: number): { result: number; modified: number[] }
+  /** Each face moved by its distance out of the material, its tangent
+   *  neighbours with it; every face of the solid is in `generated`. */
+  offsetFacesWithHistory(solid: number, faces: number[], distance: number[], tolerance: number, inputFaces: number[], upper: number): { result: number; modified: number[]; generated: number[] }
   getShapeType(shape: number): string
   containsPoint(shape: number, point: XYZ, tolerance?: number): boolean
   isValid(shape: number): boolean

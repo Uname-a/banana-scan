@@ -47,12 +47,14 @@ const SHEET_LINES_KEY = 'bananascan.sheetlines'
 const EDGE_LINES_KEY = 'bananascan.edgelines'
 const MARK_SIZE_KEY = 'bananascan.marksize'
 const PINS_BEHIND_KEY = 'bananascan.pinsbehind'
+const SURFACE_TINTS_KEY = 'bananascan.surfacetints'
 const SUPPORT_CARD_KEY = 'bananascan.supportcard'
 const SUPPORT_ASK_KEY = 'bananascan.supportask'
 const SUPPORT_ASK_OFF_UNTIL_KEY = 'bananascan.supportask.offuntil'
 const UNITS_KEY = 'bananascan.units'
 const STL_UNITS_KEY = 'bananascan.stlunits'
 const ASK_STL_UNITS_KEY = 'bananascan.askstlunits'
+const SAVE_REVISIONS_KEY = 'bananascan.saverevisions'
 const AGENT_LINK_KEY = 'bananascan.agentlink'
 const AGENT_DATA_OK_KEY = 'bananascan.agentdataok'
 const AGENT_PORT_KEY = 'bananascan.agentport'
@@ -87,6 +89,38 @@ const write = (key: string, value: string): void => {
     // Not being able to remember the choice is no reason to refuse it — the
     // setting still holds for this session.
   }
+}
+
+/** This tab's own copy of a setting, in sessionStorage: it outlives a reload
+ *  of the tab but no other tab reads it. Null where there is none or storage
+ *  is blocked. */
+const readTab = (key: string): string | null => {
+  try {
+    return sessionStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+const writeTab = (key: string, value: string): void => {
+  try {
+    sessionStorage.setItem(key, value)
+  } catch {
+    // The browser-wide copy still holds it; only a reload of this tab, while
+    // another was paired since, would come back to the other's server.
+  }
+}
+
+/** The agent connection's port and token: the ones this tab was paired with,
+ *  else the ones last paired in this browser. Kept per tab as well as for the
+ *  browser so that several tabs can each be paired with a server of their own
+ *  — one part each, side by side — and a tab reloaded comes back to its own
+ *  server, not to the one another tab was paired with last. */
+const readAgent = (key: string): string | null => readTab(key) ?? read(key)
+
+const writeAgent = (key: string, value: string): void => {
+  write(key, value)
+  writeTab(key, value)
 }
 
 /** System unless told otherwise: an instrument that comes up in the chassis
@@ -128,6 +162,10 @@ interface PrefsState {
    *  feature of it, put away until the part turns to show them — the
    *  default; off, every pin shows through the part. */
   hidePinsBehind: boolean
+  /** Whether a fitted element's surface on the scan wears the element's
+   *  colour. Off by default: only the element itself is drawn, over bare
+   *  scan. */
+  surfaceTints: boolean
   /** Whether the support card, the credit to the project Banana Scan is
    *  built on, comes up in the corner of the stage on each visit. Off by
    *  default; its own × puts it away for the page load only, this for good. */
@@ -147,6 +185,11 @@ interface PrefsState {
    *  format carries none. On by default; the question's "Don't ask again"
    *  switches it off, and the settings window switches it back on. */
   askStlUnits: boolean
+  /** Whether Save Project numbers its files — Part-001.bananascan, -002 and
+   *  so on (app/projectRevisions) — so a save never suggests the name of the
+   *  one before. On by default; off, every save suggests the project's own
+   *  name. */
+  saveRevisions: boolean
   /** The units an STL is taken to be in when the question is off, and the
    *  answer the question offers first: the last one given. */
   stlUnits: MeshUnits
@@ -181,11 +224,13 @@ interface PrefsState {
   setEdgeLines: (px: number) => void
   setMarkSize: (factor: number) => void
   setHidePinsBehind: (on: boolean) => void
+  setSurfaceTints: (on: boolean) => void
   setSupportCard: (on: boolean) => void
   setSupportAsk: (on: boolean) => void
   setSupportAskOffUntil: (time: number) => void
   setUnits: (units: DisplayUnits) => void
   setAskStlUnits: (on: boolean) => void
+  setSaveRevisions: (on: boolean) => void
   setStlUnits: (units: MeshUnits) => void
   setAgentLink: (on: boolean) => void
   answerAgentData: (ok: boolean) => void
@@ -210,17 +255,19 @@ export const usePrefs = create<PrefsState>()((set) => {
     edgeLines: clampLineWidth(read(EDGE_LINES_KEY), EDGE_LINE_DEFAULT),
     markSize: clampMarkSize(read(MARK_SIZE_KEY)),
     hidePinsBehind: read(PINS_BEHIND_KEY) !== '0',
+    surfaceTints: read(SURFACE_TINTS_KEY) === '1',
     supportCard: read(SUPPORT_CARD_KEY) === '1',
     supportAsk: read(SUPPORT_ASK_KEY) !== '0',
     supportAskOffUntil: Number(read(SUPPORT_ASK_OFF_UNTIL_KEY)) || 0,
     units: displayUnitsOf(read(UNITS_KEY)) ?? 'mm',
     askStlUnits: read(ASK_STL_UNITS_KEY) !== '0',
+    saveRevisions: read(SAVE_REVISIONS_KEY) !== '0',
     stlUnits: meshUnitsOf(read(STL_UNITS_KEY)) ?? 'mm',
     agentLink: agentLinkStored && agentDataOk,
     agentDataOk,
     agentDataAsking: agentLinkStored && !agentDataOk,
-    agentPort: agentPortOf(read(AGENT_PORT_KEY)),
-    agentToken: read(AGENT_TOKEN_KEY) ?? '',
+    agentPort: agentPortOf(readAgent(AGENT_PORT_KEY)),
+    agentToken: readAgent(AGENT_TOKEN_KEY) ?? '',
     spaceMouseSpeed: spaceMouseSpeedOf(read(SPACE_MOUSE_SPEED_KEY)),
     spaceMouseReverse: spaceMouseReverseOf(read(SPACE_MOUSE_REVERSE_KEY)),
     spaceMouseSeen: read(SPACE_MOUSE_SEEN_KEY) === '1',
@@ -259,6 +306,10 @@ export const usePrefs = create<PrefsState>()((set) => {
       write(PINS_BEHIND_KEY, hidePinsBehind ? '1' : '0')
       set({ hidePinsBehind })
     },
+    setSurfaceTints: (surfaceTints) => {
+      write(SURFACE_TINTS_KEY, surfaceTints ? '1' : '0')
+      set({ surfaceTints })
+    },
     setSupportCard: (supportCard) => {
       write(SUPPORT_CARD_KEY, supportCard ? '1' : '0')
       set({ supportCard })
@@ -276,6 +327,10 @@ export const usePrefs = create<PrefsState>()((set) => {
       const units = displayUnitsOf(value) ?? 'mm'
       write(UNITS_KEY, units)
       set({ units })
+    },
+    setSaveRevisions: (saveRevisions) => {
+      write(SAVE_REVISIONS_KEY, saveRevisions ? '1' : '0')
+      set({ saveRevisions })
     },
     setAskStlUnits: (askStlUnits) => {
       write(ASK_STL_UNITS_KEY, askStlUnits ? '1' : '0')
@@ -299,12 +354,12 @@ export const usePrefs = create<PrefsState>()((set) => {
     },
     setAgentPort: (port) => {
       const agentPort = agentPortOf(port)
-      write(AGENT_PORT_KEY, String(agentPort))
+      writeAgent(AGENT_PORT_KEY, String(agentPort))
       set({ agentPort })
     },
     setAgentToken: (token) => {
       const agentToken = token.trim()
-      write(AGENT_TOKEN_KEY, agentToken)
+      writeAgent(AGENT_TOKEN_KEY, agentToken)
       set({ agentToken })
     },
     setSpaceMouseSpeed: (speed) => {

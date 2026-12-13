@@ -19,6 +19,7 @@ import type { Region } from './regions'
 import type { Sketch } from './sketch'
 import type { StepBetween } from './stepsBetween'
 import type { Stray, SurfaceFitResult } from './surfaceFit'
+import type { TrapEdges } from './trapEdges'
 import { type EdgeFingerprint, type FaceFingerprint, matchTolerance } from './topo'
 
 /** A feature step that makes a solid of its own from profiles. */
@@ -150,6 +151,10 @@ export interface FilletTry {
 export interface FilletTries {
   tries: FilletTry[]
   crashed?: string
+  /** The earlier rounds and chamfers whose faces its edges meet, and how
+   *  many of its edges do (trapEdges.ts roundsMet) — what may cap the sizes
+   *  it takes. Absent where they meet none. */
+  rounds?: NonNullable<TrapEdges['rounds']> & { count: number }
 }
 
 /** What a body check reports — see Builder.check. */
@@ -247,13 +252,14 @@ export interface RoundTripFind {
 
 /** An automatic trim's reading of itself: how many faces the tools cut
  *  space into, how many lay on the scan and were kept, whether they closed
- *  into a solid, and the open edges where they did not — as polylines,
+ *  into a solid, and the free and non-manifold edges — as polylines,
  *  for drawing on the part. */
 export interface TrimReport {
   faces: number
   kept: number
   closed: boolean
   openEdges: Float32Array[]
+  nonManifoldEdges: Float32Array[]
 }
 
 /** A Fit Surface's reading of itself: the residuals along the normal and
@@ -323,6 +329,9 @@ export interface EdgeInfo {
   endTangents: [Vec3, Vec3]
   /** The edge sampled for drawing, XYZ interleaved. */
   polyline: Float32Array
+  /** A curved edge sampled for reading a round across it, to a micron: the
+   *  drawing's polyline stands hundredths off it (kernelMath.ts finePath). */
+  path?: Float32Array
 }
 
 export interface BuiltBody {

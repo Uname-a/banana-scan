@@ -101,6 +101,26 @@ export function sameSurface(was: RawFace, candidates: readonly RawFace[]): RawFa
   return best
 }
 
+/** Whether two faces are one face as it stood: on the same kind of
+ *  surface, of the same area, centred at the same point, facing the same
+ *  way, to a millionth — what a face copied untouched reads as. A merge
+ *  of faces on one surface hands back every face of a body under a new
+ *  hash when it merges any (occt-wasm 5.17 and on: it merges a copy), so
+ *  a face that stood before an operation is not known by its hash alone;
+ *  a face the operation cut, trimmed or merged reads otherwise. `size`
+ *  is the body's diagonal, which positions are held to. */
+export function sameFace(a: RawFace, b: RawFace, size: number): boolean {
+  if (a.kind !== b.kind) return false
+  const tol = 1e-6 * Math.max(1, size)
+  if (len(sub(a.centroid, b.centroid)) > tol) return false
+  if (Math.abs(a.area - b.area) > 1e-6 * Math.max(a.area, b.area, tol * tol)) return false
+  if (dot(a.dir, b.dir) < 1 - 1e-9) return false
+  if (a.radius !== undefined || b.radius !== undefined) {
+    if (a.radius === undefined || b.radius === undefined || Math.abs(a.radius - b.radius) > tol) return false
+  }
+  return true
+}
+
 /** Two operations' histories as one: what each old face became after the
  *  first and then the second. A face the first left alone and the second
  *  changed is the second's to tell. */
@@ -120,6 +140,42 @@ export function parseHistory(flat: readonly number[]): FaceHistory {
     i += 2 + n
   }
   return out
+}
+
+/** How far a chord of an edge's path may stand off the edge, mm. */
+export const PATH_SAG = 0.001
+
+/** The most points a path is given. */
+const PATH_POINTS = 4096
+
+/**
+ * A curve sampled for reading across it, XYZ interleaved: from `start`
+ * pieces even in its parameter (0 to 1), each halved until its middle
+ * stands within PATH_SAG of its chord. The drawing's polyline is sampled to
+ * the mesh's chord tolerance, and its chords stand hundredths off a curved
+ * edge — a corner that far off the scan's reads a round of R2 as R2.1.
+ */
+export function finePath(at: (t: number) => Vec3, start = 16): Float32Array {
+  const out: Vec3[] = [at(0)]
+  const piece = (ta: number, a: Vec3, tb: number, b: Vec3, depth: number) => {
+    const tm = (ta + tb) / 2
+    const m = at(tm)
+    const ab = sub(b, a)
+    const l = len(ab)
+    const am = sub(m, a)
+    const off = l > 1e-12 ? len(cross(am, ab)) / l : len(am)
+    if (off > PATH_SAG && depth < 16 && out.length < PATH_POINTS) {
+      piece(ta, a, tm, m, depth + 1)
+      piece(tm, m, tb, b, depth + 1)
+    } else out.push(b)
+  }
+  let a = out[0]
+  for (let i = 1; i <= start; i++) {
+    const b = at(i / start)
+    piece((i - 1) / start, a, i / start, b, 0)
+    a = b
+  }
+  return new Float32Array(out.flat())
 }
 
 /** The circle through three points: centre, radius and axis, or null when
