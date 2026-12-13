@@ -1,7 +1,18 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # Texture workspace — research and plan
 
-Status: not built (2026-12-12). A plan only; nothing here exists yet.
+Status: built in beta on branch `feature/texture` (2026-12-12), approved as
+written — the questions in section 9 took the answers assumed there. Not yet
+tried in a browser, and not yet on `dev`.
+
+| State | Items |
+|---|---|
+| Built | T1, T3–T8, T10, T13–T17, T19, T20, T22, T23, T25, T27, T29, T31–T35, T37–T40, T42 |
+| Built, a first form | T9 (marked region or a box; no whole-scan choice), T11 (no colour ramp legend), T12 (no `picture`), T21 (PNG and JPEG in, PNG out; no ideaMaker `.texture`), T26 (no hardness), T28 (core whole; in the panel only keep-clear, the bed and the edge guard), T30 (the part coloured by height; no displaced preview mesh), T36 (STL only; no "use as the scan" or "compare with the original"), T41 (one part at a time), T43 (guide; no `texture.fill { part }`, smart_apply instead) |
+| Not built | T2 (the seven-tab top bar not checked in a browser), T18 (no undo steps for the Texture workspace's changes), T24 (no working copy: a coarse CAD STL is painted on its own vertices, refined only at the bake), T44, T45 (wait for unroll and flatten on `dev`), T46 (this table, the README, the changelog: done; the user guide chapter not), T47 |
+
+Open problems the builders noted are in the hand-over note of 2026-12-12
+and in each core file's header.
 
 The request: open a scan of a textured surface, lift the texture off it with
 tools and clean it up, save it in a form that can be loaded again, then open
