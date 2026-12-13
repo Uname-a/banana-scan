@@ -904,6 +904,12 @@ export function reviewHistory(s: ReverseSession): readonly ReviewMark[] {
 }
 
 /** A review kept; the reviews on this scan so far, this one last. */
+/** The reviews kept so far on the scan open now, keeping none. */
+export function reviewsKept(s: ReverseSession): ReviewMark[] {
+  const h = histories.get(s)
+  return h && h.file === useStore.getState().fileName ? h.marks : []
+}
+
 export function keepReview(s: ReverseSession, mark: ReviewMark): ReviewMark[] {
   const file = useStore.getState().fileName
   let h = histories.get(s)

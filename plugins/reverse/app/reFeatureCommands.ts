@@ -95,7 +95,7 @@ const limitIn = (what: string): JsonSchema =>
 
 /** A limit asked of a change that leaves its build for later: refused,
  *  for no wait of its own would hold it. */
-function limitNow(limit: number | undefined, deferred: boolean | undefined): void {
+export function limitNow(limit: number | undefined, deferred: boolean | undefined): void {
   if (limit !== undefined && deferred) invalid('limit holds the build this call waits for, and a batch run deferred builds at its end — give the change on its own, or leave limit out.')
 }
 

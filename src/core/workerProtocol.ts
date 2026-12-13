@@ -133,6 +133,9 @@ export type WorkerRequest =
       cell?: number
       /** Only this box of the reference's frame is looked at. */
       within?: { min: Vec3; max: Vec3 }
+      /** ms from when the worker takes it up, past which it is given up on
+       *  (VolumeDeviationOptions.limit). */
+      limitMs?: number
       mesh?: { positions: Float32Array; indices: Uint32Array }
     }
   /** Wall thickness of the scan itself — no reference model involved. The

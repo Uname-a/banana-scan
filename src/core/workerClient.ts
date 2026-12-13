@@ -396,9 +396,9 @@ export class MeshWorkerClient {
    *  regions as a surface to draw — against the reference loaded, or
    *  `mesh` in its place; over the whole part, or `within` a box of the
    *  reference's frame. */
-  async deviateVolume(transform: Rigid, tolerance: number, options: { cell?: number; within?: { min: Vec3; max: Vec3 }; mesh?: ReferenceMesh } = {}): Promise<VolumeDeviation> {
+  async deviateVolume(transform: Rigid, tolerance: number, options: { cell?: number; within?: { min: Vec3; max: Vec3 }; mesh?: ReferenceMesh; limitMs?: number } = {}): Promise<VolumeDeviation> {
     const requestId = this.nextId++
-    const { cell, within, mesh } = options
+    const { cell, within, mesh, limitMs } = options
     const res = await this.request<{ volume: VolumeDeviation }>({
       type: 'deviate-volume',
       requestId,
@@ -407,6 +407,7 @@ export class MeshWorkerClient {
       ...(cell !== undefined ? { cell } : {}),
       ...(within ? { within } : {}),
       ...(mesh ? { mesh } : {}),
+      ...(limitMs !== undefined ? { limitMs } : {}),
     })
     return res.volume
   }

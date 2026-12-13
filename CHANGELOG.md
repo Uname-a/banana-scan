@@ -10,6 +10,19 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **Freeform bodies, patch networks and the review: a time limit of their
+  own** (Reverse engineer, 2026-12-13). On a moulded tray scanned open,
+  `reverse.freeform.body`, `reverse.network.auto` and `reverse.body.review`
+  each ran the engine's whole 600 s, for nothing. The first two take
+  `limit` as `reverse.feature.add` does, and it now holds the build's time
+  outside its steps too — before the first, and after the last, meshing
+  the body — where these are slow: past it the build is stopped and the
+  body suppressed, rather than built again as it was. A stop there used to
+  suppress nothing, so the part built into the same hang. The volume
+  compare takes `limit`, and gives up inside the mesh worker, letting it
+  go at once. The review holds its volume compare to 300 s, or its own
+  `limit`, and past it answers without it (`volume` null, `volumeWhy`).
+
 - **ScanRuler 0.11.3 to 0.15.0 taken in** (2026-12-12). Everything
   ScanRuler added since the fork, under its own version headings below:
   among it Stretch, Magic extend and Smart scale in Mesh Tools, PDF

@@ -76,12 +76,17 @@ export interface StepBudget {
   ms: number
   /** Whether the step of this feature, by id, is held to it. */
   covers: (featureId: number) => boolean
+  /** The build's time outside its steps held to it too — before the first,
+   *  after the last (meshing the bodies) — where a feature the change made
+   *  is the one slow there: a patch network's or a freeform body's. Past it
+   *  the build is stopped and the last feature it covers suppressed. */
+  whole?: boolean
 }
 
 /** Why a build is stopped: asked for (reverse.build.stop), at a wait's
  *  limit or a change's budget of a step, or for a change that throws the
  *  session's work away. */
-export type StopWhy = 'asked' | 'limit' | 'discard' | { budgetMs: number }
+export type StopWhy = 'asked' | 'limit' | 'discard' | { budgetMs: number; suppress?: number }
 
 /** What a stop of a build did — see the session's stop. */
 export interface Stopped {
@@ -571,7 +576,10 @@ export function createReverseSession({
       // for a change that throws the work away, till that is done.
       const held = holding !== null
       hold()
-      const suppressed = why !== 'discard' && feature !== null ? feature : null
+      // At a whole build's budget with no step in play: the change's own
+      // feature, which the build is slow on.
+      const own = typeof why === 'object' && why.suppress !== undefined && feature === null ? (re.features.find((f) => f.id === why.suppress) ?? null) : null
+      const suppressed = why !== 'discard' && feature !== null ? feature : own
       if (suppressed) re.setSuppressed([suppressed.id], true)
       // The work is thrown away: nothing is building now.
       if (why === 'discard') useReverse.setState({ building: false })
@@ -594,7 +602,9 @@ export function createReverseSession({
           ? `${said ?? 'The build'} ${late}, for the work it was building is being replaced; the CAD kernel was started again.`
           : unbuilt
             ? `The build ${late}, ${where}. No step was in play to suppress, so the CAD kernel was started again and the part left unbuilt, rather than built into the same hang. Undo the last change (history.undo), or change, suppress or remove the feature it made: any change builds the part again.`
-            : said === null
+            : said === null && own
+              ? `${own.name} ${late}, ${where}: the CAD kernel was stopped and started again, and the part built without it — ${own.name} is suppressed. Change it before you build it again (reverse.feature.update { feature: ${JSON.stringify(own.name)}, set: { suppressed: false } }), or remove it.`
+              : said === null
               ? `The build ${late}, ${where}: no step was in play, so nothing was suppressed. The CAD kernel was started again and the part is building again; should it hang there again, a wait stops it at its limit and leaves the part unbuilt.`
               : feature === null
                 ? `${said} ${late}: it was a build of the feature list before a change since. The CAD kernel was started again and the part built as the list stands — nothing was suppressed.`
@@ -679,6 +689,16 @@ export function createReverseSession({
           const p = client?.playing() ?? null
           if (p?.step && p.ms >= budget.ms && budget.covers(p.step.id)) {
             stop({ budgetMs: budget.ms }).then(
+              () => check(),
+              (e) => finish(() => reject(e instanceof Error ? e : new Error(String(e)))),
+            )
+            return
+          }
+          // Outside its steps: the last feature the change made, not yet
+          // suppressed, is left out — none, and it runs on to the limit.
+          const own = p && !p.step && budget.whole && p.buildMs >= budget.ms ? [...useReverse.getState().features].reverse().find((f) => budget.covers(f.id) && !f.suppressed) : undefined
+          if (own) {
+            stop({ budgetMs: budget.ms, suppress: own.id }).then(
               () => check(),
               (e) => finish(() => reject(e instanceof Error ? e : new Error(String(e)))),
             )

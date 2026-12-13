@@ -1098,6 +1098,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
   }
 
   if (msg.type === 'deviate-volume') {
+    const taken = performance.now()
     const mesh = msg.mesh ?? (nominal ? { positions: nominal.positions, indices: nominal.index } : null)
     if (!graph || !mesh) {
       post({ type: 'error', requestId: msg.requestId, message: 'Load both a scan and a reference geometry first.' })
@@ -1128,6 +1129,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         scanRims: scanLoops(g),
         meshes: true,
         onProgress: (text, fraction) => progress(text, share + (1 - share) * fraction),
+        ...(msg.limitMs !== undefined ? { limit: { ms: msg.limitMs, since: taken } } : {}),
       })
       const shells = volume.meshes ? Object.values(volume.meshes) : []
       post({ type: 'volume-deviation-ok', requestId: msg.requestId, volume }, shells.flatMap((m) => [m.positions.buffer, m.indices.buffer, m.region.buffer]))
