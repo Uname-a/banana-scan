@@ -14,7 +14,7 @@
 // new edges are half as long or shorter but for the one from a long edge's
 // middle to the corner across it, which the next pass cuts in turn.
 
-import { edgeKey } from '../../../src/core/geometry/openEdges'
+import { edgeKey } from '../geometry/openEdges'
 
 /** What a densify did. */
 export interface DensifyReport {

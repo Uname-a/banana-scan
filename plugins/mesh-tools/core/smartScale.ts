@@ -46,7 +46,7 @@ import { booleanMesh, closedness } from './boolean'
 import { growthSurface } from './growthField'
 import { compactEdit, type EditedMesh } from './edit'
 import { compactMesh } from './reduce'
-import { across as acrossEdge, cornersOf } from './meshCorners'
+import { across as acrossEdge, cornersOf } from '../../../src/core/mesh/meshCorners'
 
 /** Which face of a wall grows: both, half each, or the more hidden one — the
  *  outside keeps its shape. */

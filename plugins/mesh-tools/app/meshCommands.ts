@@ -34,7 +34,7 @@ import { DEFECT_KINDS, type DefectKind, type DefectPlaces } from '../core/meshDo
 import type { ThickenSide } from '../core/offset'
 import type { GrowSide } from '../core/smartScale'
 import type { WrapEdges } from '../core/wrap'
-import { DEFAULT_FACING_DEG } from '../core/select'
+import { DEFAULT_FACING_DEG } from '../../../src/core/mesh/select'
 import { SKIN_MIN_RADIUS } from '../core/skin'
 import {
   DELETE_MARK_COLOR,

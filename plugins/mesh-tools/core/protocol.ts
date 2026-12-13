@@ -20,7 +20,7 @@ import type { ReduceReport, ReduceSettings } from './reduce'
 import type { SmartScaleReport, SmartScaleSettings } from './smartScale'
 import type { SmoothReport, SmoothSettings } from './smooth'
 import type { StretchReport, StretchSettings } from './stretch'
-import type { DensifyReport } from './densify'
+import type { DensifyReport } from '../../../src/core/mesh/densify'
 import type { TrimReport, TrimSettings } from './trimToScan'
 import type { MergeReport } from './merge'
 import type { Rigid } from '../../../src/core/deviation/rigid'
@@ -48,7 +48,7 @@ export type PieceCount = Omit<PieceSurvey, 'islandMask' | 'islandCentres'>
  *  Bridge lays a strip across a hole between two places on its rim,
  *  splitting it in two (core/fillHoles); Repair mends the mesh's faults of
  *  the kinds asked (core/meshDoctor); Smooth, core/smooth; Densify cuts the triangles
- *  down to an edge length, the surface unchanged (core/densify); Boolean makes the
+ *  down to an edge length, the surface unchanged (src/core/mesh/densify); Boolean makes the
  *  mesh and the union of the solids — their triangles, in the scan's frame,
  *  and their names — one by `op` (core/boolean); Shrink / expand moves the
  *  surface along its normal (core/offset); Shell hollows a closed mesh
@@ -151,7 +151,7 @@ export interface TrimResult {
 /** Surface named without a mouse, as a marking would mark it: the
  *  vertices inside an axis-aligned box or a ball, or a list of them by
  *  number — of those, only the ones whose normal is within `angleDeg` of
- *  `facing`, when that is given (core/select) — or one skin of a bent
+ *  `facing`, when that is given (src/core/mesh/select) — or one skin of a bent
  *  sheet, grown from a point on it (core/skin). */
 export interface MeshRegion {
   box?: { min: Vec3; max: Vec3 }

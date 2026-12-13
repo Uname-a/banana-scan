@@ -5,8 +5,19 @@
 // cannot draw a window on the part: an agent marking the top face to smooth,
 // or the fixture under the part to delete.
 
-import type { Vec3 } from '../../../src/core/types'
-import type { MeshRegion } from './protocol'
+import type { Vec3 } from '../types'
+
+/** Surface named without a mouse: a box, a ball or a list of vertices, and
+ *  with `facing` only what faces that way. Mesh Tools' region adds a skin,
+ *  which it finds itself. */
+export interface VertexRegion {
+  box?: { min: Vec3; max: Vec3 }
+  sphere?: { center: Vec3; radius: number }
+  vertices?: Uint32Array
+  facing?: Vec3
+  angleDeg?: number
+  skin?: unknown
+}
 
 /** How far from `facing` a vertex's normal may turn and still face it, by
  *  default: the angle Smooth and Sharp edges take an edge at. */
@@ -22,7 +33,7 @@ export function selectVertices(
   positions: Float32Array,
   normals: Float32Array,
   vertexCount: number,
-  region: MeshRegion,
+  region: VertexRegion,
 ): Uint32Array {
   if (region.skin) throw new Error('A skin is grown over the triangles: skinVertices (core/skin) finds it.')
   const shapes = [region.box, region.sphere, region.vertices].filter((x) => x !== undefined).length

@@ -1269,7 +1269,7 @@ Surface the panel marks by hand is named as a **region**: `"marked"` —
 what is marked on the part, by the person or by `mesh.mark` — or a box, a
 ball or a list of vertices, narrowed by the direction it faces
 (`{ box: …, facing: [0, 0, 1] }` is the top face of a part standing on
-the XY plane; `core/select.ts`, the worker's `select`). A cut is taken
+the XY plane; `src/core/mesh/select.ts`, the worker's `select`). A cut is taken
 across `"XY"`, `"YZ"`, `"ZX"` or an element with a direction, at an
 offset and with a side kept that the command must name — no plane through
 the middle of the part, which is what the panel starts with. A solid is

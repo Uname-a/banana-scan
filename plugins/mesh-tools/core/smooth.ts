@@ -42,6 +42,9 @@ import { buildAdjacency } from '../../../src/core/geometry/adjacency'
 import { compactEdit, type EditedMesh } from './edit'
 import { round125 } from './reduce'
 import { triangleAreaSum } from '../../../src/core/geometry/centroid'
+import { meanEdgeLength } from '../../../src/core/mesh/edgeLength'
+
+export { meanEdgeLength }
 
 export interface SmoothSettings {
   /** Bumps smaller across than this are smoothed out, mm — the radius of the
@@ -100,24 +103,6 @@ const PATCH_POINTS = 96
  *  is left as it is while sharp edges are kept. */
 export function defaultSmoothSize(bboxDiagonal: number, edgeLength = 0): number {
   return round125(Math.max(bboxDiagonal * 0.008, edgeLength * 2.5))
-}
-
-/** The mesh's mean edge length, from an even sample of its triangles. */
-export function meanEdgeLength(positions: Float32Array, indices: Uint32Array, samples = 4096): number {
-  const triangles = indices.length / 3
-  if (triangles === 0) return 0
-  const stride = Math.max(1, Math.floor(triangles / samples))
-  let sum = 0
-  let n = 0
-  for (let t = 0; t < triangles; t += stride) {
-    for (let k = 0; k < 3; k++) {
-      const a = indices[t * 3 + k] * 3
-      const b = indices[t * 3 + ((k + 1) % 3)] * 3
-      sum += Math.hypot(positions[a] - positions[b], positions[a + 1] - positions[b + 1], positions[a + 2] - positions[b + 2])
-      n++
-    }
-  }
-  return sum / n
 }
 
 /** How far smoothing may move the surface, to start with: a thousandth of
