@@ -47,8 +47,9 @@ export function previewScale(low: number, high: number): FieldScale {
   return { low: low - span, high: high + span, bands: null, validMin: -Infinity, validMax: Infinity }
 }
 
-/** Read the heights again for the layers as they stand. */
-export async function readPreview(client: RefObject<MeshWorkerClient | null>): Promise<void> {
+/** Read the heights again for the layers as they stand; `len` writes a
+ *  length in the display units for the status line. */
+export async function readPreview(client: RefObject<MeshWorkerClient | null>, len: (mm: number) => string): Promise<void> {
   const worker = client.current
   const tex = useTexture.getState()
   if (!worker || tex.running) return
@@ -62,10 +63,13 @@ export async function readPreview(client: RefObject<MeshWorkerClient | null>): P
     const { layers: full, weights } = await bakeInputs(layers)
     const r = await worker.pluginCall<TextureOps['heights']['result']>(TEXTURE, 'heights', { layers: full, weights } satisfies TextureOps['heights']['payload'], weights.map((w) => w.buffer))
     usePreview.getState().setRead({ values: r.heights, low: r.low, high: r.high, spacing: r.spacing, tooFine: r.tooFine })
+    // The spacing always, since detail near it shows faintly before it
+    // vanishes: what the colours can carry, whatever the note says.
+    const apart = `the part's points lie ${len(r.spacing)} apart`
     useStore.getState().setStatus(
       r.tooFine.length > 0
-        ? `Shown by height. ${r.tooFine.join(', ')} is finer than the part's points lie apart, so the colours show its average there; the export refines the part first.`
-        : 'Shown by height: blue low, red high.',
+        ? `Shown by height. ${r.tooFine.join(', ')} is finer than ${apart.replace("the part's points lie", 'the points lie')}, so the colours show its average there; the export refines the part first.`
+        : `Shown by height, blue low, red high: ${apart}, so finer detail shows only in the export.`,
     )
   } catch (e) {
     useStore.getState().setStatus(e instanceof Error ? e.message : String(e))

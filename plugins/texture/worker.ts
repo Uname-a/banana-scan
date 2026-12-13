@@ -71,13 +71,14 @@ const handlers: { [K in keyof TextureOps]: Handler } = {
     const g = scanOf(ctx, 'The preview')
     ctx.progress('Reading the textures onto the part')
     const { heights, spacing, tooFine } = previewRead(g.positions, g.indices, g.normals, layers, weights)
-    let low = Infinity
-    let high = -Infinity
-    for (const h of heights) {
-      if (h < low) low = h
-      if (h > high) high = h
-    }
-    const result: TextureOps['heights']['result'] = { heights, low: Number.isFinite(low) ? low : 0, high: Number.isFinite(high) ? high : 0, spacing, tooFine }
+    // The colour scale's ends: the 1st and 99th percentiles, not the extremes,
+    // so a few vertices along a scan's edge, read sharper than the face, do
+    // not squash the face's own heights into one band.
+    const read: number[] = []
+    for (const h of heights) if (!Number.isNaN(h)) read.push(h)
+    read.sort((p, q) => p - q)
+    const at = (f: number) => (read.length > 0 ? read[Math.round(f * (read.length - 1))] : 0)
+    const result: TextureOps['heights']['result'] = { heights, low: at(0.01), high: at(0.99), spacing, tooFine }
     return { result, transfer: [heights.buffer] }
   },
   capture: (payload, ctx) => {

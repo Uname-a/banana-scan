@@ -51,8 +51,8 @@ export function useTexturePlugin(host: PluginHost): PluginRuntime {
 
   // The preview is read again whenever it is on and a change dropped it.
   useEffect(() => {
-    if (applying && previewOn && preview === null && running === null) void readPreview(host.clientRef)
-  }, [applying, previewOn, preview, running, host.clientRef])
+    if (applying && previewOn && preview === null && running === null) void readPreview(host.clientRef, (mm) => len.fmt(mm, 2))
+  }, [applying, previewOn, preview, running, host.clientRef, len])
 
   // Every layer's texture read into memory, for the project's save to find.
   const textureIds = useApply((s) => s.layers.map((l) => l.textureId).join('|'))

@@ -41,6 +41,14 @@ export const useSmart = create<SmartState>((set) => ({
 }))
 
 /** What each kind is called, as a person says it. */
+/** "2 handles and 6 faces": each kind counted once, in the order found. */
+function countKinds(parts: { kind: PartKind }[]): string {
+  const counts = new Map<PartKind, number>()
+  for (const p of parts) counts.set(p.kind, (counts.get(p.kind) ?? 0) + 1)
+  const said = [...counts].map(([kind, n]) => (n === 1 ? `a ${KIND_NAMES[kind].toLowerCase()}` : `${n} ${KIND_NAMES[kind].toLowerCase()}s`))
+  return said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}` : said[0]
+}
+
 export const KIND_NAMES: Record<PartKind, string> = {
   handle: 'Handle',
   knob: 'Knob',
@@ -90,7 +98,7 @@ export async function findSmartParts(client: RefObject<MeshWorkerClient | null>)
     const kinds = parts.filter((p) => !keepsClear(p.kind) && p.kind !== 'other')
     useStore.getState().setStatus(
       kinds.length
-        ? `Found ${kinds.map((p) => KIND_NAMES[p.kind].toLowerCase()).join(', ')}${parts.length > kinds.length ? `, and ${parts.length - kinds.length} to keep clear or left over` : ''}.`
+        ? `Found ${countKinds(kinds)}${parts.length > kinds.length ? `, and ${parts.length - kinds.length} ${parts.length - kinds.length === 1 ? 'part' : 'parts'} to keep clear or left over` : ''}.`
         : 'No handle, knob or face found to put a texture on.',
     )
     return parts

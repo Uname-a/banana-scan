@@ -6,10 +6,12 @@
 // and reach are seen before anything is baked; the bake itself refines the
 // mesh first, so this reads the texture as coarsely as the part is cut.
 //
-// It reads each vertex at its mean edge, not its shortest as the bake does:
-// a scan's mesh is uneven, and at the shortest edge a texture finer than the
-// points lie apart is read unblurred and speckles, where at the mean it
-// blurs to its average, as it should.
+// It reads each vertex blurred over twice its mean edge, not at its
+// shortest edge as the bake does: a scan's mesh is uneven, and detail finer
+// than the points lie apart — a knurl's narrow grooves — read unblurred
+// lands on the points at random and speckles. Blurred over two spacings,
+// the sampling theorem's bound, it fades out and what the points can carry
+// is left.
 
 import { layerHeights, prepareLayer } from './mapping'
 import type { Layer } from './types'
@@ -17,6 +19,9 @@ import type { Layer } from './types'
 export function previewHeights(positions: Float32Array, indices: Uint32Array, normals: Float32Array, layers: Layer[], weights: Float32Array[]): Float32Array {
   return previewRead(positions, indices, normals, layers, weights).heights
 }
+
+/** How many of its mean edges a vertex is read blurred over. */
+const BLUR_EDGES = 2
 
 /** Each vertex's mean edge, mm. */
 function meanEdges(positions: Float32Array, indices: Uint32Array): Float32Array {
@@ -73,13 +78,14 @@ export function previewRead(
 ): { heights: Float32Array; spacing: number; tooFine: string[] } {
   const n = positions.length / 3
   const out = new Float32Array(n).fill(NaN)
-  const footprints = meanEdges(positions, indices)
+  const edges = meanEdges(positions, indices)
+  const footprints = edges.map((e) => e * BLUR_EDGES)
   const tooFine: string[] = []
   const painted: number[] = []
   layers.forEach((layer, i) => {
     const w = weights[i]
     if (!layer.visible || !w) return
-    for (let v = 0; v < n; v++) if (w[v] > 0) painted.push(footprints[v])
+    for (let v = 0; v < n; v++) if (w[v] > 0) painted.push(edges[v])
     const field = prepareLayer(layer, positions)
     const h = layerHeights(field, positions, normals, footprints)
     const sharp = spread(layerHeights(field, positions, normals, 0), w)

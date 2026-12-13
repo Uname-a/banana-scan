@@ -57,7 +57,14 @@ export async function liftTexture(client: RefObject<MeshWorkerClient | null>, sc
     (w) => w.pluginCall<TextureOps['capture']['result']>(TEXTURE, 'capture', { region, box, base: c.base, cell: c.cell ?? undefined } satisfies TextureOps['capture']['payload']),
     client,
   )
-  if (r) useCapture.getState().setRelief(r)
+  if (!r) return
+  useCapture.getState().setRelief(r)
+  // The worker's progress words would stay on the status line otherwise.
+  useStore.getState().setStatus(
+    r.warnings.length > 0
+      ? 'Lifted, with a warning in the panel. Crop the relief beside the part, then make the tile.'
+      : 'Lifted. Crop the relief beside the part, then make the tile.',
+  )
 }
 
 /** Find the repeat of the cropped, cleaned relief. */
@@ -94,7 +101,9 @@ export async function makeTexture(client: RefObject<MeshWorkerClient | null>): P
   )
   if (!f) return
   useCapture.getState().setFinished(f)
-  if (f.fellBack) useStore.getState().setStatus('No lattice closes in the crop: the tile was quilted instead.')
+  useStore
+    .getState()
+    .setStatus(f.fellBack ? 'No lattice closes in the crop: the tile was quilted instead.' : 'The tile is made: see it beside the part, then add it to the library.')
 }
 
 /** Keep the tile made in the library. */

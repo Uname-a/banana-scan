@@ -2,16 +2,26 @@
 # Texture workspace — research and plan
 
 Status: built in beta on branch `feature/texture` (2026-12-12), approved as
-written — the questions in section 9 took the answers assumed there. Not yet
-tried in a browser, and not yet on `dev`.
+written — the questions in section 9 took the answers assumed there. Tried
+in a browser on 2026-12-13 on the sample bracket (both halves end to end,
+the export caught in the page); not yet on `dev`.
 
 | State | Items |
 |---|---|
-| Built | T1, T3–T8, T10, T13–T17, T19, T20, T22, T23, T25, T27, T29, T31–T35, T37–T40, T42 |
+| Built | T1, T2, T3–T8, T10, T13–T17, T19, T20, T22, T23, T25, T27, T29, T31–T35, T37–T40, T42 |
 | Built, a first form | T9 (marked region or a box; no whole-scan choice), T11 (no colour ramp legend), T12 (no `picture`), T21 (PNG and JPEG in, PNG out; no ideaMaker `.texture`), T26 (no hardness), T28 (core whole; in the panel only keep-clear, the bed and the edge guard), T30 (the part coloured by height; no displaced preview mesh), T36 (STL only; no "use as the scan" or "compare with the original"), T41 (one part at a time), T43 (guide; no `texture.fill { part }`, smart_apply instead) |
-| Not built | T2 (the seven-tab top bar not checked in a browser), T18 (no undo steps for the Texture workspace's changes), T24 (no working copy: a coarse CAD STL is painted on its own vertices, refined only at the bake), T44, T45 (wait for unroll and flatten on `dev`), T46 (this table, the README, the changelog: done; the user guide chapter not), T47 |
+| Not built | T18 (no undo steps for the Texture workspace's changes), T24 (no working copy: a coarse CAD STL is painted on its own vertices, refined only at the bake), T44, T45 (wait for unroll and flatten on `dev`), T46 (this table, the README, the changelog: done; the user guide chapter not), T47 |
 
-Open problems noted while building:
+Open problems noted while building and in the browser check:
+
+- **Preview.** It reads each vertex blurred over two of its edges, so detail
+  finer than the points fades to its average: a 1.5 mm knurl on the sample's
+  0.37 mm points shows as an even colour, plain at 400 %. The too-fine note
+  fires only when the blur takes more than half the spread, which this knurl
+  does not reach; the status line always gives the spacing.
+- **Bake edge.** The refinement's edge (half the run a feature takes to
+  rise) gives a 1.5 mm knurl about four points a period: its V-grooves come
+  out rounded. A finer rule costs triangles fast; not decided.
 
 - **Capture.** A cone is unrolled true only at its middle ring (`stretched`
   warns past 5 %); a full turn's seam is closed to within half a cell; a
