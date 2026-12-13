@@ -4,8 +4,7 @@
 // feature box is ready, what a snap edits, the key number a feature shows,
 // what a grip's field reads. No state here; the store calls these.
 
-import type { WorldAxis } from '../../../src/core/section/frame'
-import type { Vec3 } from '../../../src/core/types'
+import type { FitData, Vec3 } from '../../../src/core/types'
 import { gearProblem } from '../../../src/core/geometry/gear'
 import type { DisplayUnits } from '../../../src/core/units'
 import { addScaled, cross, normalize } from '../../../src/core/vec'
@@ -156,6 +155,10 @@ export function snapDraftOf(d: FeatureDraft): Omit<DraftFeature, 'id' | 'name'> 
     angleDeg: lean.angleDeg,
     visible: true,
   }
+}
+
+export function isTrimElement(fit: FitData | undefined): boolean {
+  return fit?.kind === 'plane' || fit?.kind === 'cylinder' || fit?.kind === 'cone' || fit?.kind === 'sphere' || fit?.kind === 'torus'
 }
 
 /** The trim's tolerance from the scan's own scatter, read where it matters:
@@ -338,6 +341,7 @@ export function extrudeDraftReady(d: ExtrudeDraft): boolean {
     (e.kind !== 'toPlane' || Boolean(e.plane)) &&
     (e.kind !== 'toFace' || Boolean(e.face)) &&
     (e.kind !== 'toBody' || e.body >= 0) &&
+    (e.kind !== 'fromBody' || e.body >= 0) &&
     (e.kind !== 'betweenPlanes' || (Boolean(e.a) && Boolean(e.b)))
   )
 }
@@ -349,6 +353,7 @@ export function extrudeDraftReady(d: ExtrudeDraft): boolean {
  *  give. */
 export function extrudePickEnd(d: Pick<ExtrudeDraft, 'extent'>, height: number): ExtrudeEnd {
   if (extentEndsOnPart(d.extent)) return 'from'
+  if (d.extent.kind === 'fromBody') return 'to'
   return height < 0 ? 'from' : 'to'
 }
 
@@ -478,13 +483,6 @@ export function bodyColor(id: number): string {
   return PALETTE[(bodyMaker(id) + 5 + 3 * islandOf(id)) % PALETTE.length]
 }
 
-/** Whether a coordinate plane is drawn: as its eye was set, else shown on a
- *  blank stage — the planes are what a model with no scan starts from — and
- *  hidden over a scan, which says where the part is by itself. */
-export function coordinatePlaneShown(planesShown: Partial<Record<WorldAxis, boolean>>, axis: WorldAxis, hasScan: boolean): boolean {
-  return planesShown[axis] ?? !hasScan
-}
-
 /** The number the grip field shows, and its unit — or null while no grip
  *  has a field, or the grip's extent has no number of its own (an extrude
  *  reaching to a plane). */
@@ -530,6 +528,7 @@ function gripFieldBase(s: Pick<ReState, 'extrudeDraft' | 'revolveDraft' | 'featu
     if (e.kind === 'distance') return { value: side === 'extrudeFrom' ? e.from : e.to, unit: LENGTH_UNIT }
     if (e.kind === 'symmetric') return { value: e.total, unit: LENGTH_UNIT }
     if (extentEndsOnPart(e) && side === 'extrudeFrom') return { value: e.from, unit: LENGTH_UNIT }
+    if (e.kind === 'fromBody' && side === 'extrudeTo') return { value: e.to, unit: LENGTH_UNIT }
     return null
   }
   if (s.revolveDraft && side === 'turn') return { value: s.revolveDraft.angleDeg, unit: '°' }

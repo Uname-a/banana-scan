@@ -24,6 +24,7 @@ workspaces have references of their own, in
   - [GD&T: form, orientation and location](#gdt-form-orientation-and-location)
   - [Extending a plane or a cylinder past what was measured](#extending-a-plane-or-a-cylinder-past-what-was-measured)
   - [Sections: cutting the scan to measure the cut](#sections-cutting-the-scan-to-measure-the-cut)
+  - [A known diameter — gauge balls and pins](#a-known-diameter--gauge-balls-and-pins)
   - [The assumed dimension — what the feature was designed at](#the-assumed-dimension--what-the-feature-was-designed-at)
   - [Aligning an element — the designed relation](#aligning-an-element--the-designed-relation)
   - [Changing what you have made](#changing-what-you-have-made)
@@ -41,6 +42,7 @@ workspaces have references of their own, in
   - [Local fine fit](#local-fine-fit)
   - [The map](#the-map)
   - [Watching the part deform](#watching-the-part-deform)
+  - [Exporting the model pre-deformed](#exporting-the-model-pre-deformed)
 - [Deviation from a fitted element](#deviation-from-a-fitted-element)
 - [Wall thickness](#wall-thickness)
   - [The two methods](#the-two-methods)
@@ -112,7 +114,8 @@ current session, but history itself is not stored in project or recovery files.
    part rather than counted in your head. The pins are the same size on screen
    at every zoom, so a pin stays a mark on a part you have zoomed right into
    instead of becoming a blot over the feature you are aiming at. They go when
-   the element is created: from then on its own tint and pin say where it is.
+   the element is created: from then on the element itself and its pin say
+   where it is.
 
    `Enter` or a **middle click** does what the confirm button of the moment does — create or save an
    element, add a dimension, apply a calibration, align the part, run the fit
@@ -183,8 +186,9 @@ one clean band rather than on everything the tool can reach.
 Set **Surface** to *Marked by hand* in the element being created and the fit
 takes what you mark, and nothing else. The tools are the same ones the
 [local fine fit](#local-fine-fit) is marked with — **Navigate**, **Window**,
-**Brush**, **Lasso**, the **Erase** switch, *Mark through the part*,
-**Invert** and *Clear marking* — and they behave identically here: nothing is
+**Brush**, **Lasso**, **Face**, **Expand** and **Contract**, the **Erase**
+switch, *Mark through the part*, **Invert** and *Clear marking* — and they
+behave identically here: nothing is
 armed until you pick a gesture, **left-drag marks and right-drag rubs out**
 while one is, Shift-drag still orbits, and **Navigate** or `Esc` hands the
 plain drags back to the camera without touching what is already marked. A
@@ -239,12 +243,19 @@ drawn:
   elements and the pinned readings show instead of hiding behind the
   surface in front of them.
 - **Mesh** — the triangle edges drawn on the part, to see how fine it is and
-  where it is patchy. They come up as you zoom in; from a distance the
-  triangles are smaller than a pixel and the edges fade out.
+  where it is patchy. They are lines for as long as there is room between
+  them; from a distance, where the triangles are smaller than a pixel, they
+  run together into a shade over the part. Mesh Tools opens with it on.
+  Switched off there it stays off for the next visit, and the other
+  workspaces keep their own setting.
 - **Backfaces** — see [below](#which-way-the-surface-faces).
 - **Labels**, under Elements — the name tags and readouts on the part. The
   click on **Elements** puts the elements, the dimensions and the sections
   away as a whole; each one's own eye in the list stays as it is.
+- **Surfaces**, under Elements — the scan coloured where each element was
+  fitted, in the element's colour, to see which surface it was measured on.
+  Off by default: the element alone is drawn over the bare scan. While an
+  element is being made, the surface its fit takes is coloured either way.
 
 A workspace may add its own rows to a part's menu — a way of colouring the
 scan, say.
@@ -406,6 +417,42 @@ looking at. Every viewport has one, both halves of the point picker included,
 and it fits whatever is actually being shown — with the scan switched off it
 frames the reference rather than the pair of them.
 
+**The Origin** heads the element list in 3D Measure and the body list in
+Reverse engineer, as a CAD browser keeps its origin over what is built, and
+stands under the models in Surface deviation. Its
+eye shows or hides the whole coordinate frame; ▸ opens it on the **XY, XZ
+and YZ planes** and the **axes**, each with an eye of its own. While a
+construction asks for a plane (*Offset from plane* and the others that stand
+on one) or a section is being set up, the Origin opens by itself and a click
+on a plane's row fills it, as a click on a plane element does; a second click
+lets it go.
+
+**Right-click the axis gizmo** for the same switches as a small menu, each
+with a check when on: the **axes at zero** (the X, Y
+and Z arrows out of the origin) and the **XYZ planes at zero** (the X = 0,
+Y = 0 and Z = 0 planes, labelled). The gizmo itself always stays. They stand
+at the origin of the scan's coordinates, which is the part's zero once it has
+been aligned; the planes are on from the start, the axes off. The view
+reaches as deep as they do, so a part away from the origin does not cut them
+off. These switches are kept for the session, not saved in the
+project; the Align part editor shows the whole frame while it is open whatever
+they say, and puts them back as they were when it closes. In Reverse
+engineer the planes are the workspace's own, the ones a click sketches on,
+and the Origin's rows and *XYZ planes at zero* switch those. *XYZ planes at
+zero* turns all three on or off; it is ticked while any one of them shows. In Mesh Tools the planes are off
+until switched on there; leaving it puts back what the other workspaces
+showed. An agent switches the same two with
+the `axes` and `planes` keys of `view.set` and `view.render`.
+
+![The menu that opens when the axis gizmo is right-clicked, with Axes at zero and XYZ planes at zero](images/xyz-datum-menu.png)
+
+With both on, the scan sits among the three planes and the arrows; with only
+the axes on, just the arrows remain; with both off, the view is as it was.
+
+![A scan with the three labelled coordinate planes and the X, Y and Z arrows at zero](images/xyz-datum-planes.png)
+![The same scan with only the X, Y and Z axis arrows at zero](images/xyz-datum-axes.png)
+![The same scan with the coordinate frame switched off](images/xyz-datum-off.png)
+
 The viewport uses a **parallel (orthographic) projection** so nothing is
 foreshortened, and rotates freely around the model's bounding-box center with
 no fixed up-axis — you can turn the part all the way over without hitting a
@@ -520,9 +567,20 @@ Anywhere a *point* is asked for, a sphere or a circle stands in with its
 center; anywhere an *axis* is asked for, a cylinder stands in with its axis —
 the standard metrology reduction — and a circle offers its normal in the
 dropdowns too, so a line through two circle centers or a 3-2-1 alignment off a
-bore's rim needs nothing special. Constructed elements re-evaluate
+bore's rim needs nothing special. Anywhere a *plane* is asked for in a
+construction, the **XY, YZ and XZ planes** are offered too, so a plane 20 mm
+off the XY plane is an offset like any other; what is built on one stays with
+the coordinate frame. Constructed elements re-evaluate
 automatically when a source element is re-fitted, and deleting an element
 removes everything built on it.
+
+**With no scan open**, the elements that can be constructed (planes, points,
+lines and circles) can be made all the same, from the coordinate planes and
+typed-in numbers: a plane offset from one, a point or a circle where it is
+typed. Only the methods that need no scan are offered. The stage opens about
+the origin, and Reverse engineer offers such a plane to sketch on or extrude
+to. They are not saved in a project yet, since a project keeps its elements
+with its scan.
 
 The plane–cylinder intersection refuses a cylinder leaning more than 5°
 against the plane: the section is then honestly an ellipse, and this tool does
@@ -813,6 +871,21 @@ the right plane, to sketch on.
 **Curvature comb**, under the sections in the panel, draws on every section
 how sharply its cut bends along it — where a fillet starts, and whether it
 is an arc. See [The curvature comb](#the-curvature-comb).
+
+### A known diameter — gauge balls and pins
+
+A precision sphere or pin whose diameter is known — a gauge ball, the balls
+of a ballbar, a gauge pin, a reamed bore — can be fitted with that diameter
+**held**. While a **sphere or cylinder** is being made or edited, **Known Ø**
+sits in the *Fitting* group under the element box; type the diameter and the
+fit places only the centre (sphere) or the axis (cylinder). On a feature
+scanned over part of its round the free fit's diameter and the centre's or
+axis's position trade off against each other, and holding the true diameter
+keeps the position right. Under the field, the diameter the same points give
+when it is free and how far holding it moved the centre or axis — they should
+agree with the known value to within what the scanner reads. A diameter more
+than 1 mm or 10 % off what the surface fits is turned down as a typo or the
+wrong feature. Unlike the assumed Ø below, a known Ø changes the measurement.
 
 ### The assumed dimension — what the feature was designed at
 
@@ -1243,6 +1316,16 @@ almost everywhere.
 triangle rather than snapped to a vertex, and **click to pin a reading** where
 you want a number to stay.
 
+**Drag a box to pin the extreme in it.** Shift-drag pins the highest reading
+inside the box, Ctrl-drag (⌘-drag on a Mac) the lowest — where a patch is
+furthest out, without hunting for it under the cursor. Only surface you can see
+counts, as with the marking window: not the far side of the part, and not what
+a nearer wall hides. A box over grey surface past the search distance pins
+nothing there. A navigation scheme that drives the camera with Shift or Ctrl
+and the left button keeps that chord for the camera. The box works on the map
+painted on the reference too, and on a wall-thickness map, where the highest is
+the thickest wall and the lowest the thinnest.
+
 ### Both parts, side by side
 
 **Split view** on the view bar puts the scan and the reference in two
@@ -1286,6 +1369,13 @@ Nothing measured is lost by not looking at it. The map is still measured
 underneath, the reading under the cursor still reports it, pinned readings stay
 pinned, and switching it back on brings the scale back reading exactly what it
 read before — nothing is re-measured.
+
+**On reference**, beside it, paints the map on the reference instead: the
+reference coloured by its distance to the scan, grey where no scan stands
+behind it. The scan is put away under it, and the reading under the cursor and
+the pins are then taken off the reference — what a pin says there is the
+reference's distance to the scan at that spot. Switching between the two
+clears the pins, since each belongs to the map it was taken off.
 
 **Bare means bare.** Any elements drawn on the part — the ones on offer when a
 map is measured [against a fitted element](#deviation-from-a-fitted-element) —
@@ -1375,8 +1465,8 @@ orientation, and ICP does the rest, so they only have to be roughly right.
 Points that land nearly in a line are rejected as you place them: the rotation
 about that line would be unconstrained.
 
-The scan's half of that screen also carries the **Window / Brush / Lasso**
-tools, for saying which surface the fit is *measured on*. The points fix the
+The scan's half of that screen also carries the **Window / Brush / Lasso /
+Face** tools, for saying which surface the fit is *measured on*. The points fix the
 pose it starts from; the selection decides what it is allowed to settle onto —
 the other half of getting a scan carrying a fixture, a riser or a run of spray
 into the right place, and the same idea as the local fine fit below, available
@@ -1400,7 +1490,7 @@ part, and fit on that alone. It starts from the alignment already in hand and
 only corrects it — it is not a way to find a pose from scratch, so run the
 global fit first.
 
-Four modes, one of which is always live:
+Five modes, one of which is always live:
 
 | | |
 |---|---|
@@ -1408,9 +1498,35 @@ Four modes, one of which is always live:
 | **Window** | Drag a rectangle. Everything inside it is marked — the fastest way to drop a riser or a whole scanned-in fixture. |
 | **Brush** | Drag over the surface with a round brush of a set diameter, as in the 3D Measure workspace. For working along an edge. **Straight**, or Ctrl-drag (⌘ on a Mac), makes each drag one straight line. |
 | **Lasso** | Draw a free outline; everything it encloses is marked. For a patch of spray that follows no straight line. |
+| **Face** | Click a face: the surface round the spot you click that faces the same way is marked, up to where it has turned away by more than the **Face angle** — a flat up to its edges, part of the way round a rounded one. Drag to take every face the cursor passes over. |
 
-The three gestures are additive and all undone by the same gesture with the
-right button (or with **Erase** switched on, or with Alt). **Invert** swaps
+**Face** reads the face off the triangles, with nothing fitted. The **Face
+angle** (30° to start) is measured against the spot clicked — the surface
+at the click, not the one triangle under it, which on a scan faces wherever
+its noise left it. Lower it for the face to end sooner on a rounded edge;
+raise it to take more of a curved surface. With **Follow curved surfaces**
+on, the angle is measured from each triangle to the next instead: the face
+goes all the way round a bore or a fillet and ends only at an edge sharper
+than the angle. That is for a mesh with crisp edges, an STL exported from
+CAD; a scan's edges are rounded in steps finer than any angle worth setting,
+and the face runs over them and round the part.
+
+The four gestures are additive and all undone by the same gesture with the
+right button (or with **Erase** switched on, or with Alt). **Expand** takes
+the marking one row of triangles further out — every triangle that touches
+it, at an edge or at a corner — and **Contract** one row back in: to reach
+just over an edge a face stopped at, or to pull back from one. A row stops at
+a sharp edge, one drawn sharp by **Sharp edges** in ⚙ Settings (from 30° to
+start): from the floor of a pocket or a debossed letter, **Expand** takes the
+walls, whole, and nothing of the face they are sunk into; once more takes the
+triangles of that face along the rim; and **Contract** goes back the same
+way. The marking is kept by the triangles' corners, each side of a sharp edge
+for itself, and a triangle is marked when all three of its are. Within one
+smooth face, a triangle no gesture reached is therefore marked too once its
+corners all belong to marked neighbours. Where a tool takes triangles —
+**Delete marked**, **Flip normals** in Mesh Tools — it takes exactly the ones
+that show marked.
+**Invert** swaps
 the marked surface for the bare surface, so a riser can be marked and then
 inverted to keep everything else. A live gesture takes
 both plain drags for as long as it is on, so **Navigate** — or `Esc`, or
@@ -1499,9 +1615,9 @@ Reading the map:
 
 | Control | Unit | What it does |
 | --- | --- | --- |
-| **Range ±** | mm | Half-width of the colour scale. Defaults to the rounded 95th percentile of the absolute deviation, so a handful of outliers on a fixture edge cannot flatten the whole part to green — and never opens wider than **±1 mm** on its own, so a great many of them cannot either. A part that really is further out than that says so in the dark end caps; widen the scale by hand to read it. |
+| **Max / Min** | mm | The two ends of the colour scale. They start **linked** (the chain key beside them): the scale runs evenly either side of zero, setting one end sets the other, and the slider above them sets both. The scale defaults to the rounded 95th percentile of the absolute deviation, so a handful of outliers on a fixture edge cannot flatten the whole part to green — and never opens wider than **±1 mm** on its own, so a great many of them cannot either. A part that really is further out than that says so in the dark end caps; widen the scale by hand to read it. Unlink them for a scale that reaches further one way than the other — say −0.1 to +0.3 mm — and zero is then marked on the scale where it falls; linking them again makes the scale as wide as the wider end. The figures at the two ends of the scale beside the map set them too: click one and type. |
 | **Bands** | — | Continuous, or quantised into bands when you want iso-deviation contours. |
-| **Histogram** | — | The distribution, drawn beside the scale and sharing its axis, plus min / max / mean / RMS / sigma. |
+| **Histogram** | — | On from the start. The distribution, drawn beside the scale and sharing its axis, plus min / max / mean / RMS / sigma. |
 | **Max search distance** | mm | How far a scan point may look for reference surface. Beyond it there is nothing to deviate from, so the surface is left plain grey and kept out of the statistics. Display only — it never affects the alignment, and moving it re-colours instantly. |
 | **Reference must face the same way** | — | On by default. Steps over reference surface facing away from the scan, so that a thin wall is never read off its far side (see above). Changing it measures the map again. |
 | **Max. deviation of normals** | ° | How far the reference surface may be from facing the way the scan does and still be measured against. 90° by default, which steps over only surface facing away. |
@@ -1523,7 +1639,7 @@ back to within **0.9 µm** of the fit found in place.
 
 A map says by how much each point is out; it is hard to see from the colours
 which way the part as a whole has gone. **Animate the deformation**, under
-*Deformation* in the panel, plays the map as motion, the way an FE package
+*Deformation* — folded away at the foot of the panel, ▸ opens it — plays the map as motion, the way an FE package
 animates a deformed shape: the part moves from the shape it should have to the
 shape it was measured at, with the deviation multiplied by the **Scale**, and
 back, on a loop. It works the same on a map against a fitted element.
@@ -1555,6 +1671,57 @@ Only the picture moves, on the graphics card. The colours, the figures, the
 hover reading, the pins and an exported scan are all the part as measured. The
 loop stops when the marking tools or the point picker come out, since both
 work on the scan where it is, and when a new scan or reference is loaded.
+
+### Exporting the model pre-deformed
+
+A part that is printed, moulded or cast comes out warped. Once you have modelled it,
+compared it with a scan of what came out and watched it
+[deform](#watching-the-part-deform), **Export pre-deformed STL**, under *Pre-deformed
+model* below the animation, saves the model moved the other way: each vertex goes by
+minus the deformation at that place, so making this model, by the same process, should
+bring the part out as it was drawn. It needs a map against a reference part, with the
+scan fitted onto it.
+
+| Control | Unit | What it does |
+| --- | --- | --- |
+| **Correction** | × | How many times the measured deformation is undone. 1× moves each vertex by exactly as much as the scan is out, the other way; less is for a process whose warp does not come out the same each time. Not the animation's Scale, which only exaggerates a picture. |
+| **Smoothing** | length | How far the deformation is averaged over the part, for the animation and the exported model alike. It starts at a hundredth of the part's diagonal. Lower follows the scan closely and carries its noise into the model; higher keeps only the broad warp, and the model moves smoothly. Past a hundredth the field is blurred rather than made coarser, so it does not show steps. It is under *Deformation*, beside the animation's Scale. |
+| **Longest edge** | length | The density of the exported model: the reference is cut until no edge is longer. It starts at a hundredth of the part's diagonal, the length the motion is smoothed over, which is as fine as the deformation has detail. The exact number of triangles is shown beside it. |
+| **Export pre-deformed STL** | — | Saves the model, in the reference's own coordinates and millimetres. |
+
+**Preview pre-deformed** opens a second viewport beside the scan, in the same view, with
+the model as it would be exported, drawn faceted as the STL will be. The same key, now
+reading *Hide the pre-deformed preview*, puts it away. While it is up **Update pre-deform**
+works the model out again from the Correction and Longest edge as they stand: changing
+either does not move the preview by itself, and the line under the keys says when it no
+longer matches them. The preview shares the second place with the scan-and-reference
+*Split view*, so opening one puts the other away, and it goes with the fit it was made
+under when that is cleared.
+
+The motion is smoothed as the animation's is, but every reading counts in full: the
+animation moves a reading past the end of the colour scale only as far as the end, the
+exported model does not, so the file does not change with the colour scale. A point with
+no reading does not count. Each reading is placed where it was measured from on the
+reference, which is where the model's vertices are, and a vertex with no scan within a
+grid cell of it, such as a part of the model the scan does not cover, stays where it was;
+the status line after the export says how many. Where the scan stops, the model goes
+from moved to unmoved within a cell or two, not gradually.
+
+1× is exact where the deformation is even over the smoothing length: a face raised by
+0.3 mm everywhere comes down by 0.3 mm. Smoothing averages what lies within it, so
+within a smoothing length or two of an edge or corner the faces either side are averaged
+together, a bump narrower than the smoothing is corrected by less than its height, and
+the two faces of a wall or a hole narrower than about twice the smoothing, which moved
+apart or together, average out and are not corrected. Lower the smoothing to keep such
+detail, as far as the scan's noise allows.
+
+The cut bisects every edge longer than the one asked for, edge by edge, so two
+triangles sharing an edge cut it alike and a closed model stays closed. It adds
+vertices on the model's own flat triangles, so a curved face stays as faceted as the
+reference was; the finer cut lets the model follow the field, not become rounder. A
+long thin triangle costs more than its area suggests, which is why the count is worked
+out rather than estimated. The cut stops at two million triangles and leaves its
+longest edges, which the count then says.
 
 ## Deviation from a fitted element
 
@@ -1718,7 +1885,11 @@ needs to shout is the thin one.
 ## 2D Measure: flatbed scans
 
 Switch to the **2D Measure** workspace and drop in a flatbed scan of the part —
-a PNG or JPEG, scanned face-down at the highest optical resolution you have.
+a PNG, JPEG or PDF, scanned face-down at the highest optical resolution you have.
+Of a PDF, the scan on its first page is opened — its own pixels, as the scanner
+stored them, not a rendering of the page. A PDF holding only lines and text (a
+drawing) has no scan to open, and nor can a black-and-white one stored as CCITT
+fax or JBIG2: scan those in grey or colour.
 The workspace measures it the way a measuring microscope would: fit points,
 lines, circles, arcs and splines to the part's edges, then measure between them. A
 flatbed scanner is a surprisingly good comparator — the optics are telecentric
@@ -1736,7 +1907,8 @@ Every millimetre this workspace reports is pixels divided by a scale. Three
 states, and the stage says which one you are in:
 
 - **Nothing** — the file declares no resolution: sizes are in raw pixels.
-- **Nominal** — the file's own dpi (PNG `pHYs`, JPEG JFIF) is used, and a loud
+- **Nominal** — the file's own dpi (PNG `pHYs`, JPEG JFIF; for a PDF, the size
+  the scan is drawn at on its page) is used, and a loud
   **UNCALIBRATED** chip stays on the stage: scanner transports are off by real
   fractions of a percent, so the file's claim is a working value, not a
   measurement.

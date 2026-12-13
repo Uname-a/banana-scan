@@ -1,8 +1,8 @@
 # Changelog
 
 What changed in Banana Scan, newest first. Banana Scan is a fork of
-ScanRuler by CNC Kitchen, made from its 0.11.2 (docs/upstream.md): the entries
-from 0.11.2 down are ScanRuler's own history, kept as it was written, so they
+ScanRuler by CNC Kitchen, made from its 0.11.2 and brought up to its 0.15.0
+(docs/upstream.md): the entries from 0.15.0 down are ScanRuler's own history, kept as it was written, so they
 name ScanRuler and `.scanruler`. The number a build reports in the top bar and
 in About is the entry it belongs to; the `.bananascan` projects it saves carry
 the same number as `appVersion`. How a release is cut is in
@@ -10,6 +10,42 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **ScanRuler 0.11.3 to 0.15.0 taken in** (2026-12-12). Everything
+  ScanRuler added since the fork, under its own version headings below:
+  among it Stretch, Magic extend and Smart scale in Mesh Tools, PDF
+  flatbed scans, the axes and planes at the zero point, a German
+  translation, and textures read off the page. Banana Scan's own work
+  stays as it was; its Unroll / flatten tool, which ScanRuler's Magic
+  extend would have shared a name with, is `flatten` inside the app now.
+
+- **Fill holes and Mesh Doctor: a patch no longer doubles an edge the scan
+  has** (Mesh Tools, 2026-12-01). A patch could join two vertices of its
+  rim that the scan already joins elsewhere, leaving that edge with three
+  or four triangles. Where a mesher's triangles past two come off an edge,
+  this happens often, so `mesh.repair` left faults it had made itself, and
+  a second repair made them again. The patch now goes the other way across
+  such a rim; where every way across is blocked, the hole is left open and
+  counted as unfilled. On a 140,000-triangle closed point-cloud plate, the
+  repair goes from 487 faults to none (from 14 left before).
+- **Mesh Doctor: a mesh's faults found and mended** (Mesh Tools,
+  2026-12-01). `mesh.doctor` counts, kind by kind and with where each
+  lies, the non-manifold edges and vertices, duplicate, degenerate and
+  flipped triangles, holes shorter round than a perimeter and pieces
+  smaller than a size; `mesh.repair` mends all of them, or the kinds
+  named, as one step of the undo history, and says what is left.
+- **Fill holes: a Tangent patch, bridges, and the rims listed by number**
+  (Mesh Tools, 2026-12-01). A curved patch sags flatter than the ball or
+  bore a hole was cut in — 0.5 mm deep in a 12 mm cap off a 20 mm ball.
+  Tangent fits the ball, bore, cone or plane the scan round the hole lies
+  on and lays the patch on it, meeting the scan at its slope: on those
+  surfaces it lies on them to a micron, and within the scan's own scatter on
+  a noisy one; where the scan there is freeform, the patch is Curved's. A
+  hole too large to patch in one go is split by a bridge across it, between
+  two places on its rim, bowing out with the surface (`mesh.bridge_hole`).
+  `mesh.fill_holes_preview` lists every rim by number with its perimeter,
+  span, rough diameter and middle and whether a fill at a size takes it,
+  and `mesh.fill_holes { holes }` fills the rims named, whatever their size
+  and without changing the panel's.
 - **A freeform body laid out over a region no longer folds at its corners**
   (Reverse engineer, 2026-11-29). Where the layout gave a patch a corner
   whose two sides ran straight on or doubled back, the patch's normal was
@@ -408,6 +444,622 @@ the same number as `appVersion`. How a release is cut is in
   Settings, and says whose they are. Short links have no file store until a
   build is given one. `scripts/rebrand.mjs` does the renaming, and is run again
   after each merge from ScanRuler.
+## 0.15.0 — 2026-12-12
+
+- **Marking: take a face at a click, and a row of triangles more or less**
+  (2026-12-12). The marking tools have a fourth gesture, **Face**: a click
+  marks the surface round the spot clicked that faces the same way, up to
+  where it has turned away by more than the **Face angle** (30° to start) —
+  a flat up to its edges — and a drag takes every face the cursor passes
+  over. The face is read off the triangles, with nothing fitted, against
+  the surface at the click and not the one triangle under it, so a rough
+  scan does not throw it. **Follow curved surfaces** measures the angle
+  from each triangle to the next instead, for a mesh with crisp edges: the
+  face goes all the way round a bore or a fillet and ends at the first edge
+  sharper than the angle. **Expand** and **Contract** take whatever is
+  marked one row of triangles further out — every triangle that touches the
+  marking, at an edge or at a corner — or back in. A marking is now kept
+  apart on the two sides of a sharp edge (one past the **Sharp edges**
+  angle, 30° to start), so a row stops there: from the floor of a debossed
+  letter, Expand takes its walls, whole, and nothing of the face the letter
+  is sunk into, and Contract leaves the floor again. Before, a triangle of
+  that face showed marked as soon as its corners all lay on a marked rim —
+  and **Delete marked** and **Flip normals** took it too; they now take
+  exactly the triangles that show marked. Marked surface also ends on the
+  triangles' edges at any zoom: seen close, a long triangle beside the
+  marking — a mesh out of CAD — wore a band of its colour along the shared
+  edge, and an element's tint did the same. Being the shared
+  tools, they are everywhere surface is marked: a hand-marked element, the
+  local fine fit and the point picker's selection, Delete marked, Flip
+  normals, Smooth, Shrink/expand and Trim to scan in Mesh Tools, and a
+  surface's region in Reverse engineer.
+- **The mesh drawn on the part reads, and Mesh Tools opens with it**
+  (2026-12-12). The triangle edges of **Mesh** (the Scan key's menu) were a
+  fraction of a pixel wide — half that again on a high-density display —
+  and faded out altogether once the triangles were a few pixels across.
+  They are now a good pixel wide on any display, and where they would cover
+  too much of the surface they are drawn fainter instead of not at all: the
+  lines stay lines for as long as there is room between them, and from
+  further off run together into an even shade over the part. Mesh Tools
+  opens with the mesh on, since the triangles are what its tools work on;
+  switched off there it stays off for the next visit, and the other
+  workspaces keep their own setting.
+- **ⓘ cards: a ✕ to close them, and the i in the middle of its circle**
+  (2026-12-12). Every ⓘ card has a ✕ beside its heading that puts it away,
+  next to Esc, a click anywhere else and the ⓘ itself; the heading and the
+  ✕ stay at the top of a card that scrolls. The i is drawn now, upright
+  and exactly in the middle of its circle: the italic letter it was sat
+  wherever its font put it, left of centre and low.
+- **Clips in the ⓘ cards** (2026-12-12). An ⓘ card can open on a few
+  seconds of the thing it explains being done, silent and looping, with a
+  line under it saying what is shown (`clip` on `InfoDot`, drawn by
+  `src/ui/InfoClip.tsx`). A clip is a file of its own, not part of the
+  bundle, and nothing fetches it until the cursor reaches its ⓘ: it loads
+  on the way to the click, so the card opens on it playing, and a card
+  opened again loads nothing. Where the system asks for less motion the
+  clip waits on its first frame, with the keys to play it. A card too tall
+  for a low window now scrolls. `scripts/make-clip.swift` makes a clip
+  from a screen recording, on a Mac (`docs/development.md`, "Clips in the
+  ⓘ cards"). No card of the open-source app carries one yet.
+- **Languages, starting with German in 3D Measure** (2026-12-12). Settings
+  has a **Language** choice. German is the first one after English, and it
+  is partial: the 3D Measure workspace is in German (the panel, creating
+  and editing elements, dimensions, tolerances, alignment, scan scale,
+  sections, and the hints and status lines that go with them), everything
+  else stays English until it is moved over. A partial language is never
+  picked from the browser's language, only in Settings or with `?lang=de`
+  in the address. Numbers keep the decimal point in every language, so a
+  value copied out of ScanRuler reads the same anywhere. What an agent
+  reads and writes stays English. How to add a language or improve one is
+  in `docs/translating.md`: each language is a folder of plain files under
+  `src/locales/`, and the tests say which entries one is missing.
+- **The recovery bar holds still** (2026-12-12). The checkpoint list in the
+  bar that offers a local checkpoint has a set width, so **Restore** and the
+  keys after it stay where they are whatever the file is called. A long name
+  gives up its middle to fit and keeps its start and extension; the whole
+  name shows when the cursor rests on the list.
+
+## 0.14.2 — 2026-12-12
+
+- **Trim: pick its surfaces on the part, and see where it fails to close**
+  (2026-12-12, pull request 139, Reverse engineer). With the Trim box
+  open, a click on a sheet, a body or a fitted element in the viewport
+  ticks or unticks it in the list; what is ticked stays highlighted, and
+  **Select all** and **Deselect all** set the whole list. The suggested
+  tolerance follows the selection until one is typed. A face the tools cut
+  is now kept only where the scan runs along it, whichever way the scan's
+  triangles are wound: a floor close by no longer counts for the piece of
+  wall under it. Where a cut splits a fitted flat wall, the part of it
+  inside the region the wall was fitted on can be kept all the same. The
+  tolerance decides which faces are kept; they are sewn at the kernel's
+  own precision. Faces that do not close into a solid are kept as a
+  surface body, with open edges and edges shared by more than two faces
+  drawn red. Thanks to dmzio for it.
+
+## 0.14.1 — 2026-12-12
+
+- **Saved projects are numbered** (2026-12-12, pull request 137). Save
+  Project suggests `Part-001.scanruler`, then `-002` and so on, so a save
+  no longer takes the name of the one before. An opened project carries on
+  from its own file name (`Part-9` is followed by `Part-010`), renaming
+  the project starts at 001 again, and the numbers run on past 999. The
+  status line names the file saved. Only the name is read: no folder is
+  looked into, so a higher number saved elsewhere is not seen, and the
+  browser still decides where the file goes. **Settings → Files → Number
+  saved projects** switches it off, and every save suggests the project's
+  own name as before. Thanks to Myuavbug66 for it.
+- **Pin several notes for the agent, one after another** (2026-12-12,
+  pull request 157, Reverse engineer). With **keep open** ticked in the
+  note box, Pin note keeps the note and leaves the box ready for the next
+  click on the part. The box has a close button; with a note half written
+  it asks whether to save it, delete it or go back to it. Thanks to
+  PockyBum522 for it.
+- **Name anything as you make it** (2026-12-12, issue 154, pull requests
+  155 and 156). The box a thing is made in has the **Name** field from the
+  start, not only when it is opened again: elements, sections, dimensions
+  and tolerances in 3D Measure, elements and dimensions in 2D Measure, and
+  every feature of the Reverse engineer, sketches included. The field is
+  empty and shows greyed the name the thing gets if nothing is typed
+  ("Plane 3"), so the numbering goes on as before. Enter in the field
+  confirms the box, as Enter does elsewhere. In the Reverse engineer a
+  name being typed starts no preview or fit again, and a name given to a
+  Fit surface or to a Thicken that makes a new body goes to the body as
+  well: "Bracket face" makes the body "Bracket face Shell", a thickened
+  "Outer wall" the solid "Outer wall". Thanks to PockyBum522 for the
+  request, and for the two pull requests this was built on.
+
+## 0.14.0 — 2026-12-12
+
+- **A plugin can stop the mesh worker in the middle of a request**
+  (2026-12-11, plugins). `MeshWorkerClient.stop()` shuts the worker down
+  and starts it again with the scan, the reference and every plugin's
+  `onRestore` put back; a request it cut short rejects with
+  `WorkerStopped`, which is not reported as a failure. For a plugin's long
+  computation, which the worker cannot hear a stop message during.
+- **Move face moves any face, and the faces round it meet it**
+  (2026-12-11, Reverse engineer). Move face now uses the kernel's own
+  offset of faces. A flat face was moved by joining or cutting a prism of
+  its outline, so the faces round it had to stand square to it: a drafted
+  wall left a step under a raised top. Now the faces round a moved face run
+  on or are cut back to meet it, a drafted wall keeping its draft. Cones,
+  spheres, freeform faces and a fillet's part of a cylinder can be moved
+  too, each along its outward normal; a cylinder still changes its radius
+  by the distance, a boss's and a bore's alike. A move is 1.5 to 10 times
+  faster. The kernel moves a face's tangent neighbours with it: a round
+  beside the face, and the wall past the round. Where that would move a
+  face that was not picked, a flat face or a whole cylinder is moved alone
+  as before, the round left where it was, and any other face is refused
+  with the faces that would have gone along, by name, so they can be
+  picked too. A move that leaves nothing of the body is refused in the
+  kernel's words, and so is a bore or a boss shrunk past nothing, which the
+  kernel would turn inside out.
+- **Kernel updated: occt-wasm 5.18.6 → 5.27.0** (2026-12-11, Reverse
+  engineer). A fillet or a chamfer whose result the kernel finds broken is
+  refused, where before the broken body went on to the next step. So is a
+  shell, an offset or a thickening that goes so far in that no solid is left
+  or the body comes back as it was, and one outward whose result is not a
+  valid solid; before, these came back as an empty or broken body. Inputs to
+  a sweep that crashed the kernel are refused as well. To tell those cases,
+  the kernel now measures the volume of each shell and offset it makes: on a
+  saved project with a shell on a freeform scanned body, that step takes
+  11.3 s instead of 8.0 s. The other steps take as long as they did, and
+  the seeded test parts and both saved projects build as before.
+
+## 0.13.0 — 2026-12-09
+
+- **A cone fits a chamfer** (2026-12-07). Fitting a cone found the centre of
+  its circles first and the taper after, putting one circle through rings of
+  different radii: on a short arc of a chamfer the centre went far off, and
+  the fit with it. On coarse meshes a third of the cones came out off their
+  own points. The centre, radius and taper are now solved together, and a
+  chamfer meshed as one strip between its two edges is fitted through its
+  two rings.
+- **An extrusion between two planes keeps what lies between them**
+  (2026-12-06, Reverse engineer, issue 153). With the extent *Between two
+  planes*, each plane cut away what lay past it as seen from the sketch. That
+  only works with the sketch between the two: a sketch drawn on one of them,
+  which is the usual case, kept the right side or ran off the other way
+  without end, depending on which way that plane faced, and with both planes
+  to one side of the sketch the body ran from the nearer one back past the
+  sketch. Each plane now trims as seen from midway between the two, with a
+  taper as well. Two planes that meet the extrusion at the same place are
+  refused as having no length. Thanks to tomfarnham for following up.
+- **A sheet gets a face for every piece of its sketch** (2026-12-04). In the
+  Reverse engineer, pieces that did not follow on from the ones before them
+  in the order the sketch stores them (an arc refitted or retyped, say) were
+  left out without a word, and the sheet still said ok: a side profile of
+  nine pieces came out with four faces. The pieces are now run end to end
+  before the sheet is made. Pieces apart from each other, or branching, each
+  make faces of their own on the one sheet. Any profile whose pieces do not
+  meet end to end is now refused, naming the pieces.
+- **A shell that would open nothing is refused** (2026-12-04). When every
+  face pick was optional and none named a face, the shell came out closed
+  and hollow, and the next cut took the whole body away. Now the shell is
+  refused when it is added, and fails with the reason when its picks stop
+  naming a face after an edit further up the list. A cut that takes the
+  whole of a body now says so.
+- **A long shallow curve fits as the arcs asked for** (2026-12-04).
+  `arcs: 1` was refused for a curve sweeping under 6°, such as an R3063 side
+  of a moulding over 131 mm. When the number of arcs is given, the fit now
+  takes them. Fitted from typed points without `arcs`, the same curve came
+  out as two lines 90 mm off the points, because the first line was laid
+  along the 0.7 mm end of the box round them; a line's end is now only held
+  on its point there. A chain of typed points whose pieces miss a point by
+  more than ten times the tolerance now carries a warning.
+- **A failed shell names the creases and slivers first** (2026-12-04). A
+  wall's offset fails most often where two faces meet a few degrees off
+  tangent, at an edge far shorter than the wall, or on a face far narrower
+  than it. The kernel's check passes all of them. A housing's shell failed
+  six times while its diagnosis blamed thin spots; the cause was a 0.09 mm
+  edge the rounds left where a round met an arc joined but not tangent. The
+  diagnosis now reads these off the body before trying any shell: faces
+  meeting at 0.02° to 5°, edges under a tenth of the wall, faces under a
+  tenth of it wide. It names them first, outlined red on the part, with the
+  repair, and then what the shell's tries found.
+- **A sketch's answer names joins a hair off tangent** (2026-12-04). Joins
+  that turn a little were said (`kinks`) only from 0.2°. Two arcs fitted
+  apart meet at whatever angle their fits left, often a tenth of a degree,
+  and a round there leaves the short edge a shell fails at. Joins where an
+  arc meets are now said from 0.01°, and two lines from 0.06°, where
+  `collinearPieces` leaves off. Under a degree the fix says to hold the join
+  tangent first.
+- **A change's answer lists 40 faces and 40 edges in all** (2026-12-04). It
+  used to list 20 of each per body, so an extrude of six solids listed every
+  face and edge of each. Bodies past the limit are counted only.
+- **scanruler-mcp: a report can be written beside a saved project**
+  (2026-12-04). `scanruler_write` now writes into the folder `project_save`
+  saved into, as its description said, and not only into folders a scan or
+  project was opened from.
+
+## 0.12.3 — 2026-12-03
+
+- **Known Ø on a cylinder, plain scan under the elements, grips that stand
+  out** (2026-12-03). A cylinder can now be fitted with a known diameter
+  held, as a sphere could: a gauge pin, a dowel, a reamed bore. Type it under
+  *Known Ø* in the *Fitting* group and the fit places the axis alone; the
+  free fit's diameter and how far holding it moved the axis are shown under
+  it. A known Ø no longer carries over to the next sphere or cylinder after
+  Create: it is the element's own. The scan is no longer coloured where an element was fitted: the element
+  alone is drawn over the bare scan. **Elements → Surfaces** brings the
+  colours back. And the rims and arrows of an element being made are drawn
+  white on the dark stage and dark on the light one, not in the element's
+  colour, which a blue cylinder lost on the blue scan; the rims are thinner.
+- **A tidier deviation panel, and a colour scale with two ends**
+  (2026-12-03). The scale's **Max** and **Min** can be set apart, for a part
+  meant to be out one way more than the other; they start linked, evenly
+  either side of zero, and the chain key beside them sets them apart and
+  links them again. The figures at the ends of the scale beside the map set
+  them too: click one and type. The histogram is beside the scale from the
+  start. *Deformation* and *Volume error*, which most people never need, are
+  folded away at the foot of the panel under their icons. The coordinate
+  planes have their **Origin** row under the models, as in the other
+  workspaces, so they can be hidden without the gizmo's right-click menu.
+  And with the map painted **On reference**, the reading under the cursor and
+  the pins work there too, taken off the reference.
+- **Pin the worst spot in a box** (2026-12-03). On a deviation or
+  wall-thickness map, Shift-drag a box to pin the highest reading inside it,
+  Ctrl-drag (⌘-drag on a Mac) to pin the lowest. Only surface that can be
+  seen counts, and grey past the search distance is no reading.
+- **Pins point at what they read** (2026-12-03). A pinned reading sat right
+  over its spot and hid the very place it was about, and said DEV or WALL
+  over a number that could only be the map on screen. It is now the value
+  alone in a box set off to the side, box and pointer one outline, and the
+  pointer's tip is the mark: no dot covers the spot any more. Each box
+  finds a place of its own around its spot, clear of the other boxes, of the
+  other pins' spots and of the edge of the view, so a cluster of pins stays
+  readable, and keeps that place while the part turns unless it is taken.
+
+## 0.12.2 — 2026-12-02
+
+- **The origin is back in the list** (2026-12-02). The coordinate planes were
+  shown and hidden only from the corner gizmo's right-click menu, which
+  nobody finds. An **Origin** row now heads the element list in 3D Measure
+  and the body list in Reverse engineer, as a CAD browser keeps its origin
+  over what is built, and stands under the mesh in Mesh Tools: one eye for the whole coordinate frame, and ▸ opens it
+  on the XY, XZ and YZ planes and the axis arrows, each with its own eye.
+  While a construction asks for a plane or a section is being set up, it
+  opens by itself and a click on a plane's row fills that plane, as a click
+  on a plane element does. The rows, the gizmo's menu and the `axes` and
+  `planes` keys of `view.set` are one set of switches now: hiding one plane
+  in a list leaves the gizmo's *XYZ planes at zero* ticked while the others
+  show, and a picture taken with `planes` puts back each plane as it was.
+- **An open scan opens facing the way its file says** (2026-12-02). A part
+  that came in inside-out was turned over by a guess from the volume its
+  triangles enclose, and an open scan has no such volume: a correctly wound
+  scan of a plate with two balls on it, open at the back, read as inside-out
+  and opened with every normal facing in. Only a closed mesh is turned now,
+  where the volume says for certain; an open one keeps the winding of its
+  file. **Flip normals** in Mesh Tools turns over one that really is wound
+  the wrong way.
+- **Mesh Tools says "No mesh loaded"** (2026-12-01, Mesh Tools). The empty
+  model slot spoke of a scan, though any mesh is worked on there, and no
+  longer repeats that a file can be dropped anywhere in the window.
+
+## 0.12.1 — 2026-12-01
+
+- **Smart scale: a model printed smaller keeps walls that print**
+  (2026-12-01, Mesh Tools). A 1:10 model printed at 1:40 is a quarter the
+  size, and so is every wall of it — a 1.2 mm sheet comes out 0.3 mm. The new
+  tool scales the part — by a factor, or to the size it is to have along X, Y
+  or Z, the other two in proportion — and thickens every wall the scale took
+  under a limit back to the limit: the **Thinnest wall** across a wall that
+  stands, the **Thinnest top/bottom** across one that lies, 0.8 and 0.6 mm to
+  start. A wall that
+  was under the limit before the scale keeps the thickness it had; one left
+  thick enough is not touched. **Keep the outside** grows each wall on its
+  more hidden face — the inside of a hollow body — so the part looks from
+  outside as a plain scale of it would; **Both sides** grows half each way.
+  Walls do not grow into each other: a slot or a gap stays open. The growth
+  is joined to the part with one boolean, so everything it does not cover
+  keeps its triangles exactly as scaled. One step of the undo history, kept
+  in a saved project; agents run it as `mesh.smart_scale`.
+- **A flatbed scan saved as PDF opens in 2D Measure** (2026-11-30, issue
+  152). Many scanners save to PDF, and the page a PDF lays its scan on says
+  how large each pixel is on paper. The scan on the first page opens like a
+  PNG or JPEG — its own pixels, as the scanner stored them, not a rendering
+  of the page — at the scale its page gives it, taken as the file's nominal
+  dpi until it is calibrated, and stood the way the page shows it. A JPEG
+  inside is decoded by the browser, Flate-compressed grey, colour or palette
+  samples here; a PDF of lines and text alone, an encrypted one, and a scan
+  stored as black-and-white fax or JBIG2 or as JPEG 2000 are refused with a
+  word on what to do instead. Thanks to Björn Andersson for the idea.
+- **A detail can be judged at a tolerance of its own** (2026-11-30, Reverse
+  engineer). One tolerance for a whole part was the wrong model for a welded
+  sheet-metal engine: read at ±1 mm for the dents of its form, it hid the
+  lugs, fittings and nuts that wanted ±0.3, and the share of the whole within
+  T barely moved as they were fixed. A region of the plan given as a box can
+  now carry a `tolerance` of its own (`reverse.plan.set` and
+  `reverse.plan.update`; kept when the plan is set again, `0` gives it back
+  to the plan's, saved with the project). `reverse.body.review` reads each
+  such region in its box at its tolerance under `regions` — the share
+  within, rms, p95, the change since the last review, the features off there
+  and a first step where it falls short — and the places in it, with the
+  section and comparison it suggests, at that tolerance. The plan's verdict,
+  in the review and in Compare in Deviation, holds each region to the
+  target's share at its own tolerance — or at a share of its own, given as
+  the region's `withinT`: a nut at ±0.3 mm may be done at 70 % where the
+  form is held to 90 — and names those that fall short.
+- **An extrusion can start on a body** (2026-11-30, Reverse engineer). The
+  new extent *From a body* (`fromBody { to, body }`) runs the profile from
+  the end typed towards a body until all of it lies in the body, and finds
+  that start again at every build: a fitting, a boss or a tube sketched next
+  to a curved part stays joined to it when the part under it grows, shrinks
+  or moves, buried just deep enough that the join welds with no gap; on a
+  cut it runs from the skin down to the end. Before, a typed distance
+  stopped meeting the part and the join failed with "meets nothing", and
+  each fitting was sized again by hand. *To a body* was already found again
+  at every build, and works on a sketch on a plane through a point square to
+  a direction too. The model guide says how to end a bent tube in a body
+  this way.
+- **A round that runs into earlier rounds says so, and can be given a time
+  limit** (2026-11-30, Reverse engineer). On a welded engine, one round over
+  every sharp edge of the joined body ran 239 s before it was stopped by
+  hand, and the R1 rounds on its lugs, made before the join, held the root
+  blend to 4.55 mm where 8 was asked. `reverse.feature.add` and `update` take
+  `limit` (seconds): a step of the features they add or change that runs
+  longer is stopped as `reverse.build.stop` stops it, the feature
+  suppressed; other steps keep the 300 s limit. While a round builds, what
+  the workspace is busy with names the earlier rounds its edges run into; a
+  round stopped or crashed says the same, where their faces are too small
+  for the size asked, and the ways round it. A round that fails beside an
+  earlier round's small faces names that round and the size it holds it to,
+  and says to suppress it, or move it below, to reach the size asked;
+  `reverse.body.fillet_try` answers `roundsMet` and says the same.
+- **A cylinder too scattered to fit says what it is, or fits from slices**
+  (2026-11-30). A cylinder fitted from a click and turned down for points
+  scattered too far — not two cylinders one after the other — is read again
+  in seven slices square to its axis, each cut again square to the line
+  through their centres. A hexagon taken for a round is refused as one:
+  *not round: 6 flats round the axis…*, with its size across flats, its
+  corners, its axis, the way one flat faces and the slices that read round.
+  A welded engine's dome fitting had been refused as "two surfaces?" and
+  modelled as a Ø16.6 cylinder off a stack of sections, where the scan held a
+  hexagon 15.75 across flats with a round neck partway up. A radius that
+  changes along the axis is called a cone, a surface as rough in every slice
+  as fitted whole is called rough; where most slices agree on one circle and
+  some at an end cut a weld or the surface it stands on, the cylinder is
+  fitted on the part they agree on, and `element.fit` answers
+  `from: "slices"` with the slices.
+- **A sketch moved to another plane says which way it lies** (2026-11-30,
+  Reverse engineer). `reverse.feature.update { set: { plane } }` keeps a
+  sketch's pieces where they lie on it, so its u is turned from the one the
+  plane gives a new sketch, and nothing said so: on a welded engine, circles
+  typed in the new plane's [u, v] as `reverse.plane.describe` read them
+  landed elsewhere, and every join met nothing. Pieces handed in with the
+  plane now take the plane's own frame, as a new sketch does; a plane alone
+  answers the sketch's `frame` and how far it is turned from the plane's
+  own. The plane and the sketch hold one frame, where
+  `reverse.feature.list` showed two.
+- **A stack of sections sums up its pieces** (2026-11-30, Reverse engineer).
+  `reverse.section.stack { pieces: "summary" }` gives each chain's count of
+  lines and arcs, the lines' lengths and the arcs' radii, in place of every
+  piece whole: ten levels of whole pieces came to about 25 k tokens.
+
+## 0.12.0 — 2026-11-30
+
+- **Magic extend: units of a repeating part put in or taken out**
+  (2026-11-29, Mesh Tools). A new tool finds the unit a part repeats — the
+  direction, the pitch and the stretch that repeats — and adds or removes
+  whole units, the ends kept as they are: a row of nine pen holders
+  downloaded as an STL becomes a row of eleven, a lid rack of ten fins one
+  of twelve, without going back to CAD. A bar shows the search as it runs;
+  then the units are tinted on the part, the cut outlined, and the panel
+  says *Repeats along X every 26.50 mm, about 9 units*, offering any other
+  direction the part repeats along too. Step the units with − and + in the
+  panel or beside the arrows on the part, and the part is shown as it will
+  be; drag an arrow on the cut or click the part to move it, and it snaps
+  to where the part is the same a pitch on — **Reset** puts it back.
+  **Extend** makes it as one step of the undo history and puts the tool
+  down. An orbit turns about the part as the tool shows it, and in Stretch
+  about the stretched part, rather than where the last turn did; and a part
+  shown much longer than it was is drawn to its far end rather than cut off
+  there, in Stretch too. In the Mesh Tools workspace the coordinate planes
+  are down until switched on from the gizmo's menu. Only clean,
+  straight repeats are offered. Files of several shells — overlapping
+  copies, bodies standing on a base, pockets as inside-out shells — are made
+  one solid first. Agents have `mesh.find_patterns` and `mesh.magic_extend`.
+- **The coordinate planes are up from the start, and something to build on**
+  (2026-11-29). Since the corner gizmo's menu came in, planes went wrong in
+  four ways; each is put right:
+  - The three planes at zero show on a scan from the start. In Reverse
+    engineer they are the workspace's own XY, XZ and YZ planes, the ones a
+    click sketches on, now shown over a scan too: the gizmo's *XYZ planes
+    at zero* and the `planes` key of `view.set` switch those, and no second
+    set is drawn beside them.
+  - Planes at zero were cut off by the view's depth when the part sat away
+    from the origin. The view now reaches as deep as they do while they are
+    shown.
+  - *Offset from plane* and the other constructions that take a plane offer
+    the XY, YZ and XZ planes beside the measured ones and the sections. A
+    plane built on one stays with the coordinate frame.
+  - With no scan open, the kinds that can be constructed (plane, point,
+    line and circle) can be made from the coordinate planes and typed
+    numbers, a plane 20 mm off the XY plane to sketch or extrude to in
+    Reverse engineer, say. The stage opens about the origin at a hand's
+    width. Such elements are not saved in a project yet: a project keeps
+    its elements with its scan.
+- **Rounds on a curved edge read true** (2026-11-29, Reverse engineer). On
+  an edge that is neither a line nor a circle, such as a fan blade's root on
+  a coned hub, each place a round was read at was taken on the edge as drawn
+  on screen, whose straight pieces run a few millimetres long and stand up to
+  0.05 mm off a curved edge. The round was read against that corner, so it
+  came out up to 3 % large on one side of a blade and 2 % small on the other
+  at R2, and 4 % at R2.5. That was the real cause behind *One radius fits on
+  a curved foot again* below, not the cut's direction. The places now lie on
+  the edge itself, and a round of 1.1 to 2.5 mm reads within 0.3 % on that
+  foot. A fit of one radius has more room to spare, and an edge 10 % off the
+  others is now always told apart at R2 (three in four before).
+- **An extrusion to a plane goes towards the plane** (2026-11-29, Reverse
+  engineer, issue 153). With the extent *To a plane* and no taper, the
+  extrusion always ran along the sketch plane's normal: where the plane it
+  reaches to lay behind the sketch, it ran the other way without end. It now
+  runs towards the plane, whichever side it lies on, as a tapered one already
+  did; a plane running along the extrusion, which never ends it, is refused.
+  Thanks to tomfarnham for the report.
+- **One radius fits on a curved foot again** (2026-11-29, Reverse
+  engineer). A fillet's radius fitted on the edges of a foot that curves,
+  such as a fan blade's root on a coned hub, was often refused as "cannot
+  be one number" though the part had one radius: on such a foot with a
+  round of 1.1 mm, for 5 to 13 % of scans; with one of 2 mm, always. Which
+  ones were refused could depend on the computer, since its arithmetic
+  differs in the last digits and the part is meshed into other triangles.
+  The reading cuts square to the edge, and where a face curves along the
+  edge it reads the round a little large or small: on that foot by up to
+  1 % at R1.1 and 3 % at R2. The sigma of each such edge's reading now
+  takes in 2.5 % of the round besides the scatter along the edge, so the
+  fit, the nominal it rounds to and the two-sigma check all allow for it.
+  None of 900 test scans is refused now, while an edge 10 % off the others
+  still is. The radius read is the same as before; only edges of any other
+  shape than a line or a circle are affected.
+## 0.11.4 — 2026-11-28
+
+- **Export the reference pre-deformed** (2026-11-28, pull request 124).
+  Under *Deformation* in the Surface Deviation panel, **Export pre-deformed
+  STL** saves the reference, your modelled part, moved the opposite way to
+  how the scan is out, so a process that warps the part as it did brings it
+  out as drawn. Every vertex moves by minus the **Correction** times the
+  smoothed offset of the scan at that place: at 1× a face measured 0.3 mm
+  high comes down by 0.3 mm. Every reading counts in full, whatever the
+  colour scale is set to. A new **Smoothing** setting says how far the
+  offsets are averaged, for the animation and the model alike: within a
+  smoothing length or two of an edge, and across a wall or hole narrower
+  than about twice it, the correction is averaged and less than the reading.
+  Parts of the model the scan does not cover stay where they are, and the
+  status line counts them. The model is cut finer first, to a **Longest
+  edge** you set, with the exact triangle count beside it; a closed model
+  stays closed, and the cut stops at two million triangles and says so.
+  **Preview pre-deformed** shows the model in a second viewport beside the
+  scan, in the same view, and **Update pre-deform** works it out again from
+  the settings. The file is in the reference's own frame, in millimetres.
+  Agents have it as `deviation.pre_deform`. Thanks to Lihomanov Daniil for it.
+- **Reduce mesh says how far it has got** (2026-11-28, pull request 141,
+  Mesh Tools). A reduction of a large scan showed "Reducing…" and little
+  else for as long as it took. The status strip now names the pass and the
+  points pinned so far, the step it is at, and while it measures the
+  reduced mesh against the scan, both ways, how many of the points it has
+  measured, with the percentage beside WORKING. The percentage is of that
+  one measurement and starts again at the next: how many passes a reduction
+  takes is not known until it holds the tolerance. Simplifying, indexing
+  and sorting cannot tell how far they are and say so. The reduced mesh is
+  the same as before, to the bit. A Cut plane moved wholly off the part
+  failed to preview, so the panel went on showing the last preview and
+  offered to cut; it now says the plane misses the part and waits for one
+  that cuts. Thanks to Myuavbug66 for it.
+- **Several parts at once, each with an agent of its own** (2026-11-28,
+  pull request 145, scanruler-mcp). Each part gets a scanruler-mcp on a port
+  of its own and a tab of its own; the connector's README says how, under
+  *Several parts at once*. A tab used to keep its pairing for the whole
+  browser, so a tab reloaded came back to the server the last tab was paired
+  with: its own agent lost it, and the other server turned it away. Each tab
+  now keeps its own pairing and comes back to its own server; a tab opened
+  afresh starts from the last pairing made in the browser, as before. The
+  folders a server writes into and the last project it opened are now kept
+  per port, so an agent is never pointed at the other part's project. On
+  the default port, 7317, they stay where they were. A server on another
+  port starts the first time after the update with no folders: open the
+  scan or the project through it once. Thanks to doooools for it.
+- **Right-click the corner gizmo to show the coordinate frame**
+  (2026-11-28, pull request 151). Where is zero on the part? A right-click on
+  the X Y Z gizmo in the corner of the 3D view opens a small menu that shows
+  the axis arrows out of the zero point, the three coordinate planes (X = 0,
+  Y = 0, Z = 0), or both, with a check beside what is on. Until now they were
+  only shown while the Align part editor was open, which still shows them
+  whole. Zero is the part's own once it is aligned. The switches last for
+  the session and do not move the camera. An agent has the same two as the
+  `axes` and `planes` keys of `view.set` and `view.render`. Thanks to
+  Myuavbug66 for it.
+- **Kernel updated: occt-wasm 5.17.1 → 5.18.6** (2026-11-27, Reverse
+  engineer). The kernel is now on OCCT 8.0.2. A fillet too large for the
+  short edges at its ends is refused with a message; before, it could crash
+  the kernel, and the workspace had to start it again. The same goes for a
+  body with a face whose outline the kernel cannot check. The kernel now
+  measures the walls a shell, a thickened sheet or an offset leaves on a
+  freeform face exactly: on a lofted test part offset by 1 mm, 5.17.1 read
+  the volume 3 % low inward and 7 % low outward. That measurement takes the
+  kernel 0.1 to 0.8 s for each such wall, so a step on a body with one
+  takes that much longer, once. The sizes a failed shell or offset tries
+  while it looks for the largest wall that fits are checked on a mesh
+  instead: on that part the search takes 0.7 s longer than it did, where
+  measuring every try exactly took 4 to 11 s longer. A flat face is drawn
+  and exported on the same points as before, cut into different triangles.
+  The seeded test parts build as before.
+- **A textured 3MF opens without holding the page still** (2026-11-27,
+  pull request 32). A 3MF's texture images were unpacked and decoded on the
+  page itself, which stopped answering meanwhile: with a 4096 × 4096
+  texture and the processor slowed four times, for up to 160 ms at a
+  stretch and nearly 0.4 s in all. They are now read in a worker of their
+  own, and the page is held no longer than for the same part without its
+  texture. A 3MF without textures starts no worker. A texture that cannot
+  be read, or a worker that fails, now stops the import with a message
+  saying so; before, a damaged texture was passed over and the part opened
+  without its colours. Thanks to Greg-J for finding it.
+- **The keyboard stays in an open dialog** (2026-11-27, pull request 31).
+  Settings, the units question, the agent warning, the imprint and the
+  support card left the keyboard's focus in the workspace behind them, so
+  Tab walked through controls under the dialog. Now the focus goes into a
+  dialog when it opens, Tab and Shift+Tab go round inside it, and closing
+  it puts the focus back where it was, on the button that opened it as a
+  rule. With the agent warning up over Settings, Escape closes the warning
+  only, and the focus goes back to the switch that asked. A menu left open
+  behind a dialog, or the Reverse engineer's fit options window, no longer
+  closes on that Escape too. The fit options window stays a tool window
+  beside the sketch. Thanks to Greg-J for finding it.
+- **No more bands on a fit's preview** (2026-11-27, pull request 40). A
+  plane fitted to a flat face showed its preview striped in dark bands
+  until it was created: the translucent preview lies exactly on the scan,
+  and the two fought over every pixel. It now stands a step forward in the
+  depth test, as a created element always has, and reads as one even
+  colour. The fit itself is unchanged. Thanks to Greg-J for finding it.
+
+## 0.11.3 — 2026-11-27
+
+- **Best fit no longer stops short on flat parts out of CAD** (2026-11-27).
+  A plate, a lid or a panel compared with another CAD file of itself could
+  come to rest up to a millimetre out along its own faces, turned a
+  fraction of a degree, and still report a deviation of zero: the two big
+  faces fitted exactly at once, and the fit then took the rim, the holes
+  and the pockets — everything that says where the part lies in its own
+  plane — for outliers and left them out. The fit now keeps enough of that
+  surface in play to place the part in every direction, and such a pair
+  lands exactly. Scans of flat parts settle in fewer passes for the same
+  reason.
+- **Stretch, in Mesh Tools** (2026-11-19). A new tool cuts the part across
+  a direction at one place, moves everything past the cut out, and extrudes
+  the cut's own cross-section across the gap: a spacer lengthened without
+  widening its ends, two holes moved apart without changing their size. A
+  negative amount takes a slab that thick out instead and closes the part
+  up again. The direction is X, Y or Z, or the axis of a measured element,
+  so a tube standing at an angle is stretched along its own axis. The cut
+  is outlined on the part and moved by clicking the part or dragging the
+  arrows on it; the amount is typed. The part is shown as the stretch will
+  leave it, the section put in tinted, and a closed part stays closed.
+  **Only the piece clicked** moves only the piece the click is on, such as
+  one leg of a U, and leaves the others as they are.
+  The panel names the measured holes, balls and circles the cut goes
+  through, since those turn out of round. Agents stretch through
+  `mesh.stretch`, which can also preview a stretch without making it.
+- **GLB files open** (2026-11-19). The file phone scanning apps and
+  photogrammetry services share opens as a scan or a reference part, in
+  colour: the base colour texture, vertex colours and material colours are
+  read onto the part. glTF is defined in metres with Y up, so a GLB opens
+  in millimetres without asking about units, and is turned Z up. Meshes
+  placed by the file's nodes come in where the nodes put them. The vertices
+  glTF splits along every texture seam are joined again, so the seams are
+  not open edges. Files quantized or meshopt-compressed by gltfpack open
+  too. A Draco-compressed GLB, or one that keeps its data in files beside
+  it, is refused with a message saying so.
+- **Kernel updated: occt-wasm 5.15.0 → 5.17.1** (2026-11-14, Reverse
+  engineer). After a join or a cut, the kernel merges faces that lie on one
+  surface into one face. Until now, that merge also changed the bodies that
+  went into the step. A body used again afterwards (a tool kept for a second
+  cut, or a join played again to close a gap) could then come out of its
+  next join as an invalid solid. 5.17.1 merges a copy and leaves those
+  bodies as they were. With the new version every face of a body gets a new
+  name in the kernel whenever anything merges, so the Reverse engineer now
+  follows each face through the merge by the kernel's own record, and tells
+  a face the merge left untouched by its shape. Without that, a join's
+  warning about sliver faces would have counted slivers an earlier step left
+  as its own. The seeded test parts build as before, in the same time.
 
 ## 0.11.2 — 2026-11-11
 

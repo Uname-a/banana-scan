@@ -13,13 +13,16 @@ tool's key again, puts it away — and they are of the two kinds the
 workspace has:
 
 - **Remove islands**, **Delete marked**, **Flip normals**, **Cut**,
-  **Mirror**, **Fill holes**, **Smooth**, **Densify**, **Shrink/expand**, **Boolean** and
-  **Shell/hollow** edit a copy of the scan — the specks floating off it,
+  **Mirror**, **Stretch**, **Magic extend**, **Fill holes**, **Smooth**, **Densify**, **Shrink/expand**, **Boolean**,
+  **Shell/hollow** and **Smart scale** edit a copy of the scan — the specks floating off it,
   what is not the part, a surface facing the wrong way, the
-  base it stood on, the other hand of the part or the side it lost, the holes the scanner left, the scatter on it, the
+  base it stood on, the other hand of the part or the side it lost, a
+  length that has to change, units of a repeating part to put in or take
+  out, the holes the scanner left, the scatter on it, the
   long triangles of an STL exported from CAD, the
   spray it was scanned under, a bore it could not see to the bottom of, the
-  inside a print does not need — which every workspace measures once it is
+  inside a print does not need, a model to print at a smaller scale with
+  walls that still print — which every workspace measures once it is
   taken into use.
 - **Reduce mesh**, **Wrap**, **Trim to scan** and **Unroll/flatten** make
   something beside the scan: a light mesh to model over in CAD, held within
@@ -29,9 +32,14 @@ workspace has:
   copy, when there is one. The scan stays as it is; **Apply** makes the
   reduced mesh or the wrap the edited copy.
 
+The workspace opens with the triangle edges drawn on the part — **Mesh**, in
+the menu over the view bar's **Scan** key — since the triangles are what the
+tools work on. Switched off there it stays off for the next visit; the other
+workspaces draw the scan as they did.
+
 A good order is the one the keys suggest: islands and marked surface off
-first, the normals turned the right way out, then the cut and a mirror, then the holes,
-smoothing, a shrink or an expansion, a boolean, the shell or a wrap, and the
+first, the normals turned the right way out, then the cut, a mirror, a stretch and a magic extend, then the holes,
+smoothing, a shrink or an expansion, a boolean, the shell, a smart scale or a wrap, and the
 reduction last.
 
 ### The parts list
@@ -139,9 +147,14 @@ What the scanner saw that is not the part — the clamp that held it, the
 fixture it sat in, a patch of the table, a finger — is marked on the part by
 hand and deleted.
 
-1. Pick **Delete marked**, then **Window**, **Brush** or **Lasso** — the same
-   marking tools a hand-marked fit and the local fine fit use. Marked surface
-   turns orange. The right button rubs out, **Erase** makes the left do the
+1. Pick **Delete marked**, then **Window**, **Brush**, **Lasso** or **Face**
+   — the same marking tools a hand-marked fit and the local fine fit use.
+   **Face** takes a whole face at a click, up to where the surface turns
+   away by more than its angle, and **Expand** and **Contract** take the
+   marking a row of triangles further out or back in, stopping at a sharp
+   edge: from the floor of a debossed letter, one **Expand** adds its walls
+   and nothing of the face around it. Marked surface turns orange, and
+   what is orange is what goes. The right button rubs out, **Erase** makes the left do the
    same, and **Esc** or **Navigate** gives the camera its drags back without
    losing what is marked.
 2. **Delete marked surface…** asks first, with how many points are marked;
@@ -156,10 +169,10 @@ triangles shown in orange. The hole it leaves stays open; close it with
 
 Which side of a surface is its outside is set by the order of each
 triangle's corners, and the thickness map, the alignment, Shrink / expand,
-Shell and Boolean all go by it. A part that plainly encloses its volume
+Shell and Boolean all go by it. A closed part that encloses its volume
 inside-out is turned the right way out when it is opened (the app's
-`orientNormalsOutward`); an open scan, a sheet, or a mesh with patches
-facing both ways is left as it was wound — and so is the copy, read back
+`orientNormalsOutward`); an open mesh — most scans, and every sheet — or a
+mesh with patches facing both ways is left as its file winds it — and so is the copy, read back
 with its winding as written. **Backfaces**, in the menu over the view bar's
 Scan key, colours the inside of every triangle, so a surface facing the
 wrong way shows.
@@ -254,6 +267,180 @@ it touches the plane.
 Agents run it as `mesh.mirror`, with `plane`, `offset` (left out: through
 the middle of the part), `mode` (`whole` or `symmetric`) and `keep`.
 
+### Stretch
+
+The part cut across a direction at one place, everything past the cut moved
+out, and the cut's own cross-section extruded across the gap: a spacer
+lengthened without widening its ends, a bracket made longer without
+touching its screw holes, two holes moved apart without changing their
+size. A negative amount takes a slab that thick out past the cut instead,
+and closes the part up again.
+
+1. Pick **Stretch**, and what to stretch **Along**: **X**, **Y** or **Z**
+   — after a datum alignment, the datum's — or an element with a direction:
+   a plane's normal, the axis of a cylinder, cone or line, a circle's
+   normal. A tube standing at an angle is stretched along its own axis.
+2. The cut starts through the middle of the part, outlined on it in
+   magenta where the cross-section is. Click the part where it should be,
+   or drag either of the two arrows on it, one pointing each way along the
+   direction. The arrows only move the cut; the panel says where it is.
+   While an arrow is dragged the part is shown as it is, the outline of the
+   cut following the hand frame by frame — worked out on the spot from the
+   mesh on screen, quick enough to keep up on a million triangles — and the
+   stretch is worked out once, as the hand lets go.
+3. Type under **Extend by** how much to put in — negative to take out.
+4. While the tool is in hand the part is shown as the stretch will leave
+   it, in the scan's place, the section put in tinted magenta and outlined
+   at both ends — bold where the outline is in view, faint through the
+   part. The panel gives the part's reach along the direction, before and
+   after. **Stretch** (or **Enter**) makes it. It is one step of the undo
+   history, and so is each drag of an arrow; after it, **Extend by** is
+   back at nothing and the cut stays where it was, ready for the next.
+
+Cut where the part's cross-section does not change — the plain middle of a
+spacer, the solid span between two holes — and clear of the features that
+have to keep their size. A hole the cut goes through becomes a slot, a ball
+an egg; the panel names the measured cylinders, cones, spheres and circles
+it would put out of round. A bore that runs along the direction only gets
+longer, and a circle square to it only moves, so neither is named. Features
+not measured are not known of: look at the tinted section.
+
+Where the part past the cut falls into more than one piece — the legs of a
+U cut across, several pins — the panel offers **Only the piece clicked**,
+which moves only the piece you click and leaves the others where they are.
+With one piece past the cut there is nothing to pick, and it is not
+offered. A click on the part places the cut and picks the piece in one:
+the piece is the one the click is on. A face lying in the plane of the
+cut — the top of a base, between two legs that stand on it — stays with the
+base, and joins no leg to another.
+
+Lengthening, the mesh is split where the plane crosses it, so every
+triangle lies wholly on one side. The rim where the two sides meet is
+doubled: the side short of the cut keeps it, the side past it takes the copy
+along, and a ribbon of triangles joins each edge of the rim to its copy —
+the cross-section, extruded. Nothing else changes shape, so a closed part
+stays closed and every triangle faces the way it did. A point within a
+micrometre or so of the cut is put on it rather than leaving a sliver
+beside it. No vertex goes and none is renumbered — the copies come after
+them — so a marking stays where it was.
+
+Shortening, the mesh is split at the cut and again the amount past it; what
+lies between is flattened onto the cut, what lies past is moved back, and
+the edges the flattening shrank to nothing are collapsed — each only where
+that keeps the surface closed, with no edge shared three ways. Where the
+cross-section is the same at both ends of the slab, the two rims meet and
+the slab is simply gone; where it is not, what is left of it is a flat step
+on the cut between them. Taking out as much as the part reaches past the
+cut, or more, is refused.
+
+Agents run it as `mesh.stretch`, with `along` (`"X"`, `"Y"`, `"Z"` or an
+element), `at` (left out: through the middle — the one place the cut is
+typed rather than clicked or dragged), `amount` (negative takes
+out) and `piece` (a point on the piece to stretch alone). `preview: true`
+answers what it would do — where it cuts, the part's reach before and after
+— without editing. Either way the answer names, under `outOfRound`, the
+measured features the stretch puts out of round.
+
+### Magic extend
+
+A part made of a repeating unit gets units added or taken out: a row of
+nine pen holders becomes eleven or eight, a lid rack of ten fins becomes
+twelve, a block with four columns of bores gets a fifth. The ends stay as
+they are. Without it, this means going back to CAD — and for a file
+downloaded as an STL there is no CAD to go back to.
+
+1. Pick **Magic extend**. The part is searched for its repeat while a bar
+   under the header shows how far the search has got and what it is doing
+   ("Reading the part along X…"). A part of a hundred thousand triangles
+   takes a second or two.
+2. The panel says what it found — *Repeats along X every 26.50 mm, about
+   9 units* — and the units are tinted on the part, in two shades of
+   magenta by turns, the unit that will be copied in a stronger one, its
+   two cuts outlined; each unit stands out from the next. If the part repeats in another direction too, a key
+   under the line says so (*Also repeats along Y (12.20 mm)*), and a click
+   on it shows that one instead. With nothing found, the panel says so.
+3. Step **Units** with **−** and **+** — in the panel, on the round buttons
+   beside the arrows on the cut, or with the minus and plus keys: +2 puts
+   two units in, −1 takes one out. The units put in are counted from the
+   cut, so the arrows stand on the first joint. The part is shown as it will be, in the
+   scan's place, the units put in tinted strongly and each joint outlined.
+   The panel gives where the cut is and the part's length along the
+   direction, before and after.
+4. To move the cut, drag either arrow on it, or click the part where it
+   should go. While an arrow is dragged, the places a cut may go are
+   tinted faintly; let go, and the cut snaps to the nearest of them — to
+   the middle of a plain stretch of wall, when it is near one. **Reset**,
+   beside where the cut is, puts it back where the search placed it.
+5. **Extend** (or **Remove**, or **Enter**) makes it, as one step of the
+   undo history, and puts the tool down. Pick it again for the next — to
+   extend a grid in X and then in Y is two edits.
+
+The part must be closed: the tool says so, and asks for Fill holes or Wrap
+first, where it is not. A file from CAD often holds more than one shell —
+two overlapping copies of a part, holders standing on a base as separate
+bodies, a pocket as a shell turned inside out — and that is fine: the
+shells are made one solid first, the pockets taken out of it.
+
+Only clean, straight repeats are offered: a unit repeated along a line,
+the same in every copy, over a stretch long enough to hold a cut. A part
+whose rows fan out round an axis, or one whose handle windows do not
+follow the grid of its cells, is not offered along that direction — the
+units would not join. Rotational and fanned patterns, and scans, whose
+sections never match exactly, are for later.
+
+#### How it finds the unit
+
+The part is made one closed solid (Manifold), turned so the direction is
+up, and sliced across it at a fine step — a fifteen-hundredth of its length,
+between 0.1 and 0.5 mm. Each slice is an exact cross-section: its area, its
+width and height, and the number of loops in it make a signature along the
+direction. A shift that matches the signature over a long run is a
+candidate pitch; the one whose run is longest wins, so twice the pitch, which
+also matches, does not take its place. The pitch is then read to a
+micrometre — where a section changes, the change is found exactly by
+halving, and again near a pitch further on — and to the hundredth the part
+was drawn with, where that matches as well.
+
+Then the repeat is proved section by section. At each place along the part,
+the section there and the one a pitch further on are compared by the area
+of what lies in one and not the other. Where that is nothing, cuts there and
+a pitch on meet the same section, and the unit between can be copied on
+without a seam. The longest run of such places, and the pitch past its end,
+is the repeating stretch; about how many units it holds is its length over
+the pitch — about, because the end units may differ. A direction is offered
+only where those places make a band, at least a millimetre wide; single
+planes that happen to match are a pattern only in part, and it is left out
+without a word. A part whose section is the same all along — a plain bar —
+is no pattern either: that is Stretch's.
+
+The cut goes in the middle of the widest stretch where the part is a plain
+extrusion — the wall between two bores, the base between two holders, the
+gap between two fins — leaning toward the middle of the part. The joint
+then lies in flat walls running along the direction, and every copy is a
+whole bore or holder. With no plain stretch (a crate's diagonal braces
+change in every slice), it goes where the section is shortest round.
+
+The edit cuts the solid at the cut and a pitch on with planes, each piece
+reaching a hundredth of a millimetre into the next so the union welds
+sections that are the same rather than meeting face to face. To put units
+in, the unit is copied on as many times as asked and the far end moved out
+by as many pitches; to take them out, the far end is moved in over them.
+The part's own vertices short of the cut keep their numbers, and those past
+it, moved with the far end, keep theirs too, so a marking stays where it
+was. No more units can be taken out than leave one, nor so many put in that
+the part passes two metres or fifty units.
+
+Besides X, Y and Z — after a datum alignment, the datum's — the search
+looks along the part's own principal axes where one lies more than 3° off
+all three, so a row lying at an angle on the plate is found along itself.
+
+Agents run it as `mesh.find_patterns` — every direction found, its pitch,
+the repeating stretch, about how many units, where the cut goes, the places
+it may go and how many units can go — and `mesh.magic_extend`, with
+`count` (negative takes out), `along` (a direction found; left out, the
+first), `at` (the cut; one outside the places it may go is refused with
+the nearest) and `preview`.
+
 ### Fill holes
 
 A scanner leaves holes where it could not see: the bottom of a blind bore,
@@ -289,12 +476,70 @@ Each hole is closed after Liepa's *Filling holes in meshes* (2003):
 - **Fair** — **Curved** makes the patch continue the surface's bending
   across the hole (a least-squares bi-Laplacian reaching one ring out onto
   the scan, so the patch meets it at its slope — a patch on a ball bulges
-  with the ball). **Flat** lays the tightest patch across the rim, flat
-  wherever the rim is.
+  with the ball). **Tangent** goes on from Curved's patch: it fits a
+  quadric to the scan round the hole — the rim and rings out to half the
+  hole across — and, where one fits it to within a fiftieth of the hole (a
+  ball, a bore, a cone, a plane, a pair of planes across an edge), lays the
+  patch's points onto it, spreading what the rim itself stands off the fit
+  across the patch as a membrane, which never overshoots it. The patch
+  meets the scan at its slope and keeps its bending, where a fair patch of
+  any order sags flatter than a ball or bore (a third-order fairing was
+  tried, and came out no closer than Curved). Where no quadric fits — a
+  freeform surface — the patch is Curved's. **Flat** lays the tightest
+  patch across the rim, flat wherever the rim is.
+
+Measured on synthetic surfaces (`tests/fillHoles.test.ts`), how far the
+points a patch adds lie from the true surface, the furthest:
+
+| Hole | Curved | Tangent |
+|---|--:|--:|
+| ball Ø20, cap 8 / 12 / 16 across | 0.10 / 0.53 / 1.13 mm | < 0.001 mm |
+| bore Ø20, hole Ø6 / Ø10 / Ø14 through its wall | 0.04 / 0.11 / 0.23 mm | < 0.001 mm |
+| ball, cap 12 across, ±0.02 mm scatter | 0.40 mm | 0.020 mm |
+| bore, hole Ø10, ±0.02 mm scatter | 0.14 mm | 0.016 mm |
+| plate with 0.02 mm scatter and spikes (scanLike) | 0.017 mm | 0.007 mm |
+
+A hole too large to patch well in one go — or one long and thin — is
+**bridged** first (`mesh.bridge_hole`, an agent command): a strip of
+triangles from one place on its rim to another, one rim edge wide and as
+finely divided along as the rim, splits it into two holes, each then filled
+on its own (`mesh.fill_holes { holes }`). The strip's sides leave the rim
+along the surface there, as a circle's arc between the two ends' directions;
+where a quadric fits the scan round the hole, as Tangent's does, its points
+are laid on it. `mesh.fill_holes_preview` lists every rim by number — its
+edges, perimeter, span across, rough diameter (perimeter over π), middle,
+and whether a fill at a size would close it — so a caller can show which
+holes a fill takes and which it leaves, and fill them by number.
 
 The scan's own vertices are not moved. A patch is a guess at what the
 scanner did not see, and the deviation and thickness maps read it like any
 other surface.
+
+### Mesh Doctor
+
+An agent command pair, with no panel of its own yet: `mesh.doctor` finds what
+is wrong with the mesh as a surface, kind by kind, and `mesh.repair` mends
+every kind, or the kinds named, in one step of the undo history
+(`core/meshDoctor.ts`).
+
+| Kind | Found as | Repaired by |
+|---|---|---|
+| `degenerateTriangles` | a corner repeated, or the height over the longest edge under a millionth of it or under the coordinates' float precision | the edge with no length collapsed onto its lower-numbered end, or the long edge the corner lies on flipped to the corner across it (a T-junction's sliver); what cannot be flipped is left and reported |
+| `duplicateTriangles` | the same three corners as an earlier triangle, either way round | the later copies dropped |
+| `nonManifoldEdges` | an edge more than two triangles share | the triangles past two dropped: kept, the first and the first after it that walks the edge the other way |
+| `nonManifoldVertices` | a vertex its triangles reach as more than one fan | a vertex of its own, at the same place, for each fan past the first |
+| `flippedTriangles` | the fewer winding in each stretch of surface joined across two-triangle edges | turned round (a whole part inside-out is Flip normals') |
+| `smallPieces` | a piece smaller across (its box's diagonal) than `pieceSize` | taken off — never every piece |
+| `smallHoles` | an open rim shorter round than `holePerimeter` | filled as Fill holes fills, with `patch` (curved to start) — the holes the steps before opened too |
+
+The repair runs in that order, and reports each kind's count before, what
+it did, and the count found again after — every kind, since mending one can
+open another. Both sizes are the call's; left out, they are the panel's
+(π × the hole size, the island size), read and never set. Measured on meshes
+built with each kind (`tests/meshDoctor.test.ts`): a cube with two
+duplicates, a needle pair and a T-junction's sliver; a cube with three
+flipped triangles, a fin, a speck, a bow tie and a hole — each counted
+exactly, and repaired to no faults, closed, at the volume it had.
 
 ### Smooth
 
@@ -619,6 +864,87 @@ hand, shows the part cut open without cutting it. The inner wall has no scan
 under it and is grey in the **Deviation** view. The edit is one step of the
 undo history.
 
+### Smart scale
+
+A model drawn at one scale and printed at another: a 1:10 model printed at
+1:40 is a quarter the size, and so is every wall of it — a sheet that
+printed well at 1.2 mm comes out 0.3 mm, which no nozzle lays down. Smart
+scale scales the part and thickens what the scale took under a limit back
+to the limit, and nothing else.
+
+1. Pick **Smart scale** and set the **Scale** — a factor of the part's size
+   now: 0.25 takes a 1:10 model to 1:40 — or, in the **Size** row under
+   it, the size it is to have along X, Y or Z; the other two follow, as the
+   factor does.
+2. Set the **Thinnest wall**, across a wall that stands, and the
+   **Thinnest top/bottom**, across one that lies — a slicer prints the one
+   as perimeters and the other as layers. They start at 0.8 mm (two lines
+   of a 0.4 mm nozzle) and 0.6 mm (three layers of 0.2 mm); across a slope
+   the limit is between the two.
+3. Choose which face of a wall grows, and **Scale ×…**.
+
+What each wall ends as:
+
+- as the scale left it, if that is thick enough;
+- the limit, if the scale took it under;
+- as thick as it was before the scale, if it was under the limit already —
+  a detail drawn thinner than the limit is not made thicker than it was,
+  and a wall just over the limit and one just under end alike.
+
+| Control | Unit | What it does |
+| --- | --- | --- |
+| **Scale** | × | The factor the part is scaled by, the same in every direction. Scaled up (1 or more), no wall gets thinner and the part is only scaled. |
+| **Size** (X, Y, Z) | mm | The part's size along each axis once scaled, the three side by side. Typing one sets the factor, and the other two follow — the part is scaled in proportion. |
+| **Thinnest wall** | mm | The thinnest a standing wall ends. 0 thickens none. |
+| **Thinnest top/bottom** | mm | The thinnest a lying wall — a top, a bottom, a floor — ends. |
+| **Keep the outside** / **Both sides** | | Which face of a wall grows: the more hidden one — the inside of a hollow body, the back of a panel — so the part looks from outside as a plain scale of it would; or half each way, the middle of the wall where it was. |
+
+The part is scaled about the middle of the bottom of its box, so it stays
+standing where it stood. Walls that need thickening need the mesh closed —
+**Fill holes** or **Wrap** first; one with nothing to thicken is scaled
+whether closed or not. The edit is one step of the undo history.
+
+#### How it thickens
+
+Each wall is measured on the part as scaled, across each triangle: a ray
+from its middle and from halfway to each corner straight into the
+material, to where it comes out through a face that faces back within 60°
+— the thinnest of the four. A patch of one smooth surface whose walls read
+within a quarter of each other grows alike, by the most of them: a sheet's
+thickness reads a few hundredths apart from triangle to triangle, and would
+otherwise come out stepped.
+
+**Keep the outside** reads how much of the sky each face of a wall sees —
+32 rays out of the middle of each face, over its whole patch — against the
+patch where the wall comes out. The one that sees less takes the growth:
+all of it when it sees a fifth less of the sky or more, half when the two
+are as much in view. **Both sides** halves it always. Whichever face takes
+it, no face grows into more than half the gap in front of it, less a tenth
+of the gap or two grid cells, whichever is more, kept open — the wall
+across may be growing too. What one face cannot take, the far one does.
+A wall that still cannot reach its limit is counted in the status line,
+with how thin the thinnest ends.
+
+The growth is a solid of its own, joined to the scaled part with one
+Manifold boolean, so every triangle it does not cover stays as the scale
+left it. It is each growing face pushed out along its normal as a prism,
+sunk a quarter of the wall into the part; a wedge filling the notch two
+prisms leave across a convex edge, round as an offset rounds it; and a ball
+where every face round a corner grows. A prism stops half a grid cell short
+of an edge to a face that does not grow — the rim of a sheet comes out
+thicker, not longer — and of any such face round its corners. The pieces
+are made one on a sparse grid a tenth of the thinner limit across, built
+only where they reach: the least of their distances at each point, the
+surface where that crosses zero marched with tetrahedra and reduced with
+meshoptimizer to a sixteenth of a cell. A growing face's surface is as
+flat as the face; its edges lie within a fraction of a cell of where they
+belong.
+
+A 1:10 jack stand of 5,400 triangles, its sheet 1.2 mm, takes about a
+second at 1:40 in the browser: every sheet 0.8 mm, grown inside, its sides
+and top where a plain quarter-scale has them — only the feet, a flange open
+below, stand 0.1 mm lower.
+
 ### Wrap
 
 One closed skin round a part that is a mess inside: an assembly exported as
@@ -921,8 +1247,14 @@ tools `mesh_cut` and so on, registered from the plugin's `install()`
 | `mesh.show` | the parts list's eyes, and the copy's Deviation key — the tool put away; not a step of the history |
 | `mesh.inspect` | the mesh the tools work on in figures — triangles, bounds, open edges, the volume it encloses — and its islands and holes at a size, the middle of each; with `deviation`, the copy measured against the scan in use |
 | `mesh.cut_preview` | what a cut at a plane would close, bridge and leave open |
+| `mesh.fill_holes_preview` | every open rim by number, with its edges, perimeter, span across, rough diameter and middle, and whether a fill at a size would close it — the size not kept |
+| `mesh.doctor` | the mesh's faults kind by kind — non-manifold edges and vertices, duplicate, degenerate and flipped triangles, small holes (by number) and small pieces — each counted, with where the first lie |
+| `mesh.repair` | every fault mesh.doctor finds, or the kinds named, mended in one step of the undo history; reports each kind before and after |
+| `mesh.bridge_hole` | a strip across a hole between two places on its rim (points, or rim vertices by number), splitting it in two; one step of the undo history |
+| `mesh.stretch` | the mesh cut across an axis or an element's direction and the cut's section put in — or a slab taken out — the whole part past the cut, or one piece; with `preview`, what it would do without the edit; both name the measured features it would put out of round |
+| `mesh.find_patterns`, `mesh.magic_extend` | the unit the mesh repeats in a straight line — along each direction found, the pitch, the repeating stretch, about how many units, the cut and where it may go — and whole units of it put in or taken out at the cut, the ends as they were; with `preview`, what it would do without the edit |
 | `mesh.mark` | a region marked on the part as the window, brush and lasso mark it, for Delete marked, Flip normals, Smooth or Shrink / expand — to look at before the edit, or for the person to put right |
-| `mesh.remove_islands`, `mesh.delete_marked`, `mesh.flip_normals`, `mesh.cut`, `mesh.fill_holes`, `mesh.smooth`, `mesh.densify`, `mesh.offset`, `mesh.boolean`, `mesh.shell` | the edits, each one step of the undo history — Flip normals turns the whole mesh over, or a region; Densify cuts the triangles down to `maxEdge`; Shell hollows a closed part or thickens an open one, as the panel's does |
+| `mesh.remove_islands`, `mesh.delete_marked`, `mesh.flip_normals`, `mesh.cut`, `mesh.fill_holes`, `mesh.smooth`, `mesh.densify`, `mesh.offset`, `mesh.boolean`, `mesh.shell`, `mesh.smart_scale` | the edits, each one step of the undo history — Flip normals turns the whole mesh over, or a region; Densify cuts the triangles down to `maxEdge`; Shell hollows a closed part or thickens an open one, as the panel's does; Smart scale takes `factor`, or `axis` and `length` (the size along it once scaled), with `minWall`, `minTopBottom` and `grow` |
 | `mesh.merge_open`, `mesh.merge_place`, `mesh.merge`, `mesh.merge_clear` | Merge scans: another scan of the part opened beside the mesh (its file's bytes); placed on it, by itself or from three or more `pairs`, answering with the share of it on the mesh, the RMS there, the gate and the pose; merged into the copy, one step of the undo history, `dropDoubled` leaving out what only scans the mesh again; or let go |
 | `mesh.reduce`, `mesh.trim` | the reduced mesh and Trim to scan's piece, made beside the scan |
 | `mesh.apply_reduced` | the reduced mesh made the edited copy, one step of the undo history |
@@ -967,7 +1299,7 @@ the panel, the reduced mesh as STL).
 ## Browser checks
 
 Against a running dev server, like the app's own; `e2e-mesh-edits`,
-`e2e-mesh-trim` and `e2e-agent-mesh` also run in the app's `npm run e2e:ci`,
+`e2e-mesh-pattern`, `e2e-mesh-trim` and `e2e-agent-mesh` also run in the app's `npm run e2e:ci`,
 listed in [ci.json](ci.json).
 
 ```bash
@@ -975,7 +1307,10 @@ node plugins/mesh-tools/scripts/e2e-mesh.mjs       # Mesh Tools: reduce, remove 
 node plugins/mesh-tools/scripts/e2e-mesh-edits.mjs # Mesh Tools: fill holes, smooth, cut, delete marked, deviation, use, undo them all
 node plugins/mesh-tools/scripts/e2e-mesh-boolean.mjs # Mesh Tools: a cylinder modelled in Reverse engineer taken out of a closed scan, exported
 node plugins/mesh-tools/scripts/e2e-mesh-shell.mjs # Mesh Tools: shrink, expand a marked face, hollow, thicken a cut-open copy, undo
+node plugins/mesh-tools/scripts/e2e-mesh-scale.mjs # Mesh Tools: a hollow cube taken from 1:10 to 1:40, its walls kept to 0.8 mm inside, undo
 node plugins/mesh-tools/scripts/e2e-mesh-flip.mjs  # Mesh Tools: flip a closed box inside-out and back, then a window-marked patch alone
+node plugins/mesh-tools/scripts/e2e-mesh-stretch.mjs # Mesh Tools: a block cut and 10 put in — an arrow and a click moving the cut, the preview, undo, a slab taken out, one piece waiting for its click
+node plugins/mesh-tools/scripts/e2e-mesh-pattern.mjs # Mesh Tools: a block of bores searched with the bar, two units put in, the cut dragged and snapped, undone, one taken out
 node plugins/mesh-tools/scripts/e2e-mesh-trim.mjs  # Mesh Tools: a box modelled in Reverse engineer trimmed to a block's rough top
 node plugins/mesh-tools/scripts/e2e-agent-mesh.mjs # Mesh Tools through an MCP client: a cube cleaned up, cut and reduced; needs npm --prefix mcp ci
 ```
@@ -1002,6 +1337,13 @@ middle would close flat on a ring; steps the hollow back, deletes a small
 patch and checks Shell asks for the hole to be filled first; cuts the part
 open with the cap off, thickens it 1 mm inward into a closed solid; and steps
 back through all of it to the scan as it was opened.
+
+`e2e-mesh-scale.mjs` builds a hollow 40 mm cube with 1.2 mm walls. It
+types a size of 10 mm along X into Smart scale and checks the factor reads
+0.25 and Y and Z follow, and that a factor typed sizes it again; scales the cube with the walls kept to 0.8 mm on their hidden side, reads
+the status line and the list of edits, checks the copy is 10 mm across
+outside — a plain quarter of the cube, the walls grown inside — and closed,
+and steps back to the cube as it was opened.
 
 `e2e-mesh-trim.mjs` builds a closed block 30 × 30 × 20 whose top is a rough
 fracture, and models a box in Reverse engineer standing 2 mm into it and

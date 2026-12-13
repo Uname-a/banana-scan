@@ -38,6 +38,7 @@ import { roundTo } from '../../core/round'
 import { CommandError, type Command } from '../types'
 import { requireMeasureFree, showWorkspace, waitFor } from './common'
 import { measureRef } from './dimension'
+import { english } from '../../i18n'
 
 /** The kinds a fit on the scan makes: the five fitted ones, a point picked
  *  on it, and a circle through picked points. */
@@ -75,7 +76,7 @@ const extendSchema = obj(
 
 const finishing = {
   sigma: sigmaSchema,
-  knownDiameter: num('Sphere: a known diameter held, mm (a gauge ball); the centre alone is fitted.', { exclusiveMinimum: 0 }),
+  knownDiameter: num('Sphere or cylinder: a known diameter held, mm (a gauge ball, a gauge pin); the centre or the axis alone is fitted.', { exclusiveMinimum: 0 }),
   assumed: num('The designed diameter, mm: drawn and exported at it, reported as measured.', { exclusiveMinimum: 0 }),
   orient: orientSchema,
   extend: extendSchema,
@@ -91,11 +92,11 @@ interface Finishing {
   name?: string
 }
 
-/** A known diameter is a sphere's: refused on anything else before a box
- *  is opened. */
-function requireSphereForKnown(input: { kind: string; knownDiameter?: number }) {
-  if (input.knownDiameter !== undefined && input.kind !== 'sphere') {
-    throw new CommandError('invalid_input', `knownDiameter is for a sphere, not a ${input.kind}.`)
+/** A known diameter is a sphere's or a cylinder's: refused on anything
+ *  else before a box is opened. */
+function requireRoundForKnown(input: { kind: string; knownDiameter?: number }) {
+  if (input.knownDiameter !== undefined && input.kind !== 'sphere' && input.kind !== 'cylinder') {
+    throw new CommandError('invalid_input', `knownDiameter is for a sphere or a cylinder, not a ${input.kind}.`)
   }
 }
 
@@ -111,7 +112,7 @@ function finishAndCreate(f: Finishing): number {
   const store = useStore.getState()
   const d = store.draft
   if (!d || d.status !== 'ready' || !d.fit) {
-    throw new CommandError('failed', d?.message ?? 'Nothing was measured there.')
+    throw new CommandError('failed', english(d?.message ?? 'Nothing was measured there.'))
   }
   if (f.assumed !== undefined) {
     if (!hasDiameter(d.fit)) throw new CommandError('invalid_input', `A ${d.fit.kind} has no diameter to assume.`)
@@ -319,13 +320,16 @@ function seedsAnswer(spots: ScanSpot[], kind: FitKind, region: Uint32Array, elem
 const seedInRegion = (spots: ScanSpot[], seeded: { seeds: Record<string, unknown>[] }) => spots[Math.max(0, seeded.seeds.findIndex((s) => s.inRegion !== false))].vertex
 
 /** What a fit told besides its numbers, as the answer gives it: its note,
- *  and the other surface its first region took in. */
+ *  the other surface its first region took in, and the slices it was read
+ *  from when the surface fitted whole was too scattered. */
 function toldAnswer(told: FitTold | undefined) {
   if (!told) return {}
   const s = told.second
   return {
     note: told.note,
     ...(s ? { second: { radius: roundTo(s.radius, 3), band: s.band.map((x) => roundTo(x, 2)), share: roundTo(s.share, 3) } } : {}),
+    ...(told.from ? { from: told.from } : {}),
+    ...(told.levels ? { levels: told.levels.map((l) => ({ t: roundTo(l.t, 2), radius: roundTo(l.radius, 3), rms: roundTo(l.rms, 4), kept: l.kept })) } : {}),
   }
 }
 
@@ -333,7 +337,7 @@ const fit: Command<{ kind: FitKind; at?: Location | Location[]; rim?: number; ma
   name: 'fit',
   title: 'Fit an element',
   description:
-    'Fit an element on the scan where the panel would take a click: a plane, sphere, cylinder, cone or torus grows its surface from the place (or places) in at and is best-fitted to it; a point is the place itself; a circle goes through three or more places, or round an open rim (rim, numbered by scan.qa). A place is { vertex } or { point: [x, y, z] } (mm, current frame; the nearest vertex is taken). Trap: a seed near an edge can land on the wrong surface — say what is sought with side, radius, axis or within, and surfaces that do not match are passed over; that guide stays with the element, which is fitted with it again when the project reopens. Returns the element with its fit, the seeds used (inRegion, offMm, deg), the region grown (area, box, normalSpreadDeg, fill, sagitta) and a warning when the points look like two surfaces, a bore steps or is closed at an end, or a plane is a bead’s crown — the measure-reference guide (Elements) says how to read each. One undo step.',
+    'Fit an element on the scan where the panel would take a click: a plane, sphere, cylinder, cone or torus grows its surface from the place (or places) in at and is best-fitted to it; a point is the place itself; a circle goes through three or more places, or round an open rim (rim, numbered by scan.qa). A place is { vertex } or { point: [x, y, z] } (mm, current frame; the nearest vertex is taken). Trap: a seed near an edge can land on the wrong surface — say what is sought with side, radius, axis or within, and surfaces that do not match are passed over; that guide stays with the element, which is fitted with it again when the project reopens. Returns the element with its fit, the seeds used (inRegion, offMm, deg), the region grown (area, box, normalSpreadDeg, fill, sagitta) and a warning when the points look like two surfaces, a bore steps or is closed at an end, or a plane is a bead’s crown — the measure-reference guide (Elements) says how to read each. A cylinder too scattered to fit whole is read again in slices square to its axis: answered on the slices that agree (from: "slices", levels), or refused saying what they saw — flats round the axis (a hexagon, with its size across flats and its axis), a radius running along it, or roughness all along. One undo step.',
   input: obj(
     {
       kind: enumOf(FIT_KINDS, 'What to fit.'),
@@ -353,7 +357,7 @@ const fit: Command<{ kind: FitKind; at?: Location | Location[]; rim?: number; ma
     requireScan()
     requireMeasureFree()
     const guide = guideOf(input)
-    requireSphereForKnown(input)
+    requireRoundForKnown(input)
     if (input.rim !== undefined) return fitRim(input as Finishing & { kind: FitKind; at?: unknown; rim: number })
     if (input.at === undefined) throw new CommandError('invalid_input', 'Give at — the place on the scan; or, for a circle, rim.')
     const places = Array.isArray(input.at) ? input.at : [input.at]
@@ -457,7 +461,7 @@ const fitMarked: Command<{ kind: (typeof SURFACE_KINDS)[number]; vertices?: numb
   run: async (input) => {
     requireScan()
     requireMeasureFree()
-    requireSphereForKnown(input)
+    requireRoundForKnown(input)
     if ([input.vertices !== undefined, input.marked === true, input.box !== undefined].filter(Boolean).length !== 1) throw new CommandError('invalid_input', 'Give vertices, marked: true or box — one of them.')
     if (input.normal && !input.box) throw new CommandError('invalid_input', 'normal goes with box.')
     const count = useStore.getState().vertexCount
@@ -599,7 +603,7 @@ const construct: Command<{
     if (method.mode !== 'construct') throw new CommandError('invalid_input', `"${input.method}" works on the scan — use element.fit.`)
     const refs = input.refs ?? []
     if (refs.length !== method.slots.length) {
-      throw new CommandError('invalid_input', `${method.label} takes ${method.slots.length} source element${method.slots.length === 1 ? '' : 's'} (${method.slots.map((s) => s.label).join(', ') || 'none'}), not ${refs.length}.`)
+      throw new CommandError('invalid_input', `${english(method.label)} takes ${method.slots.length} source element${method.slots.length === 1 ? '' : 's'} (${method.slots.map((s) => english(s.label)).join(', ') || 'none'}), not ${refs.length}.`)
     }
     // A coordinate plane by name stands in a plane's slot: made a plane
     // element (coordinatePlane) once the whole input has passed.
@@ -613,7 +617,7 @@ const construct: Command<{
       // a point (its ring's centre) too.
       const plays = providesRole(kind, slot.role)
       if (!plays || (slot.kinds && !slot.kinds.includes(kind))) {
-        throw new CommandError('invalid_input', `${el?.name ?? name} cannot be “${slot.label}” — that takes a ${slot.kinds?.join(' or ') ?? slot.role}.`)
+        throw new CommandError('invalid_input', `${el?.name ?? name} cannot be “${english(slot.label)}” — that takes a ${slot.kinds?.join(' or ') ?? slot.role}.`)
       }
       return el ? el.id : axis!
     })
@@ -625,11 +629,11 @@ const construct: Command<{
           const v = (given as Record<string, unknown>)[p.key]
           // A number the method starts with (Max gap) may be left out.
           if (v === undefined && p.initial !== undefined) return p.initial
-          if (typeof v !== 'number' || !Number.isFinite(v)) throw new CommandError('invalid_input', `params.${p.key} (${p.label}) is required.`)
+          if (typeof v !== 'number' || !Number.isFinite(v)) throw new CommandError('invalid_input', `params.${p.key} (${english(p.label)}) is required.`)
           return v
         })
     if (values.length !== typed.length) {
-      throw new CommandError('invalid_input', `${method.label} takes ${typed.length} number${typed.length === 1 ? '' : 's'} (${typed.map((p) => p.key).join(', ') || 'none'}), not ${values.length}.`)
+      throw new CommandError('invalid_input', `${english(method.label)} takes ${typed.length} number${typed.length === 1 ? '' : 's'} (${typed.map((p) => p.key).join(', ') || 'none'}), not ${values.length}.`)
     }
     const m = commandHost().session.measure
     showWorkspace('elements')
@@ -662,10 +666,10 @@ const construct: Command<{
         // read it off first. Its params run normal, point, rms, matched, sampled.
         const d = useStore.getState().draft
         if (d?.method === 'plane-symmetry' && d.params.length >= 9) {
-          symmetry = { rms: d.params[6], matched: d.params[7], sampled: d.params[8], ...(d.note ? { note: d.note } : {}) }
+          symmetry = { rms: d.params[6], matched: d.params[7], sampled: d.params[8], ...(d.note ? { note: english(d.note) } : {}) }
         }
       } else if (input.vertices || input.seed !== undefined) {
-        throw new CommandError('invalid_input', `${method.label} takes no marked surface and no seed.`)
+        throw new CommandError('invalid_input', `${english(method.label)} takes no marked surface and no seed.`)
       }
       const id = finishAndCreate(input)
       return { element: created(id), ...(made.length > 0 ? { made } : {}), ...(symmetry ? { symmetry } : {}) }

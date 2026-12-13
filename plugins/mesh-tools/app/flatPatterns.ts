@@ -11,8 +11,6 @@ import type { Element } from '../../../src/state/elementModel'
 import { exportStem, textBytes, type BuiltFile } from '../../../src/app/exports'
 import { fmtArea, fmtLen, type DisplayUnits } from '../../../src/core/units'
 import type { FlatDrawingInput } from '../../../src/core/flat/drawing'
-import { buildFlatDxf, DXF_EDGE_TOLERANCE } from '../../../src/core/flat/dxf'
-import { buildFlatSvg } from '../../../src/core/flat/svg'
 import type { meshToolsOf } from '../core/meshClient'
 import type { UnrollSurface } from '../core/unroll'
 import { usePattern, type PatternMade } from '../state/patternStore'
@@ -174,8 +172,9 @@ function scaleNote(made: PatternMade, units: DisplayUnits): string {
 }
 
 /** The pattern as a DXF — in `units` by declaration, millimetres for the
- *  agent — or an SVG, always millimetres. */
-export function buildPatternFile(made: PatternMade, format: 'dxf' | 'svg', units: DisplayUnits = 'mm'): BuiltFile {
+ *  agent — or an SVG, always millimetres. The writers load when a pattern is
+ *  exported, not with the app. */
+export async function buildPatternFile(made: PatternMade, format: 'dxf' | 'svg', units: DisplayUnits = 'mm'): Promise<BuiltFile> {
   // units-ok: an SVG is always in millimetres, an id
   const input = drawingOf(made, format === 'dxf' ? units : 'mm')
   const verb = made.mode === 'unroll' ? 'unrolled' : 'flattened'
@@ -184,8 +183,10 @@ export function buildPatternFile(made: PatternMade, format: 'dxf' | 'svg', units
   const f = made.report.figures
   const what = `${fmtLen(f.width, units, 2)} × ${fmtLen(f.height, units, 2)}, ${f.holes.length} hole${f.holes.length === 1 ? '' : 's'}`
   if (format === 'svg') {
+    const { buildFlatSvg } = await import('../../../src/core/flat/svg')
     return { name, mimeType: 'image/svg+xml', bytes: textBytes(buildFlatSvg(input)), status: `Flat pattern exported to ${name} — ${what}.` }
   }
+  const { buildFlatDxf, DXF_EDGE_TOLERANCE } = await import('../../../src/core/flat/dxf')
   const dxf = buildFlatDxf({ ...input, origin: null, edgeTolerance: DXF_EDGE_TOLERANCE.mm, units })
   return { name, mimeType: 'application/dxf', bytes: textBytes(dxf), status: `Flat pattern exported to ${name} — ${what}.` }
 }

@@ -50,7 +50,16 @@ export interface MeshPart {
     keep: 'plus' | 'minus'
     mode: 'whole' | 'symmetric'
   }
-  fill?: { size: number; sizeAuto: boolean; mode: 'curved' | 'flat' }
+  /** Stretch's direction, cut and amount — not the piece picked, which is
+   *  a point on the mesh of the moment. Absent before the tool existed. */
+  stretch?: {
+    ref: 'x' | 'y' | 'z' | number
+    at: number
+    atAuto: boolean
+    amount: number
+    scope: 'all' | 'piece'
+  }
+  fill?: { size: number; sizeAuto: boolean; mode: 'curved' | 'flat' | 'tangent' }
   smooth?: { size: number; sizeAuto: boolean; limit: number; limitAuto: boolean; keepEdges: boolean; scope?: 'all' | 'marked' }
   /** Densify's longest edge. Absent before the tool existed. */
   densify?: { edge: number; edgeAuto: boolean }
@@ -60,6 +69,10 @@ export interface MeshPart {
    *  existed. */
   offset?: { distance: number; direction: 'expand' | 'shrink'; scope: 'all' | 'marked' }
   shell?: { thickness: number; thicknessAuto: boolean; side: 'in' | 'out' | 'both' }
+  /** Smart scale's settings: the factor, the thinnest wall and top or
+   *  bottom, mm, and which face of a wall grows. Absent before the tool
+   *  existed. */
+  scale?: { factor: number; minWall: number; minTopBottom: number; grow: 'hidden' | 'both' }
   /** Trim to scan's settings: the offset from the break, the depth the break
    *  is found at, and which side is kept. Absent before the tool existed. */
   trim?: { offset: number; depth: number; flip: boolean }
@@ -84,12 +97,17 @@ export type ScanEditJson =
   | { kind: 'flip'; triangles: number; region?: number }
   | { kind: 'cut'; plane: string; removed: number; capped: number; open: number }
   | { kind: 'mirror'; mode: 'whole' | 'symmetric'; plane: string; triangles: number }
-  | { kind: 'fill'; maxSize: number; mode: 'curved' | 'flat'; holes: number; triangles: number }
+  | { kind: 'stretch'; axis: string; at: number; amount: number; piece?: boolean }
+  | { kind: 'pattern'; axis: string; pitch: number; count: number; at: number }
+  | { kind: 'fill'; maxSize: number; mode: 'curved' | 'flat' | 'tangent'; holes: number; triangles: number; chosen?: boolean }
+  | { kind: 'bridge'; length: number; triangles: number }
+  | { kind: 'repair'; fixed: number; kinds: string[] }
   | { kind: 'smooth'; size: number; limit: number; maxMove: number; region?: number }
   | { kind: 'densify'; maxEdge: number; added: number; triangles: number }
   | { kind: 'merge'; name: string; added: number; doubled: number; overlap: number; rms: number }
   | { kind: 'boolean'; op: 'subtract' | 'add' | 'intersect'; solid: string; removed: number; added: number; volume: number }
   | { kind: 'offset'; distance: number; maxMove: number; region?: number }
+  | { kind: 'scale'; factor: number; minWall: number; minTopBottom: number; grow: 'hidden' | 'both'; thickened: number; short: number }
   | { kind: 'reduce'; tolerance: number; held: boolean; p999: number; triangles: number }
   | { kind: 'wrap'; gap: number; grow: number; edges: 'sharp' | 'smooth'; shells: number; triangles: number; dropped: number; bridged: number }
   | {
@@ -128,7 +146,9 @@ function plyVertexCount(bytes: Uint8Array): number {
 const BOOLEAN_OPS: readonly string[] = ['subtract', 'add', 'intersect']
 const SIDES: readonly string[] = ['in', 'out', 'both']
 const MIRROR_MODES: readonly string[] = ['whole', 'symmetric']
+const FILL_MODES: readonly string[] = ['curved', 'flat', 'tangent']
 const WRAP_EDGES: readonly string[] = ['sharp', 'smooth']
+const GROW_SIDES: readonly string[] = ['hidden', 'both']
 
 /** Check a part as read from a file. */
 function validateMeshPart(raw: unknown): MeshPart {
@@ -153,12 +173,19 @@ function validateMeshPart(raw: unknown): MeshPart {
     if (r.keep !== 'plus' && r.keep !== 'minus') invalid('mesh.mirror.keep')
     if (!MIRROR_MODES.includes(r.mode as string)) invalid('mesh.mirror.mode')
   }
+  if (x.stretch !== undefined) {
+    const t = object(x.stretch, 'mesh.stretch')
+    if (!(t.ref === 'x' || t.ref === 'y' || t.ref === 'z' || (Number.isSafeInteger(t.ref) && (t.ref as number) >= 0))) invalid('mesh.stretch.ref')
+    fields(t, 'at amount', 'number', 'mesh.stretch')
+    fields(t, 'atAuto', 'boolean', 'mesh.stretch')
+    if (t.scope !== 'all' && t.scope !== 'piece') invalid('mesh.stretch.scope')
+  }
   if (x.fill !== undefined) {
     const f = object(x.fill, 'mesh.fill')
     fields(f, 'size', 'number', 'mesh.fill')
     fields(f, 'sizeAuto', 'boolean', 'mesh.fill')
     if ((f.size as number) <= 0) invalid('mesh.fill.size')
-    if (f.mode !== 'curved' && f.mode !== 'flat') invalid('mesh.fill.mode')
+    if (!FILL_MODES.includes(f.mode as string)) invalid('mesh.fill.mode')
   }
   if (x.smooth !== undefined) {
     const s = object(x.smooth, 'mesh.smooth')
@@ -191,6 +218,12 @@ function validateMeshPart(raw: unknown): MeshPart {
     if (!((s.thickness as number) > 0)) invalid('mesh.shell.thickness')
     if (!SIDES.includes(s.side as string)) invalid('mesh.shell.side')
   }
+  if (x.scale !== undefined) {
+    const c = object(x.scale, 'mesh.scale')
+    fields(c, 'factor minWall minTopBottom', 'number', 'mesh.scale')
+    if (!((c.factor as number) > 0) || !((c.minWall as number) >= 0) || !((c.minTopBottom as number) >= 0)) invalid('mesh.scale')
+    if (!GROW_SIDES.includes(c.grow as string)) invalid('mesh.scale.grow')
+  }
   if (x.trim !== undefined) {
     const t = object(x.trim, 'mesh.trim')
     fields(t, 'offset depth', 'number', 'mesh.trim')
@@ -221,9 +254,22 @@ function validateMeshPart(raw: unknown): MeshPart {
         fields(edit, 'plane', 'string', where)
         fields(edit, 'triangles', 'number', where)
         if (!MIRROR_MODES.includes(edit.mode as string)) invalid(`${where}.mode`)
+      } else if (edit.kind === 'stretch') {
+        fields(edit, 'axis', 'string', where)
+        fields(edit, 'at amount', 'number', where)
+        if (edit.piece !== undefined && typeof edit.piece !== 'boolean') invalid(`${where}.piece`)
+      } else if (edit.kind === 'pattern') {
+        fields(edit, 'axis', 'string', where)
+        fields(edit, 'pitch count at', 'number', where)
       } else if (edit.kind === 'fill') {
         fields(edit, 'maxSize holes triangles', 'number', where)
-        if (edit.mode !== 'curved' && edit.mode !== 'flat') invalid(`${where}.mode`)
+        if (!FILL_MODES.includes(edit.mode as string)) invalid(`${where}.mode`)
+        if (edit.chosen !== undefined && typeof edit.chosen !== 'boolean') invalid(`${where}.chosen`)
+      } else if (edit.kind === 'bridge') {
+        fields(edit, 'length triangles', 'number', where)
+      } else if (edit.kind === 'repair') {
+        fields(edit, 'fixed', 'number', where)
+        if (!Array.isArray(edit.kinds) || !edit.kinds.every((k) => typeof k === 'string')) invalid(`${where}.kinds`)
       } else if (edit.kind === 'smooth') {
         fields(edit, 'size limit maxMove', 'number', where)
         if (edit.region !== undefined && typeof edit.region !== 'number') invalid(`${where}.region`)
@@ -239,6 +285,9 @@ function validateMeshPart(raw: unknown): MeshPart {
       } else if (edit.kind === 'offset') {
         fields(edit, 'distance maxMove', 'number', where)
         if (edit.region !== undefined && typeof edit.region !== 'number') invalid(`${where}.region`)
+      } else if (edit.kind === 'scale') {
+        fields(edit, 'factor minWall minTopBottom thickened short', 'number', where)
+        if (!GROW_SIDES.includes(edit.grow as string)) invalid(`${where}.grow`)
       } else if (edit.kind === 'reduce') {
         fields(edit, 'tolerance p999 triangles', 'number', where)
         fields(edit, 'held', 'boolean', where)
@@ -278,8 +327,16 @@ function scanEditOf(e: ScanEditJson): ScanEdit {
       return { kind: e.kind, plane: e.plane, removed: e.removed, capped: e.capped, open: e.open }
     case 'mirror':
       return { kind: e.kind, mode: e.mode, plane: e.plane, triangles: e.triangles }
+    case 'stretch':
+      return { kind: e.kind, axis: e.axis, at: e.at, amount: e.amount, ...(e.piece !== undefined ? { piece: e.piece } : {}) }
+    case 'pattern':
+      return { kind: e.kind, axis: e.axis, pitch: e.pitch, count: e.count, at: e.at }
     case 'fill':
-      return { kind: e.kind, maxSize: e.maxSize, mode: e.mode, holes: e.holes, triangles: e.triangles }
+      return { kind: e.kind, maxSize: e.maxSize, mode: e.mode, holes: e.holes, triangles: e.triangles, ...(e.chosen ? { chosen: true } : {}) }
+    case 'bridge':
+      return { kind: e.kind, length: e.length, triangles: e.triangles }
+    case 'repair':
+      return { kind: e.kind, fixed: e.fixed, kinds: [...e.kinds] }
     case 'smooth':
       return { kind: e.kind, size: e.size, limit: e.limit, maxMove: e.maxMove, ...(e.region !== undefined ? { region: e.region } : {}) }
     case 'densify':
@@ -290,6 +347,8 @@ function scanEditOf(e: ScanEditJson): ScanEdit {
       return { kind: e.kind, op: e.op, solid: e.solid, removed: e.removed, added: e.added, volume: e.volume }
     case 'offset':
       return { kind: e.kind, distance: e.distance, maxMove: e.maxMove, ...(e.region !== undefined ? { region: e.region } : {}) }
+    case 'scale':
+      return { kind: e.kind, factor: e.factor, minWall: e.minWall, minTopBottom: e.minTopBottom, grow: e.grow, thickened: e.thickened, short: e.short }
     case 'reduce':
       return { kind: e.kind, tolerance: e.tolerance, held: e.held, p999: e.p999, triangles: e.triangles }
     case 'wrap':
@@ -326,6 +385,15 @@ function meshPartState(p: MeshPart): Partial<ReturnType<typeof useMeshTools.getS
           mirrorMode: p.mirror.mode,
         }
       : {}),
+    ...(p.stretch
+      ? {
+          stretchRef: p.stretch.ref,
+          stretchAt: p.stretch.at,
+          stretchAtAuto: p.stretch.atAuto,
+          stretchAmount: p.stretch.amount,
+          stretchScope: p.stretch.scope,
+        }
+      : {}),
     ...(p.fill ? { holeSize: p.fill.size, holeSizeAuto: p.fill.sizeAuto, fillMode: p.fill.mode } : {}),
     ...(p.smooth
       ? {
@@ -341,6 +409,7 @@ function meshPartState(p: MeshPart): Partial<ReturnType<typeof useMeshTools.getS
     ...(p.boolean ? { boolOp: p.boolean.op } : {}),
     ...(p.offset ? { offsetDistance: p.offset.distance, offsetDirection: p.offset.direction, offsetScope: p.offset.scope } : {}),
     ...(p.shell ? { shellThickness: p.shell.thickness, shellThicknessAuto: p.shell.thicknessAuto, shellSide: p.shell.side } : {}),
+    ...(p.scale ? { scaleFactor: p.scale.factor, scaleMinWall: p.scale.minWall, scaleMinTopBottom: p.scale.minTopBottom, scaleGrow: p.scale.grow } : {}),
     ...(p.trim ? { trimOffset: p.trim.offset, trimDepth: p.trim.depth, trimFlip: p.trim.flip } : {}),
     ...(p.wrap ? { wrapGap: p.wrap.gap, wrapGapAuto: p.wrap.gapAuto, wrapGrow: p.wrap.grow, wrapEdges: p.wrap.edges } : {}),
     edits: (p.edits ?? []).map(scanEditOf),
@@ -363,6 +432,13 @@ export const meshSection: ProjectSection<MeshPart> = {
       pieceSizeAuto: x.pieceSizeAuto,
       cut: { ref: x.cutRef, offset: x.cutOffset, offsetAuto: x.cutOffsetAuto, keep: x.cutKeep, cap: x.cutCap },
       mirror: { ref: x.mirrorRef, offset: x.mirrorOffset, offsetAuto: x.mirrorOffsetAuto, keep: x.mirrorKeep, mode: x.mirrorMode },
+      stretch: {
+        ref: x.stretchRef,
+        at: x.stretchAt,
+        atAuto: x.stretchAtAuto,
+        amount: x.stretchAmount,
+        scope: x.stretchScope,
+      },
       fill: { size: x.holeSize, sizeAuto: x.holeSizeAuto, mode: x.fillMode },
       smooth: {
         size: x.smoothSize,
@@ -376,6 +452,7 @@ export const meshSection: ProjectSection<MeshPart> = {
       boolean: { op: x.boolOp },
       offset: { distance: x.offsetDistance, direction: x.offsetDirection, scope: x.offsetScope },
       shell: { thickness: x.shellThickness, thicknessAuto: x.shellThicknessAuto, side: x.shellSide },
+      scale: { factor: x.scaleFactor, minWall: x.scaleMinWall, minTopBottom: x.scaleMinTopBottom, grow: x.scaleGrow },
       trim: { offset: x.trimOffset, depth: x.trimDepth, flip: x.trimFlip },
       wrap: { gap: x.wrapGap, gapAuto: x.wrapGapAuto, grow: x.wrapGrow, edges: x.wrapEdges },
       ...(x.edits.length > 0 ? { edits: x.edits } : {}),

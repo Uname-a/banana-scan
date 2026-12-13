@@ -32,7 +32,6 @@ import {
 } from './core/section/frame'
 import { chainBounds, projectCut } from './core/section/slice'
 import { shadowFlatFits } from './core/section/shadow'
-import { elementKindInfo } from './core/elements/kinds'
 import { creationMethod, takesSurface } from './core/elements/construct'
 import { extensionOf, fitWindow, isExtendable, sideValue } from './core/elements/extend'
 import { roleOf } from './core/elements/refs'
@@ -76,12 +75,16 @@ import { describeCurvature } from './app/curvatureShading'
 import { fetchSampleScan } from './app/sampleScan'
 import { StartPane, type StartSlot } from './ui/StartPane'
 import { CompareView } from './ui/CompareView'
+import { usePreDeformPreview } from './state/preDeformPreviewStore'
 import { formatSigned } from './ui/format'
 import { HoverReadout, type HoverReading } from './ui/HoverReadout'
+import type { WindowExtreme } from './viewer/extremeWindow'
 import { SplitPicker } from './ui/SplitPicker'
 import { MARK_COLOR, mapHeld, useDeviation } from './state/deviationStore'
 import { usePrefs } from './state/prefsStore'
 import { boundLength, useLength } from './app/useUnits'
+import { msg, wordsOf } from './i18n'
+import { useT } from './i18n/react'
 import { lengthInputText, unitWord, type DisplayUnits } from './core/units'
 import { useShell } from './state/shellStore'
 import { useMark } from './state/markStore'
@@ -133,6 +136,7 @@ export default function App() {
 }
 
 function Workbench() {
+  const t = useT()
   const clientRef = useRef<MeshWorkerClient | null>(null)
   if (!clientRef.current) clientRef.current = new MeshWorkerClient()
   const sceneRef = useRef<SceneManager | null>(null)
@@ -257,9 +261,9 @@ function Workbench() {
           mesh.wireSlots,
           mesh.copyOf,
         )
-        useStore.getState().setStatus(creaseNote(mesh.crease, crease) ?? 'Sharp edges drawn sharp.')
+        useStore.getState().setStatus(creaseNote(mesh.crease, crease) ?? msg('status.crease.sharp'))
       } catch (e) {
-        useStore.getState().setStatus(e instanceof Error ? e.message : String(e))
+        useStore.getState().setStatus(wordsOf(e))
       }
     }, CREASE_SETTLE_MS)
     return () => {
@@ -294,7 +298,7 @@ function Workbench() {
     commitImage(image)
     useShell.getState().setWorkspace('flat')
     void runEdgeDetect()
-    useStore.getState().setStatus(`Image loaded — ${file.name}.`)
+    useStore.getState().setStatus(image.pages > 1 ? `Image loaded — page 1 of ${image.pages} of ${file.name}.` : `Image loaded — ${file.name}.`)
   }, shouldStart)
 
   /** An image the person opens: asked about first when the image sheet holds
@@ -612,9 +616,7 @@ function Workbench() {
     useStore.getState().startAlignment()
     useStore
       .getState()
-      .setStatus(
-        'Step 1 — pick 3 points on the face the part stands on, or choose a measured element.',
-      )
+      .setStatus(msg('status.align.step1'))
   }
 
   // The exports live in src/app/exports.ts — they read the stores directly,
@@ -635,6 +637,10 @@ function Workbench() {
     stopPicking,
     runDeviation,
     runVolume,
+    planPreDeform,
+    exportPreDeform,
+    previewPreDeform,
+    togglePreDeformPreview,
     setMapFacing,
     runLocalAlign,
     handleStartMarking,
@@ -737,6 +743,21 @@ function Workbench() {
       const len = boundLength(usePrefs.getState().units)
       return { value, x: hit.clientX, y: hit.clientY, text: describeCurvature(value, curv.quantity, flatBelow(curv.flatRadius, curv.reading), len), muted: false }
     }
+    // On the map painted on the reference the hit is that mesh's, and so is
+    // the reading: a reading past the search distance is still one there
+    // (see referenceScale), and only a point with no scan behind it has none.
+    if (hit.onReference) {
+      const values = maps.referenceMap.current?.values
+      if (!values) return null
+      const [a, b, c] = hit.vertices
+      const [wa, wb, wc] = hit.weights
+      const value = values[a] * wa + values[b] * wb + values[c] * wc
+      const len = boundLength(usePrefs.getState().units)
+      const at = { value, x: hit.clientX, y: hit.clientY }
+      return Number.isFinite(value)
+        ? { ...at, text: `${formatSigned(value, len.units)} ${len.word()}`, muted: false }
+        : { ...at, text: 'no scan behind the reference', muted: true }
+    }
     const onThickness = workspace === 'thickness'
     const values = onThickness
       ? thickness.current
@@ -769,6 +790,50 @@ function Workbench() {
     hoverSink.current?.(hit ? readingAt(hit) : null)
   }
 
+  /** A pin window let go of — Shift-drag for the highest reading it
+   *  encloses, Ctrl/⌘-drag for the lowest — pinned where that reading is.
+   *  Only measured readings count: the grey a map leaves bare is no reading,
+   *  so a window that takes in a fixture past the search distance still pins
+   *  the part. */
+  const handlePinWindow = (extreme: WindowExtreme, found: { onReference: boolean; vertices: Uint32Array }[]) => {
+    if (commandRunning()) return
+    const workspace = useShell.getState().workspace
+    if (workspace !== 'deviation' && workspace !== 'thickness') return
+    const dev = useDeviation.getState()
+    // Each map's values, and the window of them that is a measurement — the
+    // same one the map is painted through.
+    const fieldOf = (onReference: boolean): { values: Float32Array; lo: number; hi: number } | null => {
+      // Finite only: a point with no wall found, or no scan behind the
+      // reference, reads NaN or infinite, and is no reading.
+      if (workspace === 'thickness') return thickness.current ? { values: thickness.current, lo: 0, hi: Number.MAX_VALUE } : null
+      if (onReference) {
+        const values = maps.referenceMap.current?.values
+        return values ? { values, lo: -Number.MAX_VALUE, hi: Number.MAX_VALUE } : null
+      }
+      const values = dev.source === 'element' ? elementField.current : deviation.current
+      return values ? { values, lo: -dev.maxDistance, hi: dev.maxDistance } : null
+    }
+    let best: { value: number; vertex: number; onReference: boolean } | null = null
+    for (const { onReference, vertices } of found) {
+      const field = fieldOf(onReference)
+      if (!field) continue
+      const { values, lo, hi } = field
+      for (let i = 0; i < vertices.length; i++) {
+        const v = values[vertices[i]]
+        if (!(v >= lo && v <= hi)) continue
+        if (!best || (extreme === 'max' ? v > best.value : v < best.value)) best = { value: v, vertex: vertices[i], onReference }
+      }
+    }
+    if (!best) {
+      useStore.getState().setStatus('Nothing measured inside that window to pin.')
+      return
+    }
+    const point = sceneRef.current?.vertexPoint(best.vertex, best.onReference)
+    if (!point) return
+    if (workspace === 'thickness') useThickness.getState().addProbe(point, best.value)
+    else dev.addProbe(point, best.value)
+  }
+
   const handlePick = (hit: PickHit) => {
     // An agent's command has the panel's box open: a click now would land in
     // it. The person watches until it is done.
@@ -784,7 +849,7 @@ function Workbench() {
     }
     if (workspace !== 'elements') {
       const reading = readingAt(hit)
-      if (!reading) return
+      if (!reading || !Number.isFinite(reading.value)) return
       if (workspace === 'thickness') useThickness.getState().addProbe(hit.point, reading.value)
       else useDeviation.getState().addProbe(hit.point, reading.value)
       return
@@ -807,9 +872,7 @@ function Workbench() {
     }
     if (!store.draft) {
       store.setStatus(
-        store.dimDraft
-          ? 'Nothing selectable there — click a fitted element (coloured surface or shape).'
-          : 'Pick an element type in the panel to start a new fit.',
+        msg(store.dimDraft ? 'status.nothingSelectable' : 'status.pickKind'),
       )
       return
     }
@@ -860,9 +923,9 @@ function Workbench() {
     const section = store.sectionDraft
     if (!section) return
     if (!section.axis) {
-      store.setStatus('Choose what to cut across first — an element or a coordinate plane — then click the scan to move the plane there.')
+      store.setStatus(msg('status.section.axisFirst'))
     } else if (isShadow(section)) {
-      store.setStatus('A shadow is the same outline wherever its plane lies — it is drawn in the middle of the part.')
+      store.setStatus(msg('status.section.shadowAnywhere'))
     } else {
       const offset = offsetThrough(section.axis, point)
       if (offset !== null) store.setSectionDraftOffset(offset)
@@ -909,9 +972,7 @@ function Workbench() {
           moveSectionTo(hit.point)
           return
         }
-        store.setStatus(
-          `${el.name} has no direction to cut across — choose a plane, cylinder, cone, line or circle.`,
-        )
+        store.setStatus(msg('status.section.noDirection', { name: el.name }))
         return
       }
       store.setSectionDraftRef(store.sectionDraft.ref === id ? null : id)
@@ -922,9 +983,7 @@ function Workbench() {
       if (method.mode !== 'construct') return
       if (blockedRefs(store.draft.editId, store.elements).has(id)) {
         store.setStatus(
-          id === store.draft.editId
-            ? `${el.name} cannot be built on itself.`
-            : `${el.name} is built on the element being edited — it cannot be a source of it.`,
+          msg(id === store.draft.editId ? 'status.source.itself' : 'status.source.dependent', { name: el.name }),
         )
         return
       }
@@ -944,7 +1003,7 @@ function Workbench() {
           (!sl.kinds || sl.kinds.includes(el.kind)),
       )
       if (slot >= 0) store.setDraftRef(slot, id)
-      else store.setStatus(`No open slot takes ${el.name} in this construction.`)
+      else store.setStatus(msg('status.source.noSlot', { name: el.name }))
       return
     }
     if (store.alignDraft) {
@@ -985,15 +1044,18 @@ function Workbench() {
       }
     }
     store.setStatus(
-      method.mode === 'construct'
-        ? `Editing ${el.name} — change its sources or numbers, then save.`
-        : draft.selection
-          ? `Editing ${el.name} — add to or rub out the marked surface, then save.`
-          : method.mode === 'pick'
-            ? draft.kind === 'point'
-              ? `Editing ${el.name} — click the scan to move the point, then save.`
-              : `Editing ${el.name} — click the scan to pick a fresh set of points, then save.`
-            : `Editing ${el.name} — click the scan to re-pick the surface, then save.`,
+      msg(
+        method.mode === 'construct'
+          ? 'status.edit.construct'
+          : draft.selection
+            ? 'status.edit.marked'
+            : method.mode === 'pick'
+              ? draft.kind === 'point'
+                ? 'status.edit.point'
+                : 'status.edit.picks'
+              : 'status.edit.surface',
+        { name: el.name },
+      ),
     )
   }
 
@@ -1002,7 +1064,7 @@ function Workbench() {
   const handleDimensionPick = (slot: number) => {
     clearPreview()
     useStore.getState().beginDimensionPick(slot)
-    useStore.getState().setStatus('Click the point on the scan you want to measure to.')
+    useStore.getState().setStatus(msg('status.pickPoint'))
   }
 
   /** Switch between clicking a point and marking the surface by hand. Both
@@ -1015,9 +1077,7 @@ function Workbench() {
     clearPaint()
     store.setSelectMode(mode)
     if (store.draft) store.setDraftPicks([])
-    store.setStatus(
-      mode === 'paint' ? PICK_MARK_TOOL_STATUS : 'Click a point on the surface you want to measure.',
-    )
+    store.setStatus(mode === 'paint' ? PICK_MARK_TOOL_STATUS : msg('status.pickSurface'))
   }
 
   /** The box emptied and the kind kept in hand — Escape's first step on a
@@ -1030,7 +1090,7 @@ function Workbench() {
     clearPaint()
     store.restartDraft()
     const method = creationMethod(draft.kind, draft.method)
-    store.setStatus(method.mode === 'construct' ? 'Select the source elements in the panel.' : method.hint)
+    store.setStatus(method.mode === 'construct' ? msg('status.selectSources') : method.hint)
   }
 
   const handleUndoPick = () => {
@@ -1073,7 +1133,13 @@ function Workbench() {
     useStore
       .getState()
       .setStatus(
-        `${editing ? 'The edit is' : `The ${elementKindInfo(draft.kind).noun} is`} back with its ${selection.length.toLocaleString('en-US')} marked points — add to or rub out the marking, then ${editing ? 'save' : 'create'}.`,
+        editing
+          ? msg('status.restored.edit', { n: selection.length })
+          : msg('status.restored.new', {
+              kind: draft.kind,
+              noun: msg(`kind.${draft.kind}.noun`),
+              n: selection.length,
+            }),
       )
   }
 
@@ -1087,9 +1153,7 @@ function Workbench() {
     clearPaint()
     useStore
       .getState()
-      .setStatus(
-        'Click the element or coordinate plane to cut along in the viewport, or choose it in the panel.',
-      )
+      .setStatus(msg('status.section.start'))
   }
 
   const handleEditSection = (id: number) => {
@@ -1100,7 +1164,7 @@ function Workbench() {
     if (sec)
       useStore
         .getState()
-        .setStatus(`Editing ${sec.name} — slide or tilt the plane, click the scan to move it there, or choose another element, then save.`)
+        .setStatus(msg('status.section.edit', { name: sec.name }))
   }
 
   const handleDeleteSection = (id: number) => useStore.getState().removeSection(id)
@@ -1124,7 +1188,9 @@ function Workbench() {
     useStore
       .getState()
       .setStatus(
-        `${sec?.name ?? 'Section'} ${editing ? 'updated' : 'created'} — measure it in the 2D Measure workspace.`,
+        msg(editing ? 'status.section.updated' : 'status.section.created', {
+          name: sec?.name ?? msg('status.aSection'),
+        }),
       )
   }
 
@@ -1291,6 +1357,7 @@ function Workbench() {
   const markStraight = useMark((s) => s.straight)
   const workspace = useShell((s) => s.workspace)
   const range = useDeviation((s) => s.range)
+  const rangeLow = useDeviation((s) => s.rangeLow)
   const maxDistance = useDeviation((s) => s.maxDistance)
   const bands = useDeviation((s) => s.bands)
   const thickLow = useThickness((s) => s.low)
@@ -1497,7 +1564,7 @@ function Workbench() {
   // The two legends, built from the same instrument — they differ in the scale
   // they are read through and in which figures belong underneath.
   const deviationLegend: { scale: FieldScale; stats: LegendStat[] | null } = {
-    scale: deviationScale(range, maxDistance, bands),
+    scale: deviationScale({ low: rangeLow ?? -range, high: range }, maxDistance, bands),
     stats: stats && [
       { label: 'min', value: mm(stats.min) },
       { label: 'max', value: mm(stats.max) },
@@ -1554,7 +1621,23 @@ function Workbench() {
     split && onDeviation && source === 'reference' && !picking && Boolean(nominalGeometry)
   // A plugin's workspace may put a view of its own beside the viewport.
   const pluginSplit = !picking && active?.split ? active.split : null
-  const anySplit = splitOpen || pluginSplit !== null
+  // The pre-deformed model in the same second place, for as long as its map
+  // and fit stand. The scan-and-reference split and this share the place, so
+  // the split wins if both are asked for (opening this one puts the split
+  // away, and the split's key puts this one away: see the effect below).
+  const preview = usePreDeformPreview()
+  const previewOpen =
+    preview.open && Boolean(preview.geometry) && !splitOpen && onDeviation && source === 'reference' && !picking && Boolean(align) && mapReady
+  useEffect(() => {
+    if (split) usePreDeformPreview.getState().hide()
+  }, [split])
+  // A fit let go of takes the model made under it with it: the map, the fit
+  // and the model belong together. A new fit keeps it, and the panel says it
+  // is out of date.
+  useEffect(() => {
+    if (!align) usePreDeformPreview.getState().clear()
+  }, [align])
+  const anySplit = splitOpen || previewOpen || pluginSplit !== null
   // The reference half is kept once the split view has been opened, for as long
   // as the reference it was built from is the one loaded: another reference, or
   // none, lets it go (its context with it) the moment that is seen here, and the
@@ -1574,8 +1657,9 @@ function Workbench() {
     hoverSink.current = fn
   }).current
   const scanSlot: StartSlot = {
-    role: 'Scan',
-    what: 'The part as measured',
+    role: 'Scan', // i18n-ok: the tile's id, which its ring and its tests go by
+    label: t('start.scan'),
+    what: t('start.scan.what'),
     name: fileName,
     onOpen: (f) => void openFile(f),
   }
@@ -1596,12 +1680,13 @@ function Workbench() {
   // workspace is for and takes the first file. The moment there is a part to
   // look at it gets out of the way for good — a card over the model is a card
   // over the thing the user came to see, and whatever else the workspace still
-  // needs has its own row in the panel to say so.
-  const needsModels = !fileName
+  // needs has its own row in the panel to say so. In 3D Measure, elements
+  // built with no scan — a plane off the XY plane — are such a part.
+  const needsModels = !fileName && !(workspace === 'elements' && (draft !== null || elements.length > 0))
   const openSample = () =>
     fetchSampleScan()
       .then(openFile)
-      .catch((e: unknown) => useStore.setState({ errorText: e instanceof Error ? e.message : String(e) }))
+      .catch((e: unknown) => useStore.setState({ errorText: wordsOf(e) }))
 
   return (
     <div className="app">
@@ -1639,6 +1724,10 @@ function Workbench() {
             onCopy={handleCopyReport}
             onExportMesh={handleExportMesh}
             onMeasureVolume={() => void runVolume()}
+            onPreDeformPlan={planPreDeform}
+            onExportPreDeform={() => void exportPreDeform()}
+            onPreviewPreDeform={() => void togglePreDeformPreview()}
+            onUpdatePreDeform={() => void previewPreDeform()}
             onFrame={(min, max) => sceneRef.current?.fitBox(min, max)}
           />
         ) : onThickness ? (
@@ -1721,6 +1810,7 @@ function Workbench() {
               onWorldPlanePick={handleWorldPlanePick}
               onPaintChange={handlePaintChange}
               onExtendDrag={handleExtendDrag}
+              onPinWindow={handlePinWindow}
             />
             {/* After the viewport, so the scene exists when its effects first run. */}
             <SceneSync
@@ -1740,8 +1830,8 @@ function Workbench() {
               plugin={active}
               cancelDraft={handleCancelDraft}
             />
-            {!splitOpen && pluginSplit}
-            {splitOpen && (
+            {!splitOpen && !previewOpen && pluginSplit}
+            {(splitOpen || previewOpen) && (
               <div className="splitcap">
                 <b>Scan</b>
                 <span>{fileName}</span>
@@ -1750,6 +1840,21 @@ function Workbench() {
             {/* Kept after its first opening — see splitKept. A hidden half costs
                 its context and the reference's vertex buffers, once, where
                 building it anew at every opening cost both each time. */}
+            {preview.geometry && sceneRef.current && (
+              <CompareView
+                scene={sceneRef.current}
+                geometry={preview.geometry}
+                flat
+                captionAtTop
+                role="Pre-deformed"
+                name={
+                  preview.basis
+                    ? `${Number(preview.basis.scale.toPrecision(3))}× correction`
+                    : 'model'
+                }
+                active={previewOpen}
+              />
+            )}
             {splitKept && (
               <CompareView
                 scene={sceneRef.current!}
@@ -1814,6 +1919,15 @@ function Workbench() {
               histogram={histogram}
               showHistogram={showHistogram}
               zeroAt={0}
+              // A figure typed at either end of the scale: while the ends are
+              // linked it sets the half-width, whichever end it was typed at
+              // and whatever its sign; set apart, it moves that end alone.
+              onLimit={(end, v) => {
+                const dev = useDeviation.getState()
+                if (dev.rangeLow === null) dev.setRange(Math.abs(v))
+                else if (end === 'high') dev.setRangeEnds(dev.rangeLow, v)
+                else dev.setRangeEnds(v, dev.range)
+              }}
               // The sign is the one thing a deviation map cannot leave implicit.
               // Against a reference part it names a side of that surface; against
               // a fitted element there is no solid to be outside of, only more or
@@ -1842,7 +1956,7 @@ function Workbench() {
           {onFlat && !flatImageName && flatSubject.kind === 'image' && (
             <StartPane
               title="Measuring a flatbed scan"
-              blurb="Scan the part face-down on a flatbed scanner and open the image — then fit points, lines and circles to its edges and measure between them, the way a measuring microscope does. PNG or JPEG, at the highest optical resolution you have. Everything stays in this browser."
+              blurb="Scan the part face-down on a flatbed scanner and open the image — then fit points, lines and circles to its edges and measure between them, the way a measuring microscope does. PNG, JPEG or a PDF straight from the scanner, at the highest optical resolution you have. Everything stays in this browser."
               slots={[
                 {
                   role: 'Image',
@@ -1866,7 +1980,7 @@ function Workbench() {
                     : 'Deviation from a nominal part'
                   : onThickness
                     ? 'Wall thickness'
-                    : 'Fitting elements'
+                    : t('start.measure.title')
               }
               blurb={
                 active?.startPane
@@ -1877,7 +1991,7 @@ function Workbench() {
                     : 'Load both, then best-fit the scan onto the reference and read the difference off the part. Scan and reference as STL, PLY, OBJ, 3MF or GLB in millimetres or a STEP file straight from CAD — everything stays in this browser.'
                   : onThickness
                     ? 'Load a scan and measure how thick its walls are, everywhere at once. No reference model, no alignment. STL, PLY, OBJ, 3MF, GLB or STEP, in millimetres — everything stays in this browser.'
-                      : 'Load a scan, then pick features on it to fit spheres, cylinders and planes and measure between them. STL, PLY, OBJ, 3MF, GLB or STEP, in millimetres — everything stays in this browser.'
+                      : t('start.measure.blurb')
               }
               slots={startSlots}
               onOpenSample={openSample}
@@ -1930,15 +2044,15 @@ function Workbench() {
                 : 'UNCALIBRATED — the file declares no scale, so sizes are pixels. Calibrate against a known length in the panel.'}
             </div>
           )}
-          {stageHint && workspace === 'elements' && <div className="hintchip">{stageHint}</div>}
+          {stageHint && workspace === 'elements' && <div className="hintchip">{t.words(stageHint)}</div>}
           {!stageHint && workspace === 'elements' && fileName && hintText && (
             <div className="hintchip" data-test="hint-chip">
-              {hintText}
+              {t.words(hintText)}
             </div>
           )}
           {markHint && !picking && (
             <div className="hintchip" data-test="mark-chip">
-              {markHint}
+              {t.words(markHint)}
             </div>
           )}
           {/* What another workspace's plugin has to say about this one — see
@@ -1949,12 +2063,12 @@ function Workbench() {
             </div>
           )}
           <BusyOverlay />
-          {errorText && <div className="toast">{errorText}</div>}
+          {errorText && <div className="toast">{t.words(errorText)}</div>}
           {dragging && (
             <div className="drop-overlay">
               {onFlat
-                ? 'Drop your PNG / JPEG scan here'
-                : `Drop your STL / PLY / OBJ / 3MF / GLB${onDeviation ? ' / STEP' : ''} here`}
+                ? 'Drop your PNG / JPEG / PDF scan here'
+                : t('start.dropOverlay', { formats: onDeviation ? 'STL / PLY / OBJ / 3MF / GLB / STEP' : 'STL / PLY / OBJ / 3MF / GLB' })}
             </div>
           )}
         </div>

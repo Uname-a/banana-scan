@@ -57,6 +57,45 @@ merge, which Banana Scan does its own way (`fbdbca5`). A later merge of
 `upstream/main` meets those files again; keep Banana Scan's side where they
 are the same change.
 
+### The weekly watch
+
+`.github/workflows/upstream-watch.yml` runs every Monday, and by hand from
+the Actions tab (`gh workflow run upstream-watch.yml`). It runs
+`scripts/upstream-sync.mjs`, which does the steps below as far as a script
+safely can: it fetches ScanRuler, merges its `main` into a new branch
+`sync/scanruler-<version>` off `origin/dev`, keeps Banana Scan's deleted
+files deleted, merges each conflicted file again with ScanRuler's side and
+the common ancestor renamed first (so a line they changed that Banana Scan
+renamed is no longer a conflict), and renames whatever else came in. Then:
+
+- **Nothing left in conflict:** the workflow pushes the branch and opens a
+  pull request into `dev`. Review and test it like any other (the checks
+  below, or CI on the branch); nothing is merged for you.
+- **Something left, or the merge changes a workflow file** (the workflow's
+  token may not push one): one issue, titled "ScanRuler <version> to take
+  in", lists the files left in conflict, the files changed here by hand that
+  git merged by itself ("read these"), and what the rename left for a person.
+  Later runs bring the same issue up to date, and close it once `dev` has
+  caught up.
+
+To finish a merge it could not, run the script in a clean checkout:
+
+```bash
+node scripts/upstream-sync.mjs       # its options are at the top of the script
+```
+
+It makes the branch, settles what it can and leaves the rest in conflict,
+marked `Banana Scan` against `ScanRuler <version>, renamed`. Resolve those as
+below, `git commit`, push the branch and open a pull request into `dev`.
+
+The workflow starts only once it is on `main` (GitHub runs scheduled
+workflows from the default branch), and opens pull requests only with the
+repository setting "Allow GitHub Actions to create and approve pull requests"
+on; without it, it pushes the branch and says so in the issue. GitHub also
+stops a schedule after 60 days without a commit to the repository.
+
+### By hand
+
 ```bash
 git fetch upstream
 git switch -c upstream-merge         # work on a branch

@@ -2,7 +2,7 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # `view.*` commands
 
-2 commands, from the app, Banana Scan 0.11.2. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
+2 commands, from the app, Banana Scan 0.15.0. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
 
 - [`view.render`](#view_render) — Picture the view
 - [`view.set`](#view_set) — Turn the view
@@ -22,12 +22,14 @@ A picture of the 3D view as a PNG — what the viewport shows, without the HTML 
 | `view` | "iso" \| "iso-front-left" \| "iso-rear-left" \| "iso-rear-right" \| "top" \| "bottom" \| "front" \| "rear" \| "left" \| "right" |  | A standard view: iso (front, right, above) and the other iso corners, top (down Z, Y up), bottom, front (from −Y, Z up), rear, left (from −X), right. |
 | `views` | ("iso" \| "iso-front-left" \| "iso-rear-left" \| "iso-rear-right" \| "top" \| "bottom" \| "front" \| "rear" \| "left" \| "right")[] |  | Several standard views in one picture, each fitted. (*2–6 items*) |
 | `fit` | boolean |  | Fit everything shown into the frame, keeping the direction. |
-| `show` | object |  | Keys to show (true) or put away (false): scan, reference, sections, elements (with dimensions), labels, comb (the curvature comb), curvature (curvature shading, in Measure), map (the deviation map, in Deviation and in Reverse engineer), and a workspace’s own (view.set lists every key standing now). |
+| `show` | object |  | Keys to show (true) or put away (false): scan, reference, sections, elements (with dimensions), labels, axes and planes (the X Y Z arrows and the X = 0, Y = 0, Z = 0 planes at the zero point), comb (the curvature comb), curvature (curvature shading, in Measure), map (the deviation map, in Deviation and in Reverse engineer), and a workspace’s own (view.set lists every key standing now). |
 | `show.scan` | boolean |  |  |
 | `show.reference` | boolean |  |  |
 | `show.sections` | boolean |  |  |
 | `show.elements` | boolean |  |  |
 | `show.labels` | boolean |  |  |
+| `show.axes` | boolean |  |  |
+| `show.planes` | boolean |  |  |
 | `show.comb` | boolean |  |  |
 | `show.curvature` | boolean |  |  |
 | `show.map` | boolean |  |  |
@@ -56,12 +58,14 @@ Turn the 3D view to a standard view and/or fit everything shown — with neither
 |---|---|:-:|---|
 | `view` | "iso" \| "iso-front-left" \| "iso-rear-left" \| "iso-rear-right" \| "top" \| "bottom" \| "front" \| "rear" \| "left" \| "right" |  | A standard view: iso (front, right, above) and the other iso corners, top (down Z, Y up), bottom, front (from −Y, Z up), rear, left (from −X), right. |
 | `fit` | boolean |  | Fit everything shown into the frame, keeping the direction. |
-| `show` | object |  | Keys to show (true) or put away (false): scan, reference, sections, elements (with dimensions), labels, comb (the curvature comb), curvature (curvature shading, in Measure), map (the deviation map, in Deviation and in Reverse engineer), and a workspace’s own (view.set lists every key standing now). |
+| `show` | object |  | Keys to show (true) or put away (false): scan, reference, sections, elements (with dimensions), labels, axes and planes (the X Y Z arrows and the X = 0, Y = 0, Z = 0 planes at the zero point), comb (the curvature comb), curvature (curvature shading, in Measure), map (the deviation map, in Deviation and in Reverse engineer), and a workspace’s own (view.set lists every key standing now). |
 | `show.scan` | boolean |  |  |
 | `show.reference` | boolean |  |  |
 | `show.sections` | boolean |  |  |
 | `show.elements` | boolean |  |  |
 | `show.labels` | boolean |  |  |
+| `show.axes` | boolean |  |  |
+| `show.planes` | boolean |  |  |
 | `show.comb` | boolean |  |  |
 | `show.curvature` | boolean |  |  |
 | `show.map` | boolean |  |  |

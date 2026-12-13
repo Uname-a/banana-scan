@@ -14,17 +14,22 @@ import { wireSlots } from '../../src/core/geometry/wireSlots'
 import { scanRender } from '../../src/core/geometry/crease'
 import { loadSimplifier, reduceMesh } from './core/reduce'
 import { maskedTriangles, surveyPieces, withoutTriangles } from './core/pieces'
-import { markedTriangles, type EditedMesh } from './core/edit'
+import { markedTriangles, namedTriangles, type EditedMesh } from './core/edit'
 import { flipTriangles } from './core/flip'
 import { cutMesh, cutPreview } from './core/cut'
 import { mirrorMesh } from './core/mirror'
-import { fillHoles, surveyHoles } from './core/fillHoles'
+import { stretchMesh } from './core/stretch'
+import { extendPattern, solidOf, surveyPattern, type PatternResult, type PatternSettings, type PatternSurvey } from './core/pattern'
+import { bridgeHole, fillHoles, listRims, surveyHoles } from './core/fillHoles'
 import { smoothMesh } from './core/smooth'
+import { diagnoseMesh, repairMesh } from './core/meshDoctor'
 import { densifyMesh } from './core/densify'
 import { booleanMesh, closedness } from './core/boolean'
 import { offsetMesh, thickenMesh } from './core/offset'
 import { hollowMesh } from './core/hollow'
+import { smartScaleMesh } from './core/smartScale'
 import { loadManifold } from './core/manifold'
+import type { Manifold } from 'manifold-3d'
 import { defaultBreakSpeck, findBreak } from './core/breakSurface'
 import { prepareBody, trimToScan, type PreparedBody } from './core/trimToScan'
 import { selectVertices } from './core/select'
@@ -49,6 +54,51 @@ let other: (OtherScan & { normals: Float32Array }) | null = null
  *  under its key: finding the break and making the piece ask for the same
  *  body one after the other. */
 let trimBody: { key: string; body: PreparedBody } | null = null
+
+/** Magic extend's work on the mesh it was made of: the mesh made one
+ *  solid, the survey of it, and the last few previews — stepping +1, +2, +1
+ *  asks for the same ones again. Dropped, the solid freed, when another mesh
+ *  is worked on or this one moves. */
+let pattern: {
+  mesh: MeshGraph
+  solid: Manifold
+  survey: { key: string; result: PatternSurvey } | null
+  previews: { key: string; result: PatternResult }[]
+} | null = null
+
+const PREVIEWS_KEPT = 4
+
+function dropPattern(): void {
+  pattern?.solid.delete()
+  pattern = null
+}
+
+async function patternOf(g: MeshGraph, ctx: WorkerContext): Promise<NonNullable<typeof pattern>> {
+  if (pattern?.mesh === g) return pattern
+  dropPattern()
+  ctx.progress('Loading the mesh boolean…', 0)
+  const wasm = await loadManifold()
+  ctx.progress('Making one solid of the part…', 0.02)
+  pattern = { mesh: g, solid: solidOf(wasm, g.positions, g.indices, g.vertexCount), survey: null, previews: [] }
+  return pattern
+}
+
+/** The part with units put in or taken out, worked out once for each
+ *  setting while the mesh stands. */
+async function patternMade(g: MeshGraph, settings: PatternSettings, ctx: WorkerContext, say: boolean): Promise<PatternResult> {
+  const p = await patternOf(g, ctx)
+  const key = JSON.stringify(settings)
+  const known = p.previews.find((x) => x.key === key)
+  if (known) return known.result
+  const wasm = await loadManifold()
+  // A preview says nothing: the panel shows it is being worked out, and a
+  // line in the status strip would stand after it.
+  if (say) ctx.progress(settings.count > 0 ? 'Putting the units in…' : 'Taking the units out…')
+  const result = extendPattern(wasm, p.solid, g, settings)
+  p.previews.push({ key, result })
+  if (p.previews.length > PREVIEWS_KEPT) p.previews.shift()
+  return result
+}
 
 type Payload<K extends keyof MeshToolsOps> = MeshToolsOps[K]['payload']
 
@@ -76,6 +126,7 @@ const ops: { [K in keyof MeshToolsOps]: (payload: Payload<K>, ctx: WorkerContext
     ctx.progress('Loading the mesh reducer…')
     const simplifier = await loadSimplifier()
     const result = reduceMesh(simplifier, g, settings, () => ctx.surfaceOf(g, 'Preparing the scan to measure the reduction against…'), ctx.progress)
+    ctx.progress('Preparing reduced mesh for display…')
     const vertexCount = result.positions.length / 3
     const adjacency = buildAdjacency(result.indices, vertexCount)
     const slots = wireSlots(adjacency.offsets, adjacency.list, vertexCount)
@@ -114,10 +165,52 @@ const ops: { [K in keyof MeshToolsOps]: (payload: Payload<K>, ctx: WorkerContext
     }
   },
 
+  'hole-list'({ maxSize }, ctx) {
+    const g = subjectOf(ctx)
+    if (!(maxSize > 0)) throw new Error('The size must be more than zero.')
+    return { result: listRims(g.positions, g.indices, g.vertexCount, maxSize) }
+  },
+
+  doctor({ sizes, limit }, ctx) {
+    const g = subjectOf(ctx)
+    ctx.progress('Looking the mesh over…')
+    const d = diagnoseMesh(g.positions, g.indices, g.vertexCount, sizes, limit)
+    const places = [d.nonManifoldEdges, d.nonManifoldVertices, d.duplicateTriangles, d.degenerateTriangles, d.flippedTriangles]
+    return { result: d, transfer: places.map((p) => p.at.buffer) }
+  },
+
   'cut-preview'({ origin, normal }, ctx) {
     const g = subjectOf(ctx)
     const preview = cutPreview(g.positions, g.indices, g.vertexCount, origin, normal)
     return { result: preview, transfer: [preview.cap.buffer, preview.open.buffer] }
+  },
+
+  'stretch-preview'({ settings }, ctx) {
+    const g = subjectOf(ctx)
+    const r = stretchMesh(g.positions, g.indices, g.vertexCount, settings)
+    return {
+      result: { positions: r.positions, indices: r.indices, slab: r.slab, rim: r.rim, report: r.report },
+      transfer: [r.positions.buffer, r.indices.buffer, r.slab.buffer, r.rim.buffer],
+    }
+  },
+
+  async 'pattern-survey'({ axes }, ctx) {
+    const g = subjectOf(ctx)
+    const p = await patternOf(g, ctx)
+    const key = JSON.stringify(axes)
+    if (p.survey?.key !== key) p.survey = { key, result: surveyPattern(p.solid, axes, (text, fraction) => ctx.progress(text, fraction)) }
+    return { result: p.survey.result }
+  },
+
+  async 'pattern-preview'({ settings }, ctx) {
+    const g = subjectOf(ctx)
+    const r = await patternMade(g, settings, ctx, false)
+    // Copies: the result is kept for the next ask, and a buffer handed over
+    // is gone from this side.
+    const positions = r.positions.slice()
+    const indices = r.indices.slice()
+    const rim = r.rim.slice()
+    return { result: { positions, indices, rim, report: r.report }, transfer: [positions.buffer, indices.buffer, rim.buffer] }
   },
 
   closedness(_payload, ctx) {
@@ -157,7 +250,9 @@ const ops: { [K in keyof MeshToolsOps]: (payload: Payload<K>, ctx: WorkerContext
     let result: EditedMesh
     let report: MeshEditReport
     if (edit.type === 'delete-marked') {
-      const { mask, count } = markedTriangles(g.indices, edit.vertices, g.vertexCount)
+      const { mask, count } = edit.triangles
+        ? namedTriangles(g.indices, edit.triangles, g.vertexCount)
+        : markedTriangles(g.indices, edit.vertices, g.vertexCount)
       if (count === 0) throw new Error('Nothing is marked — mark the surface to delete on the part first.')
       if (count === g.triangleCount) throw new Error('The whole scan is marked — nothing would be left.')
       result = withoutTriangles(g.positions, g.indices, g.vertexCount, mask)
@@ -165,7 +260,9 @@ const ops: { [K in keyof MeshToolsOps]: (payload: Payload<K>, ctx: WorkerContext
     } else if (edit.type === 'flip') {
       let mask: Uint8Array | undefined
       if (edit.vertices) {
-        const marked = markedTriangles(g.indices, edit.vertices, g.vertexCount)
+        const marked = edit.triangles
+          ? namedTriangles(g.indices, edit.triangles, g.vertexCount)
+          : markedTriangles(g.indices, edit.vertices, g.vertexCount)
         if (marked.count === 0) throw new Error('No triangle has all three corners marked — mark the surface to flip on the part first.')
         mask = marked.mask
       }
@@ -182,11 +279,30 @@ const ops: { [K in keyof MeshToolsOps]: (payload: Payload<K>, ctx: WorkerContext
       const mirrored = mirrorMesh(g.positions, g.indices, g.vertexCount, edit.origin, edit.normal, edit.mode)
       result = mirrored
       report = { kind: 'mirror', report: mirrored.report }
+    } else if (edit.type === 'stretch') {
+      ctx.progress('Stretching the scan…')
+      const stretched = stretchMesh(g.positions, g.indices, g.vertexCount, edit.settings)
+      result = stretched
+      report = { kind: 'stretch', report: stretched.report }
+    } else if (edit.type === 'pattern') {
+      const made = await patternMade(g, edit.settings, ctx, true)
+      result = { positions: made.positions.slice(), indices: made.indices.slice(), vertexMap: made.vertexMap.slice() }
+      report = { kind: 'pattern', report: made.report }
     } else if (edit.type === 'fill-holes') {
       ctx.progress('Filling holes…')
-      const filled = fillHoles(g.positions, g.indices, g.vertexCount, edit.maxSize, edit.mode, ctx.progress, edit.at)
+      const filled = fillHoles(g.positions, g.indices, g.vertexCount, edit.maxSize, edit.mode, ctx.progress, edit.at, edit.numbers)
       result = filled
       report = { kind: 'fill', report: filled.report }
+    } else if (edit.type === 'repair') {
+      ctx.progress('Repairing the mesh…')
+      const repaired = repairMesh(g.positions, g.indices, g.vertexCount, edit.settings, ctx.progress)
+      result = repaired
+      report = { kind: 'repair', report: repaired.report }
+    } else if (edit.type === 'bridge') {
+      ctx.progress('Bridging the hole…')
+      const bridged = bridgeHole(g.positions, g.indices, g.vertexCount, edit.from, edit.to)
+      result = bridged
+      report = { kind: 'bridge', report: bridged.report }
     } else if (edit.type === 'smooth') {
       ctx.progress('Smoothing…')
       const smoothed = smoothMesh(g.positions, g.indices, g.vertexCount, edit.settings, ctx.progress)
@@ -220,6 +336,14 @@ const ops: { [K in keyof MeshToolsOps]: (payload: Payload<K>, ctx: WorkerContext
       const merged = mergeScan(g.positions, g.indices, g.vertexCount, other, edit.transform, edit.dropWithin, () => ctx.surfaceOf(g, 'Preparing the scan to find what the other one doubles…'))
       result = merged
       report = { kind: 'merge', report: merged.report }
+    } else if (edit.type === 'smart-scale') {
+      ctx.progress('Loading the mesh boolean…')
+      const wasm = await loadManifold()
+      ctx.progress('Loading the mesh reducer…')
+      const simplifier = await loadSimplifier()
+      const scaled = smartScaleMesh(wasm, g.positions, g.indices, g.vertexCount, edit.settings, simplifier, ctx.progress)
+      result = scaled
+      report = { kind: 'scale', report: scaled.report }
     } else {
       ctx.progress('Loading the mesh boolean…')
       const wasm = await loadManifold()
@@ -287,6 +411,8 @@ const ops: { [K in keyof MeshToolsOps]: (payload: Payload<K>, ctx: WorkerContext
   },
 
   'set-edited'({ staged }, ctx) {
+    // Magic extend's solid was made of the mesh going.
+    dropPattern()
     if (staged === null) edited = null
     else {
       const g = ctx.takeStaged(staged)
@@ -371,11 +497,13 @@ const plugin: WorkerPlugin = {
     edited = null
     trimBody = null
     other = null
+    dropPattern()
   },
   // The copy is in the scan's frame, and stays in it; a body prepared before
   // the move is sent again as it now stands.
   transformed(transform) {
     trimBody = null
+    dropPattern()
     if (!edited) return
     rigidApplyToPoints(transform, edited.positions)
     rigidRotateVectors(transform, edited.normals)

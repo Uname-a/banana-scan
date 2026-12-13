@@ -84,6 +84,9 @@ export interface SceneLayerHost {
   takeIn(part: THREE.Box3, framing: THREE.Box3): void
   /** The sphere the camera last framed, in world coordinates. */
   framedSphere(): THREE.Sphere
+  /** What the layer's drawsCoordinatePlanes answers has changed: the
+   *  viewport sets its own planes and its clip range to suit. */
+  coordinatePlanesChanged(): void
 }
 
 /** A plugin's layer. Every part is optional but `order` and `dispose`. */
@@ -142,9 +145,22 @@ export interface SceneLayer {
   scanReplaced?(): void
   /** What an orbit may pivot on, while shown. */
   navTargets?(): THREE.Object3D[]
+  /** What the layer draws that can reach past the part — a part shown
+   *  lengthened before the edit is made — as a sphere in world
+   *  coordinates, which the clip range takes in too; asked every frame.
+   *  Null while it draws nothing past it. */
+  reach?(): THREE.Sphere | null
   /** What of this layer the camera frames: its shown bodies. A fit takes it
    *  with the scan or without one (a body past the scan's end is framed
    *  whole); frameAll and the section view's cut take it with no scan. */
   frameBox?(): THREE.Box3 | null
+  /** True while the layer draws the coordinate planes at zero in the
+   *  viewport's place — planes a workspace picks and sketches on. It draws
+   *  them as the origin store (state/originStore) has them switched, the
+   *  store every switch of them writes: the Origin rows, the corner gizmo's
+   *  menu, view.set's `planes` key. While it answers true the viewport's own
+   *  planes stand down (the alignment editor's frame apart). Asked again
+   *  after the host's coordinatePlanesChanged. */
+  drawsCoordinatePlanes?(): boolean
   dispose(): void
 }

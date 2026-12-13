@@ -28,9 +28,11 @@ what reads the scan (Fit surface, Trim, Snap to scan, the slice under a sketch,
 the deviation map) waits for one. The stage follows the bodies as they grow,
 the project saves and opens with features and no scan in it, and a scan
 loaded later joins the model instead of replacing it. The XY, XZ and YZ
-planes stand at the origin on the blank stage, listed at the head of the
-body list with eyes of their own (over a scan they start hidden); a click
-on one in the viewport offers a sketch on it.
+planes stand at the origin, on the blank stage and over a scan alike,
+listed under **Origin** at the head of the body list — the same Origin as
+3D Measure's element list, folded, opened with ▸ on an eye for each plane and
+one for the axis arrows (the corner gizmo's *XYZ planes at zero* switches all
+three planes); a click on one in the viewport offers a sketch on it.
 
 **What is picked says what it is.** With no editor open, a click on a body
 takes a **face**, an **edge** or a **corner**, and the chips by the click
@@ -520,10 +522,17 @@ the Move or takes it out.
    same box without the scan: CAD's offset of faces, as Fusion's Offset
    Face and the Offset mode of SolidWorks' and Onshape's Move Face have it.
    Click the faces to move (a click on a picked one lets it go, Shift+drag
-   a window takes many), type the distance or drag the arrow: a flat face
-   moves along its outward normal — out adds to the body, in cuts into it —
-   a round face changes its radius by it, a boss's and a bore's alike, and
-   the box reads the diameter it will have. Several faces picked together
+   a window takes many), type the distance or drag the arrow: a cylinder
+   changes its radius by it, a boss's and a bore's alike, and the box reads
+   the diameter it will have; any other face — flat, a cone, a freeform
+   face — moves along its outward normal, out adding to the body, in
+   cutting into it. The faces round it run on or are cut back to meet it,
+   so a drafted wall keeps its draft up to a raised top. A face tangent to
+   a moved one moves with it, as CAD's offset has it — a round, and the
+   wall past the round — so where that would move a face not picked, a flat
+   face or a whole cylinder moves alone, the round staying where it was,
+   and any other face is refused with the faces that would go along: pick
+   them too. Several faces picked together
    move by the one distance as a whole: a cylinder's wall and its two ends
    pushed out by 0.3 mm are a cylinder 0.6 mm wider and longer, its edges as
    sharp as they were — the cutter a bore the scanner could not see to the
@@ -660,7 +669,7 @@ or circle element **Hole** and an element with a volume **Extract as
 body**, a face of a body **Edit** for the feature that made it, **Sketch
 here**, **Move face**, **Snap to scan**, **Shell**, **Delete face**, **Mirror** and, on a
 round face, **Hole** and **Thread** — a fillet's part of a turn takes no
-Thread, Move face or Snap to scan — several faces **Move
+Thread or Snap to scan — several faces **Move
 faces**, **Shell** and **Delete faces** — an edge of a body **Fillet** and **Chamfer**; Escape
 or the next click puts the chips away. Feature rows read the body operation
 and the key number — 10 mm, 360°, R 2 mm, a 1.35 mm wall — as a **field**:

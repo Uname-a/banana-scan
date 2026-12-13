@@ -9,11 +9,11 @@ import { radialFrame, type SectionFrame, sketchFrameOn, WORLD_AXES, type WorldAx
 import type { FitData, Vec3 } from '../../../src/core/types'
 import { addScaled, cross, dot, normalize, scale } from '../../../src/core/vec'
 import { type BuildStep, type PlaneGeometry, type ResolveContext, type SketchOnFace, SURFACE_MIN_REGION } from './buildSteps'
-import { type AxisRef, constrainRefs, type EdgeRef, type RegionPick, type ExtrudeUntil, type FaceRef, type Feature, FULL_TURN_DEG, type HoleAxis, wrapOffsets, MIN_SWEEP_RAD, movableFace, type PatternFeature, type PlaneRef, type Primitive, revolveMaxDeg, type SketchFeature, type SurfaceFeature, toolsOf, type TrimPrimitive } from './features'
+import { type AxisRef, constrainRefs, type EdgeRef, type RegionPick, type ExtrudeUntil, type FaceRef, type Feature, FULL_TURN_DEG, type HoleAxis, wrapOffsets, MIN_SWEEP_RAD, type PatternFeature, type PlaneRef, type Primitive, revolveMaxDeg, type SketchFeature, type SurfaceFeature, toolsOf, type TrimPrimitive } from './features'
 import type { Profile } from './kernel'
 import { moveMatrix } from './move'
 import { shadowPrimitive } from './shadowPieces'
-import { liftPoint, loftProblem, loftProfile, pickedProfiles, routeSweepGeometry, sketchPieces, sweepGeometry } from './profiles'
+import { liftPoint, loftProblem, loftProfile, pickedProfiles, routeSweepGeometry, sketchChains, sweepGeometry } from './profiles'
 import { profilesMiddle, wrapDepthProblem, wrapOfGeometry, type WrapSurface } from './wrap'
 import type { Region } from './regions'
 import { threadProblem } from './thread'
@@ -345,7 +345,6 @@ export function resolveFeatures(
     }
     if (f.kind === 'moveFace') {
       if (f.faces.length === 0) failed(f, 'No face is picked to move.')
-      else if (f.faces.some((face) => !movableFace(face))) failed(f, 'Only a flat or a cylindrical face can be moved.')
       else if (!(Math.abs(f.offset) > 1e-9)) failed(f, 'The face has nowhere to move — the offset is zero.')
       else steps.push({ kind: 'moveFace', id: f.id, name: f.name, body: f.body, faces: f.faces, ...queriesOf(f), offset: f.offset })
       continue
@@ -382,10 +381,10 @@ export function resolveFeatures(
         failed(f, absent(f, f.sketchId, 'The sketch this sheet is drawn from is gone.'))
         continue
       }
-      const pieces = sketchPieces(sketch)
-      if (pieces.length === 0) failed(f, 'The sketch has no pieces to make a sheet of.')
+      const chains = sketchChains(sketch)
+      if (chains.length === 0) failed(f, 'The sketch has no pieces to make a sheet of.')
       else if (Math.abs(f.to - f.from) < 1e-9) failed(f, 'The sheet has no height.')
-      else steps.push({ kind: 'sheet', id: f.id, name: f.name, sketchId: f.sketchId, pieces, dir: sketch.frame.normal, from: f.from, to: f.to })
+      else steps.push({ kind: 'sheet', id: f.id, name: f.name, sketchId: f.sketchId, chains, dir: sketch.frame.normal, from: f.from, to: f.to })
       continue
     }
     if (f.kind === 'trim') {
@@ -568,6 +567,16 @@ export function resolveFeatures(
         case 'toBody':
           from = to = f.extent.from
           until = { kind: 'body', body: f.extent.body, reverse: Boolean(f.extent.reverse) }
+          break
+        case 'fromBody':
+          // The start is found on the body; a taper would lean from a
+          // section no one drew.
+          if (Math.abs(f.draftDeg ?? 0) > 1e-9) {
+            steps.push({ kind: 'failed', id: f.id, name: f.name, message: 'An extrude from a body takes no taper: it starts on the body’s skin, not on the section drawn. Give it a taper of 0, or extrude a distance.' })
+            continue
+          }
+          from = to = f.extent.to
+          until = { kind: 'fromBody', body: f.extent.body, reverse: Boolean(f.extent.reverse) }
           break
         case 'toNext':
         case 'toLast':

@@ -13,6 +13,7 @@ import { usePrefs } from '../../state/prefsStore'
 import { COLORMAPS, type ColormapId } from '../../core/field/colormap'
 import { useMark } from '../../state/markStore'
 import { useStore } from '../../state/store'
+import { english } from '../../i18n'
 import { commandHost, requireScene, sceneOf } from '../host'
 import { elementRefSchema, measuredElement, requireScan, type ElementRef } from '../refs'
 import { arr, bool, bytes, enumOf, int, num, obj, oneOf, vec3, type JsonSchema } from '../schema'
@@ -23,6 +24,7 @@ import { unitsSchema } from './scan'
 import { round3 } from '../../core/round'
 import { deviationFileBytes, isMeasured, type DeviationFormat } from '../../core/deviation/exportDeviation'
 import { exportStem } from '../../app/exports'
+import { MAX_PREDEFORM_SCALE, MIN_PREDEFORM_SCALE } from '../../core/deviation/preDeform'
 
 const nullable = (schema: JsonSchema, description: string): JsonSchema =>
   oneOf([schema, { type: 'null', description: 'Off.' }], description)
@@ -55,7 +57,7 @@ const openReference: Command<{ bytes: Uint8Array; name: string; units?: MeshUnit
     if (session.clientRef.current!.nominalVersion === before) {
       throw new CommandError('failed', lastError(`${name} could not be opened.`))
     }
-    return { deviation: describeDeviation(), status: useStore.getState().statusText }
+    return { deviation: describeDeviation(), status: english(useStore.getState().statusText) }
   },
 }
 
@@ -108,7 +110,7 @@ const align: Command<{ mode?: 'auto' | 'points' | 'local'; pairs?: Pair[]; verti
     if (after.alignStatus !== 'done' || !after.align) {
       throw new CommandError('failed', after.alignMessage ?? 'The alignment did not converge.')
     }
-    return { deviation: describeDeviation(), status: useStore.getState().statusText }
+    return { deviation: describeDeviation(), status: english(useStore.getState().statusText) }
   },
 }
 
@@ -500,4 +502,30 @@ const exportCommand: Command<{ side?: MapSide; format?: DeviationFormat }> = {
   },
 }
 
-export const deviationCommands = [openReference, align, measure, setTarget, settings, hotspotsCommand, exportCommand]
+const preDeform: Command<{ scale?: number; maxEdge?: number; smoothing?: number }> = {
+  name: 'pre_deform',
+  title: 'Export the reference pre-deformed',
+  description:
+    'The reference part moved the opposite way to the deformation the map shows, as an STL in the reference’s frame — the model to make for a process that warps the part as the scan did. Every vertex moves by minus scale times the smoothed deformation (smoothed as the animation is, but every reading counted in full where the animation caps it at the colour range; exact where the deformation is even over the smoothing length, averaged across edges and walls thinner than about twice it), after the reference is cut so no edge is longer than maxEdge mm (the file stops at 2 M triangles and says so). scale defaults to the panel’s (1: exactly as far as it is out), maxEdge to a hundredth of the part’s diagonal, smoothing (mm: how far the deformation is averaged over the part, low keeping the scan’s noise and high only the broad warp) to the panel’s. Needs a map against the reference part (deviation.align). Returns the file with triangles, smoothing, longest (the longest edge left, mm), capped, unmoved (vertices beyond the scan, not moved) and maxMove (mm). Changes nothing.',
+  input: obj({
+    scale: { type: 'number', description: 'How many times the measured deformation is undone, 0.1–10; 1 (the panel’s) by default.', minimum: MIN_PREDEFORM_SCALE, maximum: MAX_PREDEFORM_SCALE },
+    maxEdge: { type: 'number', description: 'The longest edge left in the model, mm; a hundredth of the part’s diagonal by default.', exclusiveMinimum: 0 },
+    smoothing: { type: 'number', description: 'How far the deformation is averaged over the part, mm; the panel’s by default, a hundredth of the part’s diagonal until set. Held to 0.2 % to 20 % of the diagonal.', exclusiveMinimum: 0 },
+  }),
+  readOnly: true,
+  returnsFile: true,
+  run: async ({ scale, maxEdge, smoothing }) => {
+    requireScan()
+    await mapSettled(sceneOf())
+    const { session } = commandHost()
+    try {
+      const built = await session.deviation.buildPreDeform({ scale, maxEdge, smoothing })
+      const { name, mimeType, bytes, status: _status, ...figures } = built
+      return { ...figures, file: { name, mimeType, bytes } }
+    } catch (e) {
+      throw new CommandError('invalid_state', e instanceof Error ? e.message : String(e))
+    }
+  },
+}
+
+export const deviationCommands = [openReference, align, measure, setTarget, settings, hotspotsCommand, exportCommand, preDeform]

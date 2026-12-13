@@ -35,8 +35,11 @@ export function HolesTool({ ready, busy, onFill }: { ready: boolean; busy: boole
           <p>
             Each hole is closed with the patch across it that bends least, given points as dense as
             the scan around it, and smoothed: <b>Curved</b> carries the surface's curvature across
-            the hole, so a patch on a ball bulges with the ball; <b>Flat</b> lays the tightest patch
-            across the rim, flat wherever the rim is. The scan's own points stay where they are.
+            the hole, so a patch on a ball bulges with the ball; <b>Tangent</b> fits the ball, bore,
+            cone or plane the scan around the hole lies on and lays the patch on it, meeting the scan
+            at its slope — the closest guess where the surface there is one of those, and Curved's
+            where it is not; <b>Flat</b> lays the tightest patch across the rim, flat wherever the
+            rim is. The scan's own points stay where they are.
           </p>
           <p>
             A filled patch is a guess at what the scanner did not see — the deviation and thickness
@@ -60,7 +63,7 @@ export function HolesTool({ ready, busy, onFill }: { ready: boolean; busy: boole
       <div className="field">
         <span>Patch</span>
         <div className="moderow" role="radiogroup" aria-label="Patch shape">
-          {(['curved', 'flat'] as const).map((mode) => (
+          {(['curved', 'tangent', 'flat'] as const).map((mode) => (
             <button
               key={mode}
               role="radio"
@@ -72,10 +75,12 @@ export function HolesTool({ ready, busy, onFill }: { ready: boolean; busy: boole
               title={
                 mode === 'curved'
                   ? 'Carry the surface’s curvature across the hole'
-                  : 'The tightest patch across the rim — flat where the rim is'
+                  : mode === 'tangent'
+                    ? 'Lay the patch on the ball, bore, cone or plane the scan around the hole lies on, meeting it at its slope'
+                    : 'The tightest patch across the rim — flat where the rim is'
               }
             >
-              {mode === 'curved' ? 'Curved' : 'Flat'}
+              {mode === 'curved' ? 'Curved' : mode === 'tangent' ? 'Tangent' : 'Flat'}
             </button>
           ))}
         </div>

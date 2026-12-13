@@ -10,7 +10,10 @@ import type { MeshUnits } from '../../../src/core/meshUnits'
 import type { Vec3 } from '../../../src/core/types'
 import type { LoadedScan, MeshWorkerClient } from '../../../src/core/workerClient'
 import { MESH_TOOLS, type MeshRegion, type MeshToolsOps, type ScanEditRequest, type TrimBody } from './protocol'
+import type { PatternAxis, PatternSettings } from './pattern'
 import type { ReduceSettings } from './reduce'
+import type { DoctorSizes } from './meshDoctor'
+import type { StretchSettings } from './stretch'
 import type { TrimSettings } from './trimToScan'
 import type { UnrollSurface } from './unroll'
 import type { PointPair } from '../../../src/core/deviation/align'
@@ -55,10 +58,40 @@ class MeshToolsClient {
     return this.call('holes', { maxSize })
   }
 
+  /** Every rim by number, its size and middle, and whether a fill at
+   *  `maxSize` would close it. Nothing changes. */
+  listRims(maxSize: number) {
+    return this.call('hole-list', { maxSize })
+  }
+
+  /** Its faults kind by kind, and where the first `limit` of each lie.
+   *  Nothing changes. */
+  diagnose(sizes: DoctorSizes, limit: number) {
+    return this.call('doctor', { sizes, limit })
+  }
+
   /** What a cut at the plane through `origin` square to `normal` would close
    *  the part with, and leave open. Nothing changes. */
   cutPreview(origin: Vec3, normal: Vec3) {
     return this.call('cut-preview', { origin, normal })
+  }
+
+  /** It as a stretch would leave it, to show before the stretch is made.
+   *  Nothing changes. */
+  stretchPreview(settings: StretchSettings) {
+    return this.call('stretch-preview', { settings })
+  }
+
+  /** The repeat it is made of along `axes`, and its own axes off them —
+   *  what Magic extend offers. Nothing changes. */
+  patternSurvey(axes: PatternAxis[]) {
+    return this.call('pattern-survey', { axes })
+  }
+
+  /** It as Magic extend would leave it, to show before the edit is made.
+   *  Nothing changes. */
+  patternPreview(settings: PatternSettings) {
+    return this.call('pattern-preview', { settings })
   }
 
   /** How far it is from closed — open edges, and edges more than two

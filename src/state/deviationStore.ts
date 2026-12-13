@@ -11,6 +11,7 @@
 import { create } from 'zustand'
 import type { AlignResult, PointPair } from '../core/deviation/align'
 import { MAX_DEFLECTION_SCALE, MIN_DEFLECTION_SCALE } from '../core/deviation/deflection'
+import { MAX_PREDEFORM_SCALE, MIN_PREDEFORM_SCALE } from '../core/deviation/preDeform'
 import { DEFAULT_MAP_FACING_DEG, MAX_AUTO_RANGE, type DeviationStats } from '../core/deviation/deviation'
 import { DEFAULT_FACING_DEG, type MaterialSide } from '../core/deviation/elementField'
 import type { FieldHistogram } from '../core/field/stats'
@@ -45,6 +46,12 @@ export type MapStatus = 'idle' | 'running' | 'ready'
  *  time has no readout yet. That is what lets the panel and the scale beside
  *  the slider stay mounted while it is re-measured, and not under the finger
  *  that is dragging it. What reads the map itself asks for 'ready'. */
+/** The two ends of the colour scale, in mm: ±`range` while they are
+ *  linked, each its own once set apart. */
+export function scaleEnds(s: Pick<DeviationState, 'range' | 'rangeLow'>): { low: number; high: number } {
+  return { low: s.rangeLow ?? -s.range, high: s.range }
+}
+
 export function mapHeld(s: Pick<DeviationState, 'source' | 'elementStatus' | 'mapStatus' | 'stats'>): boolean {
   return s.source === 'element'
     ? s.elementStatus === 'ready' || (s.elementStatus === 'running' && s.stats !== null)
@@ -152,8 +159,13 @@ interface DeviationState extends ProbeSlice {
   /** The element being measured against is drawn over the map. */
   showElement: boolean
 
-  /** Half-width of the colour scale, in mm. Zero is always the centre. */
+  /** The top of the colour scale, in mm — and while the two ends are linked
+   *  (`rangeLow` null) its half-width, zero at the centre. */
   range: number
+  /** The bottom of the colour scale, in mm, once it is set apart from the
+   *  top; null keeps it at −`range`, the scale symmetric about zero. See
+   *  scaleEnds. */
+  rangeLow: number | null
   rangeAuto: boolean
   /** Deviation past this has no counterpart and is not drawn as a measurement. */
   maxDistance: number
@@ -190,6 +202,16 @@ interface DeviationState extends ProbeSlice {
   /** The scale is still the suggested one, which follows each map that is
    *  shown, rather than one the user has set. */
   animScaleAuto: boolean
+  /** The pre-deformed export: how many times the measured deformation is
+   *  undone in the reference — 1 is exactly as far as it is out — and the
+   *  longest edge the reference is cut to so that it can follow the field,
+   *  null while that is still the suggested one (core/deviation/preDeform). */
+  preScale: number
+  preEdge: number | null
+  /** How far the deformation field is smoothed, mm, for the animation and the
+   *  pre-deformed model alike — what is watched is what is exported. Null while
+   *  it is the suggested length (core/deviation/deflection deflectionSmoothing). */
+  deflectSmoothing: number | null
 
   /** The split-screen point picker is open. */
   picking: boolean
@@ -268,7 +290,15 @@ interface DeviationState extends ProbeSlice {
    *  it. */
   setMapFacing: (deg: number | null) => void
   setReadout: (stats: DeviationStats, histogram: FieldHistogram) => void
+  /** A symmetric scale, ±`range`: links the two ends again if they were
+   *  apart. */
   setRange: (range: number) => void
+  /** Both ends of the scale as given, apart from each other. A pair that is
+   *  not low below high is left alone. */
+  setRangeEnds: (low: number, high: number) => void
+  /** Link the two ends — the scale symmetric about zero, as wide as the
+   *  wider end was — or set them apart, where they are now. */
+  setRangeLinked: (linked: boolean) => void
   setMaxDistance: (d: number) => void
   setBands: (bands: number | null) => void
   setTolerance: (t: number) => void
@@ -282,6 +312,9 @@ interface DeviationState extends ProbeSlice {
   setSplit: (v: boolean) => void
   setAnimate: (v: boolean) => void
   setAnimScale: (scale: number) => void
+  setPreScale: (scale: number) => void
+  setPreEdge: (edge: number | null) => void
+  setDeflectSmoothing: (length: number | null) => void
   /** The scale suited to the map on screen. Taken only while the user has
    *  not set one. */
   suggestAnimScale: (scale: number) => void
@@ -376,11 +409,14 @@ export const useDeviation = create<DeviationState>()((set, get) => ({
   // there rather than tighter means the first map a session measures is never
   // read off a scale narrower than the one the tool would have chosen.
   range: MAX_AUTO_RANGE,
+  rangeLow: null,
   rangeAuto: true,
   maxDistance: 3,
   bands: null,
   tolerance: 0.1,
-  showHistogram: false,
+  // On from the start: how much of the part sits at each colour is most of
+  // what the scale is read for.
+  showHistogram: true,
   // On by default: the reference appears the moment it is loaded so it can be
   // checked for being the right part, and stays visible through the alignment
   // so the fit can be watched. It is switched off once the map exists, since
@@ -394,6 +430,9 @@ export const useDeviation = create<DeviationState>()((set, get) => ({
   split: false,
   animScale: 10,
   animScaleAuto: true,
+  preScale: 1,
+  preEdge: null,
+  deflectSmoothing: null,
 
   // Both maps stay measured, so switching back and forth costs nothing. The
   // pinned readings do not: a reading off one map and a reading off the other
@@ -602,7 +641,16 @@ export const useDeviation = create<DeviationState>()((set, get) => ({
 
   setReadout: (stats, histogram) => set({ stats, histogram }),
 
-  setRange: (range) => set({ range: Math.max(1e-4, range), rangeAuto: false }),
+  setRange: (range) => set({ range: Math.max(1e-4, range), rangeLow: null, rangeAuto: false }),
+  setRangeEnds: (low, high) =>
+    set(() => (Number.isFinite(low) && Number.isFinite(high) && high - low >= 1e-4 ? { range: high, rangeLow: low, rangeAuto: false } : {})),
+  setRangeLinked: (linked) =>
+    set((s) => {
+      if (linked === (s.rangeLow === null)) return {}
+      return linked
+        ? { range: Math.max(1e-4, Math.abs(s.range), Math.abs(s.rangeLow!)), rangeLow: null, rangeAuto: false }
+        : { rangeLow: -s.range, rangeAuto: false }
+    }),
   setMaxDistance: (maxDistance) =>
     set({ maxDistance: Math.max(1e-4, maxDistance), maxDistanceAuto: false }),
   setBands: (bands) => set({ bands }),
@@ -620,6 +668,9 @@ export const useDeviation = create<DeviationState>()((set, get) => ({
   setSplit: (split) => set(split ? { split, showScan: true } : { split }),
 
   setAnimate: (animate) => set({ animate }),
+  setPreScale: (preScale) => set({ preScale: Math.min(MAX_PREDEFORM_SCALE, Math.max(MIN_PREDEFORM_SCALE, preScale)) }),
+  setPreEdge: (preEdge) => set({ preEdge }),
+  setDeflectSmoothing: (deflectSmoothing) => set({ deflectSmoothing }),
   setAnimScale: (animScale) =>
     set({
       animScale: Math.min(MAX_DEFLECTION_SCALE, Math.max(MIN_DEFLECTION_SCALE, animScale)),

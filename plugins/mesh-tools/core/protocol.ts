@@ -9,13 +9,17 @@ import type { CreaseSetting, ScanRender } from '../../../src/core/geometry/creas
 import type { BooleanOp, BooleanReport, BooleanTool, Closedness } from './boolean'
 import type { BreakReport } from './breakSurface'
 import type { CutPreview, CutReport } from './cut'
-import type { FillMode, FillReport, HoleSurvey } from './fillHoles'
+import type { BridgeReport, FillMode, FillReport, HoleSurvey, RimInfo, RimPlace } from './fillHoles'
 import type { HollowReport } from './hollow'
+import type { DoctorSizes, MeshDiagnosis, RepairReport, RepairSettings } from './meshDoctor'
 import type { MirrorMode, MirrorReport } from './mirror'
 import type { OffsetReport, OffsetSettings, ThickenReport, ThickenSide } from './offset'
+import type { PatternAxis, PatternReport, PatternSettings, PatternSurvey } from './pattern'
 import type { PieceSurvey } from './pieces'
 import type { ReduceReport, ReduceSettings } from './reduce'
+import type { SmartScaleReport, SmartScaleSettings } from './smartScale'
 import type { SmoothReport, SmoothSettings } from './smooth'
+import type { StretchReport, StretchSettings } from './stretch'
 import type { DensifyReport } from './densify'
 import type { TrimReport, TrimSettings } from './trimToScan'
 import type { MergeReport } from './merge'
@@ -40,20 +44,32 @@ export type PieceCount = Omit<PieceSurvey, 'islandMask' | 'islandCentres'>
  *  the mesh across the plane, or with `symmetric` the side `normal` points
  *  away from onto the side it points to (core/mirror); Fill holes closes
  *  every hole smaller across than `maxSize`, or with `at` only the one
- *  ringed there (core/fillHoles); Smooth, core/smooth; Densify cuts the triangles
+ *  ringed there, or with `numbers` the rims numbered so (core/fillHoles);
+ *  Bridge lays a strip across a hole between two places on its rim,
+ *  splitting it in two (core/fillHoles); Repair mends the mesh's faults of
+ *  the kinds asked (core/meshDoctor); Smooth, core/smooth; Densify cuts the triangles
  *  down to an edge length, the surface unchanged (core/densify); Boolean makes the
  *  mesh and the union of the solids — their triangles, in the scan's frame,
  *  and their names — one by `op` (core/boolean); Shrink / expand moves the
  *  surface along its normal (core/offset); Shell hollows a closed mesh
  *  (core/hollow) or thickens an open one into a solid (core/offset); Merge
  *  adds the other scan, carried by `transform` into the scan's frame, less
- *  its triangles within `dropWithin` of the mesh (core/merge). */
+ *  its triangles within `dropWithin` of the mesh (core/merge); Stretch
+ *  makes a band of it longer or shorter along a direction (core/stretch);
+ *  Magic extend puts whole units of a repeating part in, or takes them out
+ *  (core/pattern); Smart scale scales it, its walls kept printable
+ *  (core/smartScale). Delete and Flip take the triangles with all three
+ *  corners in `vertices`, or — `triangles` given, three vertices each — just
+ *  those: the marking on screen tells the sides of a sharp edge apart, which
+ *  its vertices alone do not (core/edit namedTriangles). */
 export type ScanEditRequest =
-  | { type: 'delete-marked'; vertices: Uint32Array }
-  | { type: 'flip'; vertices?: Uint32Array }
+  | { type: 'delete-marked'; vertices: Uint32Array; triangles?: Uint32Array }
+  | { type: 'flip'; vertices?: Uint32Array; triangles?: Uint32Array }
   | { type: 'cut'; origin: Vec3; normal: Vec3; cap: boolean }
   | { type: 'mirror'; origin: Vec3; normal: Vec3; mode: MirrorMode }
-  | { type: 'fill-holes'; maxSize: number; mode: FillMode; at?: Vec3 }
+  | { type: 'fill-holes'; maxSize: number; mode: FillMode; at?: Vec3; numbers?: number[] }
+  | { type: 'bridge'; from: RimPlace; to: RimPlace }
+  | { type: 'repair'; settings: RepairSettings }
   | { type: 'smooth'; settings: SmoothSettings }
   | { type: 'densify'; maxEdge: number }
   | { type: 'boolean'; op: BooleanOp; tools: BooleanTool[] }
@@ -61,6 +77,9 @@ export type ScanEditRequest =
   | { type: 'hollow'; thickness: number }
   | { type: 'thicken'; thickness: number; side: ThickenSide }
   | { type: 'merge'; transform: Rigid; dropWithin: number | null }
+  | { type: 'stretch'; settings: StretchSettings }
+  | { type: 'pattern'; settings: PatternSettings }
+  | { type: 'smart-scale'; settings: SmartScaleSettings }
 
 /** What an edit did, tool by tool. */
 export type MeshEditReport =
@@ -69,6 +88,8 @@ export type MeshEditReport =
   | { kind: 'cut'; report: CutReport }
   | { kind: 'mirror'; report: MirrorReport }
   | { kind: 'fill'; report: FillReport }
+  | { kind: 'bridge'; report: BridgeReport }
+  | { kind: 'repair'; report: RepairReport }
   | { kind: 'smooth'; report: SmoothReport }
   | { kind: 'densify'; report: DensifyReport }
   | { kind: 'boolean'; report: BooleanReport }
@@ -76,6 +97,9 @@ export type MeshEditReport =
   | { kind: 'hollow'; report: HollowReport }
   | { kind: 'thicken'; report: ThickenReport }
   | { kind: 'merge'; report: MergeReport }
+  | { kind: 'stretch'; report: StretchReport }
+  | { kind: 'pattern'; report: PatternReport }
+  | { kind: 'scale'; report: SmartScaleReport }
 
 /** The mesh as an edit leaves it, in scan coordinates, and every old
  *  vertex's new number — −1 for one that went. The worker's own mesh is left
@@ -171,9 +195,32 @@ export interface MeshToolsOps {
    *  the rest: the holes as segments, six floats an edge, the middle of
    *  each, and the rims left open. Nothing changes. */
   holes: { payload: { maxSize: number }; result: { survey: HoleSurvey; holes: Float32Array; centres: Float32Array; open: Float32Array } }
+  /** Every rim of the mesh by number, its size and middle, and whether a
+   *  fill at `maxSize` would close it. Nothing changes. */
+  'hole-list': { payload: { maxSize: number }; result: RimInfo[] }
+  /** The mesh's faults kind by kind, and where the first `limit` of each
+   *  lie (core/meshDoctor). Nothing changes. */
+  doctor: { payload: { sizes: DoctorSizes; limit: number }; result: MeshDiagnosis }
   /** The cap a cut at this plane would close the part with, and what of the
    *  cut it would leave open. Nothing changes. */
   'cut-preview': { payload: { origin: Vec3; normal: Vec3 }; result: CutPreview }
+  /** The mesh as a stretch would leave it — the very mesh the edit makes —
+   *  each triangle's slab and the outline of the cut (core/stretch), to show
+   *  it by. Nothing changes. */
+  'stretch-preview': {
+    payload: { settings: StretchSettings }
+    result: { positions: Float32Array; indices: Uint32Array; slab: Uint8Array; rim: Float32Array; report: StretchReport }
+  }
+  /** The repeat the mesh is made of, looked for along each of `axes` and
+   *  the part's own axes off them (core/pattern) — the progress bar hears
+   *  how far the search is. Nothing changes. */
+  'pattern-survey': { payload: { axes: PatternAxis[] }; result: PatternSurvey }
+  /** The mesh as Magic extend would leave it — the very mesh the edit makes
+   *  — and the outline of each joint, to show it by. Nothing changes. */
+  'pattern-preview': {
+    payload: { settings: PatternSettings }
+    result: { positions: Float32Array; indices: Uint32Array; rim: Float32Array; report: PatternReport }
+  }
   /** How far the mesh is from closed, which a boolean needs it to be.
    *  Nothing changes. */
   closedness: { payload: Record<string, never>; result: Closedness }

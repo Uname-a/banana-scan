@@ -10,13 +10,14 @@
 // it.
 
 import { create } from 'zustand'
+import { useShallow } from 'zustand/react/shallow'
 import type { Vec2 } from '../../../src/core/flat/types'
 import type { Vec3 } from '../../../src/core/types'
 import type { EdgeInfo, FaceInfo, FeatureResult } from '../core/build'
 import type { TangentEdges } from '../core/edgeLines'
 import { type FitOptions } from '../core/fitOptions'
 import { type SnapContext } from '../core/snap'
-import { dependentsOf, movedList, stepFileKey, type AxisRef, type Feature, type ResolveContext, type PlaneRef, type StepFileRef } from '../core/features'
+import { dependentsOf, movedList, stepFileKey, type AxisRef, type Feature, type ResolveContext, type PlaneRef, type StepFileRef, type TrimTool } from '../core/features'
 import { moveInto, nextFolderId, nextFolderName, NO_PICK, withoutFolder, type BodyFolder, type FolderMove, type ListPick } from '../core/bodyFolders'
 import { itemKey, type PickedItem } from '../core/selectionInfo'
 import { type FeatureGripSide } from '../core/preview'
@@ -31,7 +32,7 @@ import {
   type SketchPatternSpec,
 } from '../core/sketch'
 import { evaluateParameters, featureReads, nameProblem, renameInParameters, unlinkSlot, usersOf, type ExprMap, type Parameter, type ParameterKind, type ParameterTable } from '../core/parameters'
-import { frameKey, type SectionFrame, type WorldAxis } from '../../../src/core/section/frame'
+import { frameKey, type SectionFrame } from '../../../src/core/section/frame'
 import { type BodyHover, type BodyInfo, type BodyPick, type BodyStyle, type BodyStyles, type ExtrudeDraft, type FeatureDraft, type FeatureDraftKind, type FeatureSnapshot, type ImagePickMode, type KernelStatus, type MapReport, type Playback, type PreviewInfo, type ReSelection, type RevolveDraft, selectionItems, selectionOf, type SketchDraft, type SketchTool, type ViewHint } from './reTypes'
 import { reEditorOpen, withKeyParameter } from './reDrafts'
 import { CLOSE_OTHERS, followParameters, keyParameterPaths, nameBodies, remember, restored, snapshotOf, unlinkSlots } from './reFeatureHelpers'
@@ -41,7 +42,7 @@ import { solidSlice } from './reSolidSlice'
 import { sketchSlice } from './reSketchSlice'
 export { nameBodies, sketchesUsedBy } from './reFeatureHelpers'
 export { chainArcStart, dragHandleAt, type SketchHover, sketchHoverAt, splineClosesAt } from './reSketchDraft'
-export { bodyColor, coordinatePlaneShown, DEFAULT_FILLET_MM, draftRegion, DEFAULT_WALL_MM, editingFeatureId, extrudeDraftReady, featureDraftReady, featureOfDraft, featuresToBuild, filletModeSwitch, gripFieldValue, gripSlotPath, historyEditOf, keyParameterOf, reEditorOpen, revolveAngle, revolveDraftReady, roundFaceLength, snapDraftOf, snapFaceOf, snapPlanOf, trimToleranceFor, withKeyParameter } from './reDrafts'
+export { bodyColor, DEFAULT_FILLET_MM, draftRegion, DEFAULT_WALL_MM, editingFeatureId, extrudeDraftReady, featureDraftReady, featureOfDraft, featuresToBuild, filletModeSwitch, gripFieldValue, gripSlotPath, historyEditOf, keyParameterOf, reEditorOpen, revolveAngle, revolveDraftReady, roundFaceLength, snapDraftOf, snapFaceOf, snapPlanOf, trimToleranceFor, withKeyParameter } from './reDrafts'
 export { BODY_SWATCHES, bodyColorOf, type BodyHover, type BodyInfo, type BodyPick, type BodyStyle, type BodyStyles, type DraftEdge, type DraftFace, type ExtrudeDraft, type FeatureDraft, type FeatureDraftKind, type FilletEstimate, type ImagePickMode, type KernelStatus, type MapReport, type Playback, type PreviewInfo, type ReSelection, type RevolveDraft, selectionItems, type SketchDraft, type SketchTool, type SymmetryFinding, type ViewHint } from './reTypes'
 
 export interface ReState {
@@ -234,11 +235,6 @@ export interface ReState {
   /** The measured elements and sections shown on the part here too. */
   elementsShown: boolean
   setElementsShown: (shown: boolean) => void
-  /** The coordinate planes at the origin as their rows' eyes set them, by
-   *  the axis each stands on; a plane not set follows the stage — see
-   *  coordinatePlaneShown. Not saved, as the bodies' eyes are not. */
-  planesShown: Partial<Record<WorldAxis, boolean>>
-  setPlaneShown: (axis: WorldAxis, shown: boolean) => void
   /** The scan coloured by its deviation from the committed bodies — the
    *  view bar's Deviation key. The ghost's own map, while an editor is
    *  open, is a preference (rePrefs.liveMap). */
@@ -501,6 +497,8 @@ export interface ReState {
   startFeature: (kind: FeatureDraftKind, init?: Partial<FeatureDraft>) => void
   editFeature: (id: number) => void
   setFeatureDraft: (patch: Partial<FeatureDraft>) => void
+  /** Replace the Trim selection, or toggle one tool. */
+  setTrimTools: (selection: TrimTool[] | TrimTool) => void
   cancelFeature: () => void
   commitFeature: () => number | null
   /** A click on a body's face or edge while a feature is asking: picked or
@@ -559,6 +557,14 @@ export interface ReState {
    *  edges or faces: all of them are added, none taken off. */
   addDraftEdges: (bodyId: number, edges: EdgeInfo[]) => void
   addDraftFaces: (bodyId: number, faces: FaceInfo[]) => void
+}
+
+/** The feature being set up, less its name. The name is panel text: what
+ *  reads the draft for the viewport, the preview and the fit keeps the
+ *  same inputs while only that text changes, so typing a name starts
+ *  nothing again, a fit under way included. */
+export function useFeatureDraftInputs() {
+  return useReverse(useShallow((s: ReState) => (s.featureDraft ? { ...s.featureDraft, name: undefined } : null)))
 }
 
 export const useReverse = create<ReState>()((set, get) => ({
@@ -911,8 +917,6 @@ export const useReverse = create<ReState>()((set, get) => ({
   setOverlapsShown: (overlapsShown) => set({ overlapsShown }),
   elementsShown: true,
   setElementsShown: (elementsShown) => set({ elementsShown }),
-  planesShown: {},
-  setPlaneShown: (axis, shown) => set((s) => ({ planesShown: { ...s.planesShown, [axis]: shown } })),
   elementRefs: [],
   setElementRefs: (elementRefs) => set({ elementRefs }),
   bodyMap: false,
@@ -964,7 +968,6 @@ export const useReverse = create<ReState>()((set, get) => ({
       gripField: null,
       preview: { status: 'idle' },
       mapReport: null,
-      planesShown: {},
       bodiesHidden: false,
       overlapsShown: true,
     })),

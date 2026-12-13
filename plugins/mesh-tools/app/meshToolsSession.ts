@@ -10,7 +10,7 @@
 // stops. Trim to
 // scan makes something beside the scan too: a body cut to fit the scan's break,
 // the break found and marked on the part to be put right by hand first. Remove islands,
-// Delete marked, Flip normals, Cut, Mirror, Fill holes, Smooth, Shrink / expand,
+// Delete marked, Flip normals, Cut, Mirror, Stretch, Magic extend, Fill holes, Smooth, Shrink / expand,
 // Boolean and Shell edit a copy of the scan: the first edit makes it, the worker hands back the
 // copy as it is to be, it is kept as a file and loaded beside the scan — the
 // worker's and the viewport's, which shows it in the scan's place while Mesh
@@ -32,15 +32,19 @@ import { MESH_TOOLS, type ScanEditRequest, type ScanEdited, type TrimBody } from
 import { rigidApplyToPoints, rigidInvert, type Rigid } from '../../../src/core/deviation/rigid'
 import { composeVertexMaps, summarizeCopyDeviation } from '../core/edit'
 import type { BooleanTool } from '../core/boolean'
+import type { RimPlace } from '../core/fillHoles'
+import { DEFECT_KINDS, type RepairSettings } from '../core/meshDoctor'
 import type { TrimReport } from '../core/trimToScan'
 import { buildBinaryPly } from '../core/plyWriter'
 import { cutPlaneOf } from '../core/cutPlane'
+import { pickingPiece, stretchSetupOf } from './stretchSetup'
+import { patternSetupOf } from './patternSetup'
 import type { SceneManager } from '../../../src/viewer/SceneManager'
 import { useStore } from '../../../src/state/store'
 import { useShell } from '../../../src/state/shellStore'
 import { useMark } from '../../../src/state/markStore'
 import { historyAsync, historyBlocked, registerHistory } from '../../../src/state/historyStore'
-import { reduceSettingsOf, useMeshTools, type OtherPlacement, type ScanEdit } from '../state/meshStore'
+import { factorText, reduceSettingsOf, useMeshTools, type OtherPlacement, type ScanEdit } from '../state/meshStore'
 import type { PointPair } from '../../../src/core/deviation/align'
 import type { MeshUnits } from '../../../src/core/meshUnits'
 import type { ImportQueue } from '../../../src/app/importQueue'
@@ -95,6 +99,13 @@ export interface EditRun {
 /** The lengths of a status line, in the units a run asked for: mm unless
  *  asked. */
 const lengthsOf = (units: DisplayUnits = 'mm') => boundLength(units)
+
+/** A marking taken off the part: the mesh's own vertices it covers, and the
+ *  triangles that show marked — three of those vertices each. */
+export interface Marking {
+  vertices: Uint32Array
+  triangles: Uint32Array
+}
 
 /** What an edit that landed did: the line in the list of edits, the status
  *  line, and the worker's report. */
@@ -574,14 +585,23 @@ export function createMeshToolsSession({
    *  without a viewport. */
   const marked = (): Uint32Array => sceneRef.current?.paintedVertices() ?? new Uint32Array(0)
 
-  /** Delete `vertices` — the surface marked on the part, unless given —
-   *  called once the panel has had its yes. */
-  const deleteMarked = (vertices: Uint32Array = marked(), run?: EditRun) => {
+  /** The marking on the part with the triangles that show marked, three of
+   *  the mesh's own vertices each: what Delete and Flip take of a marking
+   *  made by hand, so that what goes is what was coloured — the wall of a
+   *  pocket without the triangles of the face around it whose corners all
+   *  lie on its rim. */
+  const marking = (): Marking => ({ vertices: marked(), triangles: sceneRef.current?.paintedTriangles() ?? new Uint32Array(0) })
+
+  /** Delete a region — its vertices, or a marking with its triangles: the
+   *  surface marked on the part, unless given — called once the panel has
+   *  had its yes. */
+  const deleteMarked = (region: Uint32Array | Marking = marking(), run?: EditRun) => {
     useMeshTools.getState().setConfirming(false)
+    const request: ScanEditRequest = region instanceof Uint32Array ? { type: 'delete-marked', vertices: region } : { type: 'delete-marked', ...region }
     return workerEdit(
       'Mesh Tools: delete marked surface',
       'Deleting the marked surface…',
-      () => ({ type: 'delete-marked', vertices }),
+      () => request,
       (r) => {
         const n = r.kind === 'delete' ? r.triangles : 0
         return {
@@ -597,8 +617,10 @@ export function createMeshToolsSession({
    *  marked on the part (or `region`, given) — so they face the other way.
    *  The marking goes with the mesh it was on, so the surface turned is in
    *  plain view. */
-  const flipScan = async (region: Uint32Array | 'marked' | null = null, run?: EditRun): Promise<EditLanded | null> => {
-    const r = region === 'marked' ? marked() : region
+  const flipScan = async (region: Uint32Array | Marking | 'marked' | null = null, run?: EditRun): Promise<EditLanded | null> => {
+    const given = region === 'marked' ? marking() : region
+    const r = given instanceof Uint32Array || given === null ? given : given.vertices
+    const triangles = given instanceof Uint32Array || given === null ? null : given.triangles
     if (r && r.length === 0) {
       useStore.getState().setError('Mark the surface to flip on the part first — with a window, the brush or a lasso.')
       return null
@@ -606,7 +628,7 @@ export function createMeshToolsSession({
     return workerEdit(
       r ? 'Mesh Tools: flip the normals of a marked region' : 'Mesh Tools: flip the normals',
       'Flipping the normals…',
-      () => ({ type: 'flip', ...(r ? { vertices: r } : {}) }),
+      () => ({ type: 'flip', ...(r ? { vertices: r } : {}), ...(triangles ? { triangles } : {}) }),
       (rep) => {
         const n = rep.kind === 'flip' ? rep.triangles : 0
         return {
@@ -692,21 +714,145 @@ export function createMeshToolsSession({
     )
   }
 
-  /** Close every hole under the size in the panel — or, given a point, the
-   *  one of them nearest it alone. */
-  const fillScanHoles = (at?: Vec3, run?: EditRun) => {
-    const { holeSize, fillMode } = useMeshTools.getState()
+  /** Stretch the part as the panel shows it: cut across the direction, the
+   *  side past the cut moved out and the section put in — or a slab taken
+   *  out — the whole part, or the piece clicked. */
+  const stretchScan = async (run?: EditRun): Promise<EditLanded | null> => {
+    const m = useMeshTools.getState()
+    const s = useStore.getState()
+    const setup = stretchSetupOf(m, s.elements)
+    if (!setup) {
+      s.setError('Choose what to stretch along — a coordinate axis, or an element with a direction.')
+      return null
+    }
+    if (m.stretchAmount === 0) {
+      s.setError('Set how much to put in at the cut first — or, negative, to take out.')
+      return null
+    }
+    if (pickingPiece(m) && !m.stretchPiece) {
+      s.setError('Click the piece to stretch on the part first, where it is to be cut.')
+      return null
+    }
+    const { settings, axisName } = setup
+    const len = lengthsOf(run?.units)
     return workerEdit(
-      at ? 'Mesh Tools: fill a hole' : 'Mesh Tools: fill holes',
-      at ? 'Filling the hole…' : 'Filling holes…',
-      () => ({ type: 'fill-holes', maxSize: holeSize, mode: fillMode, ...(at ? { at } : {}) }),
+      'Mesh Tools: stretch',
+      settings.amount > 0 ? 'Stretching the scan…' : 'Shortening the scan…',
+      () => ({ type: 'stretch', settings }),
+      (r) => {
+        const x = r.kind === 'stretch' ? r.report : null
+        const at = x?.at ?? settings.at ?? 0
+        const reach = x ? x.newExtent.max - x.newExtent.min : 0
+        const what = settings.amount > 0 ? `Put ${typedLen(settings.amount, len.units)} in` : `Took ${typedLen(-settings.amount, len.units)} out`
+        return {
+          edit: { kind: 'stretch', axis: axisName, at, amount: settings.amount, ...(x?.piece ? { piece: true } : {}) },
+          status: `${what} at ${axisName} ${typedLen(at, len.units)}${x?.piece ? ', the piece picked alone' : ''} — the part now reaches ${len.fmt(reach, 3)} along ${axisName}. Ctrl+Z puts it back.`,
+        }
+      },
+      run,
+    )
+  }
+
+  /** Put the units the panel counts in at its cut — or take them out — on
+   *  the repeat it shows. */
+  const patternScan = async (run?: EditRun): Promise<EditLanded | null> => {
+    const m = useMeshTools.getState()
+    const s = useStore.getState()
+    if (m.patternStatus !== 'ready') {
+      s.setError(m.patternStatus === 'running' ? 'The part is still being searched for its repeat.' : 'No repeating unit has been found to extend.')
+      return null
+    }
+    if (m.patternCount === 0) {
+      s.setError('Choose how many units to put in — or, negative, to take out.')
+      return null
+    }
+    const setup = patternSetupOf(m)
+    if (!setup) {
+      s.setError('No repeating unit has been found to extend.')
+      return null
+    }
+    if ('error' in setup) {
+      s.setError(setup.error)
+      return null
+    }
+    const { settings } = setup
+    const len = lengthsOf(run?.units)
+    const n = Math.abs(settings.count)
+    const units = `${n} unit${n === 1 ? '' : 's'}`
+    const landed = await workerEdit(
+      'Mesh Tools: magic extend',
+      settings.count > 0 ? 'Putting the units in…' : 'Taking the units out…',
+      () => ({ type: 'pattern', settings }),
+      (r) => {
+        const x = r.kind === 'pattern' ? r.report : null
+        const reach = x ? x.newExtent.max - x.newExtent.min : 0
+        return {
+          edit: { kind: 'pattern', axis: settings.name, pitch: settings.pitch, count: settings.count, at: settings.cut },
+          status: `${settings.count > 0 ? `Put ${units} in` : `Took ${units} out`} along ${settings.name}, ${len.fmt(settings.pitch, 2)} apart — the part now reaches ${len.fmt(reach, 2)} along ${settings.name}. Ctrl+Z puts it back.`,
+        }
+      },
+      run,
+    )
+    // The units in, the tool is put down: the part is shown as it is.
+    if (landed && useMeshTools.getState().tool === 'pattern') useMeshTools.getState().setTool(null)
+    return landed
+  }
+
+  /** Close every hole under the size in the panel — or, given a point, the
+   *  one of them nearest it alone; or, given numbers, the rims numbered so
+   *  (core/fillHoles' listRims), whatever their size. */
+  const fillScanHoles = (at?: Vec3, run?: EditRun, numbers?: number[]) => {
+    const { holeSize, fillMode } = useMeshTools.getState()
+    const one = at !== undefined || numbers?.length === 1
+    return workerEdit(
+      one ? 'Mesh Tools: fill a hole' : 'Mesh Tools: fill holes',
+      one ? 'Filling the hole…' : 'Filling holes…',
+      () => ({ type: 'fill-holes', maxSize: holeSize, mode: fillMode, ...(at ? { at } : {}), ...(numbers ? { numbers } : {}) }),
       (r) => {
         const f = r.kind === 'fill' ? r.report : { filled: 0, triangles: 0, vertices: 0, failed: 0, left: 0 }
         const failed = f.failed > 0 ? ` — ${count(f.failed)} could not be closed, the rim crossing itself too much` : ''
-        const what = at ? 'the hole' : `${count(f.filled)} hole${f.filled === 1 ? '' : 's'}`
+        const what = one ? 'the hole' : `${count(f.filled)} hole${f.filled === 1 ? '' : 's'}`
         return {
-          edit: { kind: 'fill', maxSize: holeSize, mode: fillMode, holes: f.filled, triangles: f.triangles },
-          status: `Filled ${what} with ${count(f.triangles)} triangles${failed}. Ctrl+Z opens ${at ? 'it' : 'them'} again.`,
+          edit: { kind: 'fill', maxSize: holeSize, mode: fillMode, holes: f.filled, triangles: f.triangles, ...(numbers ? { chosen: true } : {}) },
+          status: `Filled ${what} with ${count(f.triangles)} triangles${failed}. Ctrl+Z opens ${one ? 'it' : 'them'} again.`,
+        }
+      },
+      run,
+    )
+  }
+
+  /** Mend the mesh's faults of the kinds asked (all, absent) — Mesh
+   *  Doctor's repair, one edit. */
+  const repairScan = (settings: RepairSettings, run?: EditRun) =>
+    workerEdit(
+      'Mesh Tools: repair the mesh',
+      'Repairing the mesh…',
+      () => ({ type: 'repair', settings }),
+      (r) => {
+        const rep = r.kind === 'repair' ? r.report : null
+        const fixed = rep ? Object.values(rep.fixed).reduce((s, n) => s + (n ?? 0), 0) : 0
+        const left = rep ? (settings.kinds ?? DEFECT_KINDS).reduce((s, k) => s + rep.after[k], 0) : 0
+        return {
+          edit: { kind: 'repair', fixed, kinds: [...(settings.kinds ?? DEFECT_KINDS)] },
+          status: `Repaired ${count(fixed)} fault${fixed === 1 ? '' : 's'} in the mesh${left > 0 ? ` — ${count(left)} of the kinds asked are left` : ''}. Ctrl+Z puts it back.`,
+        }
+      },
+      run,
+    )
+
+  /** Lay a strip across a hole between two places on its rim, splitting it
+   *  in two. */
+  const bridgeScanHole = (from: RimPlace, to: RimPlace, run?: EditRun) => {
+    const len = lengthsOf(run?.units)
+    return workerEdit(
+      'Mesh Tools: bridge a hole',
+      'Bridging the hole…',
+      () => ({ type: 'bridge', from, to }),
+      (r) => {
+        const b = r.kind === 'bridge' ? r.report : { rim: 0, from: 0, to: 0, length: 0, triangles: 0, vertices: 0 }
+        return {
+          edit: { kind: 'bridge', length: b.length, triangles: b.triangles },
+          status: `Bridged hole ${b.rim}, ${len.fmt(b.length, 2)} across, with ${count(b.triangles)} triangles — two holes now, for Fill holes. Ctrl+Z takes the bridge away.`,
         }
       },
       run,
@@ -868,6 +1014,43 @@ export function createMeshToolsSession({
           status:
             `Thickened ${wall} ${way} — a second skin and a wall round ${count(t?.rimEdges ?? 0)} open edges, ${count(t?.triangles ?? 0)} triangles.` +
             `${eased} Ctrl+Z puts it back.`,
+        }
+      },
+      run,
+    )
+  }
+
+  // ---- Smart scale ---------------------------------------------------------------------
+
+  /** Scale the copy as the panel says, every wall the scale takes under
+   *  its limit thickened back to it. */
+  const smartScaleScan = (run?: EditRun) => {
+    const { scaleFactor: factor, scaleMinWall: minWall, scaleMinTopBottom: minTopBottom, scaleGrow: grow } = useMeshTools.getState()
+    const len = lengthsOf(run?.units)
+    const by = factorText(factor)
+    return workerEdit(
+      `Mesh Tools: smart scale ${by}`,
+      `Scaling ${by}…`,
+      () => ({ type: 'smart-scale', settings: { factor, minWall, minTopBottom, grow } }),
+      (r) => {
+        const x = r.kind === 'scale' ? r.report : null
+        const thickened = x?.thickened ?? 0
+        const limits = `${typedLen(minWall, len.units)} (tops and bottoms ${typedLen(minTopBottom, len.units)})`
+        const what =
+          factor >= 1
+            ? ' Scaled up, no wall gets thinner — none was thickened.'
+            : thickened === 0
+              ? ` No wall came out under ${limits} — none was thickened.`
+              : ` The walls of ${count(thickened)} triangles thickened back to at least ${limits}` +
+                `${grow === 'hidden' ? ', grown on their hidden side where they have one' : ', half on each side'}.`
+        const kept = x && x.keptThin > 0 ? ` ${count(x.keptThin)} were under it before the scale too, and keep the thickness they had.` : ''
+        const short =
+          x && x.short > 0 && x.thinnest !== null
+            ? ` ${count(x.short)} sit too close to the next wall to reach it — the thinnest ends ${len.fmt(x.thinnest, 3)}.`
+            : ''
+        return {
+          edit: { kind: 'scale', factor, minWall, minTopBottom, grow, thickened, short: x?.short ?? 0 },
+          status: `Scaled the part ${by}.${what}${kept}${short} Ctrl+Z puts it back.`,
         }
       },
       run,
@@ -1226,11 +1409,16 @@ export function createMeshToolsSession({
     flipScan,
     cutScan,
     mirrorScan,
+    stretchScan,
+    patternScan,
     fillScanHoles,
+    bridgeScanHole,
+    repairScan,
     smoothScan,
     densifyScan,
     offsetScan,
     shellScan,
+    smartScaleScan,
     meshOfSolid,
     booleanScan,
     openOtherScan,

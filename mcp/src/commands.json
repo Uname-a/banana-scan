@@ -1,6 +1,6 @@
 {
-  "app": "0.11.2",
-  "saved": "2026-11-29T06:57:19.701Z",
+  "app": "0.15.0",
+  "saved": "2026-12-13T03:43:44.032Z",
   "commands": [
     {
       "name": "align.auto",
@@ -505,6 +505,36 @@
       },
       "readOnly": false,
       "returnsFile": false,
+      "returnsImage": false
+    },
+    {
+      "name": "deviation.pre_deform",
+      "title": "Export the reference pre-deformed",
+      "description": "The reference part moved the opposite way to the deformation the map shows, as an STL in the reference’s frame — the model to make for a process that warps the part as the scan did. Every vertex moves by minus scale times the smoothed deformation (smoothed as the animation is, but every reading counted in full where the animation caps it at the colour range; exact where the deformation is even over the smoothing length, averaged across edges and walls thinner than about twice it), after the reference is cut so no edge is longer than maxEdge mm (the file stops at 2 M triangles and says so). scale defaults to the panel’s (1: exactly as far as it is out), maxEdge to a hundredth of the part’s diagonal, smoothing (mm: how far the deformation is averaged over the part, low keeping the scan’s noise and high only the broad warp) to the panel’s. Needs a map against the reference part (deviation.align). Returns the file with triangles, smoothing, longest (the longest edge left, mm), capped, unmoved (vertices beyond the scan, not moved) and maxMove (mm). Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "scale": {
+            "type": "number",
+            "description": "How many times the measured deformation is undone, 0.1–10; 1 (the panel’s) by default.",
+            "minimum": 0.1,
+            "maximum": 10
+          },
+          "maxEdge": {
+            "type": "number",
+            "description": "The longest edge left in the model, mm; a hundredth of the part’s diagonal by default.",
+            "exclusiveMinimum": 0
+          },
+          "smoothing": {
+            "type": "number",
+            "description": "How far the deformation is averaged over the part, mm; the panel’s by default, a hundredth of the part’s diagonal until set. Held to 0.2 % to 20 % of the diagonal.",
+            "exclusiveMinimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "readOnly": true,
+      "returnsFile": true,
       "returnsImage": false
     },
     {
@@ -1169,7 +1199,7 @@
     {
       "name": "element.fit",
       "title": "Fit an element",
-      "description": "Fit an element on the scan where the panel would take a click: a plane, sphere, cylinder, cone or torus grows its surface from the place (or places) in at and is best-fitted to it; a point is the place itself; a circle goes through three or more places, or round an open rim (rim, numbered by scan.qa). A place is { vertex } or { point: [x, y, z] } (mm, current frame; the nearest vertex is taken). Trap: a seed near an edge can land on the wrong surface — say what is sought with side, radius, axis or within, and surfaces that do not match are passed over; that guide stays with the element, which is fitted with it again when the project reopens. Returns the element with its fit, the seeds used (inRegion, offMm, deg), the region grown (area, box, normalSpreadDeg, fill, sagitta) and a warning when the points look like two surfaces, a bore steps or is closed at an end, or a plane is a bead’s crown — the measure-reference guide (Elements) says how to read each. One undo step.",
+      "description": "Fit an element on the scan where the panel would take a click: a plane, sphere, cylinder, cone or torus grows its surface from the place (or places) in at and is best-fitted to it; a point is the place itself; a circle goes through three or more places, or round an open rim (rim, numbered by scan.qa). A place is { vertex } or { point: [x, y, z] } (mm, current frame; the nearest vertex is taken). Trap: a seed near an edge can land on the wrong surface — say what is sought with side, radius, axis or within, and surfaces that do not match are passed over; that guide stays with the element, which is fitted with it again when the project reopens. Returns the element with its fit, the seeds used (inRegion, offMm, deg), the region grown (area, box, normalSpreadDeg, fill, sagitta) and a warning when the points look like two surfaces, a bore steps or is closed at an end, or a plane is a bead’s crown — the measure-reference guide (Elements) says how to read each. A cylinder too scattered to fit whole is read again in slices square to its axis: answered on the slices that agree (from: \"slices\", levels), or refused saying what they saw — flats round the axis (a hexagon, with its size across flats and its axis), a radius running along it, or roughness all along. One undo step.",
       "input": {
         "type": "object",
         "properties": {
@@ -1418,7 +1448,7 @@
           },
           "knownDiameter": {
             "type": "number",
-            "description": "Sphere: a known diameter held, mm (a gauge ball); the centre alone is fitted.",
+            "description": "Sphere or cylinder: a known diameter held, mm (a gauge ball, a gauge pin); the centre or the axis alone is fitted.",
             "exclusiveMinimum": 0
           },
           "assumed": {
@@ -1602,7 +1632,7 @@
           },
           "knownDiameter": {
             "type": "number",
-            "description": "Sphere: a known diameter held, mm (a gauge ball); the centre alone is fitted.",
+            "description": "Sphere or cylinder: a known diameter held, mm (a gauge ball, a gauge pin); the centre or the axis alone is fitted.",
             "exclusiveMinimum": 0
           },
           "assumed": {
@@ -2468,7 +2498,7 @@
     {
       "name": "flat.open_image",
       "title": "Open a flatbed image",
-      "description": "Open a flatbed scan of a part — PNG or JPEG, at the highest optical resolution — on the 2D sheet, in place of the image there was. The scale it declares about itself is taken until it is calibrated. Needs the browser. Returns the 2D state. Not undoable: a new image starts a new history.",
+      "description": "Open a flatbed scan of a part — PNG, JPEG or a PDF a scanner wrote (the scan on its first page), at the highest optical resolution — on the 2D sheet, in place of the image there was. The scale it declares about itself (a PDF: the size the scan is drawn at on its page) is taken until it is calibrated. Needs the browser. Returns the 2D state. Not undoable: a new image starts a new history.",
       "input": {
         "type": "object",
         "properties": {
@@ -5078,7 +5108,7 @@
           },
           "show": {
             "type": "object",
-            "description": "Keys to show (true) or put away (false): scan, reference, sections, elements (with dimensions), labels, comb (the curvature comb), curvature (curvature shading, in Measure), map (the deviation map, in Deviation and in Reverse engineer), and a workspace’s own (view.set lists every key standing now).",
+            "description": "Keys to show (true) or put away (false): scan, reference, sections, elements (with dimensions), labels, axes and planes (the X Y Z arrows and the X = 0, Y = 0, Z = 0 planes at the zero point), comb (the curvature comb), curvature (curvature shading, in Measure), map (the deviation map, in Deviation and in Reverse engineer), and a workspace’s own (view.set lists every key standing now).",
             "properties": {
               "scan": {
                 "type": "boolean"
@@ -5093,6 +5123,12 @@
                 "type": "boolean"
               },
               "labels": {
+                "type": "boolean"
+              },
+              "axes": {
+                "type": "boolean"
+              },
+              "planes": {
                 "type": "boolean"
               },
               "comb": {
@@ -5280,7 +5316,7 @@
           },
           "show": {
             "type": "object",
-            "description": "Keys to show (true) or put away (false): scan, reference, sections, elements (with dimensions), labels, comb (the curvature comb), curvature (curvature shading, in Measure), map (the deviation map, in Deviation and in Reverse engineer), and a workspace’s own (view.set lists every key standing now).",
+            "description": "Keys to show (true) or put away (false): scan, reference, sections, elements (with dimensions), labels, axes and planes (the X Y Z arrows and the X = 0, Y = 0, Z = 0 planes at the zero point), comb (the curvature comb), curvature (curvature shading, in Measure), map (the deviation map, in Deviation and in Reverse engineer), and a workspace’s own (view.set lists every key standing now).",
             "properties": {
               "scan": {
                 "type": "boolean"
@@ -5295,6 +5331,12 @@
                 "type": "boolean"
               },
               "labels": {
+                "type": "boolean"
+              },
+              "axes": {
+                "type": "boolean"
+              },
+              "planes": {
                 "type": "boolean"
               },
               "comb": {
