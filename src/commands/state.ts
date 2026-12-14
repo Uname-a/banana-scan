@@ -13,6 +13,7 @@ import { MAX_SAMPLE_SPACING, MAX_SAMPLE_TRIANGLES, MIN_SAMPLE_SPACING, reference
 import { thicknessStats, type ThicknessStats } from '../core/thickness/thickness'
 import { describeRigid } from '../core/alignment'
 import type { Rigid } from '../core/deviation/rigid'
+import type { DeviationSearch } from '../core/workerProtocol'
 import { noTrueSize, noTrueSizeText } from '../core/scanScale'
 import { roundTo } from '../core/round'
 import type { Vec3 } from '../core/types'
@@ -216,6 +217,12 @@ export function deviationFigures(): DeviationStats | null {
   return deviationStats(values, d.maxDistance, d.tolerance)
 }
 
+/** The reference map's figures with the search that found its nearest scan
+ *  faces, for a host's log to say which ran. */
+function withSearch<T extends object>(figures: T | null, search: DeviationSearch | null): T | (T & { search: DeviationSearch }) | null {
+  return figures && search ? { ...figures, search } : figures
+}
+
 /** The map on the reference, in figures: how far apart its readings lie;
  *  the share of the reference's area the scan stands behind within the
  *  search distance, of it within ±tolerance, past the search distance, and
@@ -301,7 +308,7 @@ export function describeDeviation() {
     ...(d.source !== 'element' && d.mapStatus === 'ready' && d.mapSearch ? { search: d.mapSearch } : {}),
     stats: deviationFigures(),
     ...(d.source === 'reference'
-      ? { on: d.mapOn, onReference: d.referenceStatus === 'ready' ? referenceFigures() : { map: d.referenceStatus } }
+      ? { on: d.mapOn, onReference: d.referenceStatus === 'ready' ? withSearch(referenceFigures(), d.referenceSearch) : { map: d.referenceStatus } }
       : {}),
     target:
       d.targetId !== null

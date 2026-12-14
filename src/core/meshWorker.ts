@@ -41,7 +41,7 @@ import type { SearchFound } from './workerProtocol'
 import { icpPoolFor } from './deviation/icpPool'
 import { computeDeviationAuto } from './deviation/parallel'
 import { rigidApplyToPoints, rigidInvert, rigidRotateVectors, type Rigid } from './deviation/rigid'
-import { meshArea, meshLongEdges, readReference, sampleSpacing, subdivideForMap } from './deviation/onReference'
+import { meshArea, meshLongEdges, readReference, sampleSpacing, subdivideForMap, type ReferenceSamples } from './deviation/onReference'
 import { buildSolidIndex, computeThickness, suggestThicknessScale } from './thickness/thickness'
 import { computeThicknessParallel, helpersFor } from './thickness/parallel'
 import { sliceMesh } from './section/slice'
@@ -1071,30 +1071,61 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       post({ type: 'error', requestId: msg.requestId, message: 'Load both a scan and a reference geometry first.' })
       return
     }
+    const requestId = msg.requestId, wanted = msg.spacing, facingDeg = msg.facingDeg, reach = graph.bboxDiag * REFERENCE_REACH
+    const toScan = rigidInvert(msg.transform)
+    const began = performance.now()
+    let scan: NominalSurface, samples: ReferenceSamples
     try {
-      const scan = scanSurfaceOf(graph, progress, 'Preparing the scan for the map on the reference…')
+      scan = scanSurfaceOf(graph, progress, 'Preparing the scan for the map on the reference…')
       const spacing = sampleSpacing(meshArea(mesh.positions, mesh.indices), msg.spacing, meshLongEdges(mesh.positions, mesh.indices))
       progress(`Cutting the reference into readings ${spacing} mm apart…`) // units-ok: built in the worker
-      const samples = subdivideForMap(mesh.positions, mesh.indices, null, spacing)
-      let lastPercent = -1
-      const values = readReference(scan, samples, {
-        toScan: rigidInvert(msg.transform),
-        reach: graph.bboxDiag * REFERENCE_REACH,
-        facingDeg: msg.facingDeg,
-        onProgress: (f) => {
-          const percent = Math.round(f * 100)
-          if (percent === lastPercent) return
-          lastPercent = percent
-          progress(`Measuring the reference against the scan — ${percent}%…`)
-        },
-      })
-      post(
-        { type: 'reference-deviation-ok', requestId: msg.requestId, ...samples, wanted: msg.spacing, values },
-        [samples.positions.buffer, samples.normals.buffer, samples.indices.buffer, samples.parent.buffer, values.buffer],
-      )
+      samples = subdivideForMap(mesh.positions, mesh.indices, null, spacing)
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
+      post({ type: 'error', requestId, ...errorOf(e) })
+      return
     }
+    let lastPercent = -1
+    const report = (f: number) => {
+      const percent = Math.round(f * 100)
+      if (percent === lastPercent) return
+      lastPercent = percent
+      progress(`Measuring the reference against the scan — ${percent}%…`)
+    }
+    // Which search found the scan's nearest faces, said with the map as the
+    // scan's map says it (GPU.md GP10 in Scan2CAD Local).
+    let search: SearchFound = { on: 'processor', why: `the reference is cut into fewer than ${GPU_MIN_VERTICES.toLocaleString('en')} readings` }
+    const read = (nearestFaces: Int32Array | null) => {
+      try {
+        const values = readReference(scan, samples, {
+          toScan,
+          reach,
+          facingDeg,
+          nearestFaces,
+          // With the faces in hand the card had the first half of the bar.
+          onProgress: (f) => report(nearestFaces ? 0.5 + f * 0.5 : f),
+        })
+        post(
+          { type: 'reference-deviation-ok', requestId, ...samples, wanted, values, search: { ...search, seconds: Math.round(performance.now() - began) / 1000 } },
+          [samples.positions.buffer, samples.normals.buffer, samples.indices.buffer, samples.parent.buffer, values.buffer],
+        )
+      } catch (e) {
+        post({ type: 'error', requestId, ...errorOf(e) })
+      }
+    }
+    // A reference cut fine enough has its readings' nearest scan faces looked
+    // up on the card, the scan the surface searched: the same search as the
+    // scan's map, the other way round. The wait holds the queue.
+    if (samples.positions.length / 3 < GPU_MIN_VERTICES) return read(null)
+    holding = true
+    nearestFacesOnCard(scan, samples.positions, toScan, (f) => report(f * 0.5), 'the scan')
+      .then((got) => {
+        search = got.faces ? { on: 'card', adapter: got.adapter } : { on: 'processor', why: got.why }
+        read(got.faces)
+      })
+      .finally(() => {
+        holding = false
+        drainQueue()
+      })
     return
   }
 

@@ -205,7 +205,7 @@ export function deviationWorkspace({
       if (!current()) return
       referenceMap.current = result
       referenceRgb.current = null
-      useDeviation.getState().resolveReferenceMap()
+      useDeviation.getState().resolveReferenceMap(result.search ?? null)
       useStore.getState().setStatus('Deviation measured on the reference.')
     } catch (e) {
       if (!current()) return

@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { identityRigid } from '../src/core/deviation/rigid'
-import { NominalSurface } from '../src/core/deviation/surface'
+import { emptyHit, NominalSurface } from '../src/core/deviation/surface'
 import { MAX_SAMPLE_TRIANGLES, meshArea, meshLongEdges, readReference, referenceCoverage, sampleSpacing, subdivideForMap, wantedSpacing } from '../src/core/deviation/onReference'
 
 type Quad = [number, number, number][]
@@ -230,6 +230,56 @@ describe('a facing scan face further off than the nearest', () => {
       expect(values[v]).toBeCloseTo(3, 4)
     }
     expect(under).toBeGreaterThan(10)
+  })
+})
+
+/** The scan face nearest each reading, as the card's search finds it: the
+ *  nearest at any distance, so past the reach too; every seventh left -1, as
+ *  where the card could not say. */
+function cardFaces(scan: NominalSurface, positions: Float32Array): Int32Array {
+  const hit = emptyHit()
+  const faces = new Int32Array(positions.length / 3)
+  for (let v = 0; v < faces.length; v++) {
+    faces[v] = v % 7 === 3 || !scan.closest(positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2], hit) ? -1 : hit.faceIndex
+  }
+  return faces
+}
+
+describe('the readings with the scan faces the graphics card found', () => {
+  it('read the same as the search through the tree, the reach and the facing held to alike', () => {
+    const cube = boxFaces(0, 0, 0, 10, 10, 10)
+    const scanMesh = meshOf([cube.top, cube.front, cube.back, cube.left, cube.right])
+    const scan = new NominalSurface(scanMesh.positions, scanMesh.indices)
+    const boss = boxFaces(4, 4, 10, 6, 6, 13)
+    const ref = meshOf([...Object.values(cube), boss.top, boss.front, boss.back, boss.left, boss.right])
+    const fine = subdivideForMap(ref.positions, ref.indices, null, 0.5)
+    // A reach of 2 mm leaves the boss's top, 3 mm proud, past it.
+    for (const reach of [5, 2]) {
+      const options = { toScan: identityRigid(), reach, facingDeg: 60 }
+      const tree = readReference(scan, fine, options)
+      const card = readReference(scan, fine, { ...options, nearestFaces: cardFaces(scan, fine.positions) })
+      let read = 0
+      for (let v = 0; v < tree.length; v++) {
+        if (Number.isNaN(tree[v])) expect(card[v]).toBeNaN()
+        else {
+          read++
+          expect(card[v]).toBeCloseTo(tree[v], 9)
+        }
+      }
+      expect(read).toBeGreaterThan(100)
+    }
+  })
+
+  it('looks past a nearest face that faces the wrong way, as the search through the tree does', () => {
+    const ref = meshOf([[[0, 0, 0], [30, 0, 0], [30, 10, 0], [0, 10, 0]]])
+    const scanMesh = meshOf([
+      [[-1, -1, -3], [31, -1, -3], [31, 11, -3], [-1, 11, -3]],
+      [[-1, -1, 0.2], [-1, 11, 0.2], [3, 11, 0.2], [3, -1, 0.2]],
+    ])
+    const scan = new NominalSurface(scanMesh.positions, scanMesh.indices)
+    const fine = subdivideForMap(ref.positions, ref.indices, null, 0.5)
+    const values = readReference(scan, fine, { toScan: identityRigid(), reach: 5, facingDeg: 60, nearestFaces: cardFaces(scan, fine.positions) })
+    for (const v of values) expect(v).toBeCloseTo(3, 4)
   })
 })
 

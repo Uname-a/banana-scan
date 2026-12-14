@@ -117,6 +117,9 @@ interface DeviationState extends ProbeSlice {
    *  measured on asking, kept beside the scan's, gone with the alignment. */
   mapOn: MapSide
   referenceStatus: MapStatus
+  /** Which search found the map on the reference's nearest scan faces, as
+   *  mapSearch for the scan's map; null before one. */
+  referenceSearch: DeviationSearch | null
   referenceVersion: number
   /** The deviation as volumes (core/deviation/volume), measured on asking
    *  under the alignment in hand and gone with it, like the map on the
@@ -280,7 +283,7 @@ interface DeviationState extends ProbeSlice {
    *  measured by whoever owns it. */
   setMapOn: (side: MapSide) => void
   beginReferenceMap: () => void
-  resolveReferenceMap: () => void
+  resolveReferenceMap: (search?: DeviationSearch | null) => void
   failReferenceMap: (message: string) => void
   /** The map on the reference is gone — the scan or the alignment moved —
    *  and the volumes with it. */
@@ -341,6 +344,7 @@ const CLEARED = {
   mapStatus: 'idle' as MapStatus,
   mapSearch: null,
   referenceStatus: 'idle' as MapStatus,
+  referenceSearch: null,
   volume: null,
   volumeStatus: 'idle' as MapStatus,
   volumeMessage: null,
@@ -630,7 +634,7 @@ export const useDeviation = create<DeviationState>()((set, get) => ({
         : { mapOn, probes: [], stats: null, histogram: null, showScan: mapOn === 'scan', showNominal: mapOn === 'reference' ? true : s.mapStatus !== 'ready' },
     ),
   beginReferenceMap: () => set({ referenceStatus: 'running' }),
-  resolveReferenceMap: () => set((s) => ({ referenceStatus: 'ready', referenceVersion: s.referenceVersion + 1, ...(s.mapOn === 'reference' ? { probes: [] } : {}) })),
+  resolveReferenceMap: (search = null) => set((s) => ({ referenceStatus: 'ready', referenceSearch: search, referenceVersion: s.referenceVersion + 1, ...(s.mapOn === 'reference' ? { probes: [] } : {}) })),
   failReferenceMap: (alignMessage) => set({ referenceStatus: 'idle', alignMessage }),
   clearReferenceMap: () => set({ referenceStatus: 'idle', ...NO_VOLUME }),
   beginVolume: () => set({ volumeStatus: 'running', volumeMessage: null }),

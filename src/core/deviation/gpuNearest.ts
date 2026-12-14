@@ -157,7 +157,7 @@ function deviceOf(): Promise<DeviceOr> {
     d.lost.then(() => {
       device = null
       pipeline = null
-      held = null
+      held = []
     })
     pipeline = await d.createComputePipelineAsync({
       layout: 'auto',
@@ -170,8 +170,12 @@ function deviceOf(): Promise<DeviceOr> {
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 160)
 
-/** The reference uploaded, kept for the next map against the same one. */
-let held: { surface: NominalSurface; buffers: any[] } | null = null
+/** The surfaces uploaded, kept for the next map against the same one: two,
+ *  so the map on the scan (the reference searched) and the map on the
+ *  reference (the scan searched) do not send each other's out again. The
+ *  last used is first. */
+let held: { surface: NominalSurface; buffers: any[] }[] = []
+const HELD = 2
 
 function upload(d: GPUDeviceLike, data: ArrayBufferView): any {
   const size = Math.max(16, Math.ceil(data.byteLength / 4) * 4)
@@ -181,14 +185,19 @@ function upload(d: GPUDeviceLike, data: ArrayBufferView): any {
 }
 
 function referenceBuffers(d: GPUDeviceLike, surface: NominalSurface): any[] | null {
-  if (held?.surface === surface) return held.buffers
+  const at = held.findIndex((h) => h.surface === surface)
+  if (at >= 0) {
+    const [h] = held.splice(at, 1)
+    held.unshift(h)
+    return h.buffers
+  }
   const tree = surface.flatTree()
   if (!tree) return null
   const max = Math.min(d.limits.maxStorageBufferBindingSize, d.limits.maxBufferSize)
   if (Math.max(tree.byteLength, surface.positions.byteLength, surface.index.byteLength) > max) return null
-  if (held) for (const b of held.buffers) b.destroy()
-  held = { surface, buffers: [upload(d, tree), upload(d, surface.positions), upload(d, surface.index)] }
-  return held.buffers
+  while (held.length >= HELD) for (const b of held.pop()!.buffers) b.destroy()
+  held.unshift({ surface, buffers: [upload(d, tree), upload(d, surface.positions), upload(d, surface.index)] })
+  return held[0].buffers
 }
 
 /** The search on the card: its faces and the adapter it ran on, or why it did
@@ -209,21 +218,25 @@ export async function gpuNearestFaces(
   return (await nearestFacesOnCard(surface, scanPositions, transform, onProgress)).faces
 }
 
-/** gpuNearestFaces, with the adapter it ran on or why it did not. */
+/** gpuNearestFaces, with the adapter it ran on or why it did not. The points
+ *  need not be a scan's, nor the surface a reference: the map on the
+ *  reference searches the scan for the reference's readings, and `searched`
+ *  names the surface in the why. */
 export async function nearestFacesOnCard(
   surface: NominalSurface,
   scanPositions: Float32Array,
   transform: Rigid,
   onProgress?: (fraction: number) => void,
+  searched = 'the reference',
 ): Promise<CardSearch> {
   const got = await deviceOf()
   if ('why' in got) return { faces: null, why: got.why }
   const d = got.device
   const adapter = got.adapter
   try {
-    if (!surface.flatTree()) return { faces: null, why: 'the reference’s search tree is built in more than one piece' }
+    if (!surface.flatTree()) return { faces: null, why: `${searched}’s search tree is built in more than one piece` }
     const reference = referenceBuffers(d, surface)
-    if (!reference) return { faces: null, why: 'the reference is larger than the graphics card’s buffers allow' }
+    if (!reference) return { faces: null, why: `${searched} is larger than the graphics card’s buffers allow` }
     const n = scanPositions.length / 3
     const faces = new Int32Array(n)
     const span = Math.min(CHUNK, n)

@@ -56,6 +56,12 @@ describe('deviation store', () => {
     s().resolveMap(0.4, 2.5, { on: 'processor', why: 'the browser offered no WebGPU adapter', seconds: 6.8 })
     s().clearAlign()
     expect(s().mapSearch).toBeNull()
+    s().resolveAlign(doneAlign())
+    s().beginReferenceMap()
+    s().resolveReferenceMap({ on: 'card', adapter: 'nvidia turing', seconds: 0.5 })
+    expect(s().referenceSearch).toEqual({ on: 'card', adapter: 'nvidia turing', seconds: 0.5 })
+    s().clearAlign()
+    expect(s().referenceSearch).toBeNull()
   })
 
   it('applies the suggested search distance until the user overrides it', () => {

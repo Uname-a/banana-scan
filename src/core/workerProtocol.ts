@@ -374,6 +374,8 @@ export type WorkerResponse =
   | {
       type: 'reference-deviation-ok'
       requestId: number
+      /** Which search found the scan's nearest faces for the readings. */
+      search: DeviationSearch
       positions: Float32Array
       normals: Float32Array
       indices: Uint32Array

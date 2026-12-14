@@ -83,6 +83,9 @@ export interface ReferenceDeviationResult {
    *  large reference. */
   wanted?: number
   values: Float32Array
+  /** Which search found the scan's nearest faces: the card, or the processor
+   *  and why. */
+  search?: DeviationSearch
 }
 
 /** A mesh of the reference's surface: the corners of each triangle in

@@ -103,6 +103,12 @@ describe('worker import transactions', () => {
       expect(reply.search).toMatchObject({ on: 'processor', why: 'the scan has fewer than 100,000 vertices' })
       expect(reply.search.seconds).toBeGreaterThanOrEqual(0)
     }
+    // The map on the reference says its search the same way.
+    const onReference = send({ type: 'deviate-reference', requestId: 5, transform: identityRigid(), facingDeg: 60, spacing: 0.5 })
+    expect(onReference.type).toBe('reference-deviation-ok')
+    if (onReference.type === 'reference-deviation-ok') {
+      expect(onReference.search).toMatchObject({ on: 'processor', why: 'the reference is cut into fewer than 100,000 readings' })
+    }
   })
 })
 
