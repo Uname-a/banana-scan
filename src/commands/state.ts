@@ -298,6 +298,8 @@ export function describeDeviation() {
           iterations: d.align.iterations,
           ...(d.align.ambiguous ? { ambiguous: true } : {}),
           transform: rigidJson(d.align.transform),
+          // Which search paired the fit's samples: the card, or the processor and why.
+          ...(d.alignSearch ? { search: d.alignSearch } : {}),
         }
       : null,
     alignStatus: d.alignStatus,

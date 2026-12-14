@@ -45,6 +45,15 @@ describe('deviation store', () => {
     expect(s().alignMessage).toBe('worker died')
   })
 
+  it('keeps which search paired the fit with the fit, and a fit that says none clears it', () => {
+    const s = () => useDeviation.getState()
+    s().resolveAlign(doneAlign(), { on: 'card', adapter: 'nvidia turing', seconds: 2.2 })
+    expect(s().alignSearch).toEqual({ on: 'card', adapter: 'nvidia turing', seconds: 2.2 })
+    expect(s().align).not.toHaveProperty('search')
+    s().resolveAlign(doneAlign())
+    expect(s().alignSearch).toBeNull()
+  })
+
   it('keeps which search found the map until the map is gone', () => {
     const s = () => useDeviation.getState()
     s().resolveAlign(doneAlign())

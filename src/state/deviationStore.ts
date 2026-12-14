@@ -113,6 +113,9 @@ interface DeviationState extends ProbeSlice {
   /** Which search found the scan map's nearest faces — the graphics card, or
    *  the processor and why — and the map's seconds; null before a map. */
   mapSearch: DeviationSearch | null
+  /** Which search paired the last fit's samples with the reference, and the
+   *  fit's seconds; null where the fit did not say. */
+  alignSearch: DeviationSearch | null
   /** Which surface the map is painted on, and the map on the reference:
    *  measured on asking, kept beside the scan's, gone with the alignment. */
   mapOn: MapSide
@@ -260,7 +263,7 @@ interface DeviationState extends ProbeSlice {
   /** The reference let go of, with nothing in its place. */
   clearNominal: () => void
   beginAlign: () => void
-  resolveAlign: (r: AlignResult) => void
+  resolveAlign: (r: AlignResult, search?: DeviationSearch | null) => void
   /** A stop has been asked for; the fit itself is still unwinding. */
   stoppingAlign: () => void
   /** It has stopped. Nothing failed and nothing was measured — the alignment
@@ -343,6 +346,7 @@ const CLEARED = {
   globalAlign: null,
   mapStatus: 'idle' as MapStatus,
   mapSearch: null,
+  alignSearch: null,
   referenceStatus: 'idle' as MapStatus,
   referenceSearch: null,
   volume: null,
@@ -550,10 +554,11 @@ export const useDeviation = create<DeviationState>()((set, get) => ({
     })),
 
   // A new alignment invalidates the map that was measured under the old one.
-  resolveAlign: (align) =>
+  resolveAlign: (align, search = null) =>
     set((s) => ({
       alignStatus: 'done',
       align,
+      alignSearch: search,
       alignMessage: null,
       alignStopping: false,
       // A local fit refines whatever whole-scan fit is in hand; it never

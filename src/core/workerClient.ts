@@ -338,7 +338,7 @@ export class MeshWorkerClient {
   async align(
     pairs: PointPair[] | null,
     vertices?: Uint32Array | null,
-  ): Promise<AlignResult | null> {
+  ): Promise<(AlignResult & { search?: DeviationSearch }) | null> {
     const requestId = this.nextId++
     const msg: Request = pairs
       ? { type: 'align', requestId, mode: 'points', pairs, vertices: vertices ?? undefined }
@@ -353,11 +353,13 @@ export class MeshWorkerClient {
     this.rpc.post({ type: 'align-abort' } satisfies WorkerRequest)
   }
 
-  private async settleAlign(msg: Request): Promise<AlignResult | null> {
+  /** The fit, with the search that paired it where the worker said so (kept
+   *  apart from the fit itself, which a project saves). */
+  private async settleAlign(msg: Request): Promise<(AlignResult & { search?: DeviationSearch }) | null> {
     const res = await this.request<
       Extract<WorkerResponse, { type: 'align-ok' | 'align-stopped' }>
     >(msg)
-    return res.type === 'align-ok' ? res.result : null
+    return res.type === 'align-ok' ? { ...res.result, ...(res.search ? { search: res.search } : {}) } : null
   }
 
   /** Fine-tune the alignment on the marked surface only. The vertex list is

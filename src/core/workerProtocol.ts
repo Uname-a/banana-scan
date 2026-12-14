@@ -346,7 +346,14 @@ export type WorkerResponse =
       iteration: number
       meanDistance: number
     }
-  | { type: 'align-ok'; requestId: number; result: AlignResult }
+  | {
+      type: 'align-ok'
+      requestId: number
+      result: AlignResult
+      /** Which search paired the fit's samples with the reference: the card,
+       *  or the processor and why; the seconds are the whole fit's. */
+      search?: DeviationSearch
+    }
   /** The fit was stopped part-way by the user. Not an error: nothing went
    *  wrong, there is simply no answer, and whatever alignment was in hand
    *  before it started is still the one to use. */

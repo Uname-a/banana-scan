@@ -39,6 +39,7 @@ import { computeElementDeviation } from './deviation/elementField'
 import { GPU_MIN_VERTICES, nearestFacesOnCard } from './deviation/gpuNearest'
 import type { SearchFound } from './workerProtocol'
 import { icpPoolFor } from './deviation/icpPool'
+import { icpCardPool, type CardPool } from './deviation/icpCard'
 import { computeDeviationAuto } from './deviation/parallel'
 import { rigidApplyToPoints, rigidInvert, rigidRotateVectors, type Rigid } from './deviation/rigid'
 import { meshArea, meshLongEdges, readReference, sampleSpacing, subdivideForMap, type ReferenceSamples } from './deviation/onReference'
@@ -226,7 +227,7 @@ function parseNominal(
  * fit is a generator (see deviation/steps.ts) driven a slice at a time, and
  * between slices the inbox is read — which is where the abort arrives.
  */
-let alignRun: { steps: Steps<AlignResult>; requestId: number; pool: { close(): void } | null } | null = null
+let alignRun: { steps: Steps<AlignResult>; requestId: number; pool: CardPool | null; began: number } | null = null
 let alignAborted = false
 /** A plugin's request that awaits — a library loading, say. Nothing may run
  *  inside the wait: a scan committed in the gap would be worked on as the
@@ -501,7 +502,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       })
       return
     }
-    let pool: ReturnType<typeof icpPoolFor> = null
+    let pool: CardPool | null = null
     try {
       const options = {
         onProgress: progress,
@@ -519,18 +520,20 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       }
       let steps
       if (msg.mode === 'auto') {
-        // Helpers for the closest-point passes, started now so they build their copy of
-        // the reference while the first passes run here.
-        pool = icpPoolFor(nominal, graph.vertexCount)
-        steps = autoAlignSteps(nominal, graph.positions, graph.normals, { ...options, pool: pool ?? undefined })
+        // The closest-point passes on the graphics card where there is one;
+        // else on helpers, started now so they build their copy of the
+        // reference while the first passes run here.
+        pool = icpCardPool(nominal, icpPoolFor(nominal, graph.vertexCount))
+        steps = autoAlignSteps(nominal, graph.positions, graph.normals, { ...options, pool })
       } else if (msg.mode === 'points') {
         checkVertices(msg.vertices, graph.vertexCount)
+        pool = icpCardPool(nominal, null)
         steps = alignFromPairsSteps(
           nominal,
           graph.positions,
           graph.normals,
           msg.pairs,
-          options,
+          { ...options, pool },
           msg.vertices,
         )
       } else {
@@ -540,7 +543,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
           maxDistance: msg.maxDistance,
         })
       }
-      alignRun = { steps, requestId: msg.requestId, pool }
+      alignRun = { steps, requestId: msg.requestId, pool, began: performance.now() }
       alignAborted = false
       pumpAlign()
     } catch (e) {
@@ -1293,7 +1296,10 @@ function pumpAlign(): void {
       const step = run.steps.next()
       if (step.done) {
         end()
-        post({ type: 'align-ok', requestId: run.requestId, result: step.value })
+        // Which search paired the samples, said with the fit as a map says its
+        // own: the card, or the processor and why (GPU.md GP11 in Scan2CAD Local).
+        const found = run.pool?.search() ?? { on: 'processor' as const, why: 'the fit’s samples are too few to send to the graphics card' }
+        post({ type: 'align-ok', requestId: run.requestId, result: step.value, search: { ...found, seconds: Math.round(performance.now() - run.began) / 1000 } })
         break
       }
       if (step.value instanceof Promise) {

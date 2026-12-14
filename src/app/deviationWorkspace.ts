@@ -477,13 +477,14 @@ export function deviationWorkspace({
     const selection = usePairs ? sceneRef.current?.paintedVertices() : null
     dev.beginAlign()
     try {
-      const result = await clientRef.current!.align(usePairs ? dev.pairs : null, selection)
+      const fit = await clientRef.current!.align(usePairs ? dev.pairs : null, selection)
       if (!current()) return
-      if (!result) {
+      if (!fit) {
         alignStopped()
         return
       }
-      useDeviation.getState().resolveAlign(result)
+      const { search, ...result } = fit
+      useDeviation.getState().resolveAlign(result, search ?? null)
       stopPicking()
       deviation.current = null
       dropReferenceMap()
