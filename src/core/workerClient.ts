@@ -27,7 +27,7 @@ import type { ObjCompanions } from './parsers/objTexture'
 import type { FitGuide } from './fit/guide'
 import type { PlaneRegionReport, Segmentation, SegmentOptions } from './fit/segment'
 import type { RayGrid } from './geometry/scanQa'
-import type { SerializedTree, WorkerRequest, WorkerResponse } from './workerProtocol'
+import type { DeviationSearch, SerializedTree, WorkerRequest, WorkerResponse } from './workerProtocol'
 import type { CurvatureFit } from './geometry/principalCurvature'
 
 export interface LoadedMesh {
@@ -67,6 +67,8 @@ export interface DeviationResult {
   directions: Int8Array
   suggestedRange: number
   suggestedMaxDistance: number
+  /** Which search found the nearest faces, the card or the processor and why. */
+  search?: DeviationSearch
 }
 
 /** The reference cut finer and read against the scan — see

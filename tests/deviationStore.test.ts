@@ -45,6 +45,19 @@ describe('deviation store', () => {
     expect(s().alignMessage).toBe('worker died')
   })
 
+  it('keeps which search found the map until the map is gone', () => {
+    const s = () => useDeviation.getState()
+    s().resolveAlign(doneAlign())
+    s().beginMap()
+    s().resolveMap(0.4, 2.5, { on: 'card', adapter: 'nvidia turing', seconds: 0.64 })
+    expect(s().mapSearch).toEqual({ on: 'card', adapter: 'nvidia turing', seconds: 0.64 })
+    s().resolveMap(0.4, 2.5)
+    expect(s().mapSearch).toBeNull()
+    s().resolveMap(0.4, 2.5, { on: 'processor', why: 'the browser offered no WebGPU adapter', seconds: 6.8 })
+    s().clearAlign()
+    expect(s().mapSearch).toBeNull()
+  })
+
   it('applies the suggested search distance until the user overrides it', () => {
     const s = () => useDeviation.getState()
     s().resolveMap(0.4, 2.5)

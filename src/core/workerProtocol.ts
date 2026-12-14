@@ -362,6 +362,8 @@ export type WorkerResponse =
       suggestedRange: number
       /** Search distance the tool would choose for this part, in mm. */
       suggestedMaxDistance: number
+      /** Which search found each vertex's nearest face, and the map's time. */
+      search: DeviationSearch
     }
   | {
       type: 'volume-deviation-ok'
@@ -455,3 +457,10 @@ export interface SerializedTree {
   roots: ArrayBuffer[]
   indirectBuffer: Uint32Array | Uint16Array
 }
+
+/** Which search found a deviation map's nearest faces: the graphics card
+ *  (gpuNearest.ts, its WebGPU adapter's vendor and architecture), or the
+ *  processor and why not the card — a scan under GPU_MIN_VERTICES, no
+ *  adapter, a card that refused. seconds: the whole map, search and readings. */
+export type SearchFound = { on: 'card'; adapter: string } | { on: 'processor'; why: string }
+export type DeviationSearch = SearchFound & { seconds: number }

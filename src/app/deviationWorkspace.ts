@@ -159,7 +159,7 @@ export function deviationWorkspace({
       deviation.current = result.values
       deviationRgb.current = null
       fieldDirections.set(result.values, result.directions)
-      useDeviation.getState().resolveMap(result.suggestedRange, result.suggestedMaxDistance)
+      useDeviation.getState().resolveMap(result.suggestedRange, result.suggestedMaxDistance, result.search ?? null)
       useStore.getState().setStatus('Deviation measured.')
       // Read on the reference, the reference's map is measured with it.
       if (useDeviation.getState().mapOn === 'reference') await runReferenceMap()

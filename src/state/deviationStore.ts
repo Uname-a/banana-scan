@@ -18,6 +18,7 @@ import type { FieldHistogram } from '../core/field/stats'
 import type { StepInfo } from '../core/parsers/step'
 import type { Vec3 } from '../core/types'
 import type { VolumeDeviation } from '../core/deviation/volume'
+import type { DeviationSearch } from '../core/workerProtocol'
 import { PALETTE } from './palette'
 import { probeSlice, type Probe, type ProbeSlice } from './probes'
 
@@ -109,6 +110,9 @@ interface DeviationState extends ProbeSlice {
   localMaxDistance: number
 
   mapStatus: MapStatus
+  /** Which search found the scan map's nearest faces — the graphics card, or
+   *  the processor and why — and the map's seconds; null before a map. */
+  mapSearch: DeviationSearch | null
   /** Which surface the map is painted on, and the map on the reference:
    *  measured on asking, kept beside the scan's, gone with the alignment. */
   mapOn: MapSide
@@ -271,7 +275,7 @@ interface DeviationState extends ProbeSlice {
   setLocalMaxDistance: (d: number) => void
   revertToGlobal: () => void
   beginMap: () => void
-  resolveMap: (range: number, maxDistance: number) => void
+  resolveMap: (range: number, maxDistance: number, search?: DeviationSearch | null) => void
   /** Paint the map on the scan or on the reference; the reference's is
    *  measured by whoever owns it. */
   setMapOn: (side: MapSide) => void
@@ -335,6 +339,7 @@ const CLEARED = {
   alignStopping: false,
   globalAlign: null,
   mapStatus: 'idle' as MapStatus,
+  mapSearch: null,
   referenceStatus: 'idle' as MapStatus,
   volume: null,
   volumeStatus: 'idle' as MapStatus,
@@ -603,9 +608,10 @@ export const useDeviation = create<DeviationState>()((set, get) => ({
 
   // The suggested scale only takes effect while the user has not overridden it;
   // re-measuring a part they have already dialled in should not reset the view.
-  resolveMap: (range, maxDistance) =>
+  resolveMap: (range, maxDistance, search = null) =>
     set((s) => ({
       mapStatus: 'ready',
+      mapSearch: search,
       mapVersion: s.mapVersion + 1,
       range: s.rangeAuto ? range : s.range,
       maxDistance: s.maxDistanceAuto ? maxDistance : s.maxDistance,

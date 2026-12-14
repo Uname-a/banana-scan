@@ -36,7 +36,8 @@ import { computeDeviation, defaultMaxDistance, suggestRange } from './deviation/
 import { deflectionVectors } from './deviation/deflection'
 import { preDeform, refineMesh, type RefinedMesh } from './deviation/preDeform'
 import { computeElementDeviation } from './deviation/elementField'
-import { GPU_MIN_VERTICES, gpuNearestFaces } from './deviation/gpuNearest'
+import { GPU_MIN_VERTICES, nearestFacesOnCard } from './deviation/gpuNearest'
+import type { SearchFound } from './workerProtocol'
 import { icpPoolFor } from './deviation/icpPool'
 import { computeDeviationAuto } from './deviation/parallel'
 import { rigidApplyToPoints, rigidInvert, rigidRotateVectors, type Rigid } from './deviation/rigid'
@@ -1156,6 +1157,11 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       lastPercent = percent
       progress(`Measuring the scan against the reference — ${percent}%…`)
     }
+    const began = performance.now()
+    // Which search found the nearest faces, said with the map (GPU.md GP4 in
+    // Scan2CAD Local: "the log says which ran"): the card, or the processor
+    // and why. Set before deviate runs; the seconds are the whole map's.
+    let search: SearchFound = { on: 'processor', why: `the scan has fewer than ${GPU_MIN_VERTICES.toLocaleString('en')} vertices` }
     const deviate = (nearestFaces: Int32Array | null) => {
       const directions = new Int8Array(scan.positions.length)
       const options = {
@@ -1178,6 +1184,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
             directions,
             suggestedRange: suggestRange(values, suggestedMaxDistance),
             suggestedMaxDistance,
+            search: { ...search, seconds: Math.round(performance.now() - began) / 1000 },
           },
           [values.buffer, directions.buffer],
         )
@@ -1203,8 +1210,11 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     // holds the queue, as an awaiting plugin's does.
     if (scan.positions.length / 3 < GPU_MIN_VERTICES) return deviate(null)
     holding = true
-    gpuNearestFaces(reference, scan.positions, transform, (f) => report(f * 0.5))
-      .then(deviate)
+    nearestFacesOnCard(reference, scan.positions, transform, (f) => report(f * 0.5))
+      .then((got) => {
+        search = got.faces ? { on: 'card', adapter: got.adapter } : { on: 'processor', why: got.why }
+        deviate(got.faces)
+      })
       .finally(() => {
         holding = false
         drainQueue()

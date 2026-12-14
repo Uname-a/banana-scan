@@ -296,6 +296,9 @@ export function describeDeviation() {
     alignStatus: d.alignStatus,
     ...(d.alignMessage ? { alignMessage: d.alignMessage } : {}),
     map: d.source === 'element' ? d.elementStatus : d.mapStatus,
+    // Which search found the scan map's nearest faces: the card, or the
+    // processor and why — for a host's log to say which ran.
+    ...(d.source !== 'element' && d.mapStatus === 'ready' && d.mapSearch ? { search: d.mapSearch } : {}),
     stats: deviationFigures(),
     ...(d.source === 'reference'
       ? { on: d.mapOn, onReference: d.referenceStatus === 'ready' ? referenceFigures() : { map: d.referenceStatus } }
