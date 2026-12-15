@@ -14,9 +14,11 @@ A plugin keeps its own words beside its code, in the same shape:
 `plugins/<id>/locales/<language>/` (Mesh Tools: `plugins/mesh-tools/locales/`).
 A language is whole when it has the app's folder and each plugin's.
 
+<!-- rebrand:off: names the app Banana Scan is a fork of -->
 In each folder `own.ts` holds the words of what Banana Scan adds to
 ScanRuler; the other files are ScanRuler's, with a sentence changed here and
 there (`docs/upstream.md`). A new sentence of Banana Scan's goes in `own.ts`.
+<!-- rebrand:on -->
 
 ## Adding or improving a language
 

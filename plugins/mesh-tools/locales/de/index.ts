@@ -2,6 +2,7 @@
 // Mesh Tools: Deutsch. Dieselben Schlüssel wie ../en, Datei für Datei.
 
 import panel from './panel'
+import bores from './bores'
 import toolsA from './toolsA'
 import toolsB from './toolsB'
 import own from './own'
@@ -10,5 +11,6 @@ export default {
   ...panel,
   ...toolsA,
   ...toolsB,
+  ...bores,
   ...own,
 }

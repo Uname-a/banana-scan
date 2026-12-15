@@ -2,9 +2,11 @@
 import type en from '../en/own'
 import type { Translation } from '../../../../src/i18n'
 
+// rebrand:off — names the app Banana Scan is a fork of
 // Was Banana Scan zu den Werkzeugen von ScanRuler hinzufügt: der tangentiale
 // Flicken, gewählte Ränder und Brücken bei Löcher füllen, der Netz-Doktor,
 // Scans zusammenführen und Abwickeln / Abflachen.
+// rebrand:on
 export default {
   // ---- Das Panel ---------------------------------------------------------------
   'mesh.panel.tool.merge': 'Scans zusammenführen',

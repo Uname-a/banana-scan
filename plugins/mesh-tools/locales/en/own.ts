@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// rebrand:off — names the app Banana Scan is a fork of
 // Mesh Tools: the words of what Banana Scan adds to ScanRuler's tools — the
 // Tangent patch, chosen rims and bridges of Fill holes, Mesh Doctor, Merge
 // scans and Unroll / flatten. In a file of their own so that a merge from
 // ScanRuler does not meet them (docs/upstream.md). A sentence of ScanRuler's
 // that Banana Scan changed is changed where it stands, in the other files.
+// rebrand:on
 
 export default {
   // ---- The panel -------------------------------------------------------------

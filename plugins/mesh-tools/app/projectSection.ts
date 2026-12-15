@@ -64,6 +64,7 @@ export interface MeshPart {
   smooth?: { size: number; sizeAuto: boolean; limit: number; limitAuto: boolean; keepEdges: boolean; scope?: 'all' | 'marked' }
   /** Densify's longest edge. Absent before the tool existed. */
   densify?: { edge: number; edgeAuto: boolean }
+  bore?: { mode: 'move' | 'boolean' }
   /** What Boolean does with the solid. Absent before the tool existed. */
   boolean?: { op: 'subtract' | 'add' | 'intersect' }
   /** Shrink / expand's and Shell's settings. Absent before the tools
@@ -106,6 +107,7 @@ export type ScanEditJson =
   | { kind: 'smooth'; size: number; limit: number; maxMove: number; region?: number }
   | { kind: 'densify'; maxEdge: number; added: number; triangles: number }
   | { kind: 'merge'; name: string; added: number; doubled: number; overlap: number; rms: number }
+  | { kind: 'bore'; bore: 'hole' | 'boss'; from: number; to: number; mode?: 'move' | 'boolean' }
   | { kind: 'boolean'; op: 'subtract' | 'add' | 'intersect'; solid: string; removed: number; added: number; volume: number }
   | { kind: 'offset'; distance: number; maxMove: number; region?: number }
   | { kind: 'scale'; factor: number; minWall: number; minTopBottom: number; grow: 'hidden' | 'both'; thickened: number; short: number }
@@ -195,6 +197,10 @@ function validateMeshPart(raw: unknown): MeshPart {
     if ((s.size as number) <= 0 || (s.limit as number) <= 0) invalid('mesh.smooth')
     if (s.scope !== undefined && s.scope !== 'all' && s.scope !== 'marked') invalid('mesh.smooth.scope')
   }
+  if (x.bore !== undefined) {
+    const b = object(x.bore, 'mesh.bore')
+    if (b.mode !== 'move' && b.mode !== 'boolean') invalid('mesh.bore.mode')
+  }
   if (x.densify !== undefined) {
     const d = object(x.densify, 'mesh.densify')
     fields(d, 'edge', 'number', 'mesh.densify')
@@ -279,6 +285,10 @@ function validateMeshPart(raw: unknown): MeshPart {
       } else if (edit.kind === 'merge') {
         fields(edit, 'name', 'string', where)
         fields(edit, 'added doubled overlap rms', 'number', where) // i18n-ok: the file's own field names
+      } else if (edit.kind === 'bore') {
+        fields(edit, 'from to', 'number', where) // i18n-ok: the file's own field names
+        if (edit.bore !== 'hole' && edit.bore !== 'boss') invalid(`${where}.bore`)
+        if (edit.mode !== undefined && edit.mode !== 'move' && edit.mode !== 'boolean') invalid(`${where}.mode`)
       } else if (edit.kind === 'boolean') {
         fields(edit, 'solid', 'string', where)
         fields(edit, 'removed added volume', 'number', where) // i18n-ok: the file's own field names
@@ -344,6 +354,8 @@ function scanEditOf(e: ScanEditJson): ScanEdit {
       return { kind: e.kind, maxEdge: e.maxEdge, added: e.added, triangles: e.triangles }
     case 'merge':
       return { kind: e.kind, name: e.name, added: e.added, doubled: e.doubled, overlap: e.overlap, rms: e.rms }
+    case 'bore':
+      return { kind: e.kind, bore: e.bore, from: e.from, to: e.to, ...(e.mode !== undefined ? { mode: e.mode } : {}) }
     case 'boolean':
       return { kind: e.kind, op: e.op, solid: e.solid, removed: e.removed, added: e.added, volume: e.volume }
     case 'offset':
@@ -407,6 +419,7 @@ function meshPartState(p: MeshPart): Partial<ReturnType<typeof useMeshTools.getS
         }
       : {}),
     ...(p.densify ? { densifyEdge: p.densify.edge, densifyEdgeAuto: p.densify.edgeAuto } : {}),
+    ...(p.bore ? { boreMode: p.bore.mode } : {}),
     ...(p.boolean ? { boolOp: p.boolean.op } : {}),
     ...(p.offset ? { offsetDistance: p.offset.distance, offsetDirection: p.offset.direction, offsetScope: p.offset.scope } : {}),
     ...(p.shell ? { shellThickness: p.shell.thickness, shellThicknessAuto: p.shell.thicknessAuto, shellSide: p.shell.side } : {}),
@@ -450,6 +463,7 @@ export const meshSection: ProjectSection<MeshPart> = {
         scope: x.smoothScope,
       },
       densify: { edge: x.densifyEdge, edgeAuto: x.densifyEdgeAuto },
+      bore: { mode: x.boreMode },
       boolean: { op: x.boolOp },
       offset: { distance: x.offsetDistance, direction: x.offsetDirection, scope: x.offsetScope },
       shell: { thickness: x.shellThickness, thicknessAuto: x.shellThicknessAuto, side: x.shellSide },

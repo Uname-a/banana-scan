@@ -24,6 +24,8 @@ import { bridgeHole, fillHoles, listRims, surveyHoles } from './core/fillHoles'
 import { smoothMesh } from './core/smooth'
 import { diagnoseMesh, repairMesh } from './core/meshDoctor'
 import { densifyMesh } from './core/densify'
+import { findBores, resizeBore, type BoresFound } from './core/bores'
+import { resizeBoreBoolean } from './core/boreBoolean'
 import { booleanMesh, closedness } from './core/boolean'
 import { offsetMesh, thickenMesh } from './core/offset'
 import { hollowMesh } from './core/hollow'
@@ -56,6 +58,19 @@ let other: (OtherScan & { normals: Float32Array }) | null = null
  *  under its key: finding the break and making the piece ask for the same
  *  body one after the other. */
 let trimBody: { key: string; body: PreparedBody } | null = null
+
+/** The bores of the mesh last looked over, and the mesh: what a resize
+ *  picks from — the wall a click chose — rather than look again. Dropped
+ *  when that mesh moves or another is worked on. */
+let boreFind: { mesh: MeshGraph; found: BoresFound } | null = null
+
+function boresOf(g: MeshGraph, ctx: WorkerContext): BoresFound {
+  if (boreFind?.mesh === g) return boreFind.found
+  ctx.progress(msg('mesh.bore.progress'), 0)
+  const found = findBores(g.positions, g.indices, g.vertexCount, (f) => ctx.progress(msg('mesh.bore.progress'), f))
+  boreFind = { mesh: g, found }
+  return found
+}
 
 /** Magic extend's work on the mesh it was made of: the mesh made one
  *  solid, the survey of it, and the last few previews — stepping +1, +2, +1
@@ -179,6 +194,23 @@ const ops: { [K in keyof MeshToolsOps]: (payload: Payload<K>, ctx: WorkerContext
     const d = diagnoseMesh(g.positions, g.indices, g.vertexCount, sizes, limit)
     const places = [d.nonManifoldEdges, d.nonManifoldVertices, d.duplicateTriangles, d.degenerateTriangles, d.flippedTriangles]
     return { result: d, transfer: places.map((p) => p.at.buffer) }
+  },
+
+  bores(_payload, ctx) {
+    const g = subjectOf(ctx)
+    const found = boresOf(g, ctx)
+    const walls = new Float32Array(found.walls.length * 9)
+    for (let i = 0; i < found.walls.length; i++) {
+      const t = found.walls[i]
+      for (let k = 0; k < 3; k++) {
+        const v = g.indices[t * 3 + k]
+        walls[i * 9 + k * 3] = g.positions[v * 3]
+        walls[i * 9 + k * 3 + 1] = g.positions[v * 3 + 1]
+        walls[i * 9 + k * 3 + 2] = g.positions[v * 3 + 2]
+      }
+    }
+    const offsets = found.offsets.slice()
+    return { result: { bores: found.bores, walls, offsets }, transfer: [walls.buffer, offsets.buffer] }
   },
 
   'cut-preview'({ origin, normal }, ctx) {
@@ -315,6 +347,21 @@ const ops: { [K in keyof MeshToolsOps]: (payload: Payload<K>, ctx: WorkerContext
       const dense = densifyMesh(g.positions, g.indices, g.vertexCount, edit.maxEdge, ctx.progress)
       result = dense
       report = { kind: 'densify', report: dense.report }
+    } else if (edit.type === 'resize-bore') {
+      const found = boresOf(g, ctx)
+      if (edit.mode === 'boolean') {
+        ctx.progress(msg('mesh.worker.loadBoolean'))
+        const wasm = await loadManifold()
+        ctx.progress(msg('mesh.bore.resizing'))
+        const resized = resizeBoreBoolean(wasm, g.positions, g.indices, g.vertexCount, edit.pick, edit.diameter, found)
+        result = resized
+        report = { kind: 'bore', report: resized.report }
+      } else {
+        ctx.progress(msg('mesh.bore.resizing'))
+        const resized = resizeBore(g.positions, g.indices, g.vertexCount, edit.pick, edit.diameter, found, edit.units)
+        result = resized
+        report = { kind: 'bore', report: resized.report }
+      }
     } else if (edit.type === 'offset') {
       const surface = () => ctx.surfaceOf(g, msg('mesh.offset.progress.clear'))
       const moved = offsetMesh(g.positions, g.indices, g.vertexCount, edit.settings, ctx.progress, surface)
@@ -413,8 +460,9 @@ const ops: { [K in keyof MeshToolsOps]: (payload: Payload<K>, ctx: WorkerContext
   },
 
   'set-edited'({ staged }, ctx) {
-    // Magic extend's solid was made of the mesh going.
+    // Magic extend's solid was made of the mesh going, and the bores found.
     dropPattern()
+    boreFind = null
     if (staged === null) edited = null
     else {
       const g = ctx.takeStaged(staged)
@@ -499,12 +547,14 @@ const plugin: WorkerPlugin = {
     edited = null
     trimBody = null
     other = null
+    boreFind = null
     dropPattern()
   },
   // The copy is in the scan's frame, and stays in it; a body prepared before
   // the move is sent again as it now stands.
   transformed(transform) {
     trimBody = null
+    boreFind = null
     dropPattern()
     if (!edited) return
     rigidApplyToPoints(transform, edited.positions)
