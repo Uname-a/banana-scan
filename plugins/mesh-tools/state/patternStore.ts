@@ -11,6 +11,7 @@ import { create } from 'zustand'
 import type { UnrollReport } from '../core/unroll'
 import type { FlattenReport } from '../core/flatten'
 import type { FlatPattern, PatternLayout } from '../core/flatPattern'
+import type { Words } from '../../../src/i18n'
 
 /** Unroll by a cylinder's or a cone's geometry, or flatten a sheet with the
  *  least distortion. */
@@ -44,7 +45,7 @@ interface PatternState {
    *  negative: half the thickness, for sheet metal's neutral fibre. */
   offset: number
   running: boolean
-  message: string | null
+  message: Words | null
   made: PatternMade | null
   /** Bumped whenever a pattern lands or goes. */
   version: number
@@ -54,7 +55,7 @@ interface PatternState {
   setOffset: (offset: number) => void
   begin: () => void
   resolve: (made: PatternMade) => void
-  fail: (message: string) => void
+  fail: (message: Words) => void
   clear: () => void
 }
 

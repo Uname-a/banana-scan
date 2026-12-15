@@ -35,6 +35,8 @@ import { boundaryLoops } from './boundary'
 import { compactEdit, composeVertexMaps, type EditedMesh } from './edit'
 import { fillHoles, type FillMode } from './fillHoles'
 import type { Vec3 } from '../../../src/core/types'
+import type { Words } from '../../../src/i18n'
+import { msg } from '../words'
 
 export type DefectKind =
   | 'nonManifoldEdges'
@@ -509,7 +511,7 @@ export function repairMesh(
   indices: Uint32Array,
   vertexCount: number,
   settings: RepairSettings,
-  onProgress?: (text: string) => void,
+  onProgress?: (text: Words) => void,
 ): EditedMesh & { report: RepairReport } {
   checkSizes(settings)
   const kinds = new Set(settings.kinds ?? DEFECT_KINDS)
@@ -527,7 +529,7 @@ export function repairMesh(
   let unfilled = 0
 
   if (kinds.has('degenerateTriangles') && before.degenerateTriangles > 0) {
-    onProgress?.('Mending triangles with no area…')
+    onProgress?.(msg('mesh.doctor.progress.degenerate'))
     const r = mendDegenerate(w.positions, w.indices, w.vertexCount)
     apply(r)
     fixed.degenerateTriangles = r.mended
@@ -536,7 +538,7 @@ export function repairMesh(
     const dup = duplicateMask(w.indices, w.vertexCount)
     const n = dup.reduce((s, x) => s + x, 0)
     if (n > 0) {
-      onProgress?.('Dropping duplicate triangles…')
+      onProgress?.(msg('mesh.doctor.progress.duplicate'))
       apply(dropTriangles(w, dup))
       fixed.duplicateTriangles = n
     }
@@ -558,7 +560,7 @@ export function repairMesh(
       })
     })
     if (n > 0) {
-      onProgress?.('Taking the triangles past two off each edge…')
+      onProgress?.(msg('mesh.doctor.progress.edges'))
       apply(dropTriangles(w, drop))
       fixed.nonManifoldEdges = n
     }
@@ -566,7 +568,7 @@ export function repairMesh(
   if (kinds.has('nonManifoldVertices')) {
     const r = splitBowTies(w.positions, w.indices, w.vertexCount)
     if (r.split > 0) {
-      onProgress?.('Splitting vertices where fans meet…')
+      onProgress?.(msg('mesh.doctor.progress.vertices'))
       apply(r)
       fixed.nonManifoldVertices = r.split
     }
@@ -575,7 +577,7 @@ export function repairMesh(
     const turn = minorityWinding(w.indices, w.vertexCount)
     const n = turn.reduce((s, x) => s + x, 0)
     if (n > 0) {
-      onProgress?.('Turning triangles to agree with their neighbours…')
+      onProgress?.(msg('mesh.doctor.progress.flipped'))
       const out = w.indices.slice()
       for (let t = 0; t < turn.length; t++) {
         if (!turn[t]) continue
@@ -598,7 +600,7 @@ export function repairMesh(
       small.delete(largest.root)
     }
     if (small.size > 0) {
-      onProgress?.('Taking small pieces off…')
+      onProgress?.(msg('mesh.doctor.progress.pieces'))
       const drop = new Uint8Array(w.indices.length / 3)
       for (let t = 0; t < drop.length; t++) if (small.has(pieces.find(w.indices[t * 3]))) drop[t] = 1
       apply(dropTriangles(w, drop))
