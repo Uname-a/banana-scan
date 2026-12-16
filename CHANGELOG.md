@@ -10,6 +10,20 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **ScanRuler 0.15.3 and 0.15.4 taken in, with its main after them**
+  (2026-12-16). Faster circle, cylinder, cone and torus fits (0.15.3),
+  under its own heading below; 0.15.4 changes nothing in the open-source
+  app. The entry after this one is from ScanRuler's main after 0.15.4,
+  not yet in a release of theirs.
+
+- **Two bodies that touch stay two** (2026-12-16). Where two bodies of
+  one file meet face to face, each meshed its own way (the two halves of a
+  part in one STEP file, opened through meshStep), a triangle of each lies
+  in that face on each edge of it, the two a hair apart round the edge.
+  They were taken for a wedge of material between them, and the two
+  bodies for one open shell. They are now taken as lying at one angle, so
+  each body keeps its own triangles and stays closed.
+
 - **ScanRuler 0.15.1 and 0.15.2 taken in** (2026-12-15). Its German across
   the app and its darker mesh lines, and Mesh Tools' **Hole size**, under
   their own headings below. What Banana Scan adds
@@ -485,6 +499,20 @@ the same number as `appVersion`. How a release is cut is in
   Settings, and says whose they are. Short links have no file store until a
   build is given one. `scripts/rebrand.mjs` does the renaming, and is run again
   after each merge from ScanRuler.
+
+## 0.15.4 — 2026-12-16
+
+- **No change to the open-source app** (2026-12-16). This release brings
+  fixes to a workspace of the hosted app that is still in beta; the app
+  itself, the Reverse engineer and Mesh Tools are as in 0.15.3.
+
+## 0.15.3 — 2026-12-15
+
+- **Faster fits** (2026-12-15). Fitting a circle, a cylinder, a cone or a
+  torus to points takes less time: the refinement no longer makes a small
+  array for every point on every pass, and a median is found by selection
+  where it was found by sorting. The arithmetic is the same, in the same
+  order, so every fit comes out as it did.
 
 ## 0.15.2 — 2026-12-14
 
