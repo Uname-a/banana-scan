@@ -158,7 +158,7 @@ export function deviationWorkspace({
       deviation.current = result.values
       deviationRgb.current = null
       fieldDirections.set(result.values, result.directions)
-      useDeviation.getState().resolveMap(result.suggestedRange, result.suggestedMaxDistance)
+      useDeviation.getState().resolveMap(result.suggestedRange, result.suggestedMaxDistance, result.search ?? null)
       useStore.getState().setStatus(msg('deviation.status.measured'))
       // Read on the reference, the reference's map is measured with it.
       if (useDeviation.getState().mapOn === 'reference') await runReferenceMap()
@@ -204,7 +204,7 @@ export function deviationWorkspace({
       if (!current()) return
       referenceMap.current = result
       referenceRgb.current = null
-      useDeviation.getState().resolveReferenceMap()
+      useDeviation.getState().resolveReferenceMap(result.search ?? null)
       useStore.getState().setStatus(msg('deviation.status.measured.reference'))
     } catch (e) {
       if (!current()) return
@@ -478,13 +478,14 @@ export function deviationWorkspace({
     const selection = usePairs ? sceneRef.current?.paintedVertices() : null
     dev.beginAlign()
     try {
-      const result = await clientRef.current!.align(usePairs ? dev.pairs : null, selection)
+      const fit = await clientRef.current!.align(usePairs ? dev.pairs : null, selection)
       if (!current()) return
-      if (!result) {
+      if (!fit) {
         alignStopped()
         return
       }
-      useDeviation.getState().resolveAlign(result)
+      const { search, ...result } = fit
+      useDeviation.getState().resolveAlign(result, search ?? null)
       stopPicking()
       deviation.current = null
       dropReferenceMap()

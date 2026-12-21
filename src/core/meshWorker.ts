@@ -36,11 +36,13 @@ import { computeDeviation, defaultMaxDistance, suggestRange } from './deviation/
 import { deflectionVectors } from './deviation/deflection'
 import { preDeform, refineMesh, type RefinedMesh } from './deviation/preDeform'
 import { computeElementDeviation } from './deviation/elementField'
-import { GPU_MIN_VERTICES, gpuNearestFaces } from './deviation/gpuNearest'
+import { GPU_MIN_VERTICES, nearestFacesOnCard } from './deviation/gpuNearest'
+import type { SearchFound } from './workerProtocol'
 import { icpPoolFor } from './deviation/icpPool'
+import { icpCardPool, type CardPool } from './deviation/icpCard'
 import { computeDeviationAuto } from './deviation/parallel'
 import { rigidApplyToPoints, rigidInvert, rigidRotateVectors, type Rigid } from './deviation/rigid'
-import { meshArea, meshLongEdges, readReference, sampleSpacing, subdivideForMap } from './deviation/onReference'
+import { meshArea, meshLongEdges, readReference, sampleSpacing, subdivideForMap, type ReferenceSamples } from './deviation/onReference'
 import { buildSolidIndex, computeThickness, suggestThicknessScale } from './thickness/thickness'
 import { computeThicknessParallel, helpersFor } from './thickness/parallel'
 import { sliceMesh } from './section/slice'
@@ -225,7 +227,7 @@ function parseNominal(
  * fit is a generator (see deviation/steps.ts) driven a slice at a time, and
  * between slices the inbox is read — which is where the abort arrives.
  */
-let alignRun: { steps: Steps<AlignResult>; requestId: number; pool: { close(): void } | null } | null = null
+let alignRun: { steps: Steps<AlignResult>; requestId: number; pool: CardPool | null; began: number } | null = null
 let alignAborted = false
 /** A plugin's request that awaits — a library loading, say. Nothing may run
  *  inside the wait: a scan committed in the gap would be worked on as the
@@ -500,7 +502,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       })
       return
     }
-    let pool: ReturnType<typeof icpPoolFor> = null
+    let pool: CardPool | null = null
     try {
       const options = {
         onProgress: progress,
@@ -518,18 +520,20 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       }
       let steps
       if (msg.mode === 'auto') {
-        // Helpers for the closest-point passes, started now so they build their copy of
-        // the reference while the first passes run here.
-        pool = icpPoolFor(nominal, graph.vertexCount)
-        steps = autoAlignSteps(nominal, graph.positions, graph.normals, { ...options, pool: pool ?? undefined })
+        // The closest-point passes on the graphics card where there is one;
+        // else on helpers, started now so they build their copy of the
+        // reference while the first passes run here.
+        pool = icpCardPool(nominal, icpPoolFor(nominal, graph.vertexCount))
+        steps = autoAlignSteps(nominal, graph.positions, graph.normals, { ...options, pool })
       } else if (msg.mode === 'points') {
         checkVertices(msg.vertices, graph.vertexCount)
+        pool = icpCardPool(nominal, null)
         steps = alignFromPairsSteps(
           nominal,
           graph.positions,
           graph.normals,
           msg.pairs,
-          options,
+          { ...options, pool },
           msg.vertices,
         )
       } else {
@@ -539,7 +543,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
           maxDistance: msg.maxDistance,
         })
       }
-      alignRun = { steps, requestId: msg.requestId, pool }
+      alignRun = { steps, requestId: msg.requestId, pool, began: performance.now() }
       alignAborted = false
       pumpAlign()
     } catch (e) {
@@ -1070,30 +1074,63 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       post({ type: 'error', requestId: msg.requestId, ...said(words('worker.needBoth')) })
       return
     }
+    const requestId = msg.requestId, wanted = msg.spacing, facingDeg = msg.facingDeg, reach = graph.bboxDiag * REFERENCE_REACH
+    const toScan = rigidInvert(msg.transform)
+    const began = performance.now()
+    let scan: NominalSurface, samples: ReferenceSamples
     try {
-      const scan = scanSurfaceOf(graph, progress, words('worker.reference.preparing'))
+      scan = scanSurfaceOf(graph, progress, words('worker.reference.preparing'))
       const spacing = sampleSpacing(meshArea(mesh.positions, mesh.indices), msg.spacing, meshLongEdges(mesh.positions, mesh.indices))
       progress(words('worker.reference.cutting', { spacing }))
-      const samples = subdivideForMap(mesh.positions, mesh.indices, null, spacing)
-      let lastPercent = -1
-      const values = readReference(scan, samples, {
-        toScan: rigidInvert(msg.transform),
-        reach: graph.bboxDiag * REFERENCE_REACH,
-        facingDeg: msg.facingDeg,
-        onProgress: (f) => {
-          const percent = Math.round(f * 100)
-          if (percent === lastPercent) return
-          lastPercent = percent
-          progress(words('worker.reference.measuring', { percent }))
-        },
-      })
-      post(
-        { type: 'reference-deviation-ok', requestId: msg.requestId, ...samples, wanted: msg.spacing, values },
-        [samples.positions.buffer, samples.normals.buffer, samples.indices.buffer, samples.parent.buffer, values.buffer],
-      )
+      samples = subdivideForMap(mesh.positions, mesh.indices, null, spacing)
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
+      post({ type: 'error', requestId, ...errorOf(e) })
+      return
     }
+    let lastPercent = -1
+    const report = (f: number) => {
+      const percent = Math.round(f * 100)
+      if (percent === lastPercent) return
+      lastPercent = percent
+      progress(words('worker.reference.measuring', { percent }))
+    }
+    // Which search found the scan's nearest faces, said with the map as the
+    // scan's map says it (GPU.md GP10 in Scan2CAD Local).
+    // i18n-ok: an agent reads it, in session_state
+    let search: SearchFound = { on: 'processor', why: `the reference is cut into fewer than ${GPU_MIN_VERTICES.toLocaleString('en')} readings` }
+    const read = (nearestFaces: Int32Array | null) => {
+      try {
+        const values = readReference(scan, samples, {
+          toScan,
+          reach,
+          facingDeg,
+          nearestFaces,
+          // With the faces in hand the card had the first half of the bar.
+          onProgress: (f) => report(nearestFaces ? 0.5 + f * 0.5 : f),
+        })
+        post(
+          { type: 'reference-deviation-ok', requestId, ...samples, wanted, values, search: { ...search, seconds: Math.round(performance.now() - began) / 1000 } },
+          [samples.positions.buffer, samples.normals.buffer, samples.indices.buffer, samples.parent.buffer, values.buffer],
+        )
+      } catch (e) {
+        post({ type: 'error', requestId, ...errorOf(e) })
+      }
+    }
+    // A reference cut fine enough has its readings' nearest scan faces looked
+    // up on the card, the scan the surface searched: the same search as the
+    // scan's map, the other way round. The wait holds the queue.
+    if (samples.positions.length / 3 < GPU_MIN_VERTICES) return read(null)
+    holding = true
+    // i18n-ok: named in the reason an agent reads
+    nearestFacesOnCard(scan, samples.positions, toScan, (f) => report(f * 0.5), 'the scan')
+      .then((got) => {
+        search = got.faces ? { on: 'card', adapter: got.adapter } : { on: 'processor', why: got.why }
+        read(got.faces)
+      })
+      .finally(() => {
+        holding = false
+        drainQueue()
+      })
     return
   }
 
@@ -1156,6 +1193,12 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       lastPercent = percent
       progress(words('worker.deviation.measuring', { percent }))
     }
+    const began = performance.now()
+    // Which search found the nearest faces, said with the map (GPU.md GP4 in
+    // Scan2CAD Local: "the log says which ran"): the card, or the processor
+    // and why. Set before deviate runs; the seconds are the whole map's.
+    // i18n-ok: an agent reads it, in session_state
+    let search: SearchFound = { on: 'processor', why: `the scan has fewer than ${GPU_MIN_VERTICES.toLocaleString('en')} vertices` }
     const deviate = (nearestFaces: Int32Array | null) => {
       const directions = new Int8Array(scan.positions.length)
       const options = {
@@ -1178,6 +1221,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
             directions,
             suggestedRange: suggestRange(values, suggestedMaxDistance),
             suggestedMaxDistance,
+            search: { ...search, seconds: Math.round(performance.now() - began) / 1000 },
           },
           [values.buffer, directions.buffer],
         )
@@ -1203,8 +1247,11 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     // holds the queue, as an awaiting plugin's does.
     if (scan.positions.length / 3 < GPU_MIN_VERTICES) return deviate(null)
     holding = true
-    gpuNearestFaces(reference, scan.positions, transform, (f) => report(f * 0.5))
-      .then(deviate)
+    nearestFacesOnCard(reference, scan.positions, transform, (f) => report(f * 0.5))
+      .then((got) => {
+        search = got.faces ? { on: 'card', adapter: got.adapter } : { on: 'processor', why: got.why }
+        deviate(got.faces)
+      })
       .finally(() => {
         holding = false
         drainQueue()
@@ -1252,7 +1299,11 @@ function pumpAlign(): void {
       const step = run.steps.next()
       if (step.done) {
         end()
-        post({ type: 'align-ok', requestId: run.requestId, result: step.value })
+        // Which search paired the samples, said with the fit as a map says its
+        // own: the card, or the processor and why (GPU.md GP11 in Scan2CAD Local).
+        // i18n-ok: an agent reads it
+        const found = run.pool?.search() ?? { on: 'processor' as const, why: 'the fit’s samples are too few to send to the graphics card' }
+        post({ type: 'align-ok', requestId: run.requestId, result: step.value, search: { ...found, seconds: Math.round(performance.now() - run.began) / 1000 } })
         break
       }
       if (step.value instanceof Promise) {

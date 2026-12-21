@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildMeshGraph } from '../src/core/geometry/buildGraph'
 import { computeDeviation } from '../src/core/deviation/deviation'
-import { gpuNearestFaces } from '../src/core/deviation/gpuNearest'
+import { gpuNearestFaces, nearestFacesOnCard } from '../src/core/deviation/gpuNearest'
 import { rigidApply, rigidFromAxisAngle } from '../src/core/deviation/rigid'
 import { NominalSurface } from '../src/core/deviation/surface'
 import { boxMesh, icosphere } from './helpers'
@@ -136,5 +136,9 @@ describe('the GPU deviation search', () => {
 
   it('answers null with no WebGPU, for the CPU search to run', async () => {
     expect(await gpuNearestFaces(reference, scan.positions, transform)).toBeNull()
+  })
+
+  it('says why it did not run on the card, for the map to say which search ran', async () => {
+    expect(await nearestFacesOnCard(reference, scan.positions, transform)).toEqual({ faces: null, why: 'this browser has no WebGPU' })
   })
 })

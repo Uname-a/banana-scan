@@ -133,16 +133,22 @@ type GPUDeviceLike = any
 
 const STORAGE = 0x80, COPY_DST = 0x08, COPY_SRC = 0x04, UNIFORM = 0x40, MAP_READ = 0x01
 
-let device: Promise<GPUDeviceLike | null> | null = null
+/** The device, or why there is none: said with the map, so a run's log tells
+ *  which search ran (see nearestFacesOnCard). */
+type DeviceOr = { device: GPUDeviceLike; adapter: string } | { device: null; why: string }
+
+let device: Promise<DeviceOr> | null = null
 let pipeline: any = null
 
-function deviceOf(): Promise<GPUDeviceLike | null> {
+function deviceOf(): Promise<DeviceOr> {
   if (device) return device
-  device = (async () => {
+  device = (async (): Promise<DeviceOr> => {
     const gpu = (globalThis.navigator as any)?.gpu
-    if (!gpu) return null
+    if (!gpu) return { device: null, why: 'this browser has no WebGPU' } // i18n-ok: an agent reads it
     const adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' })
-    if (!adapter) return null
+    if (!adapter) return { device: null, why: 'the browser offered no WebGPU adapter' } // i18n-ok: an agent reads it
+    if (adapter.info?.isFallbackAdapter) return { device: null, why: 'the only WebGPU adapter is the software fallback' } // i18n-ok: an agent reads it
+    const name = [adapter.info?.vendor, adapter.info?.architecture].filter(Boolean).join(' ') || 'the graphics card' // i18n-ok: an agent reads it
     const d = await adapter.requestDevice({
       requiredLimits: {
         maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize,
@@ -152,19 +158,25 @@ function deviceOf(): Promise<GPUDeviceLike | null> {
     d.lost.then(() => {
       device = null
       pipeline = null
-      held = null
+      held = []
     })
     pipeline = await d.createComputePipelineAsync({
       layout: 'auto',
       compute: { module: d.createShaderModule({ code: SHADER }), entryPoint: 'main' },
     })
-    return d
-  })().catch(() => null)
+    return { device: d, adapter: name }
+  })().catch((e): DeviceOr => ({ device: null, why: `the graphics card could not be set up (${messageOf(e)})` })) // i18n-ok: an agent reads it
   return device
 }
 
-/** The reference uploaded, kept for the next map against the same one. */
-let held: { surface: NominalSurface; buffers: any[] } | null = null
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 160)
+
+/** The surfaces uploaded, kept for the next map against the same one: two,
+ *  so the map on the scan (the reference searched) and the map on the
+ *  reference (the scan searched) do not send each other's out again. The
+ *  last used is first. */
+let held: { surface: NominalSurface; buffers: any[] }[] = []
+const HELD = 2
 
 function upload(d: GPUDeviceLike, data: ArrayBufferView): any {
   const size = Math.max(16, Math.ceil(data.byteLength / 4) * 4)
@@ -174,15 +186,24 @@ function upload(d: GPUDeviceLike, data: ArrayBufferView): any {
 }
 
 function referenceBuffers(d: GPUDeviceLike, surface: NominalSurface): any[] | null {
-  if (held?.surface === surface) return held.buffers
+  const at = held.findIndex((h) => h.surface === surface)
+  if (at >= 0) {
+    const [h] = held.splice(at, 1)
+    held.unshift(h)
+    return h.buffers
+  }
   const tree = surface.flatTree()
   if (!tree) return null
   const max = Math.min(d.limits.maxStorageBufferBindingSize, d.limits.maxBufferSize)
   if (Math.max(tree.byteLength, surface.positions.byteLength, surface.index.byteLength) > max) return null
-  if (held) for (const b of held.buffers) b.destroy()
-  held = { surface, buffers: [upload(d, tree), upload(d, surface.positions), upload(d, surface.index)] }
-  return held.buffers
+  while (held.length >= HELD) for (const b of held.pop()!.buffers) b.destroy()
+  held.unshift({ surface, buffers: [upload(d, tree), upload(d, surface.positions), upload(d, surface.index)] })
+  return held[0].buffers
 }
+
+/** The search on the card: its faces and the adapter it ran on, or why it did
+ *  not run there, for the caller to search on the CPU and say so. */
+export type CardSearch = { faces: Int32Array; adapter: string } | { faces: null; why: string }
 
 /**
  * The nearest reference face for every scan vertex, -1 where the shader could
@@ -195,11 +216,28 @@ export async function gpuNearestFaces(
   transform: Rigid,
   onProgress?: (fraction: number) => void,
 ): Promise<Int32Array | null> {
-  const d = await deviceOf()
-  if (!d) return null
+  return (await nearestFacesOnCard(surface, scanPositions, transform, onProgress)).faces
+}
+
+/** gpuNearestFaces, with the adapter it ran on or why it did not. The points
+ *  need not be a scan's, nor the surface a reference: the map on the
+ *  reference searches the scan for the reference's readings, and `searched`
+ *  names the surface in the why. */
+export async function nearestFacesOnCard(
+  surface: NominalSurface,
+  scanPositions: Float32Array,
+  transform: Rigid,
+  onProgress?: (fraction: number) => void,
+  searched = 'the reference', // i18n-ok: an agent reads it
+): Promise<CardSearch> {
+  const got = await deviceOf()
+  if ('why' in got) return { faces: null, why: got.why }
+  const d = got.device
+  const adapter = got.adapter
   try {
+    if (!surface.flatTree()) return { faces: null, why: `${searched}’s search tree is built in more than one piece` } // i18n-ok: an agent reads it
     const reference = referenceBuffers(d, surface)
-    if (!reference) return null
+    if (!reference) return { faces: null, why: `${searched} is larger than the graphics card’s buffers allow` } // i18n-ok: an agent reads it
     const n = scanPositions.length / 3
     const faces = new Int32Array(n)
     const span = Math.min(CHUNK, n)
@@ -234,7 +272,7 @@ export async function gpuNearestFaces(
         encoder.copyBufferToBuffer(out, 0, readback, 0, count * 4)
         d.queue.submit([encoder.finish()])
         const error = await d.popErrorScope()
-        if (error) return null
+        if (error) return { faces: null, why: `the graphics card refused the search (${messageOf(error.message ?? error)})` } // i18n-ok: an agent reads it
         await readback.mapAsync(MAP_READ, 0, count * 4)
         const got = new Uint32Array(readback.getMappedRange(0, count * 4))
         for (let i = 0; i < count; i++) faces[start + i] = got[i] === NO_FACE ? -1 : got[i]
@@ -244,8 +282,8 @@ export async function gpuNearestFaces(
     } finally {
       for (const b of [points, out, readback, params]) b.destroy()
     }
-    return faces
-  } catch {
-    return null
+    return { faces, adapter }
+  } catch (e) {
+    return { faces: null, why: `the search on the graphics card failed (${messageOf(e)})` } // i18n-ok: an agent reads it
   }
 }

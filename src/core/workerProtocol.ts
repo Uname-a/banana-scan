@@ -346,7 +346,14 @@ export type WorkerResponse =
       iteration: number
       meanDistance: number
     }
-  | { type: 'align-ok'; requestId: number; result: AlignResult }
+  | {
+      type: 'align-ok'
+      requestId: number
+      result: AlignResult
+      /** Which search paired the fit's samples with the reference: the card,
+       *  or the processor and why; the seconds are the whole fit's. */
+      search?: DeviationSearch
+    }
   /** The fit was stopped part-way by the user. Not an error: nothing went
    *  wrong, there is simply no answer, and whatever alignment was in hand
    *  before it started is still the one to use. */
@@ -362,6 +369,8 @@ export type WorkerResponse =
       suggestedRange: number
       /** Search distance the tool would choose for this part, in mm. */
       suggestedMaxDistance: number
+      /** Which search found each vertex's nearest face, and the map's time. */
+      search: DeviationSearch
     }
   | {
       type: 'volume-deviation-ok'
@@ -372,6 +381,8 @@ export type WorkerResponse =
   | {
       type: 'reference-deviation-ok'
       requestId: number
+      /** Which search found the scan's nearest faces for the readings. */
+      search: DeviationSearch
       positions: Float32Array
       normals: Float32Array
       indices: Uint32Array
@@ -455,3 +466,10 @@ export interface SerializedTree {
   roots: ArrayBuffer[]
   indirectBuffer: Uint32Array | Uint16Array
 }
+
+/** Which search found a deviation map's nearest faces: the graphics card
+ *  (gpuNearest.ts, its WebGPU adapter's vendor and architecture), or the
+ *  processor and why not the card — a scan under GPU_MIN_VERTICES, no
+ *  adapter, a card that refused. seconds: the whole map, search and readings. */
+export type SearchFound = { on: 'card'; adapter: string } | { on: 'processor'; why: string }
+export type DeviationSearch = SearchFound & { seconds: number }

@@ -97,7 +97,18 @@ describe('worker import transactions', () => {
     expect(send({ type: 'load-nominal', requestId: 3, name: 'bad.obj', buffer: new ArrayBuffer(0), staged: true }).type).toBe('error')
     const reply = send({ type: 'deviate', requestId: 4, transform: identityRigid(), facingDeg: 60 })
     expect(reply.type).toBe('deviation-ok')
-    if (reply.type === 'deviation-ok') expect([...reply.values]).toEqual([0, 0, 0])
+    if (reply.type === 'deviation-ok') {
+      expect([...reply.values]).toEqual([0, 0, 0])
+      // A scan this small is searched on the processor, and the map says why.
+      expect(reply.search).toMatchObject({ on: 'processor', why: 'the scan has fewer than 100,000 vertices' })
+      expect(reply.search.seconds).toBeGreaterThanOrEqual(0)
+    }
+    // The map on the reference says its search the same way.
+    const onReference = send({ type: 'deviate-reference', requestId: 5, transform: identityRigid(), facingDeg: 60, spacing: 0.5 })
+    expect(onReference.type).toBe('reference-deviation-ok')
+    if (onReference.type === 'reference-deviation-ok') {
+      expect(onReference.search).toMatchObject({ on: 'processor', why: 'the reference is cut into fewer than 100,000 readings' })
+    }
   })
 })
 

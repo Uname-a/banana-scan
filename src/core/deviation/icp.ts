@@ -171,7 +171,10 @@ export const PAIR_CHUNK = 128
 /**
  * Pair samples `from`..`to` with the reference, under `transform`: the one body of
  * arithmetic, run here for a pass without helpers and by each helper for its
- * blocks, so the pairs are identical either way.
+ * blocks, so the pairs are identical either way. `faces`, where the graphics
+ * card found them (icpCard.ts), is each sample's nearest reference face, -1
+ * where the card could not say: the pair is then read off that face alone,
+ * here in doubles, in place of the walk through the tree.
  */
 export function pairRange(
   surface: NominalSurface,
@@ -181,6 +184,7 @@ export function pairRange(
   out: PairArrays,
   from: number,
   to: number,
+  faces: Int32Array | null = null,
 ): void {
   const { maxPairDistance, facingSearch, minNormalDot, scoreCap } = params
   const { q, cp, cn, dist, ok, score } = out
@@ -210,7 +214,12 @@ export function pairRange(
     // gap between a boss and its pocket — pays for the second, facing-aware
     // search. Which is exactly the sample a plain rejection would have
     // thrown away, so the cost lands where the answer changes.
-    let paired = surface.closest(p[0], p[1], p[2], hit, maxPairDistance)
+    const face = faces ? faces[i] : -1
+    let paired: boolean
+    if (face >= 0) {
+      surface.closestOnFace(p[0], p[1], p[2], face, hit)
+      paired = hit.distance <= maxPairDistance
+    } else paired = surface.closest(p[0], p[1], p[2], hit, maxPairDistance)
     if (
       paired &&
       facingSearch &&

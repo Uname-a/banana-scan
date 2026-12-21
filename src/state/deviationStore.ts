@@ -18,6 +18,7 @@ import type { FieldHistogram } from '../core/field/stats'
 import type { StepInfo } from '../core/parsers/step'
 import type { Vec3 } from '../core/types'
 import type { VolumeDeviation } from '../core/deviation/volume'
+import type { DeviationSearch } from '../core/workerProtocol'
 import { PALETTE } from './palette'
 import { msg, type Words } from '../i18n'
 import { probeSlice, type Probe, type ProbeSlice } from './probes'
@@ -110,10 +111,19 @@ interface DeviationState extends ProbeSlice {
   localMaxDistance: number
 
   mapStatus: MapStatus
+  /** Which search found the scan map's nearest faces — the graphics card, or
+   *  the processor and why — and the map's seconds; null before a map. */
+  mapSearch: DeviationSearch | null
+  /** Which search paired the last fit's samples with the reference, and the
+   *  fit's seconds; null where the fit did not say. */
+  alignSearch: DeviationSearch | null
   /** Which surface the map is painted on, and the map on the reference:
    *  measured on asking, kept beside the scan's, gone with the alignment. */
   mapOn: MapSide
   referenceStatus: MapStatus
+  /** Which search found the map on the reference's nearest scan faces, as
+   *  mapSearch for the scan's map; null before one. */
+  referenceSearch: DeviationSearch | null
   referenceVersion: number
   /** The deviation as volumes (core/deviation/volume), measured on asking
    *  under the alignment in hand and gone with it, like the map on the
@@ -254,7 +264,7 @@ interface DeviationState extends ProbeSlice {
   /** The reference let go of, with nothing in its place. */
   clearNominal: () => void
   beginAlign: () => void
-  resolveAlign: (r: AlignResult) => void
+  resolveAlign: (r: AlignResult, search?: DeviationSearch | null) => void
   /** A stop has been asked for; the fit itself is still unwinding. */
   stoppingAlign: () => void
   /** It has stopped. Nothing failed and nothing was measured — the alignment
@@ -272,12 +282,12 @@ interface DeviationState extends ProbeSlice {
   setLocalMaxDistance: (d: number) => void
   revertToGlobal: () => void
   beginMap: () => void
-  resolveMap: (range: number, maxDistance: number) => void
+  resolveMap: (range: number, maxDistance: number, search?: DeviationSearch | null) => void
   /** Paint the map on the scan or on the reference; the reference's is
    *  measured by whoever owns it. */
   setMapOn: (side: MapSide) => void
   beginReferenceMap: () => void
-  resolveReferenceMap: () => void
+  resolveReferenceMap: (search?: DeviationSearch | null) => void
   failReferenceMap: (message: Words) => void
   /** The map on the reference is gone — the scan or the alignment moved —
    *  and the volumes with it. */
@@ -336,7 +346,10 @@ const CLEARED = {
   alignStopping: false,
   globalAlign: null,
   mapStatus: 'idle' as MapStatus,
+  mapSearch: null,
+  alignSearch: null,
   referenceStatus: 'idle' as MapStatus,
+  referenceSearch: null,
   volume: null,
   volumeStatus: 'idle' as MapStatus,
   volumeMessage: null,
@@ -542,10 +555,11 @@ export const useDeviation = create<DeviationState>()((set, get) => ({
     })),
 
   // A new alignment invalidates the map that was measured under the old one.
-  resolveAlign: (align) =>
+  resolveAlign: (align, search = null) =>
     set((s) => ({
       alignStatus: 'done',
       align,
+      alignSearch: search,
       alignMessage: null,
       alignStopping: false,
       // A local fit refines whatever whole-scan fit is in hand; it never
@@ -604,9 +618,10 @@ export const useDeviation = create<DeviationState>()((set, get) => ({
 
   // The suggested scale only takes effect while the user has not overridden it;
   // re-measuring a part they have already dialled in should not reset the view.
-  resolveMap: (range, maxDistance) =>
+  resolveMap: (range, maxDistance, search = null) =>
     set((s) => ({
       mapStatus: 'ready',
+      mapSearch: search,
       mapVersion: s.mapVersion + 1,
       range: s.rangeAuto ? range : s.range,
       maxDistance: s.maxDistanceAuto ? maxDistance : s.maxDistance,
@@ -625,7 +640,7 @@ export const useDeviation = create<DeviationState>()((set, get) => ({
         : { mapOn, probes: [], stats: null, histogram: null, showScan: mapOn === 'scan', showNominal: mapOn === 'reference' ? true : s.mapStatus !== 'ready' },
     ),
   beginReferenceMap: () => set({ referenceStatus: 'running' }),
-  resolveReferenceMap: () => set((s) => ({ referenceStatus: 'ready', referenceVersion: s.referenceVersion + 1, ...(s.mapOn === 'reference' ? { probes: [] } : {}) })),
+  resolveReferenceMap: (search = null) => set((s) => ({ referenceStatus: 'ready', referenceSearch: search, referenceVersion: s.referenceVersion + 1, ...(s.mapOn === 'reference' ? { probes: [] } : {}) })),
   failReferenceMap: (alignMessage) => set({ referenceStatus: 'idle', alignMessage }),
   clearReferenceMap: () => set({ referenceStatus: 'idle', ...NO_VOLUME }),
   beginVolume: () => set({ volumeStatus: 'running', volumeMessage: null }),

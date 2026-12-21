@@ -316,6 +316,10 @@ export interface ReferenceReadOptions {
   /** How far the scan's surface may be from facing the way the reference
    *  does, degrees; null takes the nearest whatever it faces. */
   facingDeg: number | null
+  /** Per reading, the scan face nearest it, found on the graphics card
+   *  (gpuNearest.ts) with the scan as the surface searched; -1 where the card
+   *  could not say. The reading is still resolved here in doubles. */
+  nearestFaces?: Int32Array | null
   onProgress?: (fraction: number) => void
 }
 
@@ -341,7 +345,7 @@ const FACING_NEAR_TIMES = 4
  * agree with the reference — a scan too open to settle on loading can come
  * in either way round.
  */
-export function readReference(scan: NominalSurface, samples: ReferenceSamples, { toScan, reach, facingDeg, onProgress }: ReferenceReadOptions): Float32Array {
+export function readReference(scan: NominalSurface, samples: ReferenceSamples, { toScan, reach, facingDeg, nearestFaces = null, onProgress }: ReferenceReadOptions): Float32Array {
   const { positions, normals } = samples
   const n = positions.length / 3
   const values = new Float32Array(n)
@@ -355,7 +359,14 @@ export function readReference(scan: NominalSurface, samples: ReferenceSamples, {
   for (let v = 0; v < n; v++) {
     rigidApply(toScan, positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2], p)
     rigidRotate(toScan, normals[v * 3], normals[v * 3 + 1], normals[v * 3 + 2], sn)
-    let found = scan.closest(p[0], p[1], p[2], hit, reach)
+    // The card's face is the one the tree walk below would find, so read
+    // against it alone and held to the same reach.
+    const face = nearestFaces ? nearestFaces[v] : -1
+    let found: boolean
+    if (face >= 0) {
+      scan.closestOnFace(p[0], p[1], p[2], face, hit)
+      found = hit.distance <= reach
+    } else found = scan.closest(p[0], p[1], p[2], hit, reach)
     if (found && minFacing !== null && outward * (sn[0] * hit.nx + sn[1] * hit.ny + sn[2] * hit.nz) < minFacing) {
       // The scan's faces are tested by their own winding: the reference's
       // normal turned the way the scan is wound. Looked for close by first:
