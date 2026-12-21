@@ -24,6 +24,13 @@ const plugin: BananaScanPlugin = {
     icon: 'exportStep',
     // After Mesh Tools (20): the last of the tabs.
     order: 30,
+    // The card in the middle of the viewport, as in the other workspaces.
+    useBusy() {
+      const running = useStlCad((s) => s.running)
+      if (running === 'find') return { label: 'Finding the faces…' }
+      if (running === 'build') return { label: 'Building the solid…' }
+      return running === 'step' ? { label: 'Writing the STEP file…' } : null
+    },
   },
   usePlugin: useStlCadPlugin,
   install() {

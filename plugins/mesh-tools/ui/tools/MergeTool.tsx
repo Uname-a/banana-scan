@@ -77,7 +77,7 @@ export function MergeTool({
 
       {placing ? (
         <p className="hint" data-test="merge-placing">
-          <span className="spinner" /> {message ? t.words(message) : t('mesh.merge.placing')}
+          <span className="spinner" />{message ? t.words(message) : t('mesh.merge.placing')}
         </p>
       ) : placed ? (
         <div data-test="merge-placed">

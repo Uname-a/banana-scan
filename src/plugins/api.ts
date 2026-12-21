@@ -83,6 +83,25 @@ export interface WorkspaceTab {
    * no hints at all.
    */
   useHintStep?(): { step: HintResult; busy: boolean }
+  /**
+   * What the workspace is working on, as a React hook — or null while it is
+   * not. Said in the middle of the viewport (ui/BusyOverlay), on the same card
+   * the app's own loading and fitting use, so a long job looks the same in
+   * every workspace. Asked of every plugin on every render, in the same
+   * order; only the workspace on screen's answer is shown.
+   */
+  useBusy?(): WorkspaceBusy | null
+}
+
+/** A workspace's job in the middle of the viewport: see WorkspaceTab.useBusy. */
+export interface WorkspaceBusy {
+  /** What is being done: "Finding faces…". */
+  label: Words
+  /** How far it has got, 0–1, for a bar under the spinner; null when it
+   *  does not say. */
+  progress?: number | null
+  /** A line under it: which piece, which pass. */
+  note?: Words | null
 }
 
 /** The large buffers the app keeps per scan vertex, outside every store: the
@@ -144,6 +163,9 @@ export interface StartPaneContent {
   blurb: Words
   /** A way past the door, for a workspace that can work with no model. */
   skip?: { label: Words; title: Words; onClick: () => void }
+  /** What the scan's tile is called and says of itself, in a workspace
+   *  whose part is not a scan; the app's own words when omitted. */
+  part?: { label: Words; what: Words }
 }
 
 /**

@@ -7,6 +7,7 @@ export default {
   // ---- Einstellungen ------------------------------------------------------
   'settings.title': 'Einstellungen',
   'settings.intro': 'Wie das Instrument aussieht und sich verhält. Wird in diesem Browser gemerkt — nichts davon ist eine Eigenschaft des Bauteils, und nichts davon wird mit einem Projekt gespeichert.',
+  'settings.intro.page': 'Wie das Instrument aussieht und sich verhält. Gilt, solange diese Seite offen ist: Dieses Werkzeug speichert nichts in deinem Browser.',
   'settings.px': '{value} px',
 
   'settings.units': 'Einheiten',
@@ -146,6 +147,10 @@ export default {
   'imprint.about': 'Über Banana Scan',
   'imprint.origin': 'Banana Scan ist eine veränderte Fassung von <upstream>ScanRuler</upstream> von Stefan Hermann (CNC Kitchen), geändert ab dessen Version 0.11.2 am 13. November 2026. Es wird nicht von CNC Kitchen hergestellt oder unterstützt; ScanRuler und CNC Kitchen sind deren Marken.', // rebrand:keep
   'imprint.license': 'Copyright © 2026 Stefan Hermann und die Mitwirkenden an Banana Scan. Banana Scan ist freie Software unter der <agpl>GNU Affero General Public License, Version 3</agpl> (AGPL-3.0-only) und kommt ohne jede Gewährleistung. Sein <source>Quellcode</source> steht unter derselben Lizenz.',
+  'imprint.version.tool': '{name} v{version} — nenn die Nummer, wenn du ein Problem meldest.',
+  'imprint.site': 'Dieses Werkzeug ist Teil von {site}. Es gelten das <imprint>Impressum</imprint> und die <privacy>Datenschutzerklärung</privacy> dieser Seite.',
+  'imprint.site.local': 'Deine Dateien werden vollständig in deinem Browser verarbeitet und nie hochgeladen.',
+  'imprint.site.local.nothingKept': 'Deine Dateien werden vollständig in deinem Browser verarbeitet und nie hochgeladen. Das Werkzeug speichert nichts auf deinem Gerät: keine Cookies, keine Einstellungen, keine Kopie deiner Arbeit.',
   'imprint.thirdParty': 'Software von Dritten',
   'imprint.privacy': 'Datenschutz',
   'imprint.local': 'Deine Scans, Referenzmodelle, eingepassten Elemente und alle daraus gewonnenen Messwerte werden vollständig in deinem Browser verarbeitet und nie hochgeladen. Damit ungespeicherte Arbeit einen geschlossenen oder abgestürzten Tab übersteht, wird eine Wiederherstellungskopie davon, einschließlich der Dateien, auf deinem Gerät im IndexedDB-Speicher deines Browsers abgelegt. Kopien, die geschlossene Tabs hinterlassen haben, werden dir angeboten, wenn du Banana Scan wieder öffnest, und gelöscht, wenn du sie verwirfst, nach 14 Tagen, sobald sich mehr als zehn angesammelt haben oder wenn du die Daten dieser Seite in deinem Browser löschst. Die einzige Ausnahme ist die optionale Agentenverbindung: Wenn du sie einschaltest und ihre Warnung annimmst, wird das, was der von dir verbundene KI-Agent liest, von diesem Agenten verarbeitet und — sofern sein Modell nicht auf deinem Computer läuft — vom Anbieter des Modells, zu dessen Bedingungen. Banana Scan selbst sendet nichts davon irgendwohin und ist an dieser Verarbeitung nicht beteiligt.',

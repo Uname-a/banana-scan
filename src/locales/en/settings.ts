@@ -5,6 +5,8 @@ export default {
   // ---- Settings -----------------------------------------------------------
   'settings.title': 'Settings',
   'settings.intro': 'How the instrument looks and behaves. Remembered in this browser — nothing here is a property of the part, and none of it is saved with a project.',
+  // In a build that keeps nothing in the browser (app/focus.ts).
+  'settings.intro.page': 'How the instrument looks and behaves. It holds for as long as this page is open: this tool keeps nothing in your browser.',
   /** A line width or mark size beside its slider. */
   'settings.px': '{value} px',
 
@@ -150,6 +152,12 @@ export default {
   'imprint.about': 'About',
   'imprint.origin': 'Banana Scan is a modified version of <upstream>ScanRuler</upstream> by Stefan Hermann (CNC Kitchen), changed from its version 0.11.2 on 13 November 2026. It is not made or endorsed by CNC Kitchen; ScanRuler and CNC Kitchen are their trademarks.', // rebrand:keep
   'imprint.license': 'Copyright © 2026 Stefan Hermann and the Banana Scan contributors. Banana Scan is free software under the <agpl>GNU Affero General Public License, version 3</agpl> (AGPL-3.0-only), and comes with no warranty. Its <source>source code</source> is under the same license.',
+  // The window in a build that is one tool on another site (app/focus.ts):
+  // the tool by its own name, and the site's pages for the rest.
+  'imprint.version.tool': '{name} v{version} — quote the number when reporting a problem.',
+  'imprint.site': 'This tool is part of {site}. That site’s <imprint>imprint</imprint> and <privacy>privacy policy</privacy> cover it.',
+  'imprint.site.local': 'Your files are processed entirely in your browser and are never uploaded.',
+  'imprint.site.local.nothingKept': 'Your files are processed entirely in your browser and are never uploaded. The tool keeps nothing on your device: no cookies, no settings, no copy of your work.',
   'imprint.thirdParty': 'Third-party software',
   'imprint.privacy': 'Privacy',
   'imprint.local': 'Your scans, reference models, fitted elements and every measurement made from them are processed entirely in your browser and are never uploaded. So that unsaved work survives a closed or crashed tab, a recovery copy of it, the files included, is kept on your device in your browser’s IndexedDB storage. Copies left by closed tabs are offered back when you open Banana Scan again, and are deleted when you discard them, after 14 days, once more than ten have built up, or when you clear this site’s data in your browser. The one exception is the optional agent connection: if you switch it on and accept its warning, what the AI agent you connected reads is processed by that agent and, unless its model runs on your computer, by the model’s provider, under that provider’s terms. Banana Scan itself sends none of this anywhere and has no part in that processing.',

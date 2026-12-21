@@ -146,15 +146,22 @@ a real merge, keeping both sides' intent:
   `CHANGELOG.md` (the top), `docs/development.md`, `docs/docker.md`,
   `docs/manual.md`, `plugins/README.md`, `plugins/mesh-tools/README.md`,
   `plugins/reverse/README.md`
-- the rest: `Dockerfile`, `.github/ISSUE_TEMPLATE/*`,
-  `.github/workflows/license-check.yml`, `public/favicon.svg`,
-  `public/favicon.ico`
+- the rest: `Dockerfile`, `docker/nginx.conf` and `public/_headers` (the
+  policy of STL to CAD's worker), `scripts/check-csp.mjs`,
+  `.github/ISSUE_TEMPLATE/*`, `.github/workflows/license-check.yml`,
+  `public/favicon.svg`, `public/favicon.ico`
 
 A file CNC Kitchen changed that Banana Scan deleted (`CLA.md`,
 `COMMERCIAL.md`, `.github/workflows/cla.yml`, `docs/brand/scanruler-*`)
 stays deleted: `git rm` it. A new picture or logo of theirs is listed by the
 script and is not renamed: it is still their logo. Their changelog entries
 come in under their own version headings, as their history.
+
+ScanRuler has an STL to CAD of its own, part of their site and not of their
+repository. Banana Scan's is another program (`plugins/stl2cad`), so what
+theirs is said to do is not true of it: the rename would make their README's
+benchmark a claim about ours. Leave their README's **STL to CAD** section and
+its picture out, and their changelog's entries on it out of Unreleased.
 
 Then, before merging the branch:
 

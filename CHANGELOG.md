@@ -10,19 +10,27 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
-- **ScanRuler 0.15.3 and 0.15.4 taken in, with its main after them**
-  (2026-12-16). Faster circle, cylinder, cone and torus fits (0.15.3),
-  under its own heading below; 0.15.4 changes nothing in the open-source
-  app. The entry after this one is from ScanRuler's main after 0.15.4,
-  not yet in a release of theirs.
+- **ScanRuler 0.15.3 to 0.15.10 taken in, with its main after them**
+  (2026-12-21). Under their own headings below: faster circle, cylinder,
+  cone and torus fits, touching bodies kept two, a long job's card in the
+  viewport in every workspace, and a STEP file handed to the Reverse
+  engineer. The next entry is from ScanRuler's main after 0.15.10, not yet
+  in a release of theirs. What those releases say of chamfered holes,
+  threads, face editing and rounded walls in reconstructed solids is about
+  their own STL to CAD, whose code they do not publish; Banana Scan's STL
+  to CAD is another one and is unchanged. Their README's benchmark of it is
+  left out for the same reason. In a build that is one tool, the About
+  window also keeps the credit to ScanRuler, the license and the link to
+  the source. Unroll/flatten and STL to CAD show on the viewport's card too,
+  and the Docker image lets STL to CAD's worker load its CAD kernel, as the
+  hosted build's headers already do.
 
-- **Two bodies that touch stay two** (2026-12-16). Where two bodies of
-  one file meet face to face, each meshed its own way (the two halves of a
-  part in one STEP file, opened through meshStep), a triangle of each lies
-  in that face on each edge of it, the two a hair apart round the edge.
-  They were taken for a wedge of material between them, and the two
-  bodies for one open shell. They are now taken as lying at one angle, so
-  each body keeps its own triangles and stays closed.
+- **A workspace as a tool of its own** (2026-12-20).
+  The app can be built as one workspace and nothing else, to sit in a
+  frame on another page: no tabs, no project and no agent connection, the
+  tool's own name in the top bar, and, where the page around it promises
+  that, nothing kept in the browser. A plugin keeps such a build in
+  `plugins/<id>/embed/`; `npm run build` builds it after the app.
 
 - **ScanRuler 0.15.1 and 0.15.2 taken in** (2026-12-15). Its German across
   the app and its darker mesh lines, and Mesh Tools' **Hole size**, under
@@ -499,6 +507,72 @@ the same number as `appVersion`. How a release is cut is in
   Settings, and says whose they are. Short links have no file store until a
   build is given one. `scripts/rebrand.mjs` does the renaming, and is run again
   after each merge from ScanRuler.
+
+## 0.15.10 — 2026-12-19
+
+- **Cleaner chamfered holes in reconstructed solids** (2026-12-19).
+  Optional workspaces can recover a circular bore from a faceted opening
+  when the flats and chamfer agree. Narrow walls are less likely to bow
+  between their ends, and coarse chamfers retain more of their edges.
+- **Thread recovery and face editing** (2026-12-18).
+  Workspaces that reconstruct solids can recognise threads from helical
+  edges and preserve fitted surfaces through face edits. Agents can
+  inspect faces and review build diagnostics through MCP.
+
+## 0.15.9 — 2026-12-18
+
+- **Cleaner rounded walls in optional workspaces** (2026-12-18).
+  Workspaces that reconstruct solids from meshes can now keep more
+  cylindrical walls and tapered corners as single faces. A ledge
+  between a straight rim and a tapered wall stays distinct.
+
+## 0.15.8 — 2026-12-18
+
+- **Another workspace can hand the Reverse engineer a STEP file**
+  (2026-12-18). A workspace that makes a solid can send it straight to
+  the Reverse engineer. It opens there as an Import box, as if the file
+  had been chosen with Import STEP, ready to check and save. A sketch or
+  feature already open there is not thrown away: the hand-over is
+  refused, with the reason. A workspace takes files in through
+  `registerStepIntake` (`src/app/stepIntake.ts`).
+- **An imported body no longer takes the STEP writer's name**
+  (2026-12-18). A file written by Open CASCADE without part names calls
+  its part "Open CASCADE STEP translator" and a version number. The
+  Reverse engineer read that as the part's name; such a body now gets the
+  usual name for an unnamed body.
+
+## 0.15.7 — 2026-12-18
+
+- **Faster fits for cylinders, cones and tori** (2026-12-18). The fitters
+  reuse working memory as they refine a surface. Fitting a torus also
+  calculates the directions perpendicular to its axis just once per
+  iteration. The fitting tolerances and calculations are unchanged.
+
+## 0.15.6 — 2026-12-17
+
+- **A long job shows in the viewport, the same way in every workspace**
+  (2026-12-17). The card in the middle of the viewport that said the app
+  was loading, fitting or aligning now also says what a workspace is
+  working on: the Reverse engineer loading its kernel or building the
+  part (it was a chip at the top of the viewport), and Mesh Tools
+  reducing, wrapping or trimming the scan, or making an edit (an edit
+  said "Loading" there, with what it did in small type beneath). A job
+  over in less than a third of a second shows no card, so a quick edit
+  does not flash one. A workspace has its card through
+  `WorkspaceTab.useBusy` (`src/plugins/api.ts`). On a key, the spinner
+  stands clear of its words, and is white on a blue key, where the blue
+  arc was lost against the blue. A key held down while its job runs keeps
+  most of its colour, and the spinner's ring shows on the dark theme.
+
+## 0.15.5 — 2026-12-16
+
+- **Two bodies that touch stay two** (2026-12-16). Where two bodies of
+  one file meet face to face, each meshed its own way (the two halves of a
+  part in one STEP file, opened through meshStep), a triangle of each lies
+  in that face on each edge of it, the two a hair apart round the edge.
+  They were taken for a wedge of material between them, and the two
+  bodies for one open shell. They are now taken as lying at one angle, so
+  each body keeps its own triangles and stays closed.
 
 ## 0.15.4 — 2026-12-16
 
