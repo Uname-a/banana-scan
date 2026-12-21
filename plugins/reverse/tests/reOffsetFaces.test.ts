@@ -113,7 +113,8 @@ describe('a freeform face that does not offset', () => {
     expect(message).not.toMatch(/thinner than/)
     expect(message).toMatch(/It offsets inward by up to [\d.]+ mm/)
     builder.dispose()
-  })
+    // 15 s on its own, past the 20 s default beside other work.
+  }, 120_000)
 })
 
 describe('what a failed shell says', () => {

@@ -31,6 +31,7 @@ const CHUNK = 1 << 18
 /** A face index no search found: the stack ran out, or nothing was there. */
 const NO_FACE = 0xffffffff
 
+// i18n-ok: shader source
 const SHADER = /* wgsl */ `
 struct Params { count: u32, pad0: u32, pad1: u32, pad2: u32 }
 @group(0) @binding(0) var<storage, read> nodes: array<u32>;
@@ -143,11 +144,11 @@ function deviceOf(): Promise<DeviceOr> {
   if (device) return device
   device = (async (): Promise<DeviceOr> => {
     const gpu = (globalThis.navigator as any)?.gpu
-    if (!gpu) return { device: null, why: 'this browser has no WebGPU' }
+    if (!gpu) return { device: null, why: 'this browser has no WebGPU' } // i18n-ok: an agent reads it
     const adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' })
-    if (!adapter) return { device: null, why: 'the browser offered no WebGPU adapter' }
-    if (adapter.info?.isFallbackAdapter) return { device: null, why: 'the only WebGPU adapter is the software fallback' }
-    const name = [adapter.info?.vendor, adapter.info?.architecture].filter(Boolean).join(' ') || 'the graphics card'
+    if (!adapter) return { device: null, why: 'the browser offered no WebGPU adapter' } // i18n-ok: an agent reads it
+    if (adapter.info?.isFallbackAdapter) return { device: null, why: 'the only WebGPU adapter is the software fallback' } // i18n-ok: an agent reads it
+    const name = [adapter.info?.vendor, adapter.info?.architecture].filter(Boolean).join(' ') || 'the graphics card' // i18n-ok: an agent reads it
     const d = await adapter.requestDevice({
       requiredLimits: {
         maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize,
@@ -164,7 +165,7 @@ function deviceOf(): Promise<DeviceOr> {
       compute: { module: d.createShaderModule({ code: SHADER }), entryPoint: 'main' },
     })
     return { device: d, adapter: name }
-  })().catch((e): DeviceOr => ({ device: null, why: `the graphics card could not be set up (${messageOf(e)})` }))
+  })().catch((e): DeviceOr => ({ device: null, why: `the graphics card could not be set up (${messageOf(e)})` })) // i18n-ok: an agent reads it
   return device
 }
 
@@ -227,16 +228,16 @@ export async function nearestFacesOnCard(
   scanPositions: Float32Array,
   transform: Rigid,
   onProgress?: (fraction: number) => void,
-  searched = 'the reference',
+  searched = 'the reference', // i18n-ok: an agent reads it
 ): Promise<CardSearch> {
   const got = await deviceOf()
   if ('why' in got) return { faces: null, why: got.why }
   const d = got.device
   const adapter = got.adapter
   try {
-    if (!surface.flatTree()) return { faces: null, why: `${searched}’s search tree is built in more than one piece` }
+    if (!surface.flatTree()) return { faces: null, why: `${searched}’s search tree is built in more than one piece` } // i18n-ok: an agent reads it
     const reference = referenceBuffers(d, surface)
-    if (!reference) return { faces: null, why: `${searched} is larger than the graphics card’s buffers allow` }
+    if (!reference) return { faces: null, why: `${searched} is larger than the graphics card’s buffers allow` } // i18n-ok: an agent reads it
     const n = scanPositions.length / 3
     const faces = new Int32Array(n)
     const span = Math.min(CHUNK, n)
@@ -271,7 +272,7 @@ export async function nearestFacesOnCard(
         encoder.copyBufferToBuffer(out, 0, readback, 0, count * 4)
         d.queue.submit([encoder.finish()])
         const error = await d.popErrorScope()
-        if (error) return { faces: null, why: `the graphics card refused the search (${messageOf(error.message ?? error)})` }
+        if (error) return { faces: null, why: `the graphics card refused the search (${messageOf(error.message ?? error)})` } // i18n-ok: an agent reads it
         await readback.mapAsync(MAP_READ, 0, count * 4)
         const got = new Uint32Array(readback.getMappedRange(0, count * 4))
         for (let i = 0; i < count; i++) faces[start + i] = got[i] === NO_FACE ? -1 : got[i]
@@ -283,6 +284,6 @@ export async function nearestFacesOnCard(
     }
     return { faces, adapter }
   } catch (e) {
-    return { faces: null, why: `the search on the graphics card failed (${messageOf(e)})` }
+    return { faces: null, why: `the search on the graphics card failed (${messageOf(e)})` } // i18n-ok: an agent reads it
   }
 }

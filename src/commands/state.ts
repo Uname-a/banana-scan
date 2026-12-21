@@ -42,7 +42,10 @@ import { guideRead, listGuides } from './guides'
 import { describeView } from './core/view'
 import { serverTooOld } from './agentLink'
 import { pageStale, STALE_PAGE } from './stalePage'
-import { english } from '../i18n'
+import { english, type Words } from '../i18n'
+
+/** A step of the history as an agent reads it, or null for none. */
+const stepName = (step: { label: Words } | undefined): string | null => (step ? english(step.label) : null)
 
 // ---- Workspaces -------------------------------------------------------------
 
@@ -303,7 +306,7 @@ export function describeDeviation() {
         }
       : null,
     alignStatus: d.alignStatus,
-    ...(d.alignMessage ? { alignMessage: d.alignMessage } : {}),
+    ...(d.alignMessage ? { alignMessage: english(d.alignMessage) } : {}),
     map: d.source === 'element' ? d.elementStatus : d.mapStatus,
     // Which search found the scan map's nearest faces: the card, or the
     // processor and why — for a host's log to say which ran.
@@ -379,7 +382,7 @@ export function describeThickness() {
       bands: t.bands,
       limit: t.limit,
     },
-    ...(t.message ? { message: t.message } : {}),
+    ...(t.message ? { message: english(t.message) } : {}),
   }
 }
 
@@ -462,7 +465,7 @@ export function sessionAfterStep() {
     elements: s.elements.length,
     dimensions: s.dimensions.length,
     sections: s.sections.length,
-    history: { undo: history.past.at(-1)?.label ?? null, redo: history.future.at(-1)?.label ?? null },
+    history: { undo: stepName(history.past.at(-1)), redo: stepName(history.future.at(-1)) },
     ...(historyBlocked() ? { held: 'a rebuild or an open panel still holds the history: the next undo is refused until it lets go, and what follows may change with it' } : {}),
     ...(Object.keys(plugins).length > 0 ? { plugins } : {}),
   }
@@ -517,8 +520,8 @@ export async function sessionState() {
     // with no instructions learns of them from its first readout.
     ...(guideRead() || listGuides().length === 0 ? {} : { guide: 'Before a task’s first step, read its guide: guide.read lists them — how to go about each task with this build.' }),
     history: {
-      undo: history.past.at(-1)?.label ?? null,
-      redo: history.future.at(-1)?.label ?? null,
+      undo: stepName(history.past.at(-1)),
+      redo: stepName(history.future.at(-1)),
       blocked: historyBlocked(),
     },
     view: describeView(),

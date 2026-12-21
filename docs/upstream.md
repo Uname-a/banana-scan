@@ -46,6 +46,14 @@ CNC Kitchen's repository, for fetching only: its push address is `no_push`.
   their logo files. Only CNC Kitchen can license their code commercially;
   the README's license section says what applies here.
 - **The default navigation scheme** is labelled Banana Scan, not CNC Kitchen.
+- **The words on screen** (`src/locales`, `plugins/*/locales`). What Banana
+  Scan adds has its words in a file of its own per language, `own.ts`, spread
+  last in the folder's `index.ts`, so a merge from ScanRuler does not meet
+  them. A sentence of ScanRuler's that Banana Scan changed — About &
+  Privacy, the support card, the connector's steps, the lists of file
+  formats and of Mesh Tools' tools — is changed where it stands, in English
+  and in German, and conflicts when ScanRuler changes it too. A line that
+  names ScanRuler or CNC Kitchen on purpose ends in `// rebrand:keep`.
 
 ## Taking in ScanRuler's later work
 
@@ -120,6 +128,10 @@ a real merge, keeping both sides' intent:
   `src/styles.css` (comments), `src/version.ts`, `src/viewer/navSchemes.ts`,
   `src/core/project/manifest.ts`, `src/app/addressOpen.ts`,
   `src/commands/agentLink.ts`, `src/commands/bridge.ts`, `.env`
+- the words: `src/locales/*/settings.ts`, `src/locales/*/shell.ts`,
+  `src/locales/*/panel.ts`, `plugins/mesh-tools/locales/*/panel.ts`,
+  `plugins/mesh-tools/locales/*/toolsA.ts`, and each `index.ts` there (the
+  line that adds `own.ts`)
 - the agent server: `mcp/src/update.js`, `mcp/src/link.js`,
   `mcp/src/main.js`, `mcp/src/mcp.js`, `mcp/src/tools.js`,
   `mcp/package.json`
@@ -134,9 +146,10 @@ a real merge, keeping both sides' intent:
   `CHANGELOG.md` (the top), `docs/development.md`, `docs/docker.md`,
   `docs/manual.md`, `plugins/README.md`, `plugins/mesh-tools/README.md`,
   `plugins/reverse/README.md`
-- the rest: `Dockerfile`, `.github/ISSUE_TEMPLATE/*`,
-  `.github/workflows/license-check.yml`, `public/favicon.svg`,
-  `public/favicon.ico`
+- the rest: `Dockerfile`, `docker/nginx.conf` and `public/_headers` (the
+  policy of STL to CAD's worker), `scripts/check-csp.mjs`,
+  `.github/ISSUE_TEMPLATE/*`, `.github/workflows/license-check.yml`,
+  `public/favicon.svg`, `public/favicon.ico`
 
 A file CNC Kitchen changed that Banana Scan deleted (`CLA.md`,
 `COMMERCIAL.md`, `.github/workflows/cla.yml`, `docs/brand/scanruler-*`)
@@ -144,11 +157,18 @@ stays deleted: `git rm` it. A new picture or logo of theirs is listed by the
 script and is not renamed: it is still their logo. Their changelog entries
 come in under their own version headings, as their history.
 
+ScanRuler has an STL to CAD of its own, part of their site and not of their
+repository. Banana Scan's is another program (`plugins/stl2cad`), so what
+theirs is said to do is not true of it: the rename would make their README's
+benchmark a claim about ours. Leave their README's **STL to CAD** section and
+its picture out, and their changelog's entries on it out of Unreleased.
+
 Then, before merging the branch:
 
 ```bash
 node scripts/rebrand.mjs --check     # nothing left to rename, nothing listed
 node scripts/check-plugin-boundary.mjs && node scripts/check-units.mjs
+node scripts/check-i18n.mjs          # Banana Scan's own tools need their words in own.ts, in every language
 npm test && npm --prefix mcp test && npm run build && npm run e2e:ci
 UPDATE_MCP_COMMANDS=1 npx vitest run tests/mcpCommands.test.ts   # when the version changed
 ```

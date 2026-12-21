@@ -8,9 +8,10 @@ page.on('dialog', (dialog) => dialog.accept())
 try {
   const checks = await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.ts')
+    // The status line and an error are messages: read as an agent reads them.
     const { english } = await import('/src/i18n/index.ts')
-    // The status line holds a string or a message to translate: read it in English.
-    const status = () => english(useStore.getState().statusText)
+    const statusLine = () => english(useStore.getState().statusText ?? '')
+    const errorLine = () => english(useStore.getState().errorText ?? '')
     const { useDeviation } = await import('/src/state/deviationStore.ts')
     const { useFlat } = await import('/src/state/flatStore.ts')
     const { useShell } = await import('/src/state/shellStore.ts')
@@ -28,7 +29,7 @@ try {
         await pause(20)
         if (predicate()) return
       }
-      throw new Error(`Import step ${currentStep} did not settle: ${JSON.stringify({ name: useStore.getState().fileName, busy: useStore.getState().busy, status: useStore.getState().statusText, error: useStore.getState().errorText, results })}`)
+      throw new Error(`Import step ${currentStep} did not settle: ${JSON.stringify({ name: useStore.getState().fileName, busy: useStore.getState().busy, status: statusLine(), error: useStore.getState().errorText, results })}`)
     }
     const drop = (file) => {
       const dataTransfer = new DataTransfer()
@@ -88,7 +89,7 @@ try {
     SceneManager.prototype.prepareMesh = () => { throw new Error('test: cannot allocate replacement scene') }
     try {
       drop(new File([aText], 'scene-failure.obj'))
-      await wait(() => !useStore.getState().busy && useStore.getState().errorText?.includes('cannot allocate'))
+      await wait(() => !useStore.getState().busy && errorLine().includes('cannot allocate'))
       record(useStore.getState().elements === beforeElements && useStore.getState().fileName === 'fast-B.obj',
         'scene preparation failure preserves measurements and the current scan')
     } finally { SceneManager.prototype.prepareMesh = prepareMesh }
@@ -111,7 +112,7 @@ try {
     candidate.manifest.flat.image = null
     candidate.manifest.scan.appliedAlignment = { r: [1,0,0,0,1,0,0,0,1], t: [10,0,0] }
     drop(new File([packProject(candidate.manifest, await readMembers(candidate.members))], 'aligned.bananascan'))
-    await wait(() => !useStore.getState().busy && status().includes('Project opened'))
+    await wait(() => !useStore.getState().busy && statusLine().includes('Project opened'))
     record(useStore.getState().fileName === 'replacement.obj' && useStore.getState().triangleCount === 1 && useStore.getState().modelCenter[0] > 10,
       'a successful project commits its geometry and saved alignment')
 
@@ -142,7 +143,7 @@ try {
     }
     try {
       drop(new File([packProject(blank, [])], 'empty.bananascan'))
-      await wait(() => !useStore.getState().busy && status().includes('empty.bananascan'))
+      await wait(() => !useStore.getState().busy && statusLine().includes('empty.bananascan'))
       record(useStore.getState().fileName === null && useStore.getState().triangleCount === 0 && useDeviation.getState().nominalName === null && useFlat.getState().imageName === null && workerAfterClear === 'empty',
         'a project with absent members clears old scan, reference, image and worker geometry')
     } finally { MeshWorkerClient.prototype.commitImport = commit }
@@ -190,7 +191,7 @@ try {
       press('units-remember')
       press('units-open')
       await wait(() => !useStore.getState().busy && useStore.getState().fileName === 'inches.stl')
-      record(inInches() && status().includes('inches'),
+      record(inInches() && statusLine().includes('inches'),
         'the answer scales the part to millimetres and the status line says so')
       record(!asks() && assumed() === 'in', "Don't ask again remembers the answer for every STL")
       drop(new File([stlBytes(1)], 'second.stl'))

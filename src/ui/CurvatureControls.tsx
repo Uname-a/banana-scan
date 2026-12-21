@@ -129,7 +129,7 @@ export function CurvatureControls() {
           )}
           {status === 'running' && (
             <p className="hint" data-test="curvature-status">
-              <span className="spinner" /> Reading the curvature…
+              <span className="spinner" />Reading the curvature…
             </p>
           )}
           {status === 'error' && (

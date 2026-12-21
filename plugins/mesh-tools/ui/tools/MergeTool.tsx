@@ -10,6 +10,7 @@ import { useLength } from '../../../../src/app/useUnits'
 import { SCAN_ACCEPT } from '../../../../src/core/formats'
 import { useMeshTools } from '../../state/meshStore'
 import { count } from '../meshFormat'
+import { useT } from '../../useT'
 
 export function MergeTool({
   ready,
@@ -36,35 +37,17 @@ export function MergeTool({
   const input = useRef<HTMLInputElement>(null)
   const placing = status === 'running'
   const placed = other?.placed ?? null
-  const how = placed?.source === 'frame' ? 'where its file put it' : placed?.source === 'points' ? 'from picked points' : 'by the shape the two share'
+  const t = useT()
 
   return (
     <div className="group" data-test="merge-tool">
       <div className="sec-head">
-        Merge scans
-        <InfoDot title="Merging scans">
-          <p>
-            A part scanned in two goes — its top, then turned over for its underside — comes as two
-            files, each with surface the other lacks. <b>Merge scans</b> brings the second onto this
-            one and adds it, so the part is whole.
-          </p>
-          <p>
-            It is placed where the two share surface, and only there: a band round the middle that
-            both scans saw is enough. Its file's own position is tried first, for two scans exported
-            in one frame; then the shape the two have in common is searched for. The scan shows in
-            orange where it lands, with how much of it lies on this one.
-          </p>
-          <p>
-            <b>Merge</b> adds it to the edited copy. With <b>Leave out what doubles the scan</b>, its
-            triangles that only scan again what is here are left out, so the shared band is not
-            there twice; the two then meet along a seam, which <b>Fill holes</b> closes, or a{' '}
-            <b>Wrap</b> makes one skin of. <b>Ctrl+Z</b> takes the merge back.
-          </p>
-          <p>
-            Where it cannot tell where the scan goes — two scans that share too little, or a part
-            that sits two ways — it says so. An agent can then place it from three points picked on
-            each (mesh.merge_place).
-          </p>
+        {t('mesh.merge.name')}
+        <InfoDot title={t('mesh.merge.info.title')}>
+          <p>{t.rich('mesh.merge.info.what')}</p>
+          <p>{t('mesh.merge.info.place')}</p>
+          <p>{t.rich('mesh.merge.info.merge')}</p>
+          <p>{t('mesh.merge.info.unsure')}</p>
         </InfoDot>
       </div>
 
@@ -89,65 +72,62 @@ export function MergeTool({
           <b>{count(other.triangles)} △</b>
         </div>
       ) : (
-        <p className="hint">Open the other scan of this part — the side this one does not show.</p>
+        <p className="hint">{t('mesh.merge.none')}</p>
       )}
 
       {placing ? (
         <p className="hint" data-test="merge-placing">
-          <span className="spinner" /> {message ?? 'Placing it…'}
+          <span className="spinner" />{message ? t.words(message) : t('mesh.merge.placing')}
         </p>
       ) : placed ? (
         <div data-test="merge-placed">
           <div className="kv">
-            <span className="name">Lies on this scan</span>
+            <span className="name">{t('mesh.merge.overlap')}</span>
             <b>{Math.round(placed.overlap * 100)} %</b>
           </div>
           <div className="kv">
-            <span className="name">RMS there</span>
+            <span className="name">{t('mesh.merge.rms')}</span>
             <b>{len.fmt(placed.rms, 3)}</b>
           </div>
-          <p className="hint">
-            Placed {how}.{' '}
-            {placed.ambiguous ? 'Another placement fits nearly as well — check it in orange before merging.' : 'Check it in orange before merging.'}
-          </p>
+          <p className="hint">{t(placed.ambiguous ? 'mesh.merge.placed.ambiguous' : 'mesh.merge.placed', { source: placed.source })}</p>
         </div>
       ) : message ? (
         <p className="warnnote" data-test="merge-failed">
-          {message}
+          {t.words(message)}
         </p>
       ) : null}
 
       {other && (
         <label className="checkrow">
           <input type="checkbox" checked={drop} disabled={busy} onChange={(e) => setDrop(e.target.checked)} data-test="merge-drop" />
-          <span>Leave out what doubles the scan</span>
+          <span>{t('mesh.merge.drop')}</span>
         </label>
       )}
 
       <div className="toolrow">
-        <button className={other ? '' : 'primary'} data-test="merge-open" disabled={!ready || busy || placing} onClick={() => input.current?.click()} title="Open the other scan of this part">
-          {other ? 'Open another…' : 'Open the other scan…'}
+        <button className={other ? '' : 'primary'} data-test="merge-open" disabled={!ready || busy || placing} onClick={() => input.current?.click()} title={t('mesh.merge.open.title')}>
+          {t(other ? 'mesh.merge.open.another' : 'mesh.merge.open')}
         </button>
         {other && (
-          <button data-test="merge-place" disabled={!ready || busy || placing} onClick={onPlace} title="Find again where it lies on this scan">
-            Place again
+          <button data-test="merge-place" disabled={!ready || busy || placing} onClick={onPlace} title={t('mesh.merge.place.title')}>
+            {t('mesh.merge.place')}
           </button>
         )}
         {other && (
-          <button className="primary" data-test="merge-run" disabled={!ready || busy || placing || !placed} onClick={onMerge} title="Add it to the edited copy, as placed">
+          <button className="primary" data-test="merge-run" disabled={!ready || busy || placing || !placed} onClick={onMerge} title={t('mesh.merge.run.title')}>
             {editing ? (
               <>
                 <span className="spinner" />
-                Merging…
+                {t('mesh.merge.running')}
               </>
             ) : (
-              'Merge'
+              t('mesh.merge.run')
             )}
           </button>
         )}
         {other && (
-          <button className="ghost" data-test="merge-close" disabled={busy || placing} onClick={onClose} title="Close the other scan without merging it">
-            Close
+          <button className="ghost" data-test="merge-close" disabled={busy || placing} onClick={onClose} title={t('mesh.merge.close.title')}>
+            {t('common.close')}
           </button>
         )}
       </div>
