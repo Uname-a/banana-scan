@@ -470,6 +470,8 @@ export interface SerializedTree {
 /** Which search found a deviation map's nearest faces: the graphics card
  *  (gpuNearest.ts, its WebGPU adapter's vendor and architecture), or the
  *  processor and why not the card — a scan under GPU_MIN_VERTICES, no
- *  adapter, a card that refused. seconds: the whole map, search and readings. */
-export type SearchFound = { on: 'card'; adapter: string } | { on: 'processor'; why: string }
+ *  adapter, a card that refused. facing: on the reference, why its second
+ *  search, for faces that face a reading's way, was the processor's all the
+ *  same. seconds: the whole map, search and readings. */
+export type SearchFound = { on: 'card'; adapter: string; facing?: string } | { on: 'processor'; why: string }
 export type DeviationSearch = SearchFound & { seconds: number }

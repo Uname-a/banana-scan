@@ -2,8 +2,9 @@
 import { describe, expect, it } from 'vitest'
 import { buildMeshGraph } from '../src/core/geometry/buildGraph'
 import { computeDeviation } from '../src/core/deviation/deviation'
-import { gpuNearestFaces, nearestFacesOnCard } from '../src/core/deviation/gpuNearest'
-import { rigidApply, rigidFromAxisAngle } from '../src/core/deviation/rigid'
+import { FACING_TIED, NO_FACING_FACE, facingFacesOnCard, gpuNearestFaces, nearestFacesOnCard } from '../src/core/deviation/gpuNearest'
+import { facingSearches, readReference, subdivideForMap } from '../src/core/deviation/onReference'
+import { identityRigid, rigidApply, rigidFromAxisAngle } from '../src/core/deviation/rigid'
 import { NominalSurface } from '../src/core/deviation/surface'
 import { boxMesh, icosphere } from './helpers'
 
@@ -25,7 +26,8 @@ function shaderNearestFaces(surface: NominalSurface, points: Float32Array): Int3
     const dz = Math.max(f[node + 2] - z, z - f[node + 5], 0)
     return Math.fround(dx * dx + dy * dy + dz * dz)
   }
-  const hit = new Float64Array(3)
+  const normals = surface.flatNormals()
+  const at = (a: Float32Array, v: number): V => [a[v * 3], a[v * 3 + 1], a[v * 3 + 2]]
   for (let i = 0; i < n; i++) {
     const x = points[i * 3], y = points[i * 3 + 1], z = points[i * 3 + 2]
     let best = Infinity
@@ -37,9 +39,7 @@ function shaderNearestFaces(surface: NominalSurface, points: Float32Array): Int3
       const meta = nodes[node + 7]
       if (meta >>> 16 === 0xffff) {
         for (let t = nodes[node + 6], end = t + (meta & 0xffff); t < end; t++) {
-          const a = tris[t * 3], b = tris[t * 3 + 1], c = tris[t * 3 + 2]
-          triClosest(x, y, z, pos, a, b, c, hit)
-          const d = Math.fround((hit[0] - x) ** 2 + (hit[1] - y) ** 2 + (hit[2] - z) ** 2)
+          const d = triDist2([x, y, z], at(pos, tris[t * 3]), at(pos, tris[t * 3 + 1]), at(pos, tris[t * 3 + 2]), at(normals, t))
           if (d < best) { best = d; bestFace = t }
         }
       } else {
@@ -55,42 +55,53 @@ function shaderNearestFaces(surface: NominalSurface, points: Float32Array): Int3
   return faces
 }
 
-/** Closest point on a triangle, by brute force over a fine barycentric
- *  projection — plain enough to trust as the yardstick here. */
-function triClosest(
-  x: number, y: number, z: number,
-  p: Float32Array, a: number, b: number, c: number,
-  out: Float64Array,
-): void {
-  const ax = p[a * 3], ay = p[a * 3 + 1], az = p[a * 3 + 2]
-  const abx = p[b * 3] - ax, aby = p[b * 3 + 1] - ay, abz = p[b * 3 + 2] - az
-  const acx = p[c * 3] - ax, acy = p[c * 3 + 1] - ay, acz = p[c * 3 + 2] - az
-  const apx = x - ax, apy = y - ay, apz = z - az
-  // Solve for the plane's barycentrics, then clamp onto the triangle by
-  // projecting onto whichever edge is nearest when outside.
-  const d00 = abx * abx + aby * aby + abz * abz
-  const d01 = abx * acx + aby * acy + abz * acz
-  const d11 = acx * acx + acy * acy + acz * acz
-  const d20 = apx * abx + apy * aby + apz * abz
-  const d21 = apx * acx + apy * acy + apz * acz
-  const den = d00 * d11 - d01 * d01
-  const v = (d11 * d20 - d01 * d21) / den
-  const w = (d00 * d21 - d01 * d20) / den
-  if (v >= 0 && w >= 0 && v + w <= 1) {
-    out[0] = ax + abx * v + acx * w; out[1] = ay + aby * v + acy * w; out[2] = az + abz * v + acz * w
-    return
+type V = [number, number, number]
+const F = Math.fround
+const sub = (a: V, b: V): V => [F(a[0] - b[0]), F(a[1] - b[1]), F(a[2] - b[2])]
+const dot = (a: V, b: V) => F(F(F(a[0] * b[0]) + F(a[1] * b[1])) + F(a[2] * b[2]))
+const cross = (a: V, b: V): V => [
+  F(F(a[1] * b[2]) - F(a[2] * b[1])),
+  F(F(a[2] * b[0]) - F(a[0] * b[2])),
+  F(F(a[0] * b[1]) - F(a[1] * b[0])),
+]
+
+/** The shader's segDist2 and triDist2, every step rounded as it rounds. */
+function segDist2(p: V, a: V, b: V): number {
+  const ab = sub(b, a), ap = sub(p, a)
+  const l = dot(ab, ab)
+  const t = l > 0 ? Math.min(1, Math.max(0, F(dot(ap, ab) / l))) : 0
+  const e = sub(ap, [F(ab[0] * t), F(ab[1] * t), F(ab[2] * t)])
+  return dot(e, e)
+}
+
+function triDist2(p: V, a: V, b: V, c: V, n: V): number {
+  const ap = sub(p, a), bp = sub(p, b), cp = sub(p, c)
+  if (dot(n, n) > 0.5 && dot(cross(n, sub(b, a)), ap) >= 0 && dot(cross(n, sub(c, b)), bp) >= 0 && dot(cross(n, sub(a, c)), cp) >= 0) {
+    const la = dot(ap, ap), lb = dot(bp, bp), lc = dot(cp, cp)
+    const h = dot(la <= lb && la <= lc ? ap : lb <= lc ? bp : cp, n)
+    return F(h * h)
   }
-  let best = Infinity
-  const seg = (sx: number, sy: number, sz: number, ex: number, ey: number, ez: number) => {
-    const dx = ex - sx, dy = ey - sy, dz = ez - sz
-    const t = Math.min(1, Math.max(0, ((x - sx) * dx + (y - sy) * dy + (z - sz) * dz) / (dx * dx + dy * dy + dz * dz)))
-    const qx = sx + dx * t, qy = sy + dy * t, qz = sz + dz * t
-    const d = (qx - x) ** 2 + (qy - y) ** 2 + (qz - z) ** 2
-    if (d < best) { best = d; out[0] = qx; out[1] = qy; out[2] = qz }
+  return Math.min(segDist2(p, a, b), segDist2(p, b, c), segDist2(p, c, a))
+}
+
+/** A round bar `length` long, off the axes and away from the origin, its skin
+ *  `sides` pairs of long thin triangles; and points just in and out of it. */
+function thinBar(sides: number, length: number, count: number) {
+  const place = rigidFromAxisAngle([1, 2, 3], 0.9)
+  const out = new Float64Array(3)
+  const at = (angle: number, r: number, z: number) => {
+    rigidApply(place, r * Math.cos(angle), r * Math.sin(angle), z, out)
+    return [out[0] + 40, out[1] - 25, out[2] + 60]
   }
-  seg(ax, ay, az, ax + abx, ay + aby, az + abz)
-  seg(ax, ay, az, ax + acx, ay + acy, az + acz)
-  seg(ax + abx, ay + aby, az + abz, ax + acx, ay + acy, az + acz)
+  const positions: number[] = [], indices: number[] = [], points: number[] = []
+  for (let i = 0; i < sides; i++) {
+    const a = (2 * Math.PI * i) / sides
+    positions.push(...at(a, 10, 0), ...at(a, 10, length))
+    const p = 2 * i, q = 2 * ((i + 1) % sides)
+    indices.push(p, q, q + 1, p, q + 1, p + 1)
+  }
+  for (let i = 0; i < count; i++) points.push(...at(i * 2.399963, 10 + 0.3 * (((i * 0.618034) % 1) - 0.5), length * ((i * 0.754878) % 1)))
+  return { surface: new NominalSurface(new Float32Array(positions), new Uint32Array(indices)), points: new Float32Array(points) }
 }
 
 describe('the GPU deviation search', () => {
@@ -134,11 +145,98 @@ describe('the GPU deviation search', () => {
     for (let i = 0; i < cpu.length; i++) expect(Math.abs(mixed[i] - cpu[i])).toBeLessThan(1e-4)
   })
 
+  it('finds the nearest of long thin faces too', () => {
+    // A bent sheet's flats and rounds are such faces. With their planes taken
+    // from the corners in single precision, one in five readings here was off
+    // by more than 1e-5 mm, by up to 0.03.
+    const { surface, points } = thinBar(720, 300, 2000)
+    const cpu = computeDeviation(surface, points, identityRigid())
+    const gpu = computeDeviation(surface, points, identityRigid(), { nearestFaces: shaderNearestFaces(surface, points) })
+    for (let i = 0; i < cpu.length; i++) expect(Math.abs(gpu[i] - cpu[i])).toBeLessThan(3e-5)
+  })
+
+  it('measures a face with no area by its edges', () => {
+    const surface = new NominalSurface(new Float32Array([0, 0, 0, 10, 0, 0, 5, 0, 0, 0, 10, 0]), new Uint32Array([0, 1, 2, 0, 1, 3]))
+    const normals = surface.flatNormals()
+    const flat = [0, 1].map((f) => Math.hypot(normals[f * 3], normals[f * 3 + 1], normals[f * 3 + 2])).sort()
+    expect(flat[0]).toBe(0)
+    expect(flat[1]).toBeCloseTo(1, 6)
+    expect(triDist2([5, 0, 2], [0, 0, 0], [10, 0, 0], [5, 0, 0], [0, 0, 0])).toBeCloseTo(4, 5)
+  })
+
   it('answers null with no WebGPU, for the CPU search to run', async () => {
     expect(await gpuNearestFaces(reference, scan.positions, transform)).toBeNull()
   })
 
   it('says why it did not run on the card, for the map to say which search ran', async () => {
     expect(await nearestFacesOnCard(reference, scan.positions, transform)).toEqual({ faces: null, why: 'this browser has no WebGPU' })
+  })
+})
+
+/** The facing search's answers as the shader gives them, every face tried:
+ *  the nearest facing each point's way, and those within `slack` mm of it. */
+function shaderFacingFaces(surface: NominalSurface, rays: Float32Array, minDot: number, reach: number, slack: number): Int32Array {
+  const normals = surface.flatNormals()
+  const at = (a: Float32Array, v: number): V => [a[v * 3], a[v * 3 + 1], a[v * 3 + 2]]
+  const out = new Int32Array((rays.length / 6) * FACING_TIED).fill(-1)
+  for (let i = 0; i < rays.length / 6; i++) {
+    const p: V = [rays[i * 6], rays[i * 6 + 1], rays[i * 6 + 2]]
+    const way: V = [rays[i * 6 + 3], rays[i * 6 + 4], rays[i * 6 + 5]]
+    const found: [number, number][] = []
+    let limit = Infinity
+    for (let t = 0; t < surface.triangleCount; t++) {
+      const n = at(normals, t)
+      const facing = dot(n, n) > 0.5 ? dot(n, way) : way[2]
+      if (facing < minDot - 1e-6) continue
+      const d = Math.sqrt(triDist2(p, at(surface.positions, surface.index[t * 3]), at(surface.positions, surface.index[t * 3 + 1]), at(surface.positions, surface.index[t * 3 + 2]), n))
+      if (d >= reach + slack) continue
+      if (facing < minDot + 1e-6) limit = Math.min(limit, d)
+      else found.push([d, t])
+    }
+    const best = Math.min(reach, ...found.map(([d]) => d))
+    const tied = found.filter(([d]) => d < best + slack)
+    if (limit < best + slack || tied.length > FACING_TIED) continue
+    if (!tied.length) out[i * FACING_TIED] = NO_FACING_FACE
+    tied.forEach(([, t], k) => (out[i * FACING_TIED + k] = t))
+  }
+  return out
+}
+
+describe('the map on the reference with its facing searches from the card', () => {
+  // A box the scan has no lid of, and half its floor: the lid's readings find
+  // the inside of the walls and the floor, facing another way.
+  const box = buildMeshGraph({ kind: 'soup', positions: boxMesh(20, 6, 0) })
+  const kept: number[] = []
+  for (let t = 0; t < box.indices.length; t += 3) {
+    const corner = [0, 1, 2].map((k) => box.indices[t + k] * 3)
+    const lid = corner.every((c) => box.positions[c + 2] > 9.999)
+    const floor = corner.every((c) => box.positions[c + 2] < -9.999)
+    if (!lid && !(floor && corner.some((c) => box.positions[c] > 0.001))) kept.push(...[0, 1, 2].map((k) => box.indices[t + k]))
+  }
+  const scan = new NominalSurface(box.positions.map((x) => x * 1.01), new Uint32Array(kept))
+  const samples = subdivideForMap(box.positions, box.indices, null, 1)
+  const nearestFaces = shaderNearestFaces(scan, samples.positions)
+
+  it('reads what the CPU search reads, blanks and all', () => {
+    let asked = 0
+    let none = 0
+    for (const facingDeg of [30, 60, 90]) {
+      const options = { toScan: identityRigid(), reach: 8, facingDeg, nearestFaces }
+      const cpu = readReference(scan, samples, options)
+      const { readings, rays, minDot } = facingSearches(scan, samples, options)
+      const faces = shaderFacingFaces(scan, rays, minDot, options.reach, 1e-5)
+      const row = new Int32Array(cpu.length).fill(-1)
+      readings.forEach((v, i) => (row[v] = i * FACING_TIED))
+      const card = readReference(scan, samples, { ...options, facingFaces: { row, faces } })
+      expect(card).toEqual(cpu)
+      asked += readings.length
+      for (let i = 0; i < faces.length; i += FACING_TIED) if (faces[i] === NO_FACING_FACE) none++
+    }
+    expect(asked).toBeGreaterThan(300)
+    expect(none).toBeGreaterThan(50)
+  })
+
+  it('says why it did not run on the card', async () => {
+    expect(await facingFacesOnCard(scan, new Float32Array(6), 0.5, 1)).toEqual({ faces: null, why: 'this browser has no WebGPU' })
   })
 })

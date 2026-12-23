@@ -10,6 +10,17 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **The deviation map on the graphics card: right on long thin faces, and
+  the map on the reference faster** (Deviation, 2026-12-23). For a scan of
+  100,000 vertices and more the card finds each point's nearest reference
+  face. It took a face's plane from its corners in single precision, which
+  leans on a long thin face, and could settle on the wrong one: on a bracket
+  of bent sheet 135 of 144,293 readings were off, by up to 0.0097 mm. The
+  planes now come worked out in double precision, and every reading there is
+  the processor's to 1.3e-6 mm. On the reference, a reading whose nearest
+  scan face looks another way is searched for again, and the card does that
+  too: a plate's map of 270,478 readings takes 1.2 s for 25.2 s.
+
 - **The Texture workspace** (beta, 2026-12-12). A tab beside the Reverse
   engineer: **Capture** lifts a texture off a scan of a textured surface —
   off a plane, a curve, a cylinder or cone unrolled flat, or a freeform
