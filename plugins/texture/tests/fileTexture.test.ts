@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { strToU8, unzipSync, zipSync } from 'fflate'
 import type { Texture } from '../core/types'
 import { decodePng, encodePng, TextureFormatError } from '../core/png'
-import { readTextureFile, readTextureSummary, textureManifest, writeTextureFile } from '../core/textureFile'
+import { readTextureFile, readTextureSummary, TEXTURE_FILE_LIMITS, textureManifest, writeTextureFile } from '../core/textureFile'
 
 function codeOf(fn: () => unknown): string {
   try {
@@ -139,7 +139,12 @@ describe('bananatex file', () => {
   it('refuses a zip claiming huge members before inflating them', () => {
     const bytes = writeTextureFile(withRaw(wavy(20, 10), 20, 10))
     expect(codeOf(() => readTextureFile(claimSize(bytes, 'height.png', 0xfffffff0)))).toBe('texture-member-too-large')
-    expect(codeOf(() => readTextureFile(claimSize(bytes, 'texture.json', 0x40000000)))).toBe('texture-member-too-large')
+    // A deflated member claiming more than deflate can pack into its bytes
+    // (1032 to one) is refused by the zip reader itself, since fflate 0.8.4.
+    expect(codeOf(() => readTextureFile(claimSize(bytes, 'texture.json', 0x40000000)))).toBe('texture-not-a-zip')
+    // One that is as large as it says, a byte over the limit, is refused here.
+    const huge = zipSync({ ...unzipSync(bytes), 'texture.json': new Uint8Array(TEXTURE_FILE_LIMITS.manifestBytes + 1) })
+    expect(codeOf(() => readTextureFile(huge))).toBe('texture-member-too-large')
     // raw.f32 is held to exactly the size the manifest gives it.
     expect(codeOf(() => readTextureFile(claimSize(bytes, 'raw.f32', 20 * 10 * 4 + 1)))).toBe('texture-member-too-large')
     // So is a manifest claiming a grid beyond the limits.
