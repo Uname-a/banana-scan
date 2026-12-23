@@ -4,7 +4,7 @@
 // the faces round it move by the distance asked, a corner's too.
 
 import { across } from './meshCorners'
-import { meanEdgeLength } from './smooth'
+import { meanEdgeLength } from './edgeLength'
 
 /** The share of the strongest spread of the normals around a point that
  *  another must reach to be a direction of its own: the spread of two faces

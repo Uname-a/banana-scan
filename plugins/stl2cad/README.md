@@ -53,11 +53,13 @@ tube's circle in the plane through it.
 
 ### Not built yet
 
+<!-- rebrand:off: ScanRuler's own site, named as theirs -->
 ScanRuler's own STL to CAD (on scanruler.com, not in its open-source
 repository) does more, which this does not have yet: editing the faces by
 hand (select, add, remove, merge, a new face), thread flanks, freeform faces
 built as B-splines or kept as triangles, closing holes, the deviation views
 between mesh and solid, and reading the STEP file back.
+<!-- rebrand:on -->
 
 ### For an agent
 

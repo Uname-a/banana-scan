@@ -51,10 +51,78 @@ const TIE_SHARE = 2.5e-7
  *  nearest often shares the point's own nearest corner or edge. */
 export const FACING_TIED = 8
 
-/** The search, plain or for the nearest face that faces a point's way, within
- *  a reach (NominalSurface.closestFacing): then a point comes with the way it
- *  faces, three more floats. */
-const shader = (facing: boolean) => /* wgsl */ `
+/** Where the two searches differ, as pieces of the one shader. */
+interface SearchParts {
+  /** Floats a point comes with. */
+  stride: number
+  /** What is known of the nearest before the walk. */
+  begin: string
+  /** The squared distance past which a box or a face is of no use. */
+  cut: string
+  /** Whether face t, its normal `normal`, may be the answer. */
+  admit: string
+  /** Face t taken, `d` its squared distance. */
+  take: string
+  /** The answer written out. */
+  finish: string
+}
+
+/** The nearest face, whichever way it faces. */
+const PLAIN: SearchParts = {
+  stride: 3,
+  // i18n-ok: shader source
+  begin: `var best = 3.4e38;
+  var bestFace = ${NO_FACE}u;`,
+  cut: 'best',
+  admit: '',
+  take: 'if (d < best) { best = d; bestFace = t; }',
+  // i18n-ok: shader source
+  finish: `if (full) { bestFace = ${NO_FACE}u; }
+  faces[i] = bestFace;`,
+}
+
+/** The nearest face that faces the point's way, within a reach
+ *  (NominalSurface.closestFacing), and what cannot be told from it: a point
+ *  comes with the way it faces, three more floats. */
+const FACING: SearchParts = {
+  stride: 6,
+  // i18n-ok: shader source
+  begin: `let way = vec3f(points[at + 3u], points[at + 4u], points[at + 5u]);
+  // The nearest and what cannot be told from it, kept as the nearest comes in.
+  var best = params.reach2;
+  var tied: array<u32, ${FACING_TIED}>;
+  var tiedAt: array<f32, ${FACING_TIED}>;
+  var ties = 0u;
+  // The CPU is to say: a face on the facing limit itself among them, or more
+  // than there is room for.
+  var limitAt = 3.4e38;
+  var crowdAt = 3.4e38;`,
+  cut: 'tie(best)',
+  // i18n-ok: shader source
+  admit: `// A face with no area is taken to face +Z, as the CPU search takes it.
+        let f = select(way.z, dot(normal, way), dot(normal, normal) > 0.5);
+        if (f < params.loose) { continue; }`,
+  // i18n-ok: shader source
+  take: `if (d >= tie(best)) { continue; }
+        if (f < params.strict) { limitAt = min(limitAt, d); continue; }
+        best = min(best, d);
+        var kept = 0u;
+        for (var k = 0u; k < ties; k += 1u) {
+          if (tiedAt[k] < tie(best)) { tied[kept] = tied[k]; tiedAt[kept] = tiedAt[k]; kept += 1u; }
+        }
+        ties = kept;
+        if (ties < ${FACING_TIED}u) { tied[ties] = t; tiedAt[ties] = d; ties += 1u; } else { crowdAt = best; }`,
+  // i18n-ok: shader source
+  finish: `let unsure = full || limitAt < tie(best) || crowdAt < tie(best);
+  for (var k = 0u; k < ${FACING_TIED}u; k += 1u) {
+    faces[i * ${FACING_TIED}u + k] = select(select(${NO_FACE}u, tied[k], k < ties), ${NO_FACE}u, unsure);
+  }
+  if (!unsure && ties == 0u) { faces[i * ${FACING_TIED}u] = ${NONE_NEAR}u; }`,
+}
+
+/** The walk down the surface's tree, for either search. */
+// i18n-ok: shader source
+const shader = (search: SearchParts) => /* wgsl */ `
 struct Params { count: u32, loose: f32, strict: f32, reach2: f32, slack: f32, pad0: u32, pad1: u32, pad2: u32 }
 @group(0) @binding(0) var<storage, read> nodes: array<u32>;
 @group(0) @binding(1) var<storage, read> positions: array<f32>;
@@ -109,19 +177,9 @@ fn tie(d: f32) -> f32 { let r = sqrt(d) + params.slack; return r * r; }
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;
   if (i >= params.count) { return; }
-  let at = i * ${facing ? 6 : 3}u;
+  let at = i * ${search.stride}u;
   let p = vec3f(points[at], points[at + 1u], points[at + 2u]);
-  ${facing ? `let way = vec3f(points[at + 3u], points[at + 4u], points[at + 5u]);
-  // The nearest and what cannot be told from it, kept as the nearest comes in.
-  var best = params.reach2;
-  var tied: array<u32, ${FACING_TIED}>;
-  var tiedAt: array<f32, ${FACING_TIED}>;
-  var ties = 0u;
-  // The CPU is to say: a face on the facing limit itself among them, or more
-  // than there is room for.
-  var limitAt = 3.4e38;
-  var crowdAt = 3.4e38;` : `var best = 3.4e38;
-  var bestFace = ${NO_FACE}u;`}
+  ${search.begin}
   var stack: array<u32, 64>;
   stack[0] = 0u;
   var sp = 1u;
@@ -130,26 +188,16 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     if (sp == 0u) { break; }
     sp -= 1u;
     let n = stack[sp];
-    if (boxDist2(n, p) >= ${facing ? 'tie(best)' : 'best'}) { continue; }
+    if (boxDist2(n, p) >= ${search.cut}) { continue; }
     let info = nodes[n + 7u];
     if ((info >> 16u) == 0xffffu) {
       let first = nodes[n + 6u];
       let end = first + (info & 0xffffu);
       for (var t = first; t < end; t += 1u) {
         let normal = vec3f(normals[t * 3u], normals[t * 3u + 1u], normals[t * 3u + 2u]);
-        ${facing ? `// A face with no area is taken to face +Z, as the CPU search takes it.
-        let f = select(way.z, dot(normal, way), dot(normal, normal) > 0.5);
-        if (f < params.loose) { continue; }` : ''}
+        ${search.admit}
         let d = triDist2(p, vertex(tris[t * 3u]), vertex(tris[t * 3u + 1u]), vertex(tris[t * 3u + 2u]), normal);
-        ${facing ? `if (d >= tie(best)) { continue; }
-        if (f < params.strict) { limitAt = min(limitAt, d); continue; }
-        best = min(best, d);
-        var kept = 0u;
-        for (var k = 0u; k < ties; k += 1u) {
-          if (tiedAt[k] < tie(best)) { tied[kept] = tied[k]; tiedAt[kept] = tiedAt[k]; kept += 1u; }
-        }
-        ties = kept;
-        if (ties < ${FACING_TIED}u) { tied[ties] = t; tiedAt[ties] = d; ties += 1u; } else { crowdAt = best; }` : `if (d < best) { best = d; bestFace = t; }`}
+        ${search.take}
       }
     } else {
       if (sp + 2u > 64u) { full = true; break; }
@@ -160,20 +208,15 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       let dr = boxDist2(r, p);
       // The nearer child goes on top, to be opened first.
       if (dl < dr) {
-        if (dr < ${facing ? 'tie(best)' : 'best'}) { stack[sp] = r; sp += 1u; }
-        if (dl < ${facing ? 'tie(best)' : 'best'}) { stack[sp] = l; sp += 1u; }
+        if (dr < ${search.cut}) { stack[sp] = r; sp += 1u; }
+        if (dl < ${search.cut}) { stack[sp] = l; sp += 1u; }
       } else {
-        if (dl < ${facing ? 'tie(best)' : 'best'}) { stack[sp] = l; sp += 1u; }
-        if (dr < ${facing ? 'tie(best)' : 'best'}) { stack[sp] = r; sp += 1u; }
+        if (dl < ${search.cut}) { stack[sp] = l; sp += 1u; }
+        if (dr < ${search.cut}) { stack[sp] = r; sp += 1u; }
       }
     }
   }
-  ${facing ? `let unsure = full || limitAt < tie(best) || crowdAt < tie(best);
-  for (var k = 0u; k < ${FACING_TIED}u; k += 1u) {
-    faces[i * ${FACING_TIED}u + k] = select(select(${NO_FACE}u, tied[k], k < ties), ${NO_FACE}u, unsure);
-  }
-  if (!unsure && ties == 0u) { faces[i * ${FACING_TIED}u] = ${NONE_NEAR}u; }` : `if (full) { bestFace = ${NO_FACE}u; }
-  faces[i] = bestFace;`}
+  ${search.finish}
 }
 `
 
@@ -195,11 +238,11 @@ function deviceOf(): Promise<DeviceOr> {
   if (device) return device
   device = (async (): Promise<DeviceOr> => {
     const gpu = (globalThis.navigator as any)?.gpu
-    if (!gpu) return { device: null, why: 'this browser has no WebGPU' }
+    if (!gpu) return { device: null, why: 'this browser has no WebGPU' } // i18n-ok: an agent reads it
     const adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' })
-    if (!adapter) return { device: null, why: 'the browser offered no WebGPU adapter' }
-    if (adapter.info?.isFallbackAdapter) return { device: null, why: 'the only WebGPU adapter is the software fallback' }
-    const name = [adapter.info?.vendor, adapter.info?.architecture].filter(Boolean).join(' ') || 'the graphics card'
+    if (!adapter) return { device: null, why: 'the browser offered no WebGPU adapter' } // i18n-ok: an agent reads it
+    if (adapter.info?.isFallbackAdapter) return { device: null, why: 'the only WebGPU adapter is the software fallback' } // i18n-ok: an agent reads it
+    const name = [adapter.info?.vendor, adapter.info?.architecture].filter(Boolean).join(' ') || 'the graphics card' // i18n-ok: an agent reads it
     const d = await adapter.requestDevice({
       requiredLimits: {
         maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize,
@@ -212,14 +255,14 @@ function deviceOf(): Promise<DeviceOr> {
       held = []
     })
     return { device: d, adapter: name }
-  })().catch((e): DeviceOr => ({ device: null, why: `the graphics card could not be set up (${messageOf(e)})` }))
+  })().catch((e): DeviceOr => ({ device: null, why: `the graphics card could not be set up (${messageOf(e)})` })) // i18n-ok: an agent reads it
   return device
 }
 
 async function pipelineOf(d: GPUDeviceLike, which: 'plain' | 'facing'): Promise<any> {
   pipelines[which] ??= await d.createComputePipelineAsync({
     layout: 'auto',
-    compute: { module: d.createShaderModule({ code: shader(which === 'facing') }), entryPoint: 'main' },
+    compute: { module: d.createShaderModule({ code: shader(which === 'facing' ? FACING : PLAIN) }), entryPoint: 'main' },
   })
   return pipelines[which]
 }
@@ -283,7 +326,7 @@ export async function nearestFacesOnCard(
   scanPositions: Float32Array,
   transform: Rigid,
   onProgress?: (fraction: number) => void,
-  searched = 'the reference',
+  searched = 'the reference', // i18n-ok: an agent reads it
 ): Promise<CardSearch> {
   const p = new Float64Array(3)
   return search(surface, 'plain', scanPositions.length / 3, 3, (local, start, count) => {
@@ -304,7 +347,13 @@ export async function nearestFacesOnCard(
  * where no face faces its way, -1 where the card could not say. `rays` holds
  * six floats a point, in the surface's frame: where it is and the way it faces.
  */
-export async function facingFacesOnCard(surface: NominalSurface, rays: Float32Array, minDot: number, reach: number, searched = 'the reference'): Promise<CardSearch> {
+export async function facingFacesOnCard(
+  surface: NominalSurface,
+  rays: Float32Array,
+  minDot: number,
+  reach: number,
+  searched = 'the reference', // i18n-ok: an agent reads it
+): Promise<CardSearch> {
   let size = reach
   for (let k = 0; k < 3; k++) size = Math.max(size, reach + Math.abs(surface.bboxMin[k]), reach + Math.abs(surface.bboxMax[k]))
   // A face just past the reach is let in here: its distance is held to the
@@ -331,9 +380,9 @@ async function search(
   const d = got.device
   const adapter = got.adapter
   try {
-    if (!surface.flatTree()) return { faces: null, why: `${searched}’s search tree is built in more than one piece` }
+    if (!surface.flatTree()) return { faces: null, why: `${searched}’s search tree is built in more than one piece` } // i18n-ok: an agent reads it
     const reference = referenceBuffers(d, surface)
-    if (!reference) return { faces: null, why: `${searched} is larger than the graphics card’s buffers allow` }
+    if (!reference) return { faces: null, why: `${searched} is larger than the graphics card’s buffers allow` } // i18n-ok: an agent reads it
     const pipeline = await pipelineOf(d, which)
     const each = which === 'facing' ? FACING_TIED : 1
     const faces = new Int32Array(n * each)
@@ -370,7 +419,7 @@ async function search(
         const began = performance.now()
         d.queue.submit([encoder.finish()])
         const error = await d.popErrorScope()
-        if (error) return { faces: null, why: `the graphics card refused the search (${messageOf(error.message ?? error)})` }
+        if (error) return { faces: null, why: `the graphics card refused the search (${messageOf(error.message ?? error)})` } // i18n-ok: an agent reads it
         await readback.mapAsync(MAP_READ, 0, count * each * 4)
         const took = performance.now() - began
         const got = new Uint32Array(readback.getMappedRange(0, count * each * 4))
@@ -388,6 +437,6 @@ async function search(
     }
     return { faces, adapter }
   } catch (e) {
-    return { faces: null, why: `the search on the graphics card failed (${messageOf(e)})` }
+    return { faces: null, why: `the search on the graphics card failed (${messageOf(e)})` } // i18n-ok: an agent reads it
   }
 }

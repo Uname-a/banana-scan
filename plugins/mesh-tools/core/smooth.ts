@@ -42,6 +42,11 @@ import { buildAdjacency } from '../../../src/core/geometry/adjacency'
 import { compactEdit, type EditedMesh } from './edit'
 import { round125 } from './reduce'
 import { triangleAreaSum } from '../../../src/core/geometry/centroid'
+import { meanEdgeLength } from '../../../src/core/mesh/edgeLength'
+import { MessageError, type Words } from '../../../src/i18n'
+import { msg } from '../words'
+
+export { meanEdgeLength }
 
 export interface SmoothSettings {
   /** Bumps smaller across than this are smoothed out, mm — the radius of the
@@ -102,24 +107,6 @@ export function defaultSmoothSize(bboxDiagonal: number, edgeLength = 0): number 
   return round125(Math.max(bboxDiagonal * 0.008, edgeLength * 2.5))
 }
 
-/** The mesh's mean edge length, from an even sample of its triangles. */
-export function meanEdgeLength(positions: Float32Array, indices: Uint32Array, samples = 4096): number {
-  const triangles = indices.length / 3
-  if (triangles === 0) return 0
-  const stride = Math.max(1, Math.floor(triangles / samples))
-  let sum = 0
-  let n = 0
-  for (let t = 0; t < triangles; t += stride) {
-    for (let k = 0; k < 3; k++) {
-      const a = indices[t * 3 + k] * 3
-      const b = indices[t * 3 + ((k + 1) % 3)] * 3
-      sum += Math.hypot(positions[a] - positions[b], positions[a + 1] - positions[b + 1], positions[a + 2] - positions[b + 2])
-      n++
-    }
-  }
-  return sum / n
-}
-
 /** How far smoothing may move the surface, to start with: a thousandth of
  *  the part's diagonal — well past the scatter of a good scan, so it only
  *  holds back a fit that has run off somewhere. */
@@ -132,7 +119,7 @@ export function smoothMesh(
   indices: Uint32Array,
   vertexCount: number,
   settings: SmoothSettings,
-  onProgress?: (text: string) => void,
+  onProgress?: (text: Words) => void,
 ): EditedMesh & { report: SmoothReport } {
   const { size, limit, keepEdges } = settings
   if (!(size > 0)) throw new Error('The size must be more than zero.')
@@ -142,7 +129,7 @@ export function smoothMesh(
   for (let i = 0; i < indices.length; i++) used[indices[i]] = 1
   const { offsets, list } = buildAdjacency(indices, vertexCount)
   const region = settings.region ?? null
-  if (region && region.length === 0) throw new Error('Nothing is marked — mark the surface to smooth on the part first.')
+  if (region && region.length === 0) throw new MessageError(msg('mesh.smooth.error.noMark'))
   // How much of its fitted move each vertex makes: all of it, or, in a marked
   // region, a share that fades to nothing at the region's edge.
   const reach = region ? regionShares(positions, used, region, size, offsets, list) : null
@@ -169,7 +156,7 @@ export function smoothMesh(
   const phi = new Float64Array(6)
 
   for (let pass = 0; pass < PASSES; pass++) {
-    onProgress?.(`Smoothing — pass ${pass + 1} of ${PASSES}…`)
+    onProgress?.(msg('mesh.smooth.progress.pass', { pass: pass + 1, passes: PASSES }))
     vertexNormals(cur, indices, normals)
     smoothNormals(normals, offsets, list, used)
     // Drawn afresh each pass, so what one draw leaves of the finest bumps the
@@ -182,7 +169,7 @@ export function smoothMesh(
 
     for (let cell = 0; cell < grid.cells; cell++) {
       if (cell % progressEvery === 0 && cell > 0) {
-        onProgress?.(`Smoothing — pass ${pass + 1} of ${PASSES}, ${Math.round((100 * cell) / grid.cells)} %…`)
+        onProgress?.(msg('mesh.smooth.progress.pass.percent', { pass: pass + 1, passes: PASSES, percent: Math.round((100 * cell) / grid.cells) }))
       }
       if (reach) {
         // Nothing in this cell moves: nothing to fit.

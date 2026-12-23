@@ -37,6 +37,8 @@ import { usePrefs } from '../state/prefsStore'
 import { useStore } from '../state/store'
 import { ASK_OFF_MS, useSupportAsk } from '../state/supportAskStore'
 import { useModal } from './modalFocus'
+import type { Translate } from '../i18n'
+import { useT } from '../i18n/react'
 
 let closedThisLoad = false
 
@@ -45,25 +47,25 @@ const LINKS = [
   {
     kind: 'store',
     icon: '🛒',
-    label: 'Visit CNCKitchen.STORE',
+    label: 'support.link.store',
     href: 'https://geni.us/CNCStoreScan',
   },
   {
     kind: 'paypal',
     icon: '💙',
-    label: 'Send a tip on PayPal',
+    label: 'support.link.paypal',
     href: 'https://www.paypal.me/CNCKitchen',
   },
   {
     kind: 'kofi',
     icon: '☕',
-    label: 'Send a tip on Ko-fi',
+    label: 'support.link.kofi',
     href: 'https://ko-fi.com/cnckitchen',
   },
 ] as const
 // rebrand:on
 
-const supportLinks = (onOpen?: () => void) =>
+const supportLinks = (t: Translate, onOpen?: () => void) =>
   LINKS.map((l) => (
     <a
       key={l.kind}
@@ -76,13 +78,14 @@ const supportLinks = (onOpen?: () => void) =>
       <span className="sc-icon" aria-hidden="true">
         {l.icon}
       </span>
-      {l.label}
+      {t(l.label)}
     </a>
   ))
 
 export function SupportCard() {
   const [closed, setClosed] = useState(closedThisLoad)
   const shown = usePrefs((s) => s.supportCard)
+  const t = useT()
   if (closed || !shown) return null
   const close = () => {
     closedThisLoad = true
@@ -91,18 +94,13 @@ export function SupportCard() {
   return (
     <aside className="supportcard" data-test="support-card">
       <div className="sc-head">
-        <b>Thanks for using Banana Scan!</b>
-        <button className="sc-x" onClick={close} title="Close" aria-label="Close">
+        <b>{t('support.thanks')}</b>
+        <button className="sc-x" onClick={close} title={t('common.close')} aria-label={t('common.close')}>
           ×
         </button>
       </div>
-      {/* rebrand:off */}
-      <p>
-        Banana Scan is built on <b>ScanRuler</b>, which CNC Kitchen makes and gives away free.
-        If it saves you time, the store and tips below are what keep them making it.
-      </p>
-      {/* rebrand:on */}
-      {supportLinks()}
+      <p>{t.rich('support.card')}</p>
+      {supportLinks(t)}
     </aside>
   )
 }
@@ -113,6 +111,7 @@ export function SupportAsk() {
   const errorText = useStore((s) => s.errorText)
   const setSupportAskOffUntil = usePrefs((s) => s.setSupportAskOffUntil)
   const [offForAWeek, setOffForAWeek] = useState(false)
+  const t = useT()
 
   const close = () => {
     if (offForAWeek) setSupportAskOffUntil(Date.now() + ASK_OFF_MS)
@@ -161,18 +160,17 @@ export function SupportAsk() {
         aria-labelledby="support-ask-title"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 id="support-ask-title">Thanks for using Banana Scan!</h2>
-        {/* rebrand:off */}
+        <h2 id="support-ask-title">{t('support.ask.title')}</h2>
         <p>
-          Your file is on its way. Banana Scan is built on ScanRuler, which CNC Kitchen makes and
-          gives away free — their{' '}
-          <a href={store.href} target="_blank" rel="noopener noreferrer" onClick={close}>
-            store
-          </a>{' '}
-          is what keeps them making it.
+          {t.rich('support.ask', undefined, {
+            store: (c) => (
+              <a href={store.href} target="_blank" rel="noopener noreferrer" onClick={close}>
+                {c}
+              </a>
+            ),
+          })}
         </p>
-        {/* rebrand:on */}
-        {supportLinks(close)}
+        {supportLinks(t, close)}
         <label className="supportask-off">
           <input
             type="checkbox"
@@ -180,11 +178,11 @@ export function SupportAsk() {
             checked={offForAWeek}
             onChange={(e) => setOffForAWeek(e.target.checked)}
           />
-          Don't show this again for a week
+          {t('support.ask.off')}
         </label>
         <div className="supportask-foot">
           <button data-test="support-ask-close" data-autofocus onClick={close}>
-            Close &amp; Continue
+            {t('support.ask.close')}
           </button>
         </div>
       </div>

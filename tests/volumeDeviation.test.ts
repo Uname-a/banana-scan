@@ -8,6 +8,7 @@
 // surface.
 
 import { describe, expect, it } from 'vitest'
+import { english } from '../src/i18n'
 import { identityRigid, rigidFromAxisAngle } from '../src/core/deviation/rigid'
 import { compact, noScanPatchOf, VOLUME_LATE, VolumeLate, volumeDeviation, type VolumeMesh } from '../src/core/deviation/volume'
 import { meshArea, subdivideForMap } from '../src/core/deviation/onReference'
@@ -72,7 +73,7 @@ describe('the deviation as volumes', () => {
     const marks: string[] = []
     let late: unknown = null
     try {
-      volumeDeviation({ reference: part, scan: join(part, block), toReference: identityRigid(), tolerance: 0.1, cell: 0.25, limit: { ms: 2000, since: performance.now() - 3000 }, onProgress: (text) => marks.push(text) })
+      volumeDeviation({ reference: part, scan: join(part, block), toReference: identityRigid(), tolerance: 0.1, cell: 0.25, limit: { ms: 2000, since: performance.now() - 3000 }, onProgress: (text) => marks.push(english(text)) })
     } catch (e) {
       late = e
     }

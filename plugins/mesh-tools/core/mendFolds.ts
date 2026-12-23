@@ -6,7 +6,7 @@
 import { emptyHit } from '../../../src/core/deviation/surface'
 import { buildAdjacency } from '../../../src/core/geometry/adjacency'
 import type { DistanceSurface } from './hollow'
-import { cornersOf, nextCorner } from './meshCorners'
+import { cornersOf, nextCorner } from '../../../src/core/mesh/meshCorners'
 
 /** Rounds of finding folded triangles and easing the points around them. */
 const RELAX_PASSES = 30

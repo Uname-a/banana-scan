@@ -10,6 +10,7 @@ not in this repository.
 | [reverse/](reverse/) | The Reverse engineer workspace — scan to solid STEP body |
 | [mesh-tools/](mesh-tools/) | The Mesh Tools workspace — clean up and reduce a scan |
 | [stl2cad/](stl2cad/) | The STL to CAD workspace — an STL exported from CAD back into a solid STEP (beta) |
+| [texture/](texture/) | The Texture workspace (beta) — lift a texture off a scan, paint it onto a part |
 
 ## The rules
 
@@ -63,8 +64,12 @@ it allows. `?plugins=none` in the address runs the app without any.
 | `worker.ts` | `plugins/<id>/worker.ts` | operations in the mesh worker (`MeshWorkerClient.pluginCall`) |
 | `MapLegend` `marks` | `src/ui/MapLegend.tsx` | a value called out on a map's ramp — a line across it and its figure, and with `to` the stretch from it hatched along the ramp: a band read differently inside the scale |
 | `SceneManager.addLayer` | `src/viewer/sceneLayers.ts` | drawing and picking in the 3D viewport — and, with `cycle` and `cycling`, what the arrow keys step through under the cursor; with the host's `claimDrag`, the plain left-drag while the cursor is over what the layer drags |
+| `registerFileKind` | `src/app/pluginFiles.ts` | a file of the plugin's own kind, by extension — dropped anywhere or opened from a link — handed to the plugin before the app's own guesses at where it goes (`.bananatex` for the Texture workspace) |
 | `offerSolids` | `src/app/solids.ts` | closed bodies a workspace lends the others as triangles — the Reverse engineer's bodies for Mesh Tools' Boolean |
+| `registerStepIntake` | `src/app/stepIntake.ts` | from `install()`: a workspace that takes a STEP file in as bodies of its own, so another that makes one can hand it over and open it — the Reverse engineer's Import |
+| `pluginWords` | `src/i18n/index.ts` | the plugin's own words: `plugins/<id>/locales/<language>/index.ts`, English and every translation, added beside the app's — `words.ts` gives `msg()` and `useT.ts` gives `useT()` for the plugin's keys and the app's (see [docs/translating.md](../docs/translating.md)). What the plugin hands the app to show — its tab's label and title, the start pane, the names of its undo steps — is `Words`: a message, said in the language on screen |
 | `ci.json` | `plugins/<id>/ci.json` | browser checks `npm run e2e:ci` runs |
+| `embed/` | `plugins/<id>/embed/vite.config.ts` | the plugin's workspace as a tool of its own, framed in another page: a second build of the app, made after it by `scripts/build-embeds.mjs` (`npm run build`). Its entry calls `setFocus` (`src/app/focus.ts`) before the app's modules load — the app then opens in that workspace and stays in it, without tabs, project or agent connection — and `keepNothingOnDevice` where the page around it stores nothing; its config narrows the build to its own plugin with `onlyPlugins` (`vite.config.ts`); an `_headers` beside it is added to the app's |
 
 Tests live in `plugins/<id>/tests/` and run with the app's (`npm test`);
 browser checks in `plugins/<id>/scripts/`. A test that needs the plugin's

@@ -41,6 +41,8 @@ import { Vector2 } from 'three'
 import { buildAdjacency } from '../../../src/core/geometry/adjacency'
 import { orthoBasis, symmetricEigenN } from '../../../src/core/fit/linalg'
 import type { Vec3 } from '../../../src/core/types'
+import { MessageError, type Words } from '../../../src/i18n'
+import { msg } from '../words'
 import { round125 } from './reduce'
 import { boundaryLoops, loopSize, type BoundaryLoop } from './boundary'
 import { compactEdit, type EditedMesh } from './edit'
@@ -199,14 +201,15 @@ export function fillHoles(
   vertexCount: number,
   maxSize: number,
   mode: FillMode,
-  onProgress?: (text: string) => void,
+  onProgress?: (text: Words) => void,
   at?: Vec3,
   numbers?: readonly number[],
 ): EditedMesh & { report: FillReport } {
-  if (!(maxSize > 0)) throw new Error('The size must be more than zero.')
+  if (!(maxSize > 0)) throw new MessageError(msg('mesh.holes.error.size'))
   const { loops } = boundaryLoops(indices, vertexCount)
   let holes: BoundaryLoop[]
   if (numbers) {
+    // Rims named by number come from an agent's call: its words, in English.
     if (numbers.length === 0) throw new Error('Name at least one rim to fill.')
     const picked = [...new Set(numbers)].sort((p, q) => p - q)
     for (const k of picked) {
@@ -216,7 +219,7 @@ export function fillHoles(
     }
     holes = picked.map((k) => loops[k - 1])
   } else holes = loops.filter((l) => loopSize(positions, l.vertices) < maxSize)
-  if (holes.length === 0) throw new Error('No hole in the scan is smaller than that.')
+  if (holes.length === 0) throw new MessageError(msg('mesh.holes.error.none'))
   if (at && !numbers) {
     let best: BoundaryLoop | null = null
     let bestDistance = Infinity
@@ -240,7 +243,7 @@ export function fillHoles(
   let filled = 0
   let failed = 0
   holes.forEach((loop, h) => {
-    if (h % 25 === 0) onProgress?.(`Filling holes — ${h.toLocaleString('en-US')} of ${holes.length.toLocaleString('en-US')}…`)
+    if (h % 25 === 0) onProgress?.(msg('mesh.holes.progress', { done: msg('number.count', { n: h }), of: msg('number.count', { n: holes.length }) }))
     const n = loop.vertices.length
     const patch = patchFor(positions, loop, adjacency, mode, joinedAcross(loop.vertices, adjacency, laid))
     if (!patch) {
@@ -263,7 +266,7 @@ export function fillHoles(
     }
     filled++
   })
-  if (filled === 0) throw new Error('None of the holes could be closed — every rim crosses itself too much to lay a patch across.')
+  if (filled === 0) throw new MessageError(msg('mesh.holes.error.unfillable'))
 
   const all = new Float32Array(positions.length + extra.length)
   all.set(positions)

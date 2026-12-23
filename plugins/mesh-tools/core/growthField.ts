@@ -33,7 +33,7 @@
 // The grid is sparse: blocks of it are made where a piece reaches, so its
 // size goes with the area that grows, not with the part's.
 
-import { across, cornersOf } from './meshCorners'
+import { across, cornersOf } from '../../../src/core/mesh/meshCorners'
 import { emitter, Grow, TETS, tetSurface } from './marching'
 
 /** Points along each side of one block of the sparse grid. */

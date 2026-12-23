@@ -1,0 +1,209 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The Texture workspace's own rules, on top of the app's stylesheet
+   (src/styles.css), whose tokens and base rules they use. */
+
+/* The two halves side by side, as wide as the panel. */
+.texture-panel .kindrow.featurekeys {
+  grid-template-columns: 1fr 1fr;
+}
+
+/* The height view beside the 3D view: the picture fills it, a strip of
+   controls and readings along its foot, on the stage's colour. */
+.texture-heightview {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--stage);
+}
+
+.texture-heightview canvas {
+  display: block;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.texture-heightview > .hint {
+  margin: 24px;
+}
+
+.texture-heightview-bar {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: rgba(var(--glass), 0.88);
+  font-size: 12px;
+}
+
+.texture-heightview-bar .moderow {
+  margin: 0;
+}
+
+.texture-heightview-size,
+.texture-heightview-reading {
+  font-family: var(--mono);
+  color: var(--dim);
+}
+
+.texture-heightview-reading {
+  margin-left: auto;
+  color: var(--ink);
+}
+
+/* The library's grid: a thumbnail a texture, its name and size under it. */
+.texture-library {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
+}
+
+.texture-library button.tex {
+  display: grid;
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--panel);
+  color: var(--ink);
+  text-align: left;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.texture-library button.tex.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.texture-library canvas {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 2px;
+}
+
+.texture-library .tex i {
+  font-style: normal;
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+/* A question the library asks in place — an image's size and depth, the
+   starter set's settings, a delete to confirm. */
+.texture-confirm {
+  margin-top: 8px;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--r);
+  background: color-mix(in srgb, var(--accent) 6%, var(--panel));
+}
+
+.texture-confirm p {
+  margin: 0 0 6px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.texture-confirm .moderow {
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.texture-picked {
+  margin-top: 6px;
+}
+
+.texture-picked .toolrow input[type='text'] {
+  flex: 1;
+}
+
+/* The Apply half's layers, earliest first. */
+.texture-layers {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--well);
+}
+
+.texture-layers li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.texture-layers li + li {
+  border-top: 1px solid var(--line);
+}
+
+.texture-layers li.on {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.texture-layers button {
+  padding: 1px 6px;
+  font-size: 11px;
+}
+
+.texture-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.texture-layer-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.texture-layer-count {
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+/* What the bake's checks found. */
+.texture-findings {
+  margin: 8px 0 0;
+  padding-left: 16px;
+}
+
+/* The flat view beside the part in Capture: the relief with its crop, or
+   the tile made, three by three. */
+.texture-split {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--stage);
+}
+
+.texture-split > .moderow {
+  align-self: flex-start;
+  margin: 8px;
+}
+
+.texture-split > :last-child {
+  flex: 1;
+  min-height: 0;
+}
+
+/* The smart tool's parts found. */
+.texture-smart .texture-layers {
+  margin-top: 6px;
+}

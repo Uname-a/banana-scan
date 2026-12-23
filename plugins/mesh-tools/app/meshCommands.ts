@@ -2,13 +2,16 @@
 // The Mesh Tools workspace's commands — what an agent cleans a scan up,
 // edits it and reduces it through (src/commands), registered from the
 // plugin's install() under `mesh`, the workspace's id: mesh.cut,
-// mesh.mirror, mesh.stretch, mesh.magic_extend, mesh.fill_holes, mesh.wrap and the rest. Each is the panel's own code path: the
+// mesh.mirror, mesh.stretch, mesh.magic_extend, mesh.fill_holes, mesh.resize_bore, mesh.wrap and the rest. Each is the panel's own code path: the
 // tool put in hand, its settings set through the store as the panel's
 // fields set them, and the verb the panel's button runs
 // (meshToolsSession.ts) run inside one step of the undo history
 // ("Agent: …"), awaited, and what came of it handed back. A command that
 // fails leaves the settings as they were, and no step.
+// i18n-ok-file: an agent's commands — their descriptions and answers are English.
 
+import { english, isMessage, type Message } from '../../../src/i18n'
+import { msg } from '../words'
 import { useShell } from '../../../src/state/shellStore'
 import { useStore } from '../../../src/state/store'
 import { useMark } from '../../../src/state/markStore'
@@ -31,10 +34,11 @@ import { summarizeCopyDeviation } from '../core/edit'
 import type { BooleanOp } from '../core/boolean'
 import type { FillMode, RimPlace } from '../core/fillHoles'
 import { DEFECT_KINDS, type DefectKind, type DefectPlaces } from '../core/meshDoctor'
+import type { BoreMode } from '../core/bores'
 import type { ThickenSide } from '../core/offset'
 import type { GrowSide } from '../core/smartScale'
 import type { WrapEdges } from '../core/wrap'
-import { DEFAULT_FACING_DEG } from '../core/select'
+import { DEFAULT_FACING_DEG } from '../../../src/core/mesh/select'
 import { SKIN_MIN_RADIUS } from '../core/skin'
 import {
   DELETE_MARK_COLOR,
@@ -291,10 +295,11 @@ async function meshOut(): Promise<Json> {
 
 /** An edit that landed, as a command answers it. */
 async function editAnswer(landed: EditLanded): Promise<Json> {
-  return { edit: editOut(landed.edit), status: landed.status, report: reportOut(landed.report), mesh: await meshOut() }
+  return { edit: editOut(landed.edit), status: english(landed.status), report: reportOut(landed.report), mesh: await meshOut() }
 }
 
 const sizeIn = (what: string) => num(what, { exclusiveMinimum: 0 })
+const round6 = (v: number) => Math.round(v * 1e6) / 1e6
 const noInput = obj({})
 
 // ---- reading the mesh -----------------------------------------------------------------
@@ -864,6 +869,56 @@ const bridgeHole: Command<{ from: RimPlace; to: RimPlace }> = {
     ),
 }
 
+const findBores: Command = {
+  name: 'find_bores',
+  title: 'Find the round holes and bosses',
+  description:
+    'List the round holes and bosses of the mesh the workspace works on: every cylinder wall that goes at least 250° round its axis — a fillet along an edge or a slot’s rounded end does not. Each: kind (hole or boss), at (the middle of its axis, mm — what mesh.resize_bore takes), axis, diameter and length (mm), sweep (degrees round), rms (how far its points scatter off the cylinder, mm) and its wall’s triangles; the largest wall first. Finds faceted CAD holes by the round their corners lie on, a heptagon as well as a 96-gon. Changes nothing. Feeds mesh.resize_bore.',
+  input: noInput,
+  readOnly: true,
+  run: async () => {
+    requireScan()
+    const { bores } = await client().surveyBores()
+    return {
+      bores: bores.map((b) => ({
+        kind: b.kind,
+        at: b.center.map(round6),
+        axis: b.axis.map(round6),
+        diameter: round6(2 * b.radius),
+        length: round6(b.length),
+        sweep: Math.round(b.sweep * 10) / 10,
+        rms: round6(b.sigma),
+        triangles: b.triangles,
+      })),
+    }
+  },
+}
+
+const resizeBore: Command<{ at: Vec3; diameter: number; current?: number; mode?: BoreMode }> = {
+  name: 'resize_bore',
+  title: 'Resize a hole or boss',
+  description:
+    'Make a round hole or boss another diameter: a hole printed too tight opened up, a pin made to fit. at names it — a point on its axis, its middle as mesh.find_bores gives it; current, its diameter now, tells two on one axis apart (a counterbore and its hole). Its wall moves straight out from the axis, or in, so a faceted hole stays the same polygon on the new circle and a scan keeps its scatter; the surface round it (the face it opens in, a chamfer, a counterbore’s floor) follows across a band that stops short of any other wall. No vertex is added or taken and the result is checked: no triangle turned over and none cut through another. A size that does not fit is refused, the error naming the largest or smallest that does. mode: "boolean" instead cuts a cylinder (or tube) of the new diameter out of the part, or adds one, the surface round it not moved — a chamfer cut back to the new wall, a blind hole not deepened, a boss not made taller; a CAD polygon keeps its sides. It needs the mesh closed. mode defaults to the panel’s, move to start. Edits the copy. One undo step. Returns the edit (the diameter before and after) and the mesh after it.',
+  input: obj(
+    {
+      at: vec3('A point on the bore’s axis — its middle from mesh.find_bores, mm.'),
+      diameter: sizeIn('The diameter it is to have, mm.'),
+      current: sizeIn('Its diameter now, mm, to tell two bores on one axis apart.'),
+      mode: enumOf(['move', 'boolean'] as BoreMode[], 'move moves the wall; boolean cuts or adds material.'),
+    },
+    ['at', 'diameter'],
+  ),
+  history: false,
+  run: async ({ at, diameter, current, mode }) =>
+    editAnswer(
+      await step('resize a hole', 'Resizing', async () => {
+        inHand('bore')
+        if (mode !== undefined) m().setBoreMode(mode)
+        return session().resizeBore({ center: at, ...(current !== undefined ? { diameter: current } : {}) }, diameter, { inStep: true })
+      }, true),
+    ),
+}
+
 const smooth: Command<{ size?: number; limit?: number; keepEdges?: boolean; region?: RegionIn }> = {
   name: 'smooth',
   title: 'Smooth the mesh',
@@ -988,7 +1043,7 @@ const mergeOpen: Command<{ bytes: Uint8Array; name: string; units?: MeshUnits }>
     if (!(await session().openOtherScan(fileOf(data, name), units ?? 'mm'))) throw new CommandError('failed', lastError(`${name} could not be opened.`))
     inHand('merge')
     const o = m().other!
-    return { other: { name: o.name, vertices: o.vertices, triangles: o.triangles }, status: useStore.getState().statusText }
+    return { other: { name: o.name, vertices: o.vertices, triangles: o.triangles }, status: english(useStore.getState().statusText) }
   },
 }
 
@@ -1028,7 +1083,7 @@ const mergePlace: Command<{ pairs?: MergePair[] }> = {
         rotation: Array.from(placed.transform.r, (v) => roundTo(v, 6)),
         translation: Array.from(placed.transform.t, (v) => roundTo(v, 4)),
       },
-      status: useStore.getState().statusText,
+      status: english(useStore.getState().statusText),
     }
   },
 }
@@ -1183,7 +1238,7 @@ const wrapCommand: Command<{ gap: number; grow?: number; edges?: WrapEdges; tole
       const applied = await editAnswer(await step('apply the wrap', 'Applying the wrap', () => session().applyWrap({ inStep: true }), true))
       return { wrap: wrapOut(), ...applied }
     }
-    return { wrap: wrapOut(), status: useStore.getState().statusText }
+    return { wrap: wrapOut(), status: english(useStore.getState().statusText) }
   },
 }
 
@@ -1224,7 +1279,7 @@ const reduce: Command<{ tolerance?: number; maxTriangles?: number }> = {
       if (!report) useStore.setState({ errorText: m().message ?? useStore.getState().errorText })
       return report
     }, false)
-    return { reduced: reductionOut(), status: useStore.getState().statusText }
+    return { reduced: reductionOut(), status: english(useStore.getState().statusText) }
   },
 }
 
@@ -1273,7 +1328,7 @@ const trim: Command<{ body: string; offset?: number; depth?: number; flip?: bool
       if (!landed) useStore.setState({ errorText: m().trimMessage ?? useStore.getState().errorText })
       return landed
     }, false)
-    return { piece: pieceOut(), status: made.status }
+    return { piece: pieceOut(), status: english(made.status) }
   },
 }
 
@@ -1337,9 +1392,9 @@ const unrollCommand: Command<{ element: Ref; region?: RegionIn; band?: number; o
     requirePatternFree()
     const el = findElement(element)
     const surface = surfaceOf(el)
-    if (typeof surface === 'string') {
+    if (isMessage(surface)) {
       const options = unrollable(useStore.getState().elements)
-      return invalid(`${surface} ${options.length === 0 ? 'Fit one with element.fit first.' : `The cylinders and cones: ${options.map((e) => `${e.name} (${e.id})`).join(', ')}.`}`)
+      return invalid(`${english(surface)} ${options.length === 0 ? 'Fit one with element.fit first.' : `The cylinders and cones: ${options.map((e) => `${e.name} (${e.id})`).join(', ')}.`}`)
     }
     if (region !== undefined && band !== undefined) invalid('band finds the surface when no region is named — give one or the other.')
     if (!Number.isFinite(offset)) invalid('The offset must be a number of millimetres.')
@@ -1353,7 +1408,7 @@ const unrollCommand: Command<{ element: Ref; region?: RegionIn; band?: number; o
     p.setScope(region === 'marked' ? 'marked' : 'surface')
     const made = await session().makeFlatPattern({ mode: 'unroll', element: el, region: vertices, band: band ?? bandFor(el), offset })
     if (!made) throw new CommandError('failed', lastError('The unroll did not go through.'))
-    return { ...flatPatternOut(made), status: useStore.getState().statusText }
+    return { ...flatPatternOut(made), status: english(useStore.getState().statusText) }
   },
 }
 
@@ -1378,7 +1433,7 @@ const flattenCommand: Command<{ region: RegionIn; iterations?: number }> = {
     usePattern.getState().setMode('flatten')
     const made = await session().makeFlatPattern({ mode: 'flatten', region: vertices, ...(iterations !== undefined ? { iterations } : {}) })
     if (!made) throw new CommandError('failed', lastError('The flattening did not go through.'))
-    return { ...flatPatternOut(made), status: useStore.getState().statusText }
+    return { ...flatPatternOut(made), status: english(useStore.getState().statusText) }
   },
 }
 
@@ -1410,7 +1465,7 @@ const exportPattern: Command<{ format?: 'dxf' | 'svg' }> = {
     const made = usePattern.getState().made
     if (!made) throw new CommandError('invalid_state', 'There is no flat pattern — mesh.unroll or mesh.flatten makes one.')
     const built = await buildPatternFile(made, format, 'mm')
-    return { file: { name: built.name, mimeType: built.mimeType, bytes: built.bytes }, status: built.status }
+    return { file: { name: built.name, mimeType: built.mimeType, bytes: built.bytes }, status: english(built.status) }
   },
 }
 
@@ -1432,7 +1487,7 @@ const useEdited: Command = {
     requireCopy()
     await step('use the edited mesh for analysis', 'Taking the copy into use', async () => ((await session().adoptEditedCopy({ inStep: true })) ? true : null), true)
     const s = useStore.getState()
-    return { scan: { name: s.fileName, triangles: s.triangleCount, edits: m().edits.map(editOut) }, status: s.statusText }
+    return { scan: { name: s.fileName, triangles: s.triangleCount, edits: m().edits.map(editOut) }, status: english(s.statusText) }
   },
 }
 
@@ -1447,7 +1502,7 @@ const discardEdited: Command = {
     requireScan()
     requireCopy()
     await step('discard the edits', 'Discarding the edits', async () => ((await session().discardEditedCopy({ inStep: true })) ? true : null), true)
-    return { mesh: await meshOut(), status: useStore.getState().statusText }
+    return { mesh: await meshOut(), status: english(useStore.getState().statusText) }
   },
 }
 
@@ -1479,7 +1534,7 @@ const exportPart: Command<{ part: 'edited' | 'reduced' | 'piece'; format?: MeshF
         part === 'edited' ? 'There is no edited copy — the first edit makes one.' : part === 'reduced' ? 'There is no reduced mesh — mesh.reduce makes one.' : 'There is no piece — mesh.trim makes one.',
       )
     }
-    return { file: { name: built.name, mimeType: built.mimeType, bytes: built.bytes }, status: built.status }
+    return { file: { name: built.name, mimeType: built.mimeType, bytes: built.bytes }, status: english(built.status) }
   },
 }
 
@@ -1506,6 +1561,8 @@ export const meshCommands = [
   magicExtend,
   fillHoles,
   bridgeHole,
+  findBores,
+  resizeBore,
   smooth,
   densify,
   offset,
@@ -1531,13 +1588,13 @@ export const meshCommands = [
 ] as Command<never>[]
 
 /** What the workspace is busy with that a command must not run over. */
-export function meshBusy(): string | null {
+export function meshBusy(): Message | null {
   const s = useMeshTools.getState()
-  if (s.editing) return 'the mesh is being edited'
-  if (s.status === 'running') return 'the mesh is being reduced'
-  if (s.trimStatus === 'running') return 'a body is being trimmed to the scan'
-  if (s.wrapStatus === 'running') return 'the mesh is being wrapped'
-  if (usePattern.getState().running) return 'a flat pattern is being made'
+  if (s.editing) return msg('mesh.status.busy.editing')
+  if (s.status === 'running') return msg('mesh.status.busy.reducing')
+  if (s.trimStatus === 'running') return msg('mesh.status.busy.trimming')
+  if (s.wrapStatus === 'running') return msg('mesh.status.busy.wrapping')
+  if (usePattern.getState().running) return msg('mesh.status.busy.flattening')
   return null
 }
 
