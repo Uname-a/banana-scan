@@ -36,13 +36,13 @@ import { computeDeviation, defaultMaxDistance, suggestRange } from './deviation/
 import { deflectionVectors } from './deviation/deflection'
 import { preDeform, refineMesh, type RefinedMesh } from './deviation/preDeform'
 import { computeElementDeviation } from './deviation/elementField'
-import { GPU_MIN_VERTICES, nearestFacesOnCard } from './deviation/gpuNearest'
+import { FACING_TIED, GPU_MIN_VERTICES, facingFacesOnCard, nearestFacesOnCard } from './deviation/gpuNearest'
 import type { SearchFound } from './workerProtocol'
 import { icpPoolFor } from './deviation/icpPool'
 import { icpCardPool, type CardPool } from './deviation/icpCard'
 import { computeDeviationAuto } from './deviation/parallel'
 import { rigidApplyToPoints, rigidInvert, rigidRotateVectors, type Rigid } from './deviation/rigid'
-import { meshArea, meshLongEdges, readReference, sampleSpacing, subdivideForMap, type ReferenceSamples } from './deviation/onReference'
+import { facingSearches, meshArea, meshLongEdges, readReference, sampleSpacing, subdivideForMap, type FacingFound, type ReferenceSamples } from './deviation/onReference'
 import { buildSolidIndex, computeThickness, suggestThicknessScale } from './thickness/thickness'
 import { computeThicknessParallel, helpersFor } from './thickness/parallel'
 import { sliceMesh } from './section/slice'
@@ -75,6 +75,9 @@ let graph: MeshGraph | null = null
  *  scan's diagonal: past every search distance worth a map; the display's
  *  own search distance cuts it closer. */
 const REFERENCE_REACH = 0.1
+/** Fewer second searches than this are done on the processor before the card
+ *  has its answer back. */
+const FACING_MIN = 1000
 /** The share of the volume error's progress bar preparing the scan for it
  *  takes, when it has to. */
 const PREPARE_SHARE = 0.3
@@ -1097,13 +1100,14 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     // Which search found the scan's nearest faces, said with the map as the
     // scan's map says it (GPU.md GP10 in Scan2CAD Local).
     let search: SearchFound = { on: 'processor', why: `the reference is cut into fewer than ${GPU_MIN_VERTICES.toLocaleString('en')} readings` }
-    const read = (nearestFaces: Int32Array | null) => {
+    const read = (nearestFaces: Int32Array | null, facingFaces: FacingFound | null = null) => {
       try {
         const values = readReference(scan, samples, {
           toScan,
           reach,
           facingDeg,
           nearestFaces,
+          facingFaces,
           // With the faces in hand the card had the first half of the bar.
           onProgress: (f) => report(nearestFaces ? 0.5 + f * 0.5 : f),
         })
@@ -1121,10 +1125,27 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     if (samples.positions.length / 3 < GPU_MIN_VERTICES) return read(null)
     holding = true
     nearestFacesOnCard(scan, samples.positions, toScan, (f) => report(f * 0.5), 'the scan')
-      .then((got) => {
-        search = got.faces ? { on: 'card', adapter: got.adapter } : { on: 'processor', why: got.why }
-        read(got.faces)
+      .then(async (got) => {
+        if (!got.faces) {
+          search = { on: 'processor', why: got.why }
+          return read(null)
+        }
+        search = { on: 'card', adapter: got.adapter }
+        if (facingDeg === null) return read(got.faces)
+        // The readings whose nearest face looks another way: the nearest that
+        // looks theirs, on the card too.
+        const { readings, rays, minDot } = facingSearches(scan, samples, { toScan, reach, facingDeg, nearestFaces: got.faces })
+        if (readings.length < FACING_MIN) return read(got.faces)
+        const second = await facingFacesOnCard(scan, rays, minDot, reach, 'the scan')
+        if (!second.faces) {
+          search = { ...search, facing: second.why }
+          return read(got.faces)
+        }
+        const row = new Int32Array(samples.positions.length / 3).fill(-1)
+        for (let i = 0; i < readings.length; i++) row[readings[i]] = i * FACING_TIED
+        read(got.faces, { row, faces: second.faces })
       })
+      .catch((e) => post({ type: 'error', requestId, ...errorOf(e) }))
       .finally(() => {
         holding = false
         drainQueue()

@@ -22,7 +22,8 @@
 import type { FieldScale } from '../field/colormap'
 import { deviationScale } from './deviation'
 import { rigidApply, rigidRotate, type Rigid } from './rigid'
-import { emptyHit, type NominalSurface } from './surface'
+import { FACING_TIED, NO_FACING_FACE } from './gpuNearest'
+import { emptyHit, type ClosestHit, type NominalSurface } from './surface'
 
 /** The reference cut finer for its map: a mesh of its own, every vertex a
  *  reading, each triangle with the reference triangle it lies in. */
@@ -320,6 +321,8 @@ export interface ReferenceReadOptions {
    *  (gpuNearest.ts) with the scan as the surface searched; -1 where the card
    *  could not say. The reading is still resolved here in doubles. */
   nearestFaces?: Int32Array | null
+  /** What the card found for the readings facingSearches asked after. */
+  facingFaces?: FacingFound | null
   onProgress?: (fraction: number) => void
 }
 
@@ -345,7 +348,7 @@ const FACING_NEAR_TIMES = 4
  * agree with the reference — a scan too open to settle on loading can come
  * in either way round.
  */
-export function readReference(scan: NominalSurface, samples: ReferenceSamples, { toScan, reach, facingDeg, nearestFaces = null, onProgress }: ReferenceReadOptions): Float32Array {
+export function readReference(scan: NominalSurface, samples: ReferenceSamples, { toScan, reach, facingDeg, nearestFaces = null, facingFaces = null, onProgress }: ReferenceReadOptions): Float32Array {
   const { positions, normals } = samples
   const n = positions.length / 3
   const values = new Float32Array(n)
@@ -367,7 +370,13 @@ export function readReference(scan: NominalSurface, samples: ReferenceSamples, {
       scan.closestOnFace(p[0], p[1], p[2], face, hit)
       found = hit.distance <= reach
     } else found = scan.closest(p[0], p[1], p[2], hit, reach)
-    if (found && minFacing !== null && outward * (sn[0] * hit.nx + sn[1] * hit.ny + sn[2] * hit.nz) < minFacing) {
+    const row = facingFaces ? facingFaces.row[v] : -1
+    const facing = row < 0 ? -1 : facingFaces!.faces[row]
+    if (facing === NO_FACING_FACE) found = false
+    else if (facing >= 0) {
+      nearestOf(scan, p, facingFaces!.faces, row, hit)
+      found = hit.distance < reach && outward * (sn[0] * hit.nx + sn[1] * hit.ny + sn[2] * hit.nz) >= minFacing!
+    } else if (found && minFacing !== null && outward * (sn[0] * hit.nx + sn[1] * hit.ny + sn[2] * hit.nz) < minFacing) {
       // The scan's faces are tested by their own winding: the reference's
       // normal turned the way the scan is wound. Looked for close by first:
       // the search is best-first, so a facing face found within `near` is
@@ -390,6 +399,63 @@ export function readReference(scan: NominalSurface, samples: ReferenceSamples, {
   }
   onProgress?.(1)
   return values
+}
+
+/** The nearest faces facing some readings' way, found on the card: for each
+ *  reading its place in `faces`, FACING_TIED faces from there on, or -1 where
+ *  none was asked after. */
+export interface FacingFound {
+  row: Int32Array
+  faces: Int32Array
+}
+
+/** The reading off the nearest of a row of faces the card could not tell
+ *  apart, told apart in doubles. */
+function nearestOf(scan: NominalSurface, p: Float64Array, faces: Int32Array, row: number, out: ClosestHit): void {
+  let best = faces[row]
+  scan.closestOnFace(p[0], p[1], p[2], best, out)
+  let distance = out.distance
+  let last = best
+  for (let k = row + 1; k < row + FACING_TIED && faces[k] >= 0; k++) {
+    last = faces[k]
+    scan.closestOnFace(p[0], p[1], p[2], last, out)
+    if (out.distance < distance) {
+      distance = out.distance
+      best = last
+    }
+  }
+  if (last !== best) scan.closestOnFace(p[0], p[1], p[2], best, out)
+}
+
+/**
+ * The readings whose nearest scan face faces another way than they do, for
+ * the card to find the nearest that does (gpuNearest.ts facingFacesOnCard):
+ * which they are, and six floats each, the point in the scan's frame and its
+ * normal turned the way the scan is wound. A reference no scan stands behind
+ * in places has many, and each opens every scan face within reach: on a plate
+ * of 270,000 readings they were 14 of the map's 15 seconds.
+ */
+export function facingSearches(scan: NominalSurface, samples: ReferenceSamples, { toScan, reach, facingDeg, nearestFaces }: { toScan: Rigid; reach: number; facingDeg: number; nearestFaces: Int32Array }): { readings: Uint32Array; rays: Float32Array; minDot: number } {
+  const { positions, normals } = samples
+  const n = positions.length / 3
+  const hit = emptyHit()
+  const p = new Float64Array(3)
+  const sn = new Float64Array(3)
+  const outward = scanOutward(scan, samples, toScan, reach)
+  const minDot = Math.cos((facingDeg * Math.PI) / 180)
+  const readings: number[] = []
+  const rays: number[] = []
+  for (let v = 0; v < n; v++) {
+    if (nearestFaces[v] < 0) continue
+    rigidApply(toScan, positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2], p)
+    scan.closestOnFace(p[0], p[1], p[2], nearestFaces[v], hit)
+    if (hit.distance > reach) continue
+    rigidRotate(toScan, normals[v * 3], normals[v * 3 + 1], normals[v * 3 + 2], sn)
+    if (outward * (sn[0] * hit.nx + sn[1] * hit.ny + sn[2] * hit.nz) >= minDot) continue
+    readings.push(v)
+    rays.push(p[0], p[1], p[2], outward * sn[0], outward * sn[1], outward * sn[2])
+  }
+  return { readings: Uint32Array.from(readings), rays: Float32Array.from(rays), minDot }
 }
 
 /** 1 when the scan is wound with its normals out of the material, as the

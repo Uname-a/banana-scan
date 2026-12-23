@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest'
 import { buildMeshGraph } from '../src/core/geometry/buildGraph'
 import { computeDeviation } from '../src/core/deviation/deviation'
-import { gpuNearestFaces, nearestFacesOnCard } from '../src/core/deviation/gpuNearest'
+import { FACING_TIED, NO_FACING_FACE, facingFacesOnCard, gpuNearestFaces, nearestFacesOnCard } from '../src/core/deviation/gpuNearest'
+import { facingSearches, readReference, subdivideForMap } from '../src/core/deviation/onReference'
 import { identityRigid, rigidApply, rigidFromAxisAngle } from '../src/core/deviation/rigid'
 import { NominalSurface } from '../src/core/deviation/surface'
 import { boxMesh, icosphere } from './helpers'
@@ -169,5 +170,73 @@ describe('the GPU deviation search', () => {
 
   it('says why it did not run on the card, for the map to say which search ran', async () => {
     expect(await nearestFacesOnCard(reference, scan.positions, transform)).toEqual({ faces: null, why: 'this browser has no WebGPU' })
+  })
+})
+
+/** The facing search's answers as the shader gives them, every face tried:
+ *  the nearest facing each point's way, and those within `slack` mm of it. */
+function shaderFacingFaces(surface: NominalSurface, rays: Float32Array, minDot: number, reach: number, slack: number): Int32Array {
+  const normals = surface.flatNormals()
+  const at = (a: Float32Array, v: number): V => [a[v * 3], a[v * 3 + 1], a[v * 3 + 2]]
+  const out = new Int32Array((rays.length / 6) * FACING_TIED).fill(-1)
+  for (let i = 0; i < rays.length / 6; i++) {
+    const p: V = [rays[i * 6], rays[i * 6 + 1], rays[i * 6 + 2]]
+    const way: V = [rays[i * 6 + 3], rays[i * 6 + 4], rays[i * 6 + 5]]
+    const found: [number, number][] = []
+    let limit = Infinity
+    for (let t = 0; t < surface.triangleCount; t++) {
+      const n = at(normals, t)
+      const facing = dot(n, n) > 0.5 ? dot(n, way) : way[2]
+      if (facing < minDot - 1e-6) continue
+      const d = Math.sqrt(triDist2(p, at(surface.positions, surface.index[t * 3]), at(surface.positions, surface.index[t * 3 + 1]), at(surface.positions, surface.index[t * 3 + 2]), n))
+      if (d >= reach + slack) continue
+      if (facing < minDot + 1e-6) limit = Math.min(limit, d)
+      else found.push([d, t])
+    }
+    const best = Math.min(reach, ...found.map(([d]) => d))
+    const tied = found.filter(([d]) => d < best + slack)
+    if (limit < best + slack || tied.length > FACING_TIED) continue
+    if (!tied.length) out[i * FACING_TIED] = NO_FACING_FACE
+    tied.forEach(([, t], k) => (out[i * FACING_TIED + k] = t))
+  }
+  return out
+}
+
+describe('the map on the reference with its facing searches from the card', () => {
+  // A box the scan has no lid of, and half its floor: the lid's readings find
+  // the inside of the walls and the floor, facing another way.
+  const box = buildMeshGraph({ kind: 'soup', positions: boxMesh(20, 6, 0) })
+  const kept: number[] = []
+  for (let t = 0; t < box.indices.length; t += 3) {
+    const corner = [0, 1, 2].map((k) => box.indices[t + k] * 3)
+    const lid = corner.every((c) => box.positions[c + 2] > 9.999)
+    const floor = corner.every((c) => box.positions[c + 2] < -9.999)
+    if (!lid && !(floor && corner.some((c) => box.positions[c] > 0.001))) kept.push(...[0, 1, 2].map((k) => box.indices[t + k]))
+  }
+  const scan = new NominalSurface(box.positions.map((x) => x * 1.01), new Uint32Array(kept))
+  const samples = subdivideForMap(box.positions, box.indices, null, 1)
+  const nearestFaces = shaderNearestFaces(scan, samples.positions)
+
+  it('reads what the CPU search reads, blanks and all', () => {
+    let asked = 0
+    let none = 0
+    for (const facingDeg of [30, 60, 90]) {
+      const options = { toScan: identityRigid(), reach: 8, facingDeg, nearestFaces }
+      const cpu = readReference(scan, samples, options)
+      const { readings, rays, minDot } = facingSearches(scan, samples, options)
+      const faces = shaderFacingFaces(scan, rays, minDot, options.reach, 1e-5)
+      const row = new Int32Array(cpu.length).fill(-1)
+      readings.forEach((v, i) => (row[v] = i * FACING_TIED))
+      const card = readReference(scan, samples, { ...options, facingFaces: { row, faces } })
+      expect(card).toEqual(cpu)
+      asked += readings.length
+      for (let i = 0; i < faces.length; i += FACING_TIED) if (faces[i] === NO_FACING_FACE) none++
+    }
+    expect(asked).toBeGreaterThan(300)
+    expect(none).toBeGreaterThan(50)
+  })
+
+  it('says why it did not run on the card', async () => {
+    expect(await facingFacesOnCard(scan, new Float32Array(6), 0.5, 1)).toEqual({ faces: null, why: 'this browser has no WebGPU' })
   })
 })
