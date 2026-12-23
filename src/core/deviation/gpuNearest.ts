@@ -121,7 +121,7 @@ const FACING: SearchParts = {
 }
 
 /** The walk down the surface's tree, for either search. */
-// i18n-ok: shader source
+// i18n-ok, units-ok: shader source
 const shader = (search: SearchParts) => /* wgsl */ `
 struct Params { count: u32, loose: f32, strict: f32, reach2: f32, slack: f32, pad0: u32, pad1: u32, pad2: u32 }
 @group(0) @binding(0) var<storage, read> nodes: array<u32>;
