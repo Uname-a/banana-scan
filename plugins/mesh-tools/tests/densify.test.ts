@@ -5,7 +5,7 @@
 // left as it is.
 
 import { describe, expect, it } from 'vitest'
-import { densifyMesh } from '../../../src/core/mesh/densify'
+import { densifyMesh } from '../core/densify'
 
 /** A box from the origin to `size`, 12 triangles wound outward: the
  *  sparsest a CAD export makes. */

@@ -18,6 +18,7 @@ import { defaultMinPiece, surveyPieces, withoutTriangles } from '../core/pieces'
 import type { MeshGraph } from '../../../src/core/types'
 import { boxMesh, icosphere } from '../../../tests/helpers'
 import { fixture } from '../../../tests/fixtures'
+import { english } from '../../../src/i18n'
 
 let simplifier: Awaited<ReturnType<typeof loadSimplifier>>
 beforeAll(async () => {
@@ -182,7 +183,7 @@ describe('reducing a scan', () => {
     const surface = new NominalSurface(graph.positions, graph.indices)
     const before = reduceMesh(simplifier, graph, settings, () => surface)
     const reports: { text: string; fraction?: number }[] = []
-    const after = reduceMesh(simplifier, graph, settings, () => surface, (text, fraction) => reports.push({ text, fraction }))
+    const after = reduceMesh(simplifier, graph, settings, () => surface, (text, fraction) => reports.push({ text: english(text), fraction }))
     expect(after).toEqual(before)
     expect(reports.some((r) => /simplifying geometry/.test(r.text) && r.fraction === undefined)).toBe(true)
     expect(reports.some((r) => /sorting scan distances/.test(r.text) && r.fraction === undefined)).toBe(true)
@@ -199,7 +200,7 @@ describe('reducing a scan', () => {
     // on a run under the limit: a pass already over it goes to the limit at
     // once, with no pinning (Banana Scan, 24d2c7f).
     const pinning: string[] = []
-    reduceMesh(simplifier, graph, { tolerance: 0.03, maxTriangles: 1e9 }, () => surface, (text) => pinning.push(text))
+    reduceMesh(simplifier, graph, { tolerance: 0.03, maxTriangles: 1e9 }, () => surface, (text) => pinning.push(english(text)))
     expect(pinning.some((text) => /^Reducing — pass [2-9], [\d,]+ points pinned: /.test(text))).toBe(true)
     expect(reports.some((r) => /^Reducing to 500 triangles: /.test(r.text))).toBe(true)
     expect(reports.every((r) => !r.text.includes('...') && !r.text.includes(' - '))).toBe(true)

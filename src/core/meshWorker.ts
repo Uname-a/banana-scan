@@ -10,7 +10,7 @@
 
 import type { MeshGraph, ParsedMesh, TextureNote, Vec3 } from './types'
 import type { SerializedTree, WorkerRequest, WorkerResponse } from './workerProtocol'
-import { MessageError, type Message } from '../i18n'
+import { english, MessageError, msg as words, type Message, type Words } from '../i18n'
 import { parseSTL } from './parsers/stl'
 import { parsePLY } from './parsers/ply'
 import { parseOBJ } from './parsers/obj'
@@ -36,11 +36,13 @@ import { computeDeviation, defaultMaxDistance, suggestRange } from './deviation/
 import { deflectionVectors } from './deviation/deflection'
 import { preDeform, refineMesh, type RefinedMesh } from './deviation/preDeform'
 import { computeElementDeviation } from './deviation/elementField'
-import { GPU_MIN_VERTICES, gpuNearestFaces } from './deviation/gpuNearest'
+import { GPU_MIN_VERTICES, nearestFacesOnCard } from './deviation/gpuNearest'
+import type { SearchFound } from './workerProtocol'
 import { icpPoolFor } from './deviation/icpPool'
+import { icpCardPool, type CardPool } from './deviation/icpCard'
 import { computeDeviationAuto } from './deviation/parallel'
 import { rigidApplyToPoints, rigidInvert, rigidRotateVectors, type Rigid } from './deviation/rigid'
-import { meshArea, meshLongEdges, readReference, sampleSpacing, subdivideForMap } from './deviation/onReference'
+import { meshArea, meshLongEdges, readReference, sampleSpacing, subdivideForMap, type ReferenceSamples } from './deviation/onReference'
 import { buildSolidIndex, computeThickness, suggestThicknessScale } from './thickness/thickness'
 import { computeThicknessParallel, helpersFor } from './thickness/parallel'
 import { sliceMesh } from './section/slice'
@@ -60,7 +62,7 @@ import { autoAlign } from './autoAlign'
 import { workerPlugins } from './workerPlugins'
 import type { WorkerContext } from './workerPluginApi'
 import * as THREE from 'three'
-import { MeshBVH, type MeshBVHOptions } from 'three-mesh-bvh'
+import { MeshBVH, type BVHOptions } from 'three-mesh-bvh'
 import { reply } from './workerRpc'
 import { firstHits, firstHitsAt, localNoise, scanRim, scanRims, tessellationOf } from './geometry/scanQa'
 import { sheetReading, type SheetReading } from './geometry/sheet'
@@ -129,10 +131,10 @@ function postScan(
   requestId: number,
   g: MeshGraph,
   crease: CreaseSetting,
-  progress: (t: string) => void,
+  progress: (t: Words) => void,
   file?: ScanFileFacts,
 ): void {
-  if (crease.mode !== 'off') progress('Finding sharp edges…')
+  if (crease.mode !== 'off') progress(words('worker.sharpEdges'))
   const { positions, indices, normals, wireSlots: slots, copyOf, crease: report } = scanRender(g, crease)
   // Kept: the posted one goes over with the rest.
   renderCopies.set(g, copyOf.slice())
@@ -175,7 +177,7 @@ function scaleToMm(parsed: ParsedMesh, scale: number | undefined): void {
   for (let i = 0; i < p.length; i++) p[i] *= scale
 }
 
-function parseByName(name: string, buffer: ArrayBuffer, onProgress: (t: string) => void, companions?: ObjCompanions): ParsedMesh {
+function parseByName(name: string, buffer: ArrayBuffer, onProgress: (t: Words) => void, companions?: ObjCompanions): ParsedMesh {
   const ext = extensionOf(name)
   if (ext === 'stl') return parseSTL(buffer, onProgress)
   if (ext === 'ply') return parsePLY(buffer, onProgress)
@@ -189,7 +191,7 @@ function parseByName(name: string, buffer: ArrayBuffer, onProgress: (t: string) 
 /** The scan: a mesh, or a CAD part opened in a scan's place — cut finer
  *  than a reference is (see parsers/step), since it is worked on rather
  *  than measured against. */
-function parseScan(name: string, buffer: ArrayBuffer, onProgress: (t: string) => void, companions?: ObjCompanions): { parsed: ParsedMesh; step?: StepInfo } {
+function parseScan(name: string, buffer: ArrayBuffer, onProgress: (t: Words) => void, companions?: ObjCompanions): { parsed: ParsedMesh; step?: StepInfo } {
   const ext = extensionOf(name)
   if (ext === 'step' || ext === 'stp') {
     const imported = parseSTEP(buffer, onProgress, true)
@@ -203,7 +205,7 @@ function parseScan(name: string, buffer: ArrayBuffer, onProgress: (t: string) =>
 function parseNominal(
   name: string,
   buffer: ArrayBuffer,
-  onProgress: (t: string) => void,
+  onProgress: (t: Words) => void,
 ): { parsed: ParsedMesh; step?: StepInfo } {
   const ext = extensionOf(name)
   if (ext === 'step' || ext === 'stp') {
@@ -225,7 +227,7 @@ function parseNominal(
  * fit is a generator (see deviation/steps.ts) driven a slice at a time, and
  * between slices the inbox is read — which is where the abort arrives.
  */
-let alignRun: { steps: Steps<AlignResult>; requestId: number; pool: { close(): void } | null } | null = null
+let alignRun: { steps: Steps<AlignResult>; requestId: number; pool: CardPool | null; began: number } | null = null
 let alignAborted = false
 /** A plugin's request that awaits — a library loading, say. Nothing may run
  *  inside the wait: a scan committed in the gap would be worked on as the
@@ -314,7 +316,7 @@ function needsMeshopt(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): boo
 /** The scan prepared for closest-point queries — the same structure a
  *  reference gets — built on first use and kept until the scan or its
  *  vertices change. */
-function scanSurfaceOf(g: MeshGraph, progress: (t: string) => void, why: string): NominalSurface {
+function scanSurfaceOf(g: MeshGraph, progress: (t: Words) => void, why: Words): NominalSurface {
   let surface = scanSurfaces.get(g)
   if (!surface) {
     progress(why)
@@ -331,7 +333,7 @@ const scanReplaced = () => {
 }
 
 /** What the worker lends a plugin's request. */
-const contextOf = (progress: (t: string, fraction?: number) => void): WorkerContext => ({
+const contextOf = (progress: (t: Words, fraction?: number) => void): WorkerContext => ({
   scan: () => graph,
   takeStaged: (id) => {
     const g = stagedScans.get(id)
@@ -343,7 +345,7 @@ const contextOf = (progress: (t: string, fraction?: number) => void): WorkerCont
 })
 
 function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
-  const progress = (text: string, fraction?: number) => post({ type: 'progress', requestId: msg.requestId, text, ...(fraction !== undefined ? { fraction } : {}) })
+  const progress = (text: Words, fraction?: number) => post({ type: 'progress', requestId: msg.requestId, text, ...(fraction !== undefined ? { fraction } : {}) })
 
   if (msg.type === 'discard-import') {
     for (const id of msg.ids) { stagedScans.delete(id); stagedNominals.delete(id) }
@@ -357,7 +359,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       (typeof msg.scan === 'number' && !nextScan) ||
       (typeof msg.nominal === 'number' && !nextNominal)
     ) {
-      post({ type: 'error', requestId: msg.requestId, message: 'The prepared import is no longer available.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.importGone')) })
       return
     }
     if (msg.scan !== undefined) {
@@ -394,7 +396,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
 
   if (msg.type === 'recrease') {
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     try {
@@ -407,7 +409,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
 
   if (msg.type === 'fit') {
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     try {
@@ -421,7 +423,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
 
   if (msg.type === 'fit-selection') {
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     try {
@@ -456,7 +458,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       // a vertex or an edge, and an unwelded triangle soup has no such thing.
       // A STEP import is welded already, so this only pays for a pass over it.
       const g = buildMeshGraph(parsed, progress)
-      progress('Indexing reference geometry…')
+      progress(words('worker.indexingReference'))
       const candidate = new NominalSurface(g.positions, g.indices)
       // The reference is CAD, so its sharp edges are always drawn sharp —
       // see geometry/crease.ts. Only the picture is split: the surface the
@@ -496,11 +498,11 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       post({
         type: 'error',
         requestId: msg.requestId,
-        message: 'Load both a scan and a reference geometry first.',
+        ...said(words('worker.needBoth')),
       })
       return
     }
-    let pool: ReturnType<typeof icpPoolFor> = null
+    let pool: CardPool | null = null
     try {
       const options = {
         onProgress: progress,
@@ -518,18 +520,20 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       }
       let steps
       if (msg.mode === 'auto') {
-        // Helpers for the closest-point passes, started now so they build their copy of
-        // the reference while the first passes run here.
-        pool = icpPoolFor(nominal, graph.vertexCount)
-        steps = autoAlignSteps(nominal, graph.positions, graph.normals, { ...options, pool: pool ?? undefined })
+        // The closest-point passes on the graphics card where there is one;
+        // else on helpers, started now so they build their copy of the
+        // reference while the first passes run here.
+        pool = icpCardPool(nominal, icpPoolFor(nominal, graph.vertexCount))
+        steps = autoAlignSteps(nominal, graph.positions, graph.normals, { ...options, pool })
       } else if (msg.mode === 'points') {
         checkVertices(msg.vertices, graph.vertexCount)
+        pool = icpCardPool(nominal, null)
         steps = alignFromPairsSteps(
           nominal,
           graph.positions,
           graph.normals,
           msg.pairs,
-          options,
+          { ...options, pool },
           msg.vertices,
         )
       } else {
@@ -539,7 +543,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
           maxDistance: msg.maxDistance,
         })
       }
-      alignRun = { steps, requestId: msg.requestId, pool }
+      alignRun = { steps, requestId: msg.requestId, pool, began: performance.now() }
       alignAborted = false
       pumpAlign()
     } catch (e) {
@@ -551,7 +555,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
 
   if (msg.type === 'transform') {
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     // Bake the alignment into the vertices so every later fit measures in the
@@ -572,7 +576,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
 
   if (msg.type === 'flood') {
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     const vertices = floodByNormal(graph, msg.seed, msg.maxAngleDeg, msg.limit)
@@ -582,7 +586,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
 
   if (msg.type === 'plane-region' || msg.type === 'segment') {
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     try {
@@ -602,7 +606,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
 
   if (msg.type === 'nearest') {
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     try {
@@ -627,7 +631,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         ? graph && { held: graph, positions: graph.positions, indices: graph.indices }
         : nominal && { held: nominal, positions: nominal.positions, indices: nominal.index }
     if (!mesh) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     const closed = closedVertices(mesh.positions, mesh.indices, renderCopies.get(mesh.held) ?? [])
@@ -645,7 +649,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute('position', new THREE.BufferAttribute(msg.positions, 3))
     geometry.setIndex(new THREE.BufferAttribute(msg.indices, 1))
-    const { version, roots, indirectBuffer } = MeshBVH.serialize(new MeshBVH(geometry, { indirect: true } as MeshBVHOptions), { cloneBuffers: false }) as unknown as SerializedTree
+    const { version, roots, indirectBuffer } = MeshBVH.serialize(new MeshBVH(geometry, { indirect: true } as BVHOptions), { cloneBuffers: false }) as unknown as SerializedTree
     post({ type: 'bounds-tree-ok', requestId: msg.requestId, tree: { version, roots, indirectBuffer } }, [...roots, indirectBuffer.buffer as ArrayBuffer])
     return
   }
@@ -657,7 +661,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     // would have worked out itself, without the pass over the whole scan
     // landing on the thread that answers the user.
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     const vectors = deflectionVectors(msg.values, msg.directions, {
@@ -672,7 +676,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
 
   if (msg.type === 'pre-deform-plan' || msg.type === 'pre-deform') {
     if (!nominal) {
-      post({ type: 'error', requestId: msg.requestId, message: 'Load a reference geometry first.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.needReference')) })
       return
     }
     try {
@@ -680,7 +684,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       // and the file written from it come of the same cut.
       let cut = refinedCache && refinedCache.of === nominal && refinedCache.edge === msg.maxEdge ? refinedCache.cut : null
       if (!cut) {
-        progress('Cutting the reference to the density asked for…')
+        progress(words('worker.cuttingReference'))
         cut = refineMesh(nominal.positions, nominal.index, msg.maxEdge)
         refinedCache = { of: nominal, edge: msg.maxEdge, cut }
       }
@@ -689,10 +693,10 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         return
       }
       if (!graph) {
-        post({ type: 'error', requestId: msg.requestId, message: 'No scan loaded.' })
+        post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noScan')) })
         return
       }
-      progress('Moving the reference against the scan’s deformation…')
+      progress(words('worker.movingReference'))
       const out = preDeform(msg.values, msg.directions, {
         model: { positions: nominal.positions, indices: nominal.index },
         refined: cut,
@@ -720,12 +724,12 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     // measured itself, without the pass over the whole scan landing on the
     // thread that answers the user.
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     const positions = msg.positions ?? graph.positions
     if (msg.normals.length !== positions.length) {
-      post({ type: 'error', requestId: msg.requestId, message: 'The normals sent are not the scan’s.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.normalsNotScans')) })
       return
     }
     try {
@@ -748,7 +752,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
 
   if (msg.type === 'bounds') {
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     const { min, max } = boundsOf(graph.positions, graph.vertexCount)
@@ -758,7 +762,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
 
   if (msg.type === 'scan-indices') {
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     const indices = graph.indices.slice(0, graph.triangleCount * 3)
@@ -768,7 +772,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
 
   if (msg.type === 'query') {
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     const found = queryVertices(graph, { min: msg.min, max: msg.max, normal: msg.normal, limit: msg.limit })
@@ -782,7 +786,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
 
   if (msg.type === 'heights' || msg.type === 'scan-qa' || msg.type === 'scan-rim') {
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     try {
@@ -817,7 +821,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
 
   if (msg.type === 'curvature') {
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     const values = meanCurvature(graph)
@@ -827,7 +831,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
 
   if (msg.type === 'principal-curvature' || msg.type === 'curvature-at') {
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     try {
@@ -850,7 +854,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
           const percent = Math.round(f * 100)
           if (percent === lastPercent) return
           lastPercent = percent
-          progress(`Reading the curvature — ${percent}%…`)
+          progress(words('worker.curvature.progress', { percent }))
         },
       })
       post({ type: 'principal-curvature-ok', requestId: msg.requestId, k1, k2, area, radius, spacing, noise, noiseFloor }, [k1.buffer, k2.buffer, area.buffer])
@@ -862,7 +866,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
 
   if (msg.type === 'centroid') {
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     try {
@@ -882,7 +886,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
 
   if (msg.type === 'symmetry') {
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     try {
@@ -896,10 +900,10 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         const marked = trianglesWithin(graph.indices, msg.vertices, graph.vertexCount)
         if (marked.length < 3 * 10)
           throw new Error('The marked surface holds too few whole triangles to search — mark a wider patch.')
-        progress('Preparing the marked surface for the symmetry search…')
+        progress(words('worker.symmetry.marked'))
         surface = new NominalSurface(graph.positions, marked)
       } else {
-        surface = scanSurfaceOf(graph, progress, 'Preparing the scan for the symmetry search…')
+        surface = scanSurfaceOf(graph, progress, words('worker.symmetry.scan'))
       }
       // Without a seed the part's own face directions stand beside the
       // principal planes as candidates: a lug or a patch the scanner missed
@@ -907,7 +911,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       // simply adds none.
       let directions: Vec3[] | undefined
       if (!msg.seed) {
-        progress('Reading the part’s directions…')
+        progress(words('worker.directions'))
         try {
           directions = autoAlign(graph).axes
         } catch {
@@ -956,11 +960,11 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
 
   if (msg.type === 'auto-align') {
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     try {
-      progress('Reading the part’s directions…')
+      progress(words('worker.directions'))
       post({ type: 'auto-align-ok', requestId: msg.requestId, result: autoAlign(graph) })
     } catch (e) {
       post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
@@ -970,7 +974,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
 
   if (msg.type === 'section') {
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     try {
@@ -991,7 +995,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
 
   if (msg.type === 'shadow') {
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     try {
@@ -1009,12 +1013,12 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
 
   if (msg.type === 'thickness') {
     if (!graph) {
-      post({ type: 'error', requestId: msg.requestId, message: 'No model loaded.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
     try {
       if (!scanSolid) {
-        progress('Indexing the scan for thickness…')
+        progress(words('worker.thickness.indexing'))
         scanSolid = buildSolidIndex(graph.positions, graph.indices)
       }
       let lastPercent = -1
@@ -1034,7 +1038,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         const percent = Math.round(f * 100)
         if (percent === lastPercent) return
         lastPercent = percent
-        progress(`Measuring wall thickness — ${percent}%…`)
+        progress(words('worker.thickness.measuring', { percent }))
       }
       const finish = (values: Float32Array) => {
         const { low, high } = suggestThicknessScale(values)
@@ -1067,40 +1071,74 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
   if (msg.type === 'deviate-reference') {
     const mesh = msg.mesh ?? (nominal ? { positions: nominal.positions, indices: nominal.index } : null)
     if (!graph || !mesh) {
-      post({ type: 'error', requestId: msg.requestId, message: 'Load both a scan and a reference geometry first.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.needBoth')) })
       return
     }
+    const requestId = msg.requestId, wanted = msg.spacing, facingDeg = msg.facingDeg, reach = graph.bboxDiag * REFERENCE_REACH
+    const toScan = rigidInvert(msg.transform)
+    const began = performance.now()
+    let scan: NominalSurface, samples: ReferenceSamples
     try {
-      const scan = scanSurfaceOf(graph, progress, 'Preparing the scan for the map on the reference…')
+      scan = scanSurfaceOf(graph, progress, words('worker.reference.preparing'))
       const spacing = sampleSpacing(meshArea(mesh.positions, mesh.indices), msg.spacing, meshLongEdges(mesh.positions, mesh.indices))
-      progress(`Cutting the reference into readings ${spacing} mm apart…`) // units-ok: built in the worker
-      const samples = subdivideForMap(mesh.positions, mesh.indices, null, spacing)
-      let lastPercent = -1
-      const values = readReference(scan, samples, {
-        toScan: rigidInvert(msg.transform),
-        reach: graph.bboxDiag * REFERENCE_REACH,
-        facingDeg: msg.facingDeg,
-        onProgress: (f) => {
-          const percent = Math.round(f * 100)
-          if (percent === lastPercent) return
-          lastPercent = percent
-          progress(`Measuring the reference against the scan — ${percent}%…`)
-        },
-      })
-      post(
-        { type: 'reference-deviation-ok', requestId: msg.requestId, ...samples, wanted: msg.spacing, values },
-        [samples.positions.buffer, samples.normals.buffer, samples.indices.buffer, samples.parent.buffer, values.buffer],
-      )
+      progress(words('worker.reference.cutting', { spacing }))
+      samples = subdivideForMap(mesh.positions, mesh.indices, null, spacing)
     } catch (e) {
-      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
+      post({ type: 'error', requestId, ...errorOf(e) })
+      return
     }
+    let lastPercent = -1
+    const report = (f: number) => {
+      const percent = Math.round(f * 100)
+      if (percent === lastPercent) return
+      lastPercent = percent
+      progress(words('worker.reference.measuring', { percent }))
+    }
+    // Which search found the scan's nearest faces, said with the map as the
+    // scan's map says it (GPU.md GP10 in Scan2CAD Local).
+    // i18n-ok: an agent reads it, in session_state
+    let search: SearchFound = { on: 'processor', why: `the reference is cut into fewer than ${GPU_MIN_VERTICES.toLocaleString('en')} readings` }
+    const read = (nearestFaces: Int32Array | null) => {
+      try {
+        const values = readReference(scan, samples, {
+          toScan,
+          reach,
+          facingDeg,
+          nearestFaces,
+          // With the faces in hand the card had the first half of the bar.
+          onProgress: (f) => report(nearestFaces ? 0.5 + f * 0.5 : f),
+        })
+        post(
+          { type: 'reference-deviation-ok', requestId, ...samples, wanted, values, search: { ...search, seconds: Math.round(performance.now() - began) / 1000 } },
+          [samples.positions.buffer, samples.normals.buffer, samples.indices.buffer, samples.parent.buffer, values.buffer],
+        )
+      } catch (e) {
+        post({ type: 'error', requestId, ...errorOf(e) })
+      }
+    }
+    // A reference cut fine enough has its readings' nearest scan faces looked
+    // up on the card, the scan the surface searched: the same search as the
+    // scan's map, the other way round. The wait holds the queue.
+    if (samples.positions.length / 3 < GPU_MIN_VERTICES) return read(null)
+    holding = true
+    // i18n-ok: named in the reason an agent reads
+    nearestFacesOnCard(scan, samples.positions, toScan, (f) => report(f * 0.5), 'the scan')
+      .then((got) => {
+        search = got.faces ? { on: 'card', adapter: got.adapter } : { on: 'processor', why: got.why }
+        read(got.faces)
+      })
+      .finally(() => {
+        holding = false
+        drainQueue()
+      })
     return
   }
 
   if (msg.type === 'deviate-volume') {
+    const taken = performance.now()
     const mesh = msg.mesh ?? (nominal ? { positions: nominal.positions, indices: nominal.index } : null)
     if (!graph || !mesh) {
-      post({ type: 'error', requestId: msg.requestId, message: 'Load both a scan and a reference geometry first.' })
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.needBoth')) })
       return
     }
     try {
@@ -1109,10 +1147,10 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       // whole: the bar gives it that share.
       const fresh = !scanTrees.has(g)
       const share = fresh ? PREPARE_SHARE : 0
-      const scanSurface = scanSurfaceOf(g, (t) => progress(t, 0), 'Preparing the scan for the volume error…')
+      const scanSurface = scanSurfaceOf(g, (t) => progress(t, 0), words('worker.volume.preparing'))
       let scanTree = scanTrees.get(g)
       if (!scanTree) {
-        progress('Preparing the scan for the volume error…', share / 2)
+        progress(words('worker.volume.preparing'), share / 2)
         scanTree = new WindingTree(g.positions, g.indices, { beta: DEFAULT_VOLUME_BETA })
         scanTrees.set(g, scanTree)
       }
@@ -1128,6 +1166,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         scanRims: scanLoops(g),
         meshes: true,
         onProgress: (text, fraction) => progress(text, share + (1 - share) * fraction),
+        ...(msg.limitMs !== undefined ? { limit: { ms: msg.limitMs, since: taken } } : {}),
       })
       const shells = volume.meshes ? Object.values(volume.meshes) : []
       post({ type: 'volume-deviation-ok', requestId: msg.requestId, volume }, shells.flatMap((m) => [m.positions.buffer, m.indices.buffer, m.region.buffer]))
@@ -1142,7 +1181,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       post({
         type: 'error',
         requestId: msg.requestId,
-        message: 'Load both a scan and a reference geometry first.',
+        ...said(words('worker.needBoth')),
       })
       return
     }
@@ -1152,8 +1191,14 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       const percent = Math.round(f * 100)
       if (percent === lastPercent) return
       lastPercent = percent
-      progress(`Measuring the scan against the reference — ${percent}%…`)
+      progress(words('worker.deviation.measuring', { percent }))
     }
+    const began = performance.now()
+    // Which search found the nearest faces, said with the map (GPU.md GP4 in
+    // Scan2CAD Local: "the log says which ran"): the card, or the processor
+    // and why. Set before deviate runs; the seconds are the whole map's.
+    // i18n-ok: an agent reads it, in session_state
+    let search: SearchFound = { on: 'processor', why: `the scan has fewer than ${GPU_MIN_VERTICES.toLocaleString('en')} vertices` }
     const deviate = (nearestFaces: Int32Array | null) => {
       const directions = new Int8Array(scan.positions.length)
       const options = {
@@ -1176,6 +1221,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
             directions,
             suggestedRange: suggestRange(values, suggestedMaxDistance),
             suggestedMaxDistance,
+            search: { ...search, seconds: Math.round(performance.now() - began) / 1000 },
           },
           [values.buffer, directions.buffer],
         )
@@ -1201,8 +1247,11 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     // holds the queue, as an awaiting plugin's does.
     if (scan.positions.length / 3 < GPU_MIN_VERTICES) return deviate(null)
     holding = true
-    gpuNearestFaces(reference, scan.positions, transform, (f) => report(f * 0.5))
-      .then(deviate)
+    nearestFacesOnCard(reference, scan.positions, transform, (f) => report(f * 0.5))
+      .then((got) => {
+        search = got.faces ? { on: 'card', adapter: got.adapter } : { on: 'processor', why: got.why }
+        deviate(got.faces)
+      })
       .finally(() => {
         holding = false
         drainQueue()
@@ -1250,7 +1299,11 @@ function pumpAlign(): void {
       const step = run.steps.next()
       if (step.done) {
         end()
-        post({ type: 'align-ok', requestId: run.requestId, result: step.value })
+        // Which search paired the samples, said with the fit as a map says its
+        // own: the card, or the processor and why (GPU.md GP11 in Scan2CAD Local).
+        // i18n-ok: an agent reads it
+        const found = run.pool?.search() ?? { on: 'processor' as const, why: 'the fit’s samples are too few to send to the graphics card' }
+        post({ type: 'align-ok', requestId: run.requestId, result: step.value, search: { ...found, seconds: Math.round(performance.now() - run.began) / 1000 } })
         break
       }
       if (step.value instanceof Promise) {
@@ -1272,6 +1325,9 @@ function pumpAlign(): void {
 
 /** Why a request failed, as it crosses to the page: the English, and the
  *  error's own words where it has them, to be shown in the language there. */
+/** A refusal in the worker's own words, as it crosses to the page. */
+const said = (m: Message): { message: string; words: Message } => ({ message: english(m), words: m })
+
 function errorOf(e: unknown): { message: string; words?: Message } {
   return { message: e instanceof Error ? e.message : String(e), ...(e instanceof MessageError ? { words: e.words } : {}) }
 }

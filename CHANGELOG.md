@@ -25,6 +25,69 @@ the same number as `appVersion`. How a release is cut is in
   the app's core, for both to share; a plugin can now open files of its own
   kind.
 
+- **ScanRuler 0.15.3 to 0.15.10 taken in, with its main after them**
+  (2026-12-21). Under their own headings below: faster circle, cylinder,
+  cone and torus fits, touching bodies kept two, a long job's card in the
+  viewport in every workspace, and a STEP file handed to the Reverse
+  engineer. The next entry is from ScanRuler's main after 0.15.10, not yet
+  in a release of theirs. What those releases say of chamfered holes,
+  threads, face editing and rounded walls in reconstructed solids is about
+  their own STL to CAD, whose code they do not publish; Banana Scan's STL
+  to CAD is another one and is unchanged. Their README's benchmark of it is
+  left out for the same reason. In a build that is one tool, the About
+  window also keeps the credit to ScanRuler, the license and the link to
+  the source. Unroll/flatten and STL to CAD show on the viewport's card too,
+  and the Docker image lets STL to CAD's worker load its CAD kernel, as the
+  hosted build's headers already do.
+
+- **A workspace as a tool of its own** (2026-12-20).
+  The app can be built as one workspace and nothing else, to sit in a
+  frame on another page: no tabs, no project and no agent connection, the
+  tool's own name in the top bar, and, where the page around it promises
+  that, nothing kept in the browser. A plugin keeps such a build in
+  `plugins/<id>/embed/`; `npm run build` builds it after the app.
+
+- **ScanRuler 0.15.1 and 0.15.2 taken in** (2026-12-15). Its German across
+  the app and its darker mesh lines, and Mesh Tools' **Hole size**, under
+  their own headings below. What Banana Scan adds
+  to ScanRuler reads in German with the rest: in Mesh Tools the Tangent
+  patch, bridges, Mesh Doctor, **Merge scans** and **Unroll/flatten**, and
+  in the app About & Privacy, the card crediting ScanRuler and the
+  connector's steps. Those words are in files of their own
+  (`plugins/mesh-tools/locales/*/own.ts`, `src/locales/*/own.ts`), so a
+  later merge does not meet them. Still English with Deutsch chosen: STL to
+  CAD, and as in ScanRuler the Reverse engineer, reports and everything an
+  agent reads. One sentence changed in English with it: an unroll by an
+  element that is neither says "is neither a cylinder nor a cone", where it
+  named the element's kind.
+
+- **Freeform bodies, patch networks and the review: a time limit of their
+  own** (Reverse engineer, 2026-12-13). On a moulded tray scanned open,
+  `reverse.freeform.body`, `reverse.network.auto` and `reverse.body.review`
+  each ran the engine's whole 600 s, for nothing. The first two take
+  `limit` as `reverse.feature.add` does, and it now holds the build's time
+  outside its steps too — before the first, and after the last, meshing
+  the body — where these are slow: past it the build is stopped and the
+  body suppressed, rather than built again as it was. A stop there used to
+  suppress nothing, so the part built into the same hang. The volume
+  compare takes `limit`, and gives up inside the mesh worker, letting it
+  go at once. The review holds its volume compare to 300 s, or its own
+  `limit`, and past it answers without it (`volume` null, `volumeWhy`).
+
+- **STL to CAD, a new workspace in beta** (2026-12-13). An STL exported
+  from CAD back into a solid STEP, every face on its exact surface, as
+  ScanRuler 0.15.0 offers on its website (not in its open-source code, so
+  this one is Banana Scan's own). **Find faces** names each face's surface —
+  plane, cylinder, cone, sphere, torus, or freeform — and colours them by
+  kind; **Build solid** trims the faces on their surfaces by the mesh's
+  edges and sews them shut, and **Save STEP…** writes the result. A box,
+  a turned part with a cone and a bore, a box with every edge filleted, and
+  a boss with a torus fillet come back as valid solids within 0.01 % of the
+  CAD model's volume, in about a second each. Not yet: editing faces by
+  hand, thread flanks, spline faces, the deviation views. Switch it on in
+  Settings; agents get `stl2cad.find_faces`, `stl2cad.build_solid`,
+  `stl2cad.export_step` and the guide `stl-to-cad`.
+
 - **ScanRuler 0.11.3 to 0.15.0 taken in** (2026-12-12). Everything
   ScanRuler added since the fork, under its own version headings below:
   among it Stretch, Magic extend and Smart scale in Mesh Tools, PDF
@@ -459,6 +522,148 @@ the same number as `appVersion`. How a release is cut is in
   Settings, and says whose they are. Short links have no file store until a
   build is given one. `scripts/rebrand.mjs` does the renaming, and is run again
   after each merge from ScanRuler.
+
+## 0.15.10 — 2026-12-19
+
+- **Cleaner chamfered holes in reconstructed solids** (2026-12-19).
+  Optional workspaces can recover a circular bore from a faceted opening
+  when the flats and chamfer agree. Narrow walls are less likely to bow
+  between their ends, and coarse chamfers retain more of their edges.
+- **Thread recovery and face editing** (2026-12-18).
+  Workspaces that reconstruct solids can recognise threads from helical
+  edges and preserve fitted surfaces through face edits. Agents can
+  inspect faces and review build diagnostics through MCP.
+
+## 0.15.9 — 2026-12-18
+
+- **Cleaner rounded walls in optional workspaces** (2026-12-18).
+  Workspaces that reconstruct solids from meshes can now keep more
+  cylindrical walls and tapered corners as single faces. A ledge
+  between a straight rim and a tapered wall stays distinct.
+
+## 0.15.8 — 2026-12-18
+
+- **Another workspace can hand the Reverse engineer a STEP file**
+  (2026-12-18). A workspace that makes a solid can send it straight to
+  the Reverse engineer. It opens there as an Import box, as if the file
+  had been chosen with Import STEP, ready to check and save. A sketch or
+  feature already open there is not thrown away: the hand-over is
+  refused, with the reason. A workspace takes files in through
+  `registerStepIntake` (`src/app/stepIntake.ts`).
+- **An imported body no longer takes the STEP writer's name**
+  (2026-12-18). A file written by Open CASCADE without part names calls
+  its part "Open CASCADE STEP translator" and a version number. The
+  Reverse engineer read that as the part's name; such a body now gets the
+  usual name for an unnamed body.
+
+## 0.15.7 — 2026-12-18
+
+- **Faster fits for cylinders, cones and tori** (2026-12-18). The fitters
+  reuse working memory as they refine a surface. Fitting a torus also
+  calculates the directions perpendicular to its axis just once per
+  iteration. The fitting tolerances and calculations are unchanged.
+
+## 0.15.6 — 2026-12-17
+
+- **A long job shows in the viewport, the same way in every workspace**
+  (2026-12-17). The card in the middle of the viewport that said the app
+  was loading, fitting or aligning now also says what a workspace is
+  working on: the Reverse engineer loading its kernel or building the
+  part (it was a chip at the top of the viewport), and Mesh Tools
+  reducing, wrapping or trimming the scan, or making an edit (an edit
+  said "Loading" there, with what it did in small type beneath). A job
+  over in less than a third of a second shows no card, so a quick edit
+  does not flash one. A workspace has its card through
+  `WorkspaceTab.useBusy` (`src/plugins/api.ts`). On a key, the spinner
+  stands clear of its words, and is white on a blue key, where the blue
+  arc was lost against the blue. A key held down while its job runs keeps
+  most of its colour, and the spinner's ring shows on the dark theme.
+
+## 0.15.5 — 2026-12-16
+
+- **Two bodies that touch stay two** (2026-12-16). Where two bodies of
+  one file meet face to face, each meshed its own way (the two halves of a
+  part in one STEP file, opened through meshStep), a triangle of each lies
+  in that face on each edge of it, the two a hair apart round the edge.
+  They were taken for a wedge of material between them, and the two
+  bodies for one open shell. They are now taken as lying at one angle, so
+  each body keeps its own triangles and stays closed.
+
+## 0.15.4 — 2026-12-16
+
+- **No change to the open-source app** (2026-12-16). This release brings
+  fixes to a workspace of the hosted app that is still in beta; the app
+  itself, the Reverse engineer and Mesh Tools are as in 0.15.3.
+
+## 0.15.3 — 2026-12-15
+
+- **Faster fits** (2026-12-15). Fitting a circle, a cylinder, a cone or a
+  torus to points takes less time: the refinement no longer makes a small
+  array for every point on every pass, and a median is found by selection
+  where it was found by sorting. The arithmetic is the same, in the same
+  order, so every fit comes out as it did.
+
+## 0.15.2 — 2026-12-14
+
+- **Hole size, in Mesh Tools** (2026-12-13). A new tool makes a round hole
+  or a boss another diameter: a hole printed too tight for its bolt, a pin
+  too loose for its socket. It finds every round hole and boss in the
+  mesh, draws them green on the part, and shows the diameter of the one
+  clicked; type the new one and it is made that size. It reads a faceted
+  CAD hole by the circle its corners lie on, so an OpenSCAD heptagon for a
+  3 mm hole reads 3 mm, and fits a scan's hole through its scatter. The wall moves
+  straight out from its axis, or in, and the surface round it follows,
+  stopping short of any other wall: a counterbore's floor keeps clear of
+  the counterbore's wall. No triangle is added or taken, so the mesh stays
+  as closed as it was. The result is checked for triangles turned over or
+  cut through, and a size that does not fit is refused with the largest or
+  smallest that does. A second way, **Add / cut**, leaves the surface
+  round the hole as it is and cuts a ring out to the new diameter, or adds
+  one, by a boolean: a chamfer is cut back to the new wall, a blind hole is
+  not deepened, a boss is not made taller, and a CAD hole keeps its
+  polygon. The ring ends where the hole's wall does all the way round, so a
+  hole that runs out into a slanting or curved face is made smaller without
+  material standing out of that face, and a hole a slot runs into gets
+  material only where its wall is. It needs the mesh closed. For agents:
+  `mesh.find_bores` lists them and `mesh.resize_bore` resizes one, its
+  `mode` choosing `move` or `boolean`.
+
+## 0.15.1 — 2026-12-13
+
+- **German across the app** (2026-12-12). With **Deutsch** chosen in
+  Settings, the rest of the app now reads in German as well: the top bar,
+  the view bar, the status line and the undo keys, Settings, the units
+  question and the imprint, opening, saving and exporting, and the
+  workspaces **2D Measure**, **Deviation** (with the volume comparison),
+  **Wall thickness** and **Mesh Tools** with every one of its tools. Undo
+  steps are named in the language on screen, and so is what the app says
+  while it works and why a file would not open. Still English: the Reverse
+  engineer, the reports that are copied out or written to a file, and
+  everything an agent reads and writes. German stays marked as partial, so
+  it is chosen in Settings or with `?lang=de` and never from the browser's
+  language. In English, three things changed with it. The 2D dimension
+  group no longer says "Create at least two elements first…", as in 3D
+  Measure. The status line after a scan loads names the setting as it is
+  called, **Always sharp**. And two tooltips that were pieced together
+  read as sentences: "Fold Elements away" on a group's heading and
+  "Scan: how it is drawn" on a part key's caret. For plugins: a plugin
+  keeps its own words beside its code, in `plugins/<id>/locales/`, and what
+  it hands the app to show — its tab, its start page, the names of its undo
+  steps — can be a message said in the language on screen
+  (`docs/translating.md`, "A plugin's words").
+- **The mesh drawn on the part stays dark where the triangles are small**
+  (2026-12-12). Where the triangle edges of **Mesh** would cover much of
+  the surface — a dense patch, or the long thin triangles a part out of CAD
+  is made of — they were drawn fainter, and read as a grey wash over the
+  part rather than as edges. The lines are finer everywhere now — one
+  pixel of the display, from 1.2 pixels of the page — and as dark where
+  the triangles are small as anywhere else; only from far enough off do
+  they turn fainter. Edges a workspace draws over the mesh stand out from
+  it again: the two had come out about as heavy. A long thin
+  triangle counts by its length, so its edges no longer fade beside a
+  broad one's, and a slanted line is as wide as an upright one: it was up
+  to a third narrower.
+
 ## 0.15.0 — 2026-12-12
 
 - **Marking: take a face at a click, and a row of triangles more or less**

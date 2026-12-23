@@ -7,6 +7,7 @@
 // import has replaced the models it was about; scanVersion and
 // nominalVersion are there for callers to tell.
 
+import type { Words } from '../i18n'
 import { WorkerRpc } from './workerRpc'
 import { readSourceFile } from './sourceFile'
 import type { MeshCentroid } from './geometry/centroid'
@@ -27,7 +28,7 @@ import type { ObjCompanions } from './parsers/objTexture'
 import type { FitGuide } from './fit/guide'
 import type { PlaneRegionReport, Segmentation, SegmentOptions } from './fit/segment'
 import type { RayGrid } from './geometry/scanQa'
-import type { SerializedTree, WorkerRequest, WorkerResponse } from './workerProtocol'
+import type { DeviationSearch, SerializedTree, WorkerRequest, WorkerResponse } from './workerProtocol'
 import type { CurvatureFit } from './geometry/principalCurvature'
 
 export interface LoadedMesh {
@@ -67,6 +68,8 @@ export interface DeviationResult {
   directions: Int8Array
   suggestedRange: number
   suggestedMaxDistance: number
+  /** Which search found the nearest faces, the card or the processor and why. */
+  search?: DeviationSearch
 }
 
 /** The reference cut finer and read against the scan — see
@@ -81,6 +84,9 @@ export interface ReferenceDeviationResult {
    *  large reference. */
   wanted?: number
   values: Float32Array
+  /** Which search found the scan's nearest faces: the card, or the processor
+   *  and why. */
+  search?: DeviationSearch
 }
 
 /** A mesh of the reference's surface: the corners of each triangle in
@@ -151,7 +157,7 @@ export class MeshWorkerClient {
    *  have been moved by the same transforms since. A restart reads the scan
    *  back in under its whole alignment at once, which rounds differently. */
   private renderParity = true
-  onProgress: ((text: string, fraction?: number) => void) | null = null
+  onProgress: ((text: Words, fraction?: number) => void) | null = null
   /** Poses from part-way through an alignment. Not a request result — they
    *  arrive while the request is still open, so they must not settle it. */
   onAlignProgress: ((transform: Rigid, iteration: number, meanDistance: number) => void) | null =
@@ -333,7 +339,7 @@ export class MeshWorkerClient {
   async align(
     pairs: PointPair[] | null,
     vertices?: Uint32Array | null,
-  ): Promise<AlignResult | null> {
+  ): Promise<(AlignResult & { search?: DeviationSearch }) | null> {
     const requestId = this.nextId++
     const msg: Request = pairs
       ? { type: 'align', requestId, mode: 'points', pairs, vertices: vertices ?? undefined }
@@ -348,11 +354,13 @@ export class MeshWorkerClient {
     this.rpc.post({ type: 'align-abort' } satisfies WorkerRequest)
   }
 
-  private async settleAlign(msg: Request): Promise<AlignResult | null> {
+  /** The fit, with the search that paired it where the worker said so (kept
+   *  apart from the fit itself, which a project saves). */
+  private async settleAlign(msg: Request): Promise<(AlignResult & { search?: DeviationSearch }) | null> {
     const res = await this.request<
       Extract<WorkerResponse, { type: 'align-ok' | 'align-stopped' }>
     >(msg)
-    return res.type === 'align-ok' ? res.result : null
+    return res.type === 'align-ok' ? { ...res.result, ...(res.search ? { search: res.search } : {}) } : null
   }
 
   /** Fine-tune the alignment on the marked surface only. The vertex list is
@@ -396,9 +404,9 @@ export class MeshWorkerClient {
    *  regions as a surface to draw — against the reference loaded, or
    *  `mesh` in its place; over the whole part, or `within` a box of the
    *  reference's frame. */
-  async deviateVolume(transform: Rigid, tolerance: number, options: { cell?: number; within?: { min: Vec3; max: Vec3 }; mesh?: ReferenceMesh } = {}): Promise<VolumeDeviation> {
+  async deviateVolume(transform: Rigid, tolerance: number, options: { cell?: number; within?: { min: Vec3; max: Vec3 }; mesh?: ReferenceMesh; limitMs?: number } = {}): Promise<VolumeDeviation> {
     const requestId = this.nextId++
-    const { cell, within, mesh } = options
+    const { cell, within, mesh, limitMs } = options
     const res = await this.request<{ volume: VolumeDeviation }>({
       type: 'deviate-volume',
       requestId,
@@ -407,6 +415,7 @@ export class MeshWorkerClient {
       ...(cell !== undefined ? { cell } : {}),
       ...(within ? { within } : {}),
       ...(mesh ? { mesh } : {}),
+      ...(limitMs !== undefined ? { limitMs } : {}),
     })
     return res.volume
   }

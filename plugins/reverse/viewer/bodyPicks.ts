@@ -34,7 +34,7 @@ import { LineGeometry } from 'three/addons/lines/LineGeometry.js'
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js'
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js'
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js'
-import type { MeshBVHOptions } from 'three-mesh-bvh'
+import type { BVHOptions } from 'three-mesh-bvh'
 import { edgeShares, restSegments, type EdgeShares, type OneSurface, type TangentEdges } from '../core/edgeLines'
 import { silhouetteSegments } from '../core/silhouette'
 import { onOneSurface } from '../core/topo'
@@ -193,7 +193,7 @@ function cornersOf(edges: readonly EdgeInfo[]): [number, number, number][] {
 export function withBoundsTree(mesh: THREE.Mesh): THREE.Mesh {
   const geometry = mesh.geometry as THREE.BufferGeometry
   // The package reads `indirect`; its typings (0.8.3) leave it out.
-  if (!geometry.boundsTree) geometry.computeBoundsTree({ indirect: true } as MeshBVHOptions)
+  if (!geometry.boundsTree) geometry.computeBoundsTree({ indirect: true } as BVHOptions)
   return mesh
 }
 

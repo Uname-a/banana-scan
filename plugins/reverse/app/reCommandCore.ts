@@ -69,11 +69,13 @@ let budget: StepBudget | null = null
  *  (`covers`, by feature id) held to `seconds` in every wait for the build
  *  it makes: one in play past that is stopped as reverse.build.stop stops
  *  it, its feature suppressed and the part built without it, and the change
- *  answers what the stop said. No seconds, no limit but the session's. */
-export async function withLimit<T>(seconds: number | undefined, covers: (featureId: number) => boolean, job: () => Promise<T>): Promise<T> {
+ *  answers what the stop said. `whole`: the build's time outside its steps
+ *  held to it too (StepBudget.whole). No seconds, no limit but the
+ *  session's. */
+export async function withLimit<T>(seconds: number | undefined, covers: (featureId: number) => boolean, job: () => Promise<T>, { whole = false }: { whole?: boolean } = {}): Promise<T> {
   if (seconds === undefined) return job()
   const was = budget
-  budget = { ms: seconds * 1000, covers }
+  budget = { ms: seconds * 1000, covers, ...(whole ? { whole } : {}) }
   try {
     return await job()
   } finally {

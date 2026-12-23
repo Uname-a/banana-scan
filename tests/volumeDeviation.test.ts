@@ -8,8 +8,9 @@
 // surface.
 
 import { describe, expect, it } from 'vitest'
+import { english } from '../src/i18n'
 import { identityRigid, rigidFromAxisAngle } from '../src/core/deviation/rigid'
-import { compact, noScanPatchOf, volumeDeviation, type VolumeMesh } from '../src/core/deviation/volume'
+import { compact, noScanPatchOf, VOLUME_LATE, VolumeLate, volumeDeviation, type VolumeMesh } from '../src/core/deviation/volume'
 import { meshArea, subdivideForMap } from '../src/core/deviation/onReference'
 import { WindingTree } from '../src/core/deviation/winding'
 
@@ -67,6 +68,23 @@ function flipped(m: VolumeMesh): VolumeMesh {
 const part = box([0, 0, 0], [20, 20, 20])
 
 describe('the deviation as volumes', () => {
+  it('past its time, given up on at its next mark of progress, saying so; in time, measured as ever', () => {
+    const block = box([7, 7, 19], [13, 13, 24])
+    const marks: string[] = []
+    let late: unknown = null
+    try {
+      volumeDeviation({ reference: part, scan: join(part, block), toReference: identityRigid(), tolerance: 0.1, cell: 0.25, limit: { ms: 2000, since: performance.now() - 3000 }, onProgress: (text) => marks.push(english(text)) })
+    } catch (e) {
+      late = e
+    }
+    expect(late).toBeInstanceOf(VolumeLate)
+    expect((late as Error).message.startsWith(VOLUME_LATE)).toBe(true)
+    expect((late as Error).message).toMatch(/ 2 s it was given \(limit\)\.$/)
+    expect(marks).toEqual([])
+    const v = volumeDeviation({ reference: part, scan: join(part, block), toReference: identityRigid(), tolerance: 0.1, cell: 0.25, limit: { ms: 600_000 } })
+    expect(v.regions[0].kind).toBe('missing')
+  })
+
   it('finds a block the reference lacks as missing, and one the scan lacks as excess', () => {
     // A 6 × 6 × 4 block on top, sunk 1 mm in: 144 mm³ outside the part.
     const block = box([7, 7, 19], [13, 13, 24])

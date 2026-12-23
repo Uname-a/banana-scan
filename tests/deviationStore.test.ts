@@ -45,6 +45,34 @@ describe('deviation store', () => {
     expect(s().alignMessage).toBe('worker died')
   })
 
+  it('keeps which search paired the fit with the fit, and a fit that says none clears it', () => {
+    const s = () => useDeviation.getState()
+    s().resolveAlign(doneAlign(), { on: 'card', adapter: 'nvidia turing', seconds: 2.2 })
+    expect(s().alignSearch).toEqual({ on: 'card', adapter: 'nvidia turing', seconds: 2.2 })
+    expect(s().align).not.toHaveProperty('search')
+    s().resolveAlign(doneAlign())
+    expect(s().alignSearch).toBeNull()
+  })
+
+  it('keeps which search found the map until the map is gone', () => {
+    const s = () => useDeviation.getState()
+    s().resolveAlign(doneAlign())
+    s().beginMap()
+    s().resolveMap(0.4, 2.5, { on: 'card', adapter: 'nvidia turing', seconds: 0.64 })
+    expect(s().mapSearch).toEqual({ on: 'card', adapter: 'nvidia turing', seconds: 0.64 })
+    s().resolveMap(0.4, 2.5)
+    expect(s().mapSearch).toBeNull()
+    s().resolveMap(0.4, 2.5, { on: 'processor', why: 'the browser offered no WebGPU adapter', seconds: 6.8 })
+    s().clearAlign()
+    expect(s().mapSearch).toBeNull()
+    s().resolveAlign(doneAlign())
+    s().beginReferenceMap()
+    s().resolveReferenceMap({ on: 'card', adapter: 'nvidia turing', seconds: 0.5 })
+    expect(s().referenceSearch).toEqual({ on: 'card', adapter: 'nvidia turing', seconds: 0.5 })
+    s().clearAlign()
+    expect(s().referenceSearch).toBeNull()
+  })
+
   it('applies the suggested search distance until the user overrides it', () => {
     const s = () => useDeviation.getState()
     s().resolveMap(0.4, 2.5)

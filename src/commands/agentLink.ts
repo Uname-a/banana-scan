@@ -51,20 +51,25 @@ export const CONNECTOR_ASK =
   'Update the banana-scan MCP server: run git pull in the banana-scan folder it runs from, then npm --prefix mcp ci there, then tell me to quit the app completely and open it again.'
 
 /** One step per AI app to run the connector from the repository, copy-ready
- *  but for the folder's path: after a pull there it is the newest. */
-export const CONNECTOR_STEPS: { app: string; how: string; text: string }[] = [
+ *  but for the folder's path: after a pull there it is the newest. `how` is
+ *  what the agent is told; the banner says the same by `kind`, in the
+ *  language on screen (shell.connector.how.<kind>). */
+export const CONNECTOR_STEPS: { app: string; kind: 'terminal' | 'config'; how: string; text: string }[] = [
   {
     app: 'Claude Code',
+    kind: 'terminal',
     how: 'run in a terminal, with your banana-scan folder in place of /path/to/banana-scan',
     text: 'claude mcp remove banana-scan\nclaude mcp add --scope user banana-scan -- node /path/to/banana-scan/mcp/bin/banana-scan-mcp.js',
   },
   {
     app: 'Codex',
+    kind: 'terminal',
     how: 'run in a terminal, with your banana-scan folder in place of /path/to/banana-scan',
     text: 'codex mcp remove banana-scan\ncodex mcp add banana-scan -- node /path/to/banana-scan/mcp/bin/banana-scan-mcp.js',
   },
   {
     app: 'Claude Desktop',
+    kind: 'config',
     how: 'in Settings → Developer → Edit Config, have the banana-scan entry run node on the server in your banana-scan folder, so its lines read',
     text: '"command": "node", "args": ["/path/to/banana-scan/mcp/bin/banana-scan-mcp.js"]',
   },

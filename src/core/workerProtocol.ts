@@ -14,7 +14,7 @@ import type { StepInfo } from './parsers/step'
 import type { ThicknessMethod } from './thickness/thickness'
 import type { AxialWindow, ElementKind, FitOutput, FitSettings, TextureNote, Vec3 } from './types'
 import type { ObjCompanions } from './parsers/objTexture'
-import type { Message } from '../i18n'
+import type { Message, Words } from '../i18n'
 import type { FitGuide } from './fit/guide'
 import type { RayGrid, RimCircle, ScanRim, Tessellation } from './geometry/scanQa'
 import type { SheetReading } from './geometry/sheet'
@@ -133,6 +133,9 @@ export type WorkerRequest =
       cell?: number
       /** Only this box of the reference's frame is looked at. */
       within?: { min: Vec3; max: Vec3 }
+      /** ms from when the worker takes it up, past which it is given up on
+       *  (VolumeDeviationOptions.limit). */
+      limitMs?: number
       mesh?: { positions: Float32Array; indices: Uint32Array }
     }
   /** Wall thickness of the scan itself — no reference model involved. The
@@ -293,7 +296,7 @@ export type WorkerResponse =
   | { type: 'import-ok'; requestId: number }
   /** What a request is doing, and — from one that can tell — how far it
    *  has got, 0 to 1. */
-  | { type: 'progress'; requestId?: number; text: string; fraction?: number }
+  | { type: 'progress'; requestId?: number; text: Words; fraction?: number }
   | {
       type: 'loaded'
       requestId: number
@@ -343,7 +346,14 @@ export type WorkerResponse =
       iteration: number
       meanDistance: number
     }
-  | { type: 'align-ok'; requestId: number; result: AlignResult }
+  | {
+      type: 'align-ok'
+      requestId: number
+      result: AlignResult
+      /** Which search paired the fit's samples with the reference: the card,
+       *  or the processor and why; the seconds are the whole fit's. */
+      search?: DeviationSearch
+    }
   /** The fit was stopped part-way by the user. Not an error: nothing went
    *  wrong, there is simply no answer, and whatever alignment was in hand
    *  before it started is still the one to use. */
@@ -359,6 +369,8 @@ export type WorkerResponse =
       suggestedRange: number
       /** Search distance the tool would choose for this part, in mm. */
       suggestedMaxDistance: number
+      /** Which search found each vertex's nearest face, and the map's time. */
+      search: DeviationSearch
     }
   | {
       type: 'volume-deviation-ok'
@@ -369,6 +381,8 @@ export type WorkerResponse =
   | {
       type: 'reference-deviation-ok'
       requestId: number
+      /** Which search found the scan's nearest faces for the readings. */
+      search: DeviationSearch
       positions: Float32Array
       normals: Float32Array
       indices: Uint32Array
@@ -452,3 +466,10 @@ export interface SerializedTree {
   roots: ArrayBuffer[]
   indirectBuffer: Uint32Array | Uint16Array
 }
+
+/** Which search found a deviation map's nearest faces: the graphics card
+ *  (gpuNearest.ts, its WebGPU adapter's vendor and architecture), or the
+ *  processor and why not the card — a scan under GPU_MIN_VERTICES, no
+ *  adapter, a card that refused. seconds: the whole map, search and readings. */
+export type SearchFound = { on: 'card'; adapter: string } | { on: 'processor'; why: string }
+export type DeviationSearch = SearchFound & { seconds: number }

@@ -14,6 +14,8 @@ import type { FlatDrawingInput } from '../../../src/core/flat/drawing'
 import type { meshToolsOf } from '../core/meshClient'
 import type { UnrollSurface } from '../core/unroll'
 import { usePattern, type PatternMade } from '../state/patternStore'
+import { isMessage, wordsOf, type Message, type Words } from '../../../src/i18n'
+import { msg } from '../words'
 
 type Tools = ReturnType<typeof meshToolsOf>
 
@@ -26,12 +28,12 @@ export function unrollable(elements: readonly Element[]): Element[] {
 }
 
 /** The surface an element is, as an unroll takes it — or why it is none. */
-export function surfaceOf(el: Element): UnrollSurface | string {
+export function surfaceOf(el: Element): UnrollSurface | Message {
   const f = el.fit
-  if (!f) return `${el.name} has no geometry to unroll by.`
+  if (!f) return msg('mesh.flat.error.noGeometry', { name: el.name })
   if (f.kind === 'cylinder') return { kind: 'cylinder', center: f.center, axis: f.axis, radius: f.radius }
   if (f.kind === 'cone') return { kind: 'cone', center: f.center, axis: f.axis, radius: f.radius, halfAngle: f.halfAngle }
-  return `${el.name} is a ${f.kind} — an unroll goes by a cylinder or a cone.`
+  return msg('mesh.flat.error.kind', { name: el.name })
 }
 
 /** How far off the element's surface the scan may lie and still be on it,
@@ -59,7 +61,7 @@ export async function makePattern(tools: Tools, job: PatternJob, units: DisplayU
   let surface: UnrollSurface | null = null
   if (job.mode === 'unroll') {
     const s = surfaceOf(job.element)
-    if (typeof s === 'string') {
+    if (isMessage(s)) {
       p.fail(s)
       useStore.getState().setError(s)
       return null
@@ -67,7 +69,7 @@ export async function makePattern(tools: Tools, job: PatternJob, units: DisplayU
     surface = s
   }
   p.begin()
-  useStore.getState().setStatus(job.mode === 'unroll' ? `Unrolling ${job.element.name}…` : 'Flattening the region…')
+  useStore.getState().setStatus(job.mode === 'unroll' ? msg('mesh.flat.status.unrolling', { name: job.element.name }) : msg('mesh.flat.status.flattening'))
   try {
     let made: PatternMade
     if (job.mode === 'unroll') {
@@ -84,7 +86,7 @@ export async function makePattern(tools: Tools, job: PatternJob, units: DisplayU
     return made
   } catch (e) {
     if (scanVersion !== tools.scanVersion || editedVersion !== tools.editedVersion) return null
-    const message = e instanceof Error ? e.message : String(e)
+    const message = wordsOf(e)
     usePattern.getState().fail(message)
     useStore.getState().setError(message)
     useStore.getState().setStatus('')
@@ -93,18 +95,23 @@ export async function makePattern(tools: Tools, job: PatternJob, units: DisplayU
 }
 
 /** What a pattern is, in a line. */
-export function patternStatus(made: PatternMade, units: DisplayUnits): string {
+export function patternStatus(made: PatternMade, units: DisplayUnits): Words {
   const f = made.report.figures
-  const holes = f.holes.length === 0 ? 'no holes' : `${f.holes.length} hole${f.holes.length === 1 ? '' : 's'}`
-  const size = `${fmtLen(f.width, units, 2)} × ${fmtLen(f.height, units, 2)}, ${fmtArea(f.area, units, 1)}, ${holes}`
+  const size = {
+    width: fmtLen(f.width, units, 2),
+    height: fmtLen(f.height, units, 2),
+    area: fmtArea(f.area, units, 1),
+    holes: msg('mesh.flat.count.holes', { n: f.holes.length }),
+  }
   const d = made.report.distortion
   if (made.mode === 'unroll') {
     const r = made.report
     // Under half the last place shown, it is on the surface.
-    const off = r.residual.max >= 0.0005 ? ` — the region lies within ${fmtLen(r.residual.max, units, 3)} of the ${r.surface}` : ` — the region lies on the ${r.surface}`
-    return `Unrolled ${made.source}: ${size}${off}.`
+    return r.residual.max >= 0.0005
+      ? msg('mesh.flat.status.unrolled.off', { ...size, name: made.source, surface: r.surface, off: fmtLen(r.residual.max, units, 3) })
+      : msg('mesh.flat.status.unrolled.on', { ...size, name: made.source, surface: r.surface })
   }
-  return `Flattened the region: ${size} — length stretched ${pct(d.length.max)} at most, ${pct(d.length.mean)} on average.`
+  return msg('mesh.flat.status.flattened', { ...size, max: pct(d.length.max), mean: pct(d.length.mean) })
 }
 
 /** A share in per cent, to two significant places past the point where it
@@ -140,34 +147,43 @@ function drawingOf(made: PatternMade, units: DisplayUnits): FlatDrawingInput {
     bounds: { min: [-pad, -pad], max: [f.width + pad, f.height + pad] },
     chains: { points: chain, offsets: chainOffsets },
     chainUnit: { x: 1, y: 1 },
+    // i18n-ok: written into the file
     edgesNote: `the flat pattern: its outline, then ${f.holes.length === 1 ? 'the hole' : `the ${f.holes.length} holes`} in it`,
     elements: [],
     alignDir: null,
     turns: 0,
     mirror: false,
     unit: 'mm', // units-ok: the document unit, an id
+    // i18n-ok: written into the file
     title: `Banana Scan flat pattern - ${stem} - ${made.source} ${verb}`,
     scaleNote: scaleNote(made, units),
   }
 }
 
-/** What the pattern's sizes rest on, for the file. */
+/** What the pattern's sizes rest on, for the file: written into it, in
+ *  English whatever the screen says. */
 function scaleNote(made: PatternMade, units: DisplayUnits): string {
   if (made.mode === 'unroll') {
     const r = made.report
     if (r.sector) {
       return (
+        // i18n-ok: written into the file
         `Unrolled from the cone ${made.source}: a sector of ${r.sector.angle.toFixed(3)} deg about its apex at ` +
+        // i18n-ok: written into the file
         `(${fmtLen(r.sector.apex[0], units, 3)}, ${fmtLen(r.sector.apex[1], units, 3)}), radii ${fmtLen(r.sector.innerRadius, units, 3)} to ${fmtLen(r.sector.outerRadius, units, 3)}` +
+        // i18n-ok: written into the file
         `${made.offset !== 0 ? `, laid out ${fmtLen(made.offset, units, 3)} off the fitted surface` : ''}; seen from outside`
       )
     }
     return (
+      // i18n-ok: written into the file
       `Unrolled from the cylinder ${made.source} at radius ${fmtLen(r.radius ?? 0, units, 3)}: arc length round the axis along x, ` +
+      // i18n-ok: written into the file
       `height along the axis along y; seen from outside`
     )
   }
   const d = made.report.distortion
+  // i18n-ok: written into the file
   return `Flattened with the least distortion (conformal, then as-rigid-as-possible): length stretched ${pct(d.length.max)} at most, ${pct(d.length.mean)} on average; seen from the side the scan faces`
 }
 
@@ -181,12 +197,17 @@ export async function buildPatternFile(made: PatternMade, format: 'dxf' | 'svg',
   const source = made.source.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'region'
   const name = `${exportStem()}-${source}-${verb}.${format}`
   const f = made.report.figures
-  const what = `${fmtLen(f.width, units, 2)} × ${fmtLen(f.height, units, 2)}, ${f.holes.length} hole${f.holes.length === 1 ? '' : 's'}`
+  const status = msg('mesh.flat.status.exported', {
+    file: name,
+    width: fmtLen(f.width, units, 2),
+    height: fmtLen(f.height, units, 2),
+    holes: msg('mesh.flat.count.holes', { n: f.holes.length }),
+  })
   if (format === 'svg') {
     const { buildFlatSvg } = await import('../../../src/core/flat/svg')
-    return { name, mimeType: 'image/svg+xml', bytes: textBytes(buildFlatSvg(input)), status: `Flat pattern exported to ${name} — ${what}.` }
+    return { name, mimeType: 'image/svg+xml', bytes: textBytes(buildFlatSvg(input)), status }
   }
   const { buildFlatDxf, DXF_EDGE_TOLERANCE } = await import('../../../src/core/flat/dxf')
   const dxf = buildFlatDxf({ ...input, origin: null, edgeTolerance: DXF_EDGE_TOLERANCE.mm, units })
-  return { name, mimeType: 'application/dxf', bytes: textBytes(dxf), status: `Flat pattern exported to ${name} — ${what}.` }
+  return { name, mimeType: 'application/dxf', bytes: textBytes(dxf), status }
 }

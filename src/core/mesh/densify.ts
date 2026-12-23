@@ -16,6 +16,18 @@
 
 import { edgeKey } from '../geometry/openEdges'
 
+/** Why densify refused: `edge`, a maximum edge not above zero; `tooMany`,
+ *  a result past DENSIFY_MAX_TRIANGLES. It carries a code, not words: the
+ *  caller says it in its own (Mesh Tools in its translated words, through
+ *  plugins/mesh-tools/core/densify.ts), since the core may not reach a
+ *  plugin's word list. */
+export class DensifyError extends Error {
+  constructor(readonly code: 'edge' | 'tooMany') {
+    super(code)
+    this.name = 'DensifyError'
+  }
+}
+
 /** What a densify did. */
 export interface DensifyReport {
   maxEdge: number
@@ -43,9 +55,9 @@ export function densifyMesh(
   indices: Uint32Array,
   vertexCount: number,
   maxEdge: number,
-  progress?: (text: string) => void,
+  progress?: (pass: number, triangles: number) => void,
 ): { positions: Float32Array; indices: Uint32Array; vertexMap: Int32Array; report: DensifyReport } {
-  if (!(maxEdge > 0)) throw new Error('Give a maximum edge length above zero.')
+  if (!(maxEdge > 0)) throw new DensifyError('edge')
   const trianglesBefore = Math.floor(indices.length / 3)
   // Positions grow by the middles; a typed array doubled as needed.
   let pos = new Float64Array(Math.max(vertexCount * 3 * 2, 64))
@@ -95,8 +107,8 @@ export function densifyMesh(
       made += k + 1
     }
     if (made === n) break
-    if (made > DENSIFY_MAX_TRIANGLES) throw new Error(`Cut that fine the mesh would pass ${(DENSIFY_MAX_TRIANGLES / 1e6).toFixed(0)} million triangles — give a longer maximum edge.`)
-    progress?.(`Densifying — pass ${passes + 1}, ${made.toLocaleString('en-US')} triangles…`)
+    if (made > DENSIFY_MAX_TRIANGLES) throw new DensifyError('tooMany')
+    progress?.(passes + 1, made)
     const out = new Uint32Array(made * 3)
     let o = 0
     const put = (x: number, y: number, z: number) => {

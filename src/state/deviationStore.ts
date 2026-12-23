@@ -18,7 +18,9 @@ import type { FieldHistogram } from '../core/field/stats'
 import type { StepInfo } from '../core/parsers/step'
 import type { Vec3 } from '../core/types'
 import type { VolumeDeviation } from '../core/deviation/volume'
+import type { DeviationSearch } from '../core/workerProtocol'
 import { PALETTE } from './palette'
+import { msg, type Words } from '../i18n'
 import { probeSlice, type Probe, type ProbeSlice } from './probes'
 
 export type { Probe }
@@ -89,7 +91,7 @@ interface DeviationState extends ProbeSlice {
 
   alignStatus: AlignStatus
   align: AlignResult | null
-  alignMessage: string | null
+  alignMessage: Words | null
   /** A stop has been asked for and the fit has not noticed yet. It notices
    *  within a pass, but a pass on a big reference is long enough that a button
    *  which did nothing visible would be pressed again. */
@@ -109,17 +111,26 @@ interface DeviationState extends ProbeSlice {
   localMaxDistance: number
 
   mapStatus: MapStatus
+  /** Which search found the scan map's nearest faces — the graphics card, or
+   *  the processor and why — and the map's seconds; null before a map. */
+  mapSearch: DeviationSearch | null
+  /** Which search paired the last fit's samples with the reference, and the
+   *  fit's seconds; null where the fit did not say. */
+  alignSearch: DeviationSearch | null
   /** Which surface the map is painted on, and the map on the reference:
    *  measured on asking, kept beside the scan's, gone with the alignment. */
   mapOn: MapSide
   referenceStatus: MapStatus
+  /** Which search found the map on the reference's nearest scan faces, as
+   *  mapSearch for the scan's map; null before one. */
+  referenceSearch: DeviationSearch | null
   referenceVersion: number
   /** The deviation as volumes (core/deviation/volume), measured on asking
    *  under the alignment in hand and gone with it, like the map on the
    *  reference; the tolerance it was measured with beside it. */
   volume: (VolumeDeviation & { tolerance: number }) | null
   volumeStatus: MapStatus
-  volumeMessage: string | null
+  volumeMessage: Words | null
   /** Its regions drawn over the parts, and the one under the pointer in
    *  the list, by its index in `volume.regions`. */
   showVolume: boolean
@@ -253,15 +264,15 @@ interface DeviationState extends ProbeSlice {
   /** The reference let go of, with nothing in its place. */
   clearNominal: () => void
   beginAlign: () => void
-  resolveAlign: (r: AlignResult) => void
+  resolveAlign: (r: AlignResult, search?: DeviationSearch | null) => void
   /** A stop has been asked for; the fit itself is still unwinding. */
   stoppingAlign: () => void
   /** It has stopped. Nothing failed and nothing was measured — the alignment
    *  that was in hand before it started is still the one in hand. */
   alignStopped: () => void
-  failAlign: (message: string) => void
-  failLocal: (message: string) => void
-  failMap: (message: string) => void
+  failAlign: (message: Words) => void
+  failLocal: (message: Words) => void
+  failMap: (message: Words) => void
   /** Back to no alignment and no map. `keepSearch` leaves the search
    *  distance as it stands, the user's or the automatic one — for a
    *  reference that only replaces one made from the same work. */
@@ -271,19 +282,19 @@ interface DeviationState extends ProbeSlice {
   setLocalMaxDistance: (d: number) => void
   revertToGlobal: () => void
   beginMap: () => void
-  resolveMap: (range: number, maxDistance: number) => void
+  resolveMap: (range: number, maxDistance: number, search?: DeviationSearch | null) => void
   /** Paint the map on the scan or on the reference; the reference's is
    *  measured by whoever owns it. */
   setMapOn: (side: MapSide) => void
   beginReferenceMap: () => void
-  resolveReferenceMap: () => void
-  failReferenceMap: (message: string) => void
+  resolveReferenceMap: (search?: DeviationSearch | null) => void
+  failReferenceMap: (message: Words) => void
   /** The map on the reference is gone — the scan or the alignment moved —
    *  and the volumes with it. */
   clearReferenceMap: () => void
   beginVolume: () => void
   resolveVolume: (volume: VolumeDeviation & { tolerance: number }) => void
-  failVolume: (message: string) => void
+  failVolume: (message: Words) => void
   setShowVolume: (show: boolean) => void
   setVolumeHover: (region: number | null) => void
   /** Only the setting: the map it changes is measured again by whoever owns
@@ -335,7 +346,10 @@ const CLEARED = {
   alignStopping: false,
   globalAlign: null,
   mapStatus: 'idle' as MapStatus,
+  mapSearch: null,
+  alignSearch: null,
   referenceStatus: 'idle' as MapStatus,
+  referenceSearch: null,
   volume: null,
   volumeStatus: 'idle' as MapStatus,
   volumeMessage: null,
@@ -537,14 +551,15 @@ export const useDeviation = create<DeviationState>()((set, get) => ({
     set((s) => ({
       alignStatus: s.align ? 'done' : 'idle',
       alignStopping: false,
-      alignMessage: 'Alignment stopped.',
+      alignMessage: msg('deviation.align.stopped'),
     })),
 
   // A new alignment invalidates the map that was measured under the old one.
-  resolveAlign: (align) =>
+  resolveAlign: (align, search = null) =>
     set((s) => ({
       alignStatus: 'done',
       align,
+      alignSearch: search,
       alignMessage: null,
       alignStopping: false,
       // A local fit refines whatever whole-scan fit is in hand; it never
@@ -603,9 +618,10 @@ export const useDeviation = create<DeviationState>()((set, get) => ({
 
   // The suggested scale only takes effect while the user has not overridden it;
   // re-measuring a part they have already dialled in should not reset the view.
-  resolveMap: (range, maxDistance) =>
+  resolveMap: (range, maxDistance, search = null) =>
     set((s) => ({
       mapStatus: 'ready',
+      mapSearch: search,
       mapVersion: s.mapVersion + 1,
       range: s.rangeAuto ? range : s.range,
       maxDistance: s.maxDistanceAuto ? maxDistance : s.maxDistance,
@@ -624,7 +640,7 @@ export const useDeviation = create<DeviationState>()((set, get) => ({
         : { mapOn, probes: [], stats: null, histogram: null, showScan: mapOn === 'scan', showNominal: mapOn === 'reference' ? true : s.mapStatus !== 'ready' },
     ),
   beginReferenceMap: () => set({ referenceStatus: 'running' }),
-  resolveReferenceMap: () => set((s) => ({ referenceStatus: 'ready', referenceVersion: s.referenceVersion + 1, ...(s.mapOn === 'reference' ? { probes: [] } : {}) })),
+  resolveReferenceMap: (search = null) => set((s) => ({ referenceStatus: 'ready', referenceSearch: search, referenceVersion: s.referenceVersion + 1, ...(s.mapOn === 'reference' ? { probes: [] } : {}) })),
   failReferenceMap: (alignMessage) => set({ referenceStatus: 'idle', alignMessage }),
   clearReferenceMap: () => set({ referenceStatus: 'idle', ...NO_VOLUME }),
   beginVolume: () => set({ volumeStatus: 'running', volumeMessage: null }),

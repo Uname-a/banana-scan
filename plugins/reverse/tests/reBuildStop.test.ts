@@ -331,6 +331,68 @@ function request(features: Feature[]) {
   return { steps, sketches, sketchOf: (id: number) => byId.get(id) }
 }
 
+describe('a change’s limit on its whole build: a patch network’s, a freeform body’s', () => {
+  it('past it after the last step, meshing, or before the first: stopped, the change’s feature suppressed, the part built without it', async () => {
+    const session = await sessionWith(600_000)
+    await run('reverse.feature.add', { feature: rectangle('Outline') })
+    await run('reverse.feature.add', { feature: slab('Plate', 0, 5) })
+    for (const [name, where] of [
+      ['Hangs after', 'after its last step \\(the kernel was tessellating the body\\)'],
+      ['Hangs before', 'before its first step'],
+    ]) {
+      const had = new Set(useReverse.getState().features.map((f) => f.id))
+      const waiting = runCommand('reverse.feature.add', { feature: slab(name, 10, 12) }).catch(() => null)
+      await vi.waitFor(() => expect(session.playing()).not.toBeNull(), { timeout: 10_000 })
+      const t = Date.now()
+      const said = await session.settled(undefined, { ms: 1000, covers: (id) => !had.has(id), whole: true }).then(
+        () => '',
+        (e: Error) => e.message,
+      )
+      expect(Date.now() - t).toBeLessThan(5000)
+      expect(said).toMatch(new RegExp(`^${name} did not build within the 1 s it was given \\(limit\\), ${where}: the CAD kernel was stopped and started again, and the part built without it — ${name} is suppressed\\.`))
+      expect(useReverse.getState().features.find((f) => f.name === name)?.suppressed).toBe(true)
+      expect(session.busy()).toBeNull()
+      expect(useReverse.getState().buildError).toBeNull()
+      expect(volume()).toBeCloseTo(30 * 20 * 5, 6)
+      await waiting
+    }
+    expect(kernels).toBe(3)
+  })
+
+  it('a limit on its steps alone leaves the time outside them to the session’s', async () => {
+    const session = await sessionWith(2000)
+    await run('reverse.feature.add', { feature: rectangle('Outline') })
+    await run('reverse.feature.add', { feature: slab('Plate', 0, 5) })
+    const had = new Set(useReverse.getState().features.map((f) => f.id))
+    const waiting = runCommand('reverse.feature.add', { feature: slab('Hangs after', 10, 12) }).catch(() => null)
+    await vi.waitFor(() => expect(session.playing()).not.toBeNull(), { timeout: 10_000 })
+    const t = Date.now()
+    const said = await session.settled(undefined, { ms: 100, covers: (id) => !had.has(id) }).then(
+      () => '',
+      (e: Error) => e.message,
+    )
+    expect(Date.now() - t).toBeGreaterThan(1500)
+    expect(said).toMatch(/^The build did not finish in [23] s, after its last step/)
+    expect(useReverse.getState().features.find((f) => f.name === 'Hangs after')?.suppressed).toBeFalsy()
+    await waiting
+  })
+
+  it('refused in a batch run deferred, as a feature’s', async () => {
+    await sessionWith(600_000)
+    for (const [tool, args] of [
+      ['reverse.network.auto', { limit: 10 }],
+      ['reverse.freeform.body', { at: [0, 0, 0], limit: 10 }],
+    ] as const) {
+      const e = await runCommand(tool, args, undefined, undefined, true).then(
+        () => null,
+        (x: unknown) => x as { code: string; message: string },
+      )
+      expect(e?.code).toBe('invalid_input')
+      expect(e?.message).toMatch(/batch run deferred/)
+    }
+  })
+})
+
 describe('V3: what the kernel tells while it builds', () => {
   it('each step before it is played, null once they are, and the kernel calls in between', async () => {
     const heard: ReWorkerEvent[] = []

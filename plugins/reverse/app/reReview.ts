@@ -26,14 +26,18 @@ import { ReviewPins } from '../viewer/reviewPins'
 import { compareBodies, type BodiesCompared, regionGot, regionsCompared } from './reBodyCommands'
 import { bodyNamed, re, ready, type Ref } from './reCommandCore'
 import { mapMark, mapRead } from './reMapRead'
-import { keepReview, ownToleranceAt, ownTRegions, planRegionAt, planVerdict, setAsideInferred, usePlan } from './rePlan'
+import { keepReview, ownToleranceAt, ownTRegions, planRegionAt, planVerdict, reviewsKept, setAsideInferred, usePlan } from './rePlan'
 import { idleParametersOut } from './reReadout'
 import { bodyRef } from './reSchemas'
 import type { ReverseSession } from './reSession'
 import { measureVolume, type VolumeMeasured } from './reVolumeCompare'
+import { VOLUME_LATE } from '../../../src/core/deviation/volume'
 
 /** How many places a review names unless told otherwise, and at most. */
 const REVIEW_PLACES = 6
+/** Seconds the volume compare of a review may take unless it says: half
+ *  the review's own time, so that what else it reads still answers. */
+const REVIEW_VOLUME_S = 300
 const MAX_PLACES = 20
 
 /** How many volume regions and patches a side are read to merge — more
@@ -60,8 +64,8 @@ const faceName = (body: { name: string } | null | undefined, face: FaceRef): Fac
 
 /** The volume error's regions and the comparison's patches, as the merge
  *  takes them. */
-function spotsOf(volume: VolumeMeasured, compared: BodiesCompared): { regions: VolumeSpot[]; patches: PatchSpot[] } {
-  const regions: VolumeSpot[] = volume.regions.flatMap((r) => (r.kind === 'unsure' ? [] : [{ kind: r.kind, volume: r.volume, maxDepth: r.maxDepth, centroid: r.centroid, box: r.box, face: faceName(r.body, r.face) }]))
+function spotsOf(volume: VolumeMeasured | null, compared: BodiesCompared): { regions: VolumeSpot[]; patches: PatchSpot[] } {
+  const regions: VolumeSpot[] = (volume?.regions ?? []).flatMap((r) => (r.kind === 'unsure' ? [] : [{ kind: r.kind, volume: r.volume, maxDepth: r.maxDepth, centroid: r.centroid, box: r.box, face: faceName(r.body, r.face) }]))
   return { regions, patches: patchSpots(compared) }
 }
 
@@ -248,7 +252,7 @@ async function pictureOf(places: readonly Place[], tolerance: number): Promise<P
 
 // ---- the command ------------------------------------------------------------------
 
-type ReviewIn = { tolerance?: number; bodies?: Ref[]; within?: { min: Vec3; max: Vec3 }; places?: number; picture?: boolean; cell?: number }
+type ReviewIn = { tolerance?: number; bodies?: Ref[]; within?: { min: Vec3; max: Vec3 }; places?: number; picture?: boolean; cell?: number; limit?: number }
 
 export const review: Command<ReviewIn> = {
   name: 'review',
@@ -265,12 +269,13 @@ export const review: Command<ReviewIn> = {
     picture: bool('The picture of the map with the places pinned (true, the default); false leaves it out.'),
     // units-ok: as above.
     cell: num('The volume compare’s cell, mm; as reverse.body.volume_compare takes it by default.', { exclusiveMinimum: 0 }),
+    limit: num(`Seconds the volume compare may take (${REVIEW_VOLUME_S}): past them the review answers without it — volume null, volumeWhy saying so, the places from the comparison with the scan alone, and the review not kept for the trend.`, { exclusiveMinimum: 0 }),
   }),
   readOnly: true,
   long: true,
   returnsImage: true,
   timeoutMs: 600_000,
-  run: async ({ tolerance, bodies, within, places: placeCount = REVIEW_PLACES, picture = true, cell }, ctx) => {
+  run: async ({ tolerance, bodies, within, places: placeCount = REVIEW_PLACES, picture = true, cell, limit = REVIEW_VOLUME_S }, ctx) => {
     if (!useStore.getState().fileName) throw new CommandError('no_scan', 'There is no scan to review the bodies against.')
     if (within) for (let k = 0; k < 3; k++) if (!(within.min[k] < within.max[k])) invalid('within: min must lie below max on every axis.')
     const s = await ready()
@@ -282,7 +287,16 @@ export const review: Command<ReviewIn> = {
     const started = Date.now()
     const ids = picked.map((b) => b.id)
 
-    const volume = await measureVolume(s, picked, { tolerance: T, regions: REVIEW_REGIONS, kinds: ['excess', 'missing'], ...(cell !== undefined ? { cell } : {}), ...(within ? { within } : {}) }, ctx.progress)
+    // Past its limit the volume compare is given up on, and the review
+    // answers with what else it reads.
+    let volume: VolumeMeasured | null = null
+    let volumeWhy: string | null = null
+    try {
+      volume = await measureVolume(s, picked, { tolerance: T, regions: REVIEW_REGIONS, kinds: ['excess', 'missing'], ...(cell !== undefined ? { cell } : {}), ...(within ? { within } : {}), limitMs: limit * 1000 }, ctx.progress)
+    } catch (e) {
+      if (!(e instanceof CommandError) || !e.message.includes(VOLUME_LATE)) throw e
+      volumeWhy = `${e.message} The review answers without it: a coarser cell, or within a box, measures faster.`
+    }
     ctx.progress('Comparing with the scan…')
     const compared = await compareBodies(s, { bodies: ids, range: T, tolerance: T, spots: 0, faces: 0, patches: REVIEW_PATCHES, features: REVIEW_FEATURES, ...(within ? { within } : {}) })
     // The regions the plan gives a T of their own, each read at it in its
@@ -307,8 +321,9 @@ export const review: Command<ReviewIn> = {
     const last = re().features.at(-1)
     const inferredMissing = inferred.reduce((sum, r) => sum + r.mm3, 0)
     const regionMarks = regionsGot.map((r) => ({ name: r.name, tolerance: r.tolerance, withinT: r.withinT === null ? null : round1(r.withinT) }))
-    const mark: ReviewMark = { at: Date.now(), features: re().features.length, feature: last?.name ?? null, tolerance: T, withinT, excess: volume.totals.excess.volume, missing: Math.max(0, volume.totals.missing.volume - inferredMissing), ...(regionMarks.length > 0 ? { regions: regionMarks } : {}) }
-    const marks = keepReview(s, mark)
+    const mark: ReviewMark = { at: Date.now(), features: re().features.length, feature: last?.name ?? null, tolerance: T, withinT, excess: volume?.totals.excess.volume ?? 0, missing: Math.max(0, (volume?.totals.missing.volume ?? 0) - inferredMissing), ...(regionMarks.length > 0 ? { regions: regionMarks } : {}) }
+    // One without its volume is not kept: its mm³ would read as none.
+    const marks = volume ? keepReview(s, mark) : reviewsKept(s)
     const lastMark = marks.length > 1 ? marks[marks.length - 2] : undefined
 
     // The feature patches over T on the scan, far ones too, held against
@@ -370,8 +385,9 @@ export const review: Command<ReviewIn> = {
         rms: compared.rms === null ? null : round2(compared.rms),
         p95: compared.p95 === null ? null : round2(compared.p95),
       },
-      volume: { excess: volume.totals.excess, missing: volume.totals.missing, cell: volume.cell },
-      ...(volume.warnings ? { warnings: volume.warnings } : {}),
+      volume: volume ? { excess: volume.totals.excess, missing: volume.totals.missing, cell: volume.cell } : null,
+      ...(volumeWhy ? { volumeWhy } : {}),
+      ...(volume?.warnings ? { warnings: volume.warnings } : {}),
       ...(inferred.length > 0
         ? {
             inferred: {
