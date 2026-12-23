@@ -10,6 +10,13 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **ScanRuler 0.15.11 taken in** (2026-12-23). The version number, and its
+  entries under their own heading below. The one with code here, a build
+  that is one workspace, came with 0.15.10. What the others say of threads,
+  chamfers, panels, flat walls, spherical corners and the editing brush is
+  about ScanRuler's own STL to CAD, whose code it does not publish; Banana
+  Scan's STL to CAD is another one and is unchanged.
+
 - **The deviation map on the graphics card: right on long thin faces, and
   the map on the reference faster** (Deviation, 2026-12-23). For a scan of
   100,000 vertices and more the card finds each point's nearest reference
@@ -40,8 +47,7 @@ the same number as `appVersion`. How a release is cut is in
   (2026-12-21). Under their own headings below: faster circle, cylinder,
   cone and torus fits, touching bodies kept two, a long job's card in the
   viewport in every workspace, and a STEP file handed to the Reverse
-  engineer. The next entry is from ScanRuler's main after 0.15.10, not yet
-  in a release of theirs. What those releases say of chamfered holes,
+  engineer. What those releases say of chamfered holes,
   threads, face editing and rounded walls in reconstructed solids is about
   their own STL to CAD, whose code they do not publish; Banana Scan's STL
   to CAD is another one and is unchanged. Their README's benchmark of it is
@@ -50,13 +56,6 @@ the same number as `appVersion`. How a release is cut is in
   the source. Unroll/flatten and STL to CAD show on the viewport's card too,
   and the Docker image lets STL to CAD's worker load its CAD kernel, as the
   hosted build's headers already do.
-
-- **A workspace as a tool of its own** (2026-12-20).
-  The app can be built as one workspace and nothing else, to sit in a
-  frame on another page: no tabs, no project and no agent connection, the
-  tool's own name in the top bar, and, where the page around it promises
-  that, nothing kept in the browser. A plugin keeps such a build in
-  `plugins/<id>/embed/`; `npm run build` builds it after the app.
 
 - **ScanRuler 0.15.1 and 0.15.2 taken in** (2026-12-15). Its German across
   the app and its darker mesh lines, and Mesh Tools' **Hole size**, under
@@ -533,6 +532,35 @@ the same number as `appVersion`. How a release is cut is in
   Settings, and says whose they are. Short links have no file store until a
   build is given one. `scripts/rebrand.mjs` does the renaming, and is run again
   after each merge from ScanRuler.
+
+## 0.15.11 — 2026-12-22
+
+- **More reliable thread and chamfer recovery** (2026-12-22).
+  When reconstructing a solid from a coarse mesh, the converter can
+  keep both sides of a thread and the narrow wall between them.
+  Changing the order of the triangles is less likely to split a
+  chamfer or a thread into separate faces.
+
+- **Smoother panels and finer face edits** (2026-12-22).
+  Shallow curves and narrow strips of triangles can now return as
+  one smooth face. The editing brush starts smaller on long triangles
+  and adjusts to the size of the selected face.
+
+- **A workspace as a tool of its own** (2026-12-20).
+  The app can be built as one workspace and nothing else, to sit in a
+  frame on another page: no tabs, no project and no agent connection, the
+  tool's own name in the top bar, and, where the page around it promises
+  that, nothing kept in the browser. A plugin keeps such a build in
+  `plugins/<id>/embed/`; `npm run build` builds it after the app.
+
+- **Flat walls stay flat beside rounded corners** (2026-12-20).
+  When a mesh uses just two triangles per wall, the converter can now
+  use the adjoining corner to keep a crisp bend between the walls.
+
+- **Smoother spherical corners in reconstructed solids** (2026-12-20).
+  A slightly uneven rim could leave a rounded corner split into many
+  triangles. The converter now uses the vertices inside the rim to
+  recover a single spherical face when they closely follow a sphere.
 
 ## 0.15.10 — 2026-12-19
 
