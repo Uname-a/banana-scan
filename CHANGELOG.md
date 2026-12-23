@@ -10,6 +10,21 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **The Texture workspace** (beta, 2026-12-12). A tab beside the Reverse
+  engineer: **Capture** lifts a texture off a scan of a textured surface —
+  off a plane, a curve, a cylinder or cone unrolled flat, or a freeform
+  part — makes it tile, by stacking every repeat of a regular texture or
+  quilting an irregular one's edges, and cleans it up; **Apply** puts
+  textures on a part in layers, painted with the brush, filled with the
+  bucket (a whole fitted surface in one click), or put on the handles and
+  knobs the smart tool finds, and exports the part textured, its walls and
+  rounds checked. Textures are kept in a library in the browser, saved as
+  `.bananatex` files or PNG height maps, made from a starter set by formula,
+  and carried in projects. `texture.*` commands and a guide for an agent.
+  Densify, the vertex selector and the even move move from Mesh Tools into
+  the app's core, for both to share; a plugin can now open files of its own
+  kind.
+
 - **ScanRuler 0.15.3 to 0.15.10 taken in, with its main after them**
   (2026-12-21). Under their own headings below: faster circle, cylinder,
   cone and torus fits, touching bodies kept two, a long job's card in the

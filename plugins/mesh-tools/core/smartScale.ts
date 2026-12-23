@@ -46,7 +46,7 @@ import { booleanMesh, closedness, openEdgesWords } from './boolean'
 import { growthSurface } from './growthField'
 import { compactEdit, type EditedMesh } from './edit'
 import { compactMesh } from './reduce'
-import { across as acrossEdge, cornersOf } from './meshCorners'
+import { across as acrossEdge, cornersOf } from '../../../src/core/mesh/meshCorners'
 import { MessageError, type Words } from '../../../src/i18n'
 import { msg } from '../words'
 

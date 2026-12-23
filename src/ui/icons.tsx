@@ -904,6 +904,13 @@ const ICONS = {
       <path className="i-a" d="M12 6.5V14M10 8.5l2-2 2 2M10 12l2 2 2-2" />
     </>
   ),
+  // Texture: a swatch of diamond knurl.
+  wsTexture: (
+    <>
+      <path className="i-g" d="M3 5h18v14H3Z" />
+      <path className="i-a" d="M3 11l6-6M3 17 15 5M9 19 21 7m-6 12 6-6M3 7l12 12M9 5l12 12m-6-12 6 6M3 13l6 6" />
+    </>
+  ),
   wsMesh: (
     <>
       <path className="i-g" d="M3 18 6 7l8-3 7 5-2 10Z" />

@@ -33,7 +33,7 @@ import { clipCrossed, compactEdit, composeVertexMaps, edgeCrossings } from './ed
 import type { DistanceSurface } from './hollow'
 import { surveyPieces, withoutTriangles } from './pieces'
 import { round125 } from './reduce'
-import { meanEdgeLength } from './smooth'
+import { meanEdgeLength } from '../../../src/core/mesh/edgeLength'
 import { triangleAreaSum } from '../../../src/core/geometry/centroid'
 import { MessageError } from '../../../src/i18n'
 import { msg } from '../words'

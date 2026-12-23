@@ -58,6 +58,11 @@ export type { MapReport } from '../commands/mapReports'
 export { registerSectionLayers, registerSheetPlanes } from '../commands/sectionLayers'
 export { registerGuide } from '../commands/guides'
 export type { Guide } from '../commands/guides'
+// registerFileKind(kind) hands a file of the plugin's own kind — by its
+// extension — to the plugin when it is dropped or opened from a link,
+// before the app's own guesses at where it goes.
+export { registerFileKind, pluginFileAccept } from '../app/pluginFiles'
+export type { PluginFileKind } from '../app/pluginFiles'
 export type { SectionLayer, SectionLayerDrawing, SectionOutline, SectionPiece, SectionSheet, SheetPlanes } from '../commands/sectionLayers'
 export { CommandError } from '../commands/types'
 export type { Command, CommandContext, CommandErrorCode, FileOut } from '../commands/types'

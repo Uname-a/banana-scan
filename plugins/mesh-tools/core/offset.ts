@@ -41,12 +41,12 @@ import { buildAdjacency } from '../../../src/core/geometry/adjacency'
 import { compactEdit, type EditedMesh } from './edit'
 import type { DistanceSurface } from './hollow'
 import { meanEdgeLength, vertexNormals } from './smooth'
-import { across, cornersOf, faceGeometry, nextCorner, rimPoints } from './meshCorners'
-import { evenMove, normalPasses, smoothedNormals } from './evenMove'
+import { across, cornersOf, faceGeometry, nextCorner, rimPoints } from '../../../src/core/mesh/meshCorners'
+import { evenMove, normalPasses, smoothedNormals } from '../../../src/core/mesh/evenMove'
 import { type Clearance, mendFolds } from './mendFolds'
 import { MessageError, type Words } from '../../../src/i18n'
 import { msg } from '../words'
-export { MAX_STRETCH } from './evenMove'
+export { MAX_STRETCH } from '../../../src/core/mesh/evenMove'
 
 export interface OffsetSettings {
   /** How far the surface moves, mm: out along its normal when positive —
