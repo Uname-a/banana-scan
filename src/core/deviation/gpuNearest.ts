@@ -39,6 +39,7 @@ struct Params { count: u32, pad0: u32, pad1: u32, pad2: u32 }
 @group(0) @binding(3) var<storage, read> points: array<f32>;
 @group(0) @binding(4) var<storage, read_write> faces: array<u32>;
 @group(0) @binding(5) var<uniform> params: Params;
+@group(0) @binding(6) var<storage, read> normals: array<f32>;
 
 fn boxDist2(n: u32, p: vec3f) -> f32 {
   let lo = vec3f(bitcast<f32>(nodes[n]), bitcast<f32>(nodes[n + 1u]), bitcast<f32>(nodes[n + 2u]));
@@ -51,35 +52,31 @@ fn vertex(i: u32) -> vec3f {
   return vec3f(positions[i * 3u], positions[i * 3u + 1u], positions[i * 3u + 2u]);
 }
 
-// Ericson's closest point on a triangle, as squared distance.
-fn triDist2(p: vec3f, a: vec3f, b: vec3f, c: vec3f) -> f32 {
-  let ab = b - a; let ac = c - a; let ap = p - a;
-  let d1 = dot(ab, ap); let d2 = dot(ac, ap);
-  if (d1 <= 0.0 && d2 <= 0.0) { return dot(ap, ap); }
-  let bp = p - b;
-  let d3 = dot(ab, bp); let d4 = dot(ac, bp);
-  if (d3 >= 0.0 && d4 <= d3) { return dot(bp, bp); }
-  let vc = d1 * d4 - d3 * d2;
-  if (vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0) {
-    let q = a + ab * (d1 / (d1 - d3)); let e = p - q; return dot(e, e);
+fn segDist2(p: vec3f, a: vec3f, b: vec3f) -> f32 {
+  let ab = b - a;
+  let ap = p - a;
+  let l = dot(ab, ab);
+  var t = 0.0;
+  if (l > 0.0) { t = clamp(dot(ap, ab) / l, 0.0, 1.0); }
+  let e = ap - ab * t;
+  return dot(e, e);
+}
+
+// The squared distance to a triangle: to its plane where the point stands over
+// it, else to the nearest of its edges. Its unit normal n comes worked out in
+// doubles (NominalSurface.flatNormals). Worked out from the corners here, in
+// single precision, a long thin triangle's leaned, and carried from a far
+// corner to the point that was up to 0.03 mm: the wrong face won.
+fn triDist2(p: vec3f, a: vec3f, b: vec3f, c: vec3f, n: vec3f) -> f32 {
+  let ap = p - a; let bp = p - b; let cp = p - c;
+  if (dot(n, n) > 0.5 && dot(cross(n, b - a), ap) >= 0.0 && dot(cross(n, c - b), bp) >= 0.0 && dot(cross(n, a - c), cp) >= 0.0) {
+    // Off its nearest corner: the shorter the way, the finer it is known.
+    let la = dot(ap, ap); let lb = dot(bp, bp); let lc = dot(cp, cp);
+    let q = select(select(cp, bp, lb <= lc), ap, la <= lb && la <= lc);
+    let h = dot(q, n);
+    return h * h;
   }
-  let cp = p - c;
-  let d5 = dot(ab, cp); let d6 = dot(ac, cp);
-  if (d6 >= 0.0 && d5 <= d6) { return dot(cp, cp); }
-  let vb = d5 * d2 - d1 * d6;
-  if (vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0) {
-    let q = a + ac * (d2 / (d2 - d6)); let e = p - q; return dot(e, e);
-  }
-  let va = d3 * d6 - d5 * d4;
-  if (va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0) {
-    let q = b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6))); let e = p - q; return dot(e, e);
-  }
-  // Inside: the distance to the triangle's plane. The barycentric products
-  // above lose their digits in single precision on a thin triangle, and the
-  // point they gave stood off the face by more than a neighbour's edge did.
-  let n = cross(ab, ac);
-  let h = dot(ap, n);
-  return h * h / dot(n, n);
+  return min(segDist2(p, a, b), min(segDist2(p, b, c), segDist2(p, c, a)));
 }
 
 @compute @workgroup_size(64)
@@ -102,7 +99,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       let first = nodes[n + 6u];
       let end = first + (info & 0xffffu);
       for (var t = first; t < end; t += 1u) {
-        let d = triDist2(p, vertex(tris[t * 3u]), vertex(tris[t * 3u + 1u]), vertex(tris[t * 3u + 2u]));
+        let d = triDist2(p, vertex(tris[t * 3u]), vertex(tris[t * 3u + 1u]), vertex(tris[t * 3u + 2u]), vec3f(normals[t * 3u], normals[t * 3u + 1u], normals[t * 3u + 2u]));
         if (d < best) { best = d; bestFace = t; }
       }
     } else {
@@ -196,7 +193,7 @@ function referenceBuffers(d: GPUDeviceLike, surface: NominalSurface): any[] | nu
   const max = Math.min(d.limits.maxStorageBufferBindingSize, d.limits.maxBufferSize)
   if (Math.max(tree.byteLength, surface.positions.byteLength, surface.index.byteLength) > max) return null
   while (held.length >= HELD) for (const b of held.pop()!.buffers) b.destroy()
-  held.unshift({ surface, buffers: [upload(d, tree), upload(d, surface.positions), upload(d, surface.index)] })
+  held.unshift({ surface, buffers: [upload(d, tree), upload(d, surface.positions), upload(d, surface.index), upload(d, surface.flatNormals())] })
   return held[0].buffers
 }
 
@@ -246,7 +243,7 @@ export async function nearestFacesOnCard(
     const params = d.createBuffer({ size: 16, usage: UNIFORM | COPY_DST })
     const bind = d.createBindGroup({
       layout: pipeline.getBindGroupLayout(0),
-      entries: [...reference, points, out, params].map((buffer, binding) => ({ binding, resource: { buffer } })),
+      entries: [...reference.slice(0, 3), points, out, params, reference[3]].map((buffer, binding) => ({ binding, resource: { buffer } })),
     })
     const local = new Float32Array(span * 3)
     const p = new Float64Array(3)

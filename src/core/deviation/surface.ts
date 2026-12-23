@@ -370,6 +370,14 @@ export class NominalSurface {
     return roots.length === 1 ? new Uint32Array(roots[0]) : null
   }
 
+  /** The faces' unit normals for that search, in `index` order, rounded from
+   *  doubles; zero for a face with no area, which has none. */
+  flatNormals(): Float32Array {
+    const out = this.faceNormal.slice()
+    for (let f = 0; f < this.triangleCount; f++) if (this.degenerate[f]) out.fill(0, f * 3, f * 3 + 3)
+    return out
+  }
+
   /**
    * The same query, restricted to surface that faces roughly the way the query
    * point does: the nearest triangle whose outward normal satisfies
