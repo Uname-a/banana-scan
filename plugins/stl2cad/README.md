@@ -12,7 +12,8 @@ on that edge. The **STL to CAD** workspace reads the model back from them.
 
 - **Mesh.** The STL to convert. A mesh that looks like a scan — next to none
   of its neighbouring triangles in one plane — is said to be one: its faces
-  will not be found exactly.
+  will not be found exactly. The note goes once the faces found are few and
+  none is freeform, as on a threaded rod.
 - **Faces.** **Find faces** splits the mesh into the part's faces, each named
   by its surface — plane, cylinder, cone, sphere, torus, the flank of a
   thread — or freeform where

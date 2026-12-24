@@ -8,7 +8,7 @@ import { useStore } from '../../../src/state/store'
 import { InfoDot } from '../../../src/ui/InfoDot'
 import { ModelSlot } from '../../../src/ui/ModelSlot'
 import { NumberField } from '../../../src/ui/NumberField'
-import { looseCount, wholeFace } from '../app/faceEdit'
+import { looseCount, readsAsCad, wholeFace } from '../app/faceEdit'
 import { surfaceWords } from '../app/surfaceWords'
 import type { FaceEdit as Edit } from '../core/edit'
 import { SURFACE_KINDS, type SurfaceKind } from '../core/surfaces'
@@ -85,7 +85,7 @@ export function StlCadPanel({ onOpenModel, onFind, onEdit, onGrow, onBuild, onSa
           emptyLabel={t('stl2cad.mesh.none')}
           onOpen={onOpenModel}
         />
-        {looksScanned && (
+        {looksScanned && !(found && readsAsCad(found)) && (
           <p className="hint warn" data-test="stl2cad-scan-warning">
             {t('stl2cad.mesh.scan')}
           </p>

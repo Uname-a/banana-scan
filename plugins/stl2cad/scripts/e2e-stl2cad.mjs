@@ -74,6 +74,7 @@ const kinds = (f) => f.faces.map((x) => x.surface.kind).sort().join(' ')
 check(kinds(faces) === 'cylinder cylinder helix helix plane plane', `the rod is two flanks, crest, root and two ends (${kinds(faces)})`)
 const flank = faces.faces.find((f) => f.surface.kind === 'helix')
 check(flank && Math.abs(flank.surface.lead - 1.5) < 1e-4 && flank.surface.hand === 'right' && Math.abs(flank.surface.flankAngle - 30) < 0.1, `a flank says its lead, hand and angle (${JSON.stringify(flank?.surface)})`)
+check((await text('[data-test=stl2cad-scan-warning]')) === null, 'and is no longer taken for a scan')
 await shot('stl2cad-faces.png')
 
 // The rod's top end, clicked.
@@ -93,7 +94,8 @@ check((await text('[data-test=stl2cad-loose]')) !== null, `what was taken out is
 await shot('stl2cad-loose.png')
 await click(page, '[data-test=stl2cad-build]')
 await idle()
-check(/on no face/.test((await text('[data-test=stl2cad-solid-refused]')) ?? ''), 'and no solid is built meanwhile')
+const refused = (await text('[data-test=stl2cad-solid-refused]')) ?? (await text('[data-test=stl2cad-error]'))
+check(/on no face/.test(refused ?? ''), `and no solid is built meanwhile (${refused})`)
 await page.mouse.move(5, 5)
 await keys('z')
 check((await text('[data-test=stl2cad-loose]')) === null, 'undo puts it back')
@@ -108,10 +110,15 @@ faces = (await run('stl2cad.faces')).result
 check(kinds(faces) === 'cylinder cylinder helix helix plane plane' && faces.loose === 0, `made a face again, it is the plane it was (${await text('[data-test=stl2cad-edit-note]')})`)
 
 await click(page, '[data-test=stl2cad-build]')
-await page.waitForSelector('[data-test=stl2cad-solid]', { timeout: 300_000 })
 await idle()
+await page.waitForSelector('[data-test=stl2cad-solid], [data-test=stl2cad-solid-refused], [data-test=stl2cad-error]', { timeout: 60_000 })
+if (!(await page.$('[data-test=stl2cad-solid]'))) {
+  check(false, `the solid is built (${(await text('[data-test=stl2cad-solid-refused]')) ?? (await text('[data-test=stl2cad-error]'))})`)
+  await finish(browser, consoleErrors)
+  process.exit()
+}
 const state = (await run('session.state')).result
-const solid = JSON.parse(JSON.stringify(state)).stl2cad?.solid ?? null
+const solid = state.plugins?.stl2cad?.solid ?? null
 check(solid?.valid === true && Math.abs(solid.volume / volume - 1) < 1e-4, `the solid is valid and has the rod's volume (${solid?.volume} of ${volume.toFixed(3)})`)
 check(/Thread flanks/.test((await text('[data-test=stl2cad-solid]')) ?? ''), 'its flanks are listed as such')
 await run('view.set', { view: 'iso' })

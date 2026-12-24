@@ -8,7 +8,7 @@ import { english } from '../../../src/i18n'
 import { clearHistory, configureHistory, installHistory, redo, registerHistory, undo, useHistory } from '../../../src/state/historyStore'
 import { useShell } from '../../../src/state/shellStore'
 import type { SceneManager } from '../../../src/viewer/SceneManager'
-import { clickTriangle, editFaces, growSelection, looseCount, toggled, wholeFace } from '../app/faceEdit'
+import { clickTriangle, editFaces, growSelection, looseCount, readsAsCad, toggled, wholeFace } from '../app/faceEdit'
 import { stlCadHistory } from '../app/stlCadHistory'
 import { editFaces as coreEdit, editMesh, grownOverSmooth, reachOf, type FaceEdit, type PickUnit } from '../core/edit'
 import { findFaces, type FaceFinding } from '../core/faces'
@@ -90,6 +90,15 @@ describe('selecting by clicks', () => {
     expect([...toggled(Uint32Array.of(1, 2), Uint32Array.of(2, 3))]).toEqual([1, 2, 3])
     expect([...toggled(Uint32Array.of(1, 2, 3), Uint32Array.of(2, 3))]).toEqual([1])
   })
+})
+
+it('takes few faces of many triangles for a CAD part, and slivers or freeform faces not', () => {
+  const plane = st().found!.faces[0]
+  const of = (triangles: number, faces: FoundFaces['faces']): FoundFaces => ({ ...st().found!, faceOf: new Int32Array(triangles), faces })
+  expect(readsAsCad(of(4000, [plane, plane]))).toBe(true)
+  expect(readsAsCad(of(30, [plane, plane]))).toBe(false)
+  expect(readsAsCad(of(4000, [plane, { ...plane, surface: { kind: 'freeform' } }]))).toBe(false)
+  expect(readsAsCad(of(4000, []))).toBe(false)
 })
 
 describe('editing', () => {
