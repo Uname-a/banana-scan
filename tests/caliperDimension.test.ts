@@ -6,7 +6,7 @@ import * as THREE from 'three'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { attachSurfaceScene, caliperReader } from '../src/app/surfaces'
 import { buildMeshGraph } from '../src/core/geometry/buildGraph'
-import { evaluateDimensions, type Dimension } from '../src/core/dimensions'
+import { evaluateDimensions, judgeValue, type Dimension } from '../src/core/dimensions'
 import { buildSummary } from '../src/core/summary'
 import { buildSolidIndex } from '../src/core/thickness/thickness'
 import { english } from '../src/i18n'
@@ -152,6 +152,29 @@ describe('a caliper on the list', () => {
     stage((p) => turn(p).map((v) => v * 2) as Vec3)
     expect(store().dimensions[0].caliper!.width).toBe(12)
     expect(read()[0].value.raw).toBeCloseTo(80, 3)
+  })
+
+  it('is only a bound with too few points under a jaw, and never passes on it', () => {
+    const thin = { ...at().caliper!, width: 0.5 }
+    const judged = (nominal: number) =>
+      evaluateDimensions([at({ caliper: thin, limit: { kind: 'band', nominal, plus: 0.05, minus: 0.05 } })], [], undefined, 'mm', caliperReader)
+    const [row] = judged(40)
+    expect(row.value.value).toBe('≥ 40.000 mm')
+    expect(english(row.value.atLeast!)).toMatch(/points? of the scan (is|are) under jaw A/)
+    expect(row.value.warning).toBeUndefined()
+    expect(row.verdict).toMatchObject({ pass: null })
+    const text = buildSummary('box.stl', [], [row])
+    expect(text).toContain('CANNOT BE TOLD')
+    expect(text).toContain('0 pass, 0 fail, 1 cannot be told')
+    // Too wide already is too wide; too narrow so far may be wide enough.
+    expect(judged(39)[0].verdict).toMatchObject({ pass: false })
+    expect(judged(41)[0].verdict).toMatchObject({ pass: null, alarm: undefined })
+    // The other way round for a gap, which can only be narrower.
+    const gap = { ...row.value, atLeast: undefined, atMost: row.value.atLeast }
+    const verdict = (nominal: number) => judgeValue(gap, { kind: 'band', nominal, plus: 0.05, minus: 0.05 }, 'mm')!.pass
+    expect([39, 40, 41].map(verdict)).toEqual([null, null, false])
+    // With enough of them it is a reading like any other.
+    expect(evaluateDimensions([at({ limit: { kind: 'band', nominal: 40, plus: 0.05, minus: 0.05 } })], [], undefined, 'mm', caliperReader)[0].verdict!.pass).toBe(true)
   })
 
   it('is written out with its jaws, and has no value without a scan rather than breaking', () => {

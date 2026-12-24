@@ -243,6 +243,19 @@ export function validateProjectParts(raw: unknown): void {
     known(settings.method, PROJECT_NAMES.fitMethods, 'fit method')
     fields(settings, 'sigma', 'number', 'scan.settings')
     rigid(s.appliedAlignment, 'scan.appliedAlignment')
+    if (s.appliedReferences !== undefined) {
+      const path = 'scan.appliedReferences'
+      const applied = object(s.appliedReferences, path)
+      fields(applied, 'rms', 'number', path)
+      for (const r of array(applied.references, path)) {
+        const ref = object(r, path)
+        fields(ref, 'name hold', 'string', path)
+        fields(ref, 'weight held', 'number', path)
+        vector(ref.nominal, 3, `${path}.nominal`)
+        vector(ref.off, 3, `${path}.off`)
+        if (ref.dir !== undefined) vector(ref.dir, 3, `${path}.dir`)
+      }
+    }
     if (s.scale !== undefined && !(typeof s.scale === 'number' && s.scale >= SCALE_MIN && s.scale <= SCALE_MAX)) invalid('scan.scale')
     if (s.scaled !== undefined) {
       const scaled = object(s.scaled, 'scan.scaled')
@@ -280,6 +293,12 @@ export function validateProjectParts(raw: unknown): void {
       known(e.type, PROJECT_NAMES.dimensionTypes, 'dimension type')
       indices(e.refs, 'dimension.refs')
       if (e.type === 'caliper' || e.caliper !== undefined) caliper(e.caliper)
+      if (e.position !== undefined) {
+        const position = object(e.position, 'dimension.position')
+        const at = array(position.at, 'dimension.position.at')
+        if (at.length !== 3 || at.some((v) => v !== null && !(typeof v === 'number' && Number.isFinite(v)))) invalid('dimension.position.at')
+        if (position.dir !== undefined) vector(position.dir, 3, 'dimension.position.dir')
+      }
     })
     if (s.sections !== undefined) entries(s.sections, 'scan.sections', (e) => object(e.frame, 'section.frame'))
   }
@@ -304,7 +323,17 @@ export function validateProjectParts(raw: unknown): void {
   }
   entries(d.probes, 'deviation.probes')
   if (d.scope !== null) indices(d.scope, 'deviation.scope')
-  for (const key of ['align', 'globalAlign']) if (d[key] !== null) rigid(object(d[key], `deviation.${key}`).transform, `deviation.${key}.transform`)
+  for (const key of ['align', 'globalAlign']) {
+    if (d[key] === null) continue
+    const align = object(d[key], `deviation.${key}`)
+    rigid(align.transform, `deviation.${key}.transform`)
+    if (align.fittedOn === undefined) continue
+    for (const f of array(align.fittedOn, `deviation.${key}.fittedOn`)) {
+      const on = object(f, `deviation.${key}.fittedOn`)
+      fields(on, 'name', 'string', `deviation.${key}.fittedOn`)
+      fields(on, 'points mean rms', 'number', `deviation.${key}.fittedOn`)
+    }
+  }
   const t = object(m.thickness, 'thickness')
   fields(t, 'maxThickness coneRays coneAngleDeg low high limit nextProbeId', 'number', 'thickness')
   fields(t, 'measured maxThicknessAuto scaleAuto showHistogram', 'boolean', 'thickness')

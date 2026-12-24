@@ -11,8 +11,9 @@ import type { CaliperDef, CaliperResult } from '../core/caliper'
 import { evaluateDimensions, dimensionTypeInfo, type EvaluatedDimension } from '../core/dimensions'
 import { deviationStats, type DeviationStats } from '../core/deviation/deviation'
 import { MAX_SAMPLE_SPACING, MAX_SAMPLE_TRIANGLES, MIN_SAMPLE_SPACING, referenceCoverage } from '../core/deviation/onReference'
+import type { TruePosition } from '../core/tolerances'
 import { thicknessStats, type ThicknessStats } from '../core/thickness/thickness'
-import { describeRigid } from '../core/alignment'
+import { describeRigid, type AppliedReferences } from '../core/alignment'
 import type { Rigid } from '../core/deviation/rigid'
 import type { DeviationSearch } from '../core/workerProtocol'
 import { noTrueSize, noTrueSizeText } from '../core/scanScale'
@@ -53,6 +54,20 @@ const stepName = (step: { label: Words } | undefined): string | null => (step ? 
 /** The workspaces by the names a caller uses: the app's 3D Measure is
  *  `measure` (it is `elements` inside the app), the others as they are, and
  *  a plugin's by its id. */
+/** A reference-point alignment's residuals as an answer gives them, mm to four places. */
+export const referencesOut = ({ rms, references }: AppliedReferences) => ({
+  rms: roundTo(rms, 4),
+  references: references.map((r) => ({
+    name: r.name,
+    nominal: r.nominal,
+    hold: r.hold,
+    ...(r.dir ? { direction: r.dir } : {}),
+    weight: r.weight,
+    held: roundTo(r.held, 4),
+    off: r.off.map((v) => roundTo(v, 4)),
+  })),
+})
+
 /** How the scan got its true size, or that it looks like it has none yet. */
 function scanSizeOut(s: ReturnType<typeof useStore.getState>): Record<string, unknown> {
   if (s.scanScale) {
@@ -127,6 +142,14 @@ export function describeElement(el: Element) {
   }
 }
 
+/** A position's basic dimensions, as dimension.add takes them. */
+const positionOut = ({ at: [x, y, z], dir }: TruePosition) => ({
+  ...(x !== null ? { x } : {}),
+  ...(y !== null ? { y } : {}),
+  ...(z !== null ? { z } : {}),
+  ...(dir ? { dir } : {}),
+})
+
 /** A dimension with its value, as the row and the report read it. */
 export function describeDimension({ dim, title, value, verdict }: EvaluatedDimension) {
   const info = dimensionTypeInfo(dim.type)
@@ -146,6 +169,7 @@ export function describeDimension({ dim, title, value, verdict }: EvaluatedDimen
     ...(dim.limit ? { limit: dim.limit } : {}),
     ...(dim.basic !== undefined ? { basic: dim.basic } : {}),
     ...(dim.caliper ? { caliper: describeCaliper(dim.caliper, value.caliper) } : {}),
+    ...(dim.position ? { position: positionOut(dim.position) } : {}),
     ...(verdict
       ? {
           verdict: {
@@ -154,11 +178,14 @@ export function describeDimension({ dim, title, value, verdict }: EvaluatedDimen
             over: verdict.over,
             allowance: english(verdict.allowance),
             ...(verdict.alarm ? { alarm: english(verdict.alarm) } : {}),
+            ...(verdict.open ? { untold: english(verdict.open) } : {}),
           },
         }
       : {}),
     ...(value.range ? { range: value.range } : {}),
     ...(value.detail ? { detail: english(value.detail) } : {}),
+    ...(value.atLeast ? { atLeast: english(value.atLeast) } : {}),
+    ...(value.atMost ? { atMost: english(value.atMost) } : {}),
     ...(value.warning ? { warning: english(value.warning) } : {}),
     ...(value.invalid ? { invalid: english(value.invalid) } : {}),
   }
@@ -322,6 +349,8 @@ export function describeDeviation() {
           sampled: d.align.sampled,
           iterations: d.align.iterations,
           ...(d.align.ambiguous ? { ambiguous: true } : {}),
+          ...(d.align.underconstrained ? { underconstrained: true } : {}),
+          ...(d.align.fittedOn ? { fittedOn: d.align.fittedOn.map((f) => ({ name: f.name, points: f.points, mean: roundTo(f.mean, 4), rms: roundTo(f.rms, 4) })) } : {}),
           transform: rigidJson(d.align.transform),
           // Which search paired the fit's samples: the card, or the processor and why.
           ...(d.alignSearch ? { search: d.alignSearch } : {}),
@@ -527,6 +556,8 @@ export async function sessionState() {
           center: s.modelCenter,
           size: 2 * s.modelSize,
           appliedAlignment: rigidJson(s.appliedAlignment),
+          // The reference points it was last laid on, and how each came out.
+          ...(s.appliedReferences ? { appliedReferences: referencesOut(s.appliedReferences) } : {}),
           ...scanSizeOut(s),
         }
       : null,

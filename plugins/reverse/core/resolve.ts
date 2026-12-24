@@ -118,7 +118,7 @@ export function resolveAxis(
   const fit = ctx.elements.find((e) => e.id === ref.id)?.fit
   if (!fit) return null
   if (fit.kind === 'line') return { origin: fit.center, dir: fit.dir }
-  if (fit.kind === 'cylinder' || fit.kind === 'cone') return { origin: fit.center, dir: fit.axis }
+  if (fit.kind === 'cylinder' || fit.kind === 'cone' || fit.kind === 'slot') return { origin: fit.center, dir: fit.axis }
   if (fit.kind === 'circle') return { origin: fit.center, dir: fit.normal }
   return null
 }
@@ -184,6 +184,7 @@ export function resolveHoleAxis(axis: HoleAxis, ctx: ResolveContext): { origin: 
   if (fit.kind === 'cylinder') return { origin: fit.center, dir: fit.axis, radius: fit.radius }
   if (fit.kind === 'circle') return { origin: fit.center, dir: fit.normal, radius: fit.radius }
   if (fit.kind === 'line') return { origin: fit.center, dir: fit.dir, radius: null }
+  if (fit.kind === 'slot') return { origin: fit.center, dir: fit.axis, radius: null }
   return `A ${fit.kind} has no axis to drill along.`
 }
 

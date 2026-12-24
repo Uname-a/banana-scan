@@ -63,23 +63,24 @@ const openReference: Command<{ bytes: Uint8Array; name: string; units?: MeshUnit
 
 interface Pair { scan: [number, number, number]; reference: [number, number, number] }
 
-const align: Command<{ mode?: 'auto' | 'points' | 'local'; pairs?: Pair[]; vertices?: number[]; searchDistance?: number }> = {
+const align: Command<{ mode?: 'auto' | 'points' | 'local' | 'placed'; pairs?: Pair[]; vertices?: number[]; elements?: ElementRef[]; searchDistance?: number }> = {
   name: 'align',
   title: 'Best-fit the scan onto the reference',
   description:
-    'Rigid best fit (no scale) of the scan onto the reference part, then the deviation map under it. mode auto (the default) finds the pose on its own; points starts from three or more pairs of corresponding points (scan and reference, mm) then refines; local refines the fit in hand on a marked surface only (vertices), within searchDistance mm. Returns the alignment (RMS, points matched, transform) and the map’s statistics. One undo step.',
+    'Rigid best fit (no scale) of the scan onto the reference part, then the deviation map under it. mode auto (the default) finds the pose on its own; points starts from three or more pairs of corresponding points (scan and reference, mm) then refines; local refines the fit in hand on part of the scan only — vertices, or elements: the surface the named planes, cylinders, cones, spheres and tori were fitted on — within searchDistance mm. placed runs no fit: the part is compared where its own alignment put it (align.references, align.frame, align.datum), for a reference drawn in those coordinates; local can refine from there. Elements that leave the part free are refused, naming the freedom. Returns the alignment (RMS, points matched, transform; after elements fittedOn: how far each stands off the reference, mean and rms) and the map’s statistics. One undo step.',
   input: obj({
-    mode: enumOf(['auto', 'points', 'local'], 'auto (the default), points or local.'),
+    mode: enumOf(['auto', 'points', 'local', 'placed'], 'auto (the default), points, local or placed.'),
     pairs: arr(
       obj({ scan: vec3('On the scan, mm.'), reference: vec3('The same point on the reference, mm.') }, ['scan', 'reference']),
       'points: the corresponding pairs.',
       { minItems: 3 },
     ),
     vertices: arr(int(undefined, { minimum: 0 }), 'local: the surface to refine on, scan vertex numbers.', { minItems: 3 }),
+    elements: arr(elementRefSchema('A fitted element.'), 'local: or the elements to refine on.', { minItems: 1 }),
     searchDistance: num('local: how far a point may lie from the reference to count, mm.', { exclusiveMinimum: 0 }),
   }),
-  label: ({ mode = 'auto' }) => (mode === 'local' ? 'local fine fit' : 'best-fit alignment'),
-  run: async ({ mode = 'auto', pairs, vertices, searchDistance }) => {
+  label: ({ mode = 'auto', elements }) => (mode === 'placed' ? 'compare as placed' : mode === 'local' ? (elements ? 'fit on elements' : 'local fine fit') : 'best-fit alignment'),
+  run: async ({ mode = 'auto', pairs, vertices, elements, searchDistance }) => {
     requireReference()
     onReference()
     const { session } = commandHost()
@@ -98,11 +99,18 @@ const align: Command<{ mode?: 'auto' | 'points' | 'local'; pairs?: Pair[]; verti
       await session.deviation.runAlign(true)
     } else if (mode === 'local') {
       if (!dev.align) throw new CommandError('invalid_state', 'There is no alignment to refine — run deviation.align first.')
-      if (!vertices) throw new CommandError('invalid_input', 'local needs vertices — the surface to refine on.')
+      if ((vertices === undefined) === (elements === undefined)) throw new CommandError('invalid_input', 'local needs vertices or elements — the surface to refine on.')
       const count = useStore.getState().vertexCount
-      if (vertices.some((v) => v >= count)) throw new CommandError('invalid_input', `The scan has ${count} vertices.`)
+      if (vertices?.some((v) => v >= count)) throw new CommandError('invalid_input', `The scan has ${count} vertices.`)
+      const ids = elements?.map((e) => measuredElement(e).id)
       if (searchDistance !== undefined) dev.setLocalMaxDistance(searchDistance)
-      await session.deviation.runLocalAlign(Uint32Array.from(vertices))
+      const before = dev.align
+      await (ids ? session.deviation.runElementAlign(ids) : session.deviation.runLocalAlign(Uint32Array.from(vertices!)))
+      // A refused refinement leaves the fit it was to refine in hand.
+      const now = useDeviation.getState()
+      if (ids && now.align === before) throw new CommandError('invalid_input', now.alignMessage ? english(now.alignMessage) : 'The fit on the elements was refused.')
+    } else if (mode === 'placed') {
+      await session.deviation.takePlaced()
     } else {
       await session.deviation.runAlign(false)
     }
@@ -136,7 +144,7 @@ const setTarget: Command<{ element: ElementRef | null; side?: 'outward' | 'inwar
   name: 'set_target',
   title: 'Measure against an element',
   description:
-    'Map how far the scan strays from one of its own fitted elements — a plane, cylinder, cone, sphere or torus — instead of from a reference part; null goes back to the reference. side is the material side, read off the scan when the element is chosen (outward: the element’s outer side; inward: a bore or shell) — give it to override. facingDeg limits which surface counts to what faces the element within that many degrees, null for any. Needs the viewport. Returns the map’s statistics. One undo step.',
+    'Map how far the scan strays from one of its own fitted elements — a plane, cylinder, cone, sphere, torus or slot — instead of from a reference part; null goes back to the reference. side is the material side, read off the scan when the element is chosen (outward: the element’s outer side; inward: a bore or shell) — give it to override. facingDeg limits which surface counts to what faces the element within that many degrees, null for any. Needs the viewport. Returns the map’s statistics. One undo step.',
   input: obj(
     {
       element: oneOf([elementRefSchema('The element.'), { type: 'null', description: 'Back to the reference part.' }], 'The element, or null.'),

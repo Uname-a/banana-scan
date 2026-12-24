@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The fitter behind each kind of element measured by fitting it to the scan —
-// sphere, cylinder, cone, plane, torus — one started from a clicked seed, one
+// sphere, cylinder, cone, plane, torus, slot — one started from a clicked seed, one
 // run on a surface marked by hand. Only the mesh worker reads it; points,
 // lines and circles are picked or constructed on the main thread, and the
 // names the interface shows live apart, in kinds.ts.
@@ -11,11 +11,12 @@ import { fitCylinderFromSeed, fitCylinderOnSelection } from '../fit/fitCylinderF
 import { fitPlaneFromSeed, fitPlaneOnSelection } from '../fit/fitPlaneFromSeed'
 import { fitSphereFromSeed, fitSphereOnSelection } from '../fit/fitSphereFromSeed'
 import { fitTorusFromSeed, fitTorusOnSelection } from '../fit/fitTorusFromSeed'
+import { fitSlotFromSeed, fitSlotOnSelection } from '../fit/fitSlotFromSeed'
 import type { FitGuide } from '../fit/guide'
 
 /** The extension seam for measurement primitives: each fitted element type
  *  provides a click-seeded auto-fit and inherits the whole pick → fit →
- *  display pipeline. Cones, slots and circles slot in here the same way.
+ *  display pipeline.
  *  Points and lines never reach the worker — they are picked or constructed
  *  on the main thread. */
 export type FitFromSeed = (
@@ -45,6 +46,7 @@ const FITTERS: Record<FittedElementKind, FitFromSeed> = {
   cone: fitConeFromSeed,
   plane: fitPlaneFromSeed,
   torus: fitTorusFromSeed,
+  slot: fitSlotFromSeed,
 }
 
 const SELECTION_FITTERS: Record<FittedElementKind, FitOnSelection> = {
@@ -53,6 +55,7 @@ const SELECTION_FITTERS: Record<FittedElementKind, FitOnSelection> = {
   cone: fitConeOnSelection,
   plane: fitPlaneOnSelection,
   torus: fitTorusOnSelection,
+  slot: fitSlotOnSelection,
 }
 
 export function getFitter(id: string): FitFromSeed {

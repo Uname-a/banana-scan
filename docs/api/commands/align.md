@@ -2,11 +2,13 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # `align.*` commands
 
-4 commands, from the app, Banana Scan 0.15.11. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
+6 commands, from the app, Banana Scan 0.15.11. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
 
 - [`align.auto`](#align_auto) — Auto-align the part
 - [`align.clear`](#align_clear) — Reset the alignment
 - [`align.datum`](#align_datum) — Align the part to datums
+- [`align.frame`](#align_frame) — Align the part to a coordinate system made by hand
+- [`align.references`](#align_references) — Align the part on reference points
 - [`align.symmetry`](#align_symmetry) — Align the part on its symmetry plane
 
 <a id="align_auto"></a>
@@ -59,6 +61,46 @@ A 3-2-1 alignment, as the panel’s alignment box sets it up: primary levels the
 | `origin.element` | integer \| string | ✓ | An element for the zero point. (form 1: { element }) |
 | `origin.point` | number[3] | ✓ | A point for the zero point, mm. (form 2: { point }) |
 | `keepFree` | boolean |  | First alignment: leave the coordinates nothing sets where they are instead of centring. |
+| `detail` | "brief" \| "full" |  | brief (the default): the transform and how many elements moved. full: every element where it now is. |
+
+<a id="align_frame"></a>
+### `align.frame`
+
+**Align the part to a coordinate system made by hand** · change — one undo step  
+MCP tool `align_frame` — adds `wait`, `timings`
+
+Make a coordinate system by hand and lay it on X, Y, Z: origin its zero point (an element’s centre or a point, mm), z its Z and x its X (an element’s direction — a plane’s outward normal, a cylinder’s axis — or a vector), all in the coordinates the part is in now. What is left out stays as the part has it: the zero point, Z, X; x null turns the part no further about Z than Z itself asks. Z is kept exactly and X squared to it. Unlike align.datum an element here gives its direction alone and sets no coordinate: the origin sets all three. Returns the transform applied and how many elements moved. One undo step.
+
+| Field | Type | Req. | Description |
+|---|---|:-:|---|
+| `origin` | { element } \| { point } |  | The zero point; 0, 0, 0 by default. |
+| `origin.element` | integer \| string | ✓ | A sphere, circle, torus, slot or point. (form 1: { element }) |
+| `origin.point` | number[3] | ✓ | A point, mm. (form 2: { point }) |
+| `z` | { element } \| { direction } |  | The Z direction; the part’s own by default. |
+| `z.element` | integer \| string | ✓ | A plane (its normal) or an axis. (form 1: { element }) |
+| `z.direction` | number[3] | ✓ | A direction, of any length. (form 2: { direction }) |
+| `x` | { element } \| { direction } \| null |  | The X direction; the part’s own by default. |
+| `x.element` | integer \| string | ✓ | A plane (its normal) or an axis. (form 1: { element }) |
+| `x.direction` | number[3] | ✓ | A direction, of any length. (form 2: { direction }) |
+| `detail` | "brief" \| "full" |  | brief (the default): the transform and how many elements moved. full: every element where it now is. |
+
+<a id="align_references"></a>
+### `align.references`
+
+**Align the part on reference points** · change — one undo step  
+MCP tool `align_references` — adds `wait`, `timings`
+
+Lay the part on reference points (RPS): each a sphere, a circle or a point — an element by id or name, or a point on the scan in mm, used as given — with nominal, where the drawing puts it. hold says along which of the new axes it is held there: xyz (the default), x, y, z, xy, xz, yz, or dir with direction, a vector of its own (a surface point: its normal). weight (1 by default) is how much its squared error counts; 0 reads it without holding anything. Six directions placed as a 3-2-1 are met exactly, more share the error out by least squares. nominal needs all three coordinates even where fewer are held: they give the starting pose. Refused, naming the freedom left open (moving along X, turning about Z), when the references do not hold the part. Returns the transform applied, rms over the held directions, and for each reference held (its error along what holds it) and off (measured less nominal, along the new X, Y, Z). Trap: a mirrored or swapped nominal still aligns — read the residuals. One undo step.
+
+| Field | Type | Req. | Description |
+|---|---|:-:|---|
+| `references` | object[] | ✓ | The references, three or more that do not stand on one line. (*at least 3 items*) |
+| `references[].element` | integer \| string |  | A sphere, circle, torus, slot or point. |
+| `references[].point` | number[3] |  | Or a point on the scan, mm. |
+| `references[].nominal` | number[3] | ✓ | Where it belongs, mm, in the new coordinates. |
+| `references[].hold` | "xyz" \| "x" \| "y" \| "z" \| "xy" \| "xz" \| "yz" \| "dir" |  | The axes it is held along; xyz by default, dir when a direction is given. |
+| `references[].direction` | number[3] |  | A direction of its own to be held along. |
+| `references[].weight` | number |  | How much it counts; 1 by default, 0 to be read only. (*≥ 0*) |
 | `detail` | "brief" \| "full" |  | brief (the default): the transform and how many elements moved. full: every element where it now is. |
 
 <a id="align_symmetry"></a>

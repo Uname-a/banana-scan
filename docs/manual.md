@@ -19,10 +19,11 @@ workspaces have references of their own, in
   - [How the part is shown](#how-the-part-is-shown)
   - [Settings](#settings)
   - [Elements: fitted, picked and constructed](#elements-fitted-picked-and-constructed)
+  - [Slots](#slots)
   - [Dimensions](#dimensions)
   - [Caliper: a width at one spot](#caliper-a-width-at-one-spot)
   - [Comparing with a 2D slice](#comparing-with-a-2d-slice)
-  - [GD&T: form, orientation and location](#gdt-form-orientation-and-location)
+  - [GD&T: form, orientation, location and run-out](#gdt-form-orientation-location-and-run-out)
   - [Extending a plane or a cylinder past what was measured](#extending-a-plane-or-a-cylinder-past-what-was-measured)
   - [Sections: cutting the scan to measure the cut](#sections-cutting-the-scan-to-measure-the-cut)
   - [A known diameter — gauge balls and pins](#a-known-diameter--gauge-balls-and-pins)
@@ -49,6 +50,12 @@ workspaces have references of their own, in
   - [The two methods](#the-two-methods)
   - [What counts as the far side](#what-counts-as-the-far-side)
   - [Reading the map](#reading-the-map)
+- [Texture: lifting one off a scan, putting it on a part](#texture-lifting-one-off-a-scan-putting-it-on-a-part)
+  - [Lifting a texture and making it tile](#lifting-a-texture-and-making-it-tile)
+  - [Where the texture goes: layers on the part](#where-the-texture-goes-layers-on-the-part)
+  - [How it is laid on](#how-it-is-laid-on)
+  - [Turning and sliding it by hand](#turning-and-sliding-it-by-hand)
+  - [Before exporting](#before-exporting)
 - [2D Measure: flatbed scans](#2d-measure-flatbed-scans)
   - [Scale, and the uncalibrated alarm](#scale-and-the-uncalibrated-alarm)
   - [Edges, and the three ways to fit](#edges-and-the-three-ways-to-fit)
@@ -556,6 +563,7 @@ choice of creation methods:
 | **Plane** | fit to the scan · through three points · offset from a plane · midplane of two planes · typed-in normal + point · **symmetry plane of the scan** |
 | **Sphere, Cylinder, Cone** | fit to the scan |
 | **Torus** | fit to the scan — one click on a round: a fillet, a bend, an O-ring seat. Reads the tube radius (the fillet's R) and the ring's; its axis is an axis wherever one is asked for |
+| **Slot** | fit to the scan — one click on its wall, a flat side or a round end, reads the whole of it: [length, width, depth and centre](#slots) · typed-in sizes, directions and center |
 | **Circle** | through **3 or more picked points** (three give the exact circle, more refine a best fit — a hole rim, a boss edge) · intersection of a plane with a cylinder or a sphere · typed-in diameter + normal + center |
 
 A construction made of points alone — through three points, through two,
@@ -565,7 +573,7 @@ click on the scan picking a new point and a click on a point, a sphere or a
 circle taking its centre.
 
 Anywhere a *point* is asked for, a sphere or a circle stands in with its
-center; anywhere an *axis* is asked for, a cylinder stands in with its axis —
+center; anywhere an *axis* is asked for, a cylinder or a slot stands in with its axis —
 the standard metrology reduction — and a circle offers its normal in the
 dropdowns too, so a line through two circle centers or a 3-2-1 alignment off a
 bore's rim needs nothing special. Anywhere a *plane* is asked for in a
@@ -634,6 +642,40 @@ as it does for a hand-marked fit: the first press hands the camera back and
 leaves the marking alone, and a draft discarded by a second press can be
 brought back from the panel, marking and all.
 
+### Slots
+
+A **slot** with round ends is one feature on a drawing — *24 × 8*, its middle
+at so and so — and is fitted as one: a click on its wall, on either flat side
+or round either end, takes the whole wall and fits two parallel flats and two
+half rounds to it at once. The row reads **length × width**; the box adds
+
+- the **length**, end to end over the two rounds, and the **width** between
+  the flats;
+- the **depth** of the wall that was fitted. A slot's rim and floor are
+  rounded in a scan and are left out, so this is a little under what a depth
+  gauge reads: measure a depth that matters from the floor to the face, as two
+  planes;
+- the **center**, halfway along the length, across the width and down that
+  depth;
+- how many degrees of the 180° of **each round end** the scan saw. Under 120°
+  the length, and a position, warn.
+
+A **key** or a boss of the same shape is taken as well: the wall then faces
+out. What is no such slot is refused with the reason — one as long as it is
+wide is a round hole, and one whose two round ends were not both seen has no
+length to measure, which is also what a slot cut square, or open at the edge
+of the part, comes to.
+
+A slot stands in for an **axis** as a bore does: the line through its center
+down its depth, for a distance to a hole or a face, a datum, an alignment or
+the direction a [section](#sections-cutting-the-scan-to-measure-the-cut) is
+taken along, its length then lying across the sheet. Its center does as a
+**point**. Two constructions give the rest: **Middle of a slot** is the plane
+midway between its flats, which is what a drawing places the width by, and
+**Centre line of a slot** the line along its length. The two sizes are the
+dimensions **Slot length** and **Slot width**, each with a limit of its own; a
+[position](#gdt-form-orientation-location-and-run-out) holds a slot by its axis, as it does a hole.
+
 ### Dimensions
 
 Measurements are created deliberately, not generated for every pair — with a
@@ -649,6 +691,7 @@ GOM Inspect / PC-DMIS conventions:
 | Axis – Axis | offset of near-parallel axes, or the distance at closest approach of skew axes |
 | Axis – Plane | distance from the middle of a near-parallel axis, signed |
 | Plane – Plane | distance between near-parallel planes, from the center of the first |
+| Slot length, Slot width | end to end over the round ends, and between the flat walls, each with the least and the most over the wall's own extremes |
 | Caliper | the width between two flat jaws at one spot, outside or inside — see [Caliper](#caliper-a-width-at-one-spot) |
 | Angle: Axis – Axis | 0–90° |
 | Angle: Axis – Plane | angle to the surface, 0–90° |
@@ -699,7 +742,7 @@ any other.
 - **Direction**, what the jaws are square to. *Square to the surface* is how a
   caliper is held: the surface under both jaws gives it. *Along* a plane's
   normal, an axis or X, Y or Z holds it to the drawing instead. *Across* a
-  cylinder's, cone's or circle's axis stands it on the diameter through the
+  cylinder's, cone's, slot's or circle's axis stands it on the diameter through the
   spot, for two-point diameters round a hole. *Between the two spots* takes the
   line from one click to the other.
 - **Jaw width.** Wide jaws bridge the layer lines of a print and read their
@@ -711,7 +754,13 @@ Under the value stand the distance between the *averages* under the two jaws,
 and for each jaw how far the lowest point under it is from the highest and how
 many there are. The caliper warns when the surface under a jaw is more than 2°
 off square to it, when fewer than twelve points lie under one, and when the two
-spots face more than 20° away from each other.
+spots face more than 20° away from each other. The figure at the cursor carries
+the same warnings, before anything is put.
+
+With fewer than twelve points under a jaw the highest place there may not have
+been scanned. The reading is then only a bound, written ≥ outside and ≤ inside:
+a part already too wide or a gap already too narrow fails, and for anything else
+the verdict is that it cannot be told, never that it passes.
 
 **A caliper on a scan reads the scan's peaks, the way a real one reads burrs.**
 A stray point pushes a jaw out by its whole height, and noise pushes both out
@@ -754,21 +803,26 @@ them is an error on either side.
   spot, from the highest points on either side, which is what a hand caliper
   put there reads.
 
-### GD&T: form, orientation and location
+### GD&T: form, orientation, location and run-out
 
 Below the dimensions, **GD&T** checks what a drawing's feature control frames
 ask for, and works the way a dimension does: **New tolerance**, the
-characteristic, the element it is about and — for orientation and location —
-the datum, then **Add tolerance**. Clicking elements in the viewport fills the
+characteristic, the element it is about and — for orientation, location and
+run-out — the datum, then **Add tolerance**. Clicking elements in the viewport fills the
 slots here too, and the type follows what you pick: a second plane after a
 flatness makes a parallelism. The datum is any element you have measured,
 named as it is in the list; rename it and the pin renames with it.
 
 | Characteristic | Of | Value |
 | --- | --- | --- |
-| Flatness · Cylindricity · Sphericity · Circularity | a plane, a cylinder, a sphere, a circle | the peak-to-peak form error the fit already reports |
+| Flatness · Cylindricity · Sphericity · Circularity | a plane, a cylinder, a sphere, a circle | the width of the narrowest zone that holds the surface, which the fit already reports |
+| Straightness of lines | a cylinder, a cone or a plane | the width of the narrowest pair of lines that holds the worst single line of the surface |
+| Straightness of an axis | a cylinder or a cone | the diameter of the narrowest cylinder that holds the centres of its sections |
 | Parallelism · Perpendicularity · Angularity | a plane or an axis, to a plane or an axis; angularity at a typed **basic angle** | the width of the narrowest zone at that angle to the datum that still holds the feature |
 | Coaxiality · Concentricity | an axis, a sphere or a circle, to a datum axis | the diameter of the zone about the datum axis that holds the feature axis or centre — twice the furthest it strays |
+| Position | an axis, a point, a sphere, a circle or a plane, to up to three datums | the size of the zone about the **true position** that holds the feature — twice the furthest it strays: a diameter for an axis or a centre, a width for a face |
+| Circular run-out | a cylinder, a cone or a plane, about a datum axis | what a dial reads over one turn, in the worst single section |
+| Total run-out | a cylinder or a plane, about a datum axis | what the dial reads over the whole surface together |
 
 What the feature *is* follows ISO 1101. A plane is its **measured surface**:
 the zone is fitted around the scan points the plane's fit rests on — the same
@@ -776,14 +830,81 @@ points its sigma and form error come from — so a face's parallelism includes
 its own flatness, the way a CMM reports it. A cylinder, a cone or a line is
 its **axis** over the fitted length, a sphere or a circle its **centre**. A
 constructed plane has no surface and is read off the corners of its drawn
-patch, with a warning saying so. The form values are peak to peak about the
-Gaussian best fit; ISO's minimum-zone value is never larger, so these are the
-conservative numbers.
+patch, with a warning saying so. The form values are ISO's minimum zone,
+found by moving the fitted surface until the zone is narrowest.
 
 An optional **limit** — the tolerance value off the frame — is judged the way
 a dimension's nominal is: the row and the pin read how far inside or over it
 the value stands, red when over, and the summary says PASS or FAIL and counts
 them up at the end.
+
+#### Position
+
+Position asks where a feature should be, in a frame made of the datums in
+the order of the control frame:
+
+- **Datum A** sets Z. A face's Z runs from it into the part; a bore's or a
+  shaft's axis is Z itself.
+- **B and C** set what is still open, in that order. A face square to Z
+  gives X, running from it into the part; a second bore gives the point X
+  runs out to, or, after a face, the zero of X and Y.
+- **With no datum** the frame is the part's own coordinate system, the one
+  the alignment gave it.
+
+Type the **true position** in that frame and leave empty what the drawing
+does not hold: the two coordinates across an axis, the one square to a face,
+up to three for a point. The preview says where the feature stands now, so a
+wrong sign or a datum the wrong way round shows at once. The true direction
+is the frame's axis nearest the feature's own; for a bore drilled at an
+angle, type it. An axis is judged over its whole fitted length, by its end
+that strays most.
+
+A datum is the fitted element, not a gauge laid against its high points. The
+frame is refused where a datum adds nothing the ones before it have not set,
+and the position where the datums leave open what it hangs on: a hole held
+in X and Y off a face and one edge needs a third datum, a hole centred on a
+datum bore does not. **Material conditions are not read**: every position is
+regardless of feature size (RFS), with no bonus from Ⓜ or Ⓛ.
+
+#### Run-out and straightness
+
+These are read off the scan's own points, cut into sections as thin as the
+points allow — at most 50 along the feature, or 72 lines of a wall.
+
+- **Circular run-out** takes each section by itself: a wall read square to
+  the datum axis, a face along it, a cone square to its own wall. The value
+  is the worst section's, and the pin stands on it.
+- **Total run-out** takes all of them together, so a taper, a barrel or a
+  dished face counts too. It is given for a cylinder and a face, the two
+  both standards define it for.
+- **A datum of two seats, A–B,** is a line constructed through the centre of
+  one and the centre of the other.
+- **Straightness of lines** reads a wall's lines along its axis, each in the
+  plane through the axis; a plane's along and across its patch, the worse of
+  the two directions standing, both given in the detail.
+- **Straightness of an axis** reads the centres of the best-fit circles of
+  its sections. It does not see lobes, an even taper or a lean.
+
+**What a scan cannot tell is not a pass.** A dial needs the whole turn. A
+section with a stretch of more than 45° without points, or fewer than twelve
+of them, has not been seen whole; for a section's centre half a turn is
+enough. While fewer than nine in ten sections are whole, the value is written
+**≥**, the least it can be: over the limit it is a FAIL, within it the row
+and the summary say that it cannot be told, and the summary counts it apart
+from the passes. With no section whole there is no value at all. The parts of
+a flat face that were never scanned are not counted: straightness there is of
+the surface seen. The scan's own noise is in all these numbers, so a run-out
+of a few times the scan's σ is the scanner's, not the part's.
+
+#### Where ISO 1101 and ASME Y14.5 differ
+
+| Characteristic | Read here |
+| --- | --- |
+| Straightness of an axis | ISO: the centres of best-fit circles (the extracted median line). ASME's derived median line takes the centres of the actual mating size of each section; on a round section they agree. |
+| Position of a face | ISO: the surface within two planes about its true one. ASME gives a face a profile and keeps position for features of size: read the number as the ISO one, and for a slot take the position of its midplane. |
+| Position of an axis | the axis of the best-fit cylinder. ASME takes the largest inscribed or smallest circumscribed cylinder's: the two part by a share of the form error. |
+| Concentricity | the centre or the axis against the datum axis, as ISO has it. ASME dropped it in 2018 in favour of position and run-out. |
+| Run-out | the same in both. A cone's total run-out, which only ISO has, is not given. |
 
 ### Extending a plane or a cylinder past what was measured
 
@@ -958,8 +1079,8 @@ the two differ.
 
 A bore drilled square to the base fits at 89.7°, the top face at 0.2° to the
 bottom. That is the measurement and it stays reported, but CAD usually wants
-the relation that was designed. While a **plane, line, cylinder, cone, circle
-or torus** is being created or edited, the **Align** block turns it onto one:
+the relation that was designed. While a **plane, line, cylinder, cone, circle,
+torus or slot** is being created or edited, the **Align** block turns it onto one:
 choose a **Reference** — the **XY, YZ or ZX plane**, or a measured plane — and
 whether the element is *parallel* or *perpendicular* to it. The element keeps
 its measured position and size and pivots about its own centre by the
@@ -1107,6 +1228,39 @@ was turned and the zero moved, and holds the result as picked points like
 Auto-align's — nothing applied, every choice still open. With no pose set up
 yet it starts from Auto-align's. A mirror image more than 0.5 mm off the scan
 is no symmetry, and the pose is left alone.
+
+**Reference points** (RPS) lays the part on points whose places the drawing
+gives, instead of on faces and edges. Each reference is a sphere, a circle, a
+torus, a slot or a point element, or one point picked on the scan, and carries:
+
+- its **nominal** X, Y and Z. All three are needed even where only one is
+  held: the fit starts from them, so that the part comes in right however the
+  scanner had it lying;
+- what it is **held along**: X, Y and Z, any one or two of them, or a
+  direction of its own (the normal of a sloping face);
+- a **weight**: how much its squared error counts. With 0 the reference holds
+  nothing and is only read, which is how to check a point the part was not
+  laid on.
+
+Six held directions placed as three, two and one (Z at three points, Y at two,
+X at one) are met exactly. With more, what does not fit is shared out by
+weighted least squares. The box shows, live, how far each reference comes to
+stand off its nominal, along what holds it and along X, Y and Z, and the RMS
+over all the held directions; the same goes into the report and the project.
+References that leave the part free to move are refused, and the box names the
+way it can still go: *moving along X*, *turning about Z*. So are measured
+points that stand on one line, which leave the turn about it open. Nothing
+says that a nominal was typed wrongly but the residuals: read them. A picked
+point is a single point of the scan with its noise, and one on a face says
+nothing about where along the face it lies: hold it across the face only.
+
+**Coordinate system by hand** makes the frame itself: a **zero point**, a **Z**
+and, if you like, an **X**, each taken from an element (a centre; a face's
+normal or an axis) or typed in the coordinates the part has now. The zero
+point becomes 0, 0, 0, Z is kept exactly, and X is squared to it. Without an X
+the part turns only as far as Z asks. An element gives its direction alone
+here: a face named for Z does not come to lie on the floor by it, as it does in
+**Align part**.
 
 **Move / rotate by numbers** does the same thing by hand: type how far to
 move (mm) and turn (°) along the global axes. The part turns about the zero
@@ -1523,6 +1677,12 @@ is measured on everything else. `Esc` stands the gesture down and hands the
 clicks back to picking points; a second one closes the picker. The selection
 belongs to the fit being set up there and goes with the picker when it closes.
 
+**Compare as placed** runs no fit. The part is measured where its own alignment
+in 3D Measure put it (on datums, on reference points or by hand), against a
+reference drawn in those coordinates. A best fit hides how a part sits on its
+datums; this shows it. The report says that no fit was run, and a local fine
+fit can start from there.
+
 ### Local fine fit
 
 The global fit weighs every point of the scan alike, which is right until the
@@ -1629,6 +1789,17 @@ map that follows is still measured over the whole scan, so the supports and the
 spray are still coloured, just no longer voting on where the part sits.
 **Back to the global fit** puts the whole-scan alignment back, exactly as it
 was.
+
+**Fit on chosen elements** makes the same fine fit without marking anything:
+tick planes, cylinders, cones, spheres and tori fitted in 3D Measure, and the
+fit is made on the scan surface each of them was fitted on, the points its
+outlier cut-off dropped left out. Where two share a point it counts once, and
+a large face counts for more than a small bore, by its points. Before it runs,
+the shapes are asked what they hold: a face and one bore square to it leave
+the turn about the bore open, and the fit is refused with that freedom named
+rather than settling somewhere along it. Afterwards the panel and the report
+give, for each element, how far its surface stands off the reference on
+average and as an RMS. The mean is signed, outwards positive.
 
 ### The map
 
@@ -1927,6 +2098,90 @@ The ramp is the deviation map's, in whichever [colour map](#settings) is
 chosen, but **reversed: its hot end is thin** — on jet, red is thin and blue is
 thick. Thickness has no signed zero to sit in the middle, and the end that
 needs to shout is the thin one.
+
+## Texture: lifting one off a scan, putting it on a part
+
+A workspace of its own, in beta: switch it on under **Settings**. A texture
+here is a tile of heights in real size — a knurl, a leather grain, the skin of
+a casting — not a picture. **Capture** lifts one off a scan, **Apply** puts one
+onto a part and exports the part with it pressed into its surface. The steps
+of both halves are in [the workspace's own page](../plugins/texture/README.md);
+what follows is what is worth knowing about them.
+
+### Lifting a texture and making it tile
+
+What the scanner saw is the texture on top of a shape. The shape — the
+**base** — is taken away first: a plane, a gentle curve, a cylinder or a cone
+unrolled flat, or on a freeform part everything wider than the texture is.
+**Auto** takes the simplest that holds; if a knurled grip does not come back as
+a cylinder, choose it by name.
+
+A texture no deeper than the scan's own scatter cannot be told from the
+scatter. The workspace measures both and says so; nothing done afterwards
+brings back what the scan does not hold.
+
+**Repeat** is for a texture made by a machine: it finds the lattice and stacks
+every repeat in the crop on top of each other, which averages the scatter away
+and leaves one clean repeat. **Quilt** is for one that never repeats: it closes
+the crop's edges on each other along the line where they differ least.
+
+### Where the texture goes: layers on the part
+
+A layer is one texture and the part of the surface it covers, marked point by
+point with the brush, the bucket or the smart tool. A part from CAD has points
+only at its corners, so there is nothing on its faces to mark: its first layer
+gives it a **finer copy** to paint on, with the same surface. The part itself
+is not changed, and what is measured on it does not move. Every change of a
+layer is one step of [undo](#undo-and-redo).
+
+### How it is laid on
+
+A flat tile has to be brought onto a surface that is not flat, and there is
+more than one way to do it:
+
+| Mapping | Suits | What to know |
+|---|---|---|
+| **Triplanar** | any shape, with no fitting | projected along the three axes and blended, which blurs it where the surface is square to none of them |
+| **Flat** | a flat face | square onto a plane fitted to what is painted |
+| **Round** | a shaft, a grip | round a fitted axis in a whole number of repeats: no seam, but the tile is drawn a little wider or narrower to come out even |
+| **Unrolled** | a cylinder or a cone | at its true size, as if wrapped on from a sheet; where it meets itself there is a seam, put on the side away from what is painted |
+| **Follow** | any other surface with an edge | the painted patch is laid out flat with as little stretch as its shape allows, and the texture read off that |
+
+**Follow** says how far lengths on the layout are off the same lengths on the
+part, on average and at most. A sheet bent any way, however often, lies flat
+with next to none; a dome cannot, and the more of a ball a patch takes in, the
+more it has to stretch. Where the figure is too high, paint the surface as
+several layers of smaller patches. A surface closed all round has no edge to
+open it at and is refused. The time taken grows faster than the patch: a few
+thousand points take a moment, a hundred thousand about ten seconds.
+
+A layer's first fill with the bucket chooses for it: a flat face is laid flat,
+a cylinder round.
+
+### Turning and sliding it by hand
+
+**Place**, beside the brush and the bucket, puts a handle on the layer. The
+outline is one tile at its size on the part, and the arrow the way the texture
+runs. Drag the ring and the texture turns about that place; with Shift held it
+turns in steps of 15°. Drag the middle and it slides along the surface with the
+pointer, round a curve as well. One drag is one step of undo, and
+**Put it back** undoes the turn and the slide but not the size.
+
+When the part is [aligned](#aligning-the-part), textures go with it, except
+triplanar ones, which are laid by the axes and shift over the surface.
+
+### Before exporting
+
+**Show the texture by height** colours the part by how far each point will
+move. The colours can show only what the points can carry: a texture finer
+than they lie apart shows as its average, and comes out true in the export,
+which refines the part where it is textured.
+
+**Export textured STL** then checks what it made: walls the texture leaves too
+thin, and rounds tighter than the texture is deep, where it would fold into
+itself. The remedy is the same for both: a shallower texture, one cut in less,
+or none there. The part's bed, its bores, threads, lettering and mating faces
+are kept clear once the smart tool has found them.
 
 ## 2D Measure: flatbed scans
 

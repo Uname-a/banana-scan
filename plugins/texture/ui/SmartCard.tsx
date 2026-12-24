@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // The smart tool's card: Find parts reads the part for its handles, knobs,
 // levers and faces; each found is listed with how sure the reading is, shown
 // on the part while the pointer is over it, and put on the active layer with
@@ -9,16 +10,19 @@
 import { useLength } from '../../../src/app/useUnits'
 import { useStore } from '../../../src/state/store'
 import { KIND_NAMES, keepsClear, useSmart } from '../app/smartActions'
+import { cutVertices } from '../core/partCut'
+import { useApply } from '../state/applyStore'
 import { useTexture } from '../state/textureStore'
 
 export function SmartCard({ onFind, onApply, onShow }: { onFind: () => void; onApply: (id: number) => void; onShow: (id: number | null) => void }) {
   const len = useLength()
   const s = useSmart()
   const vertexCount = useStore((st) => st.vertexCount)
+  const onPart = useApply((st) => (st.cut ? cutVertices(st.cut) : vertexCount))
   const scanBusy = useStore((st) => st.busy)
   const running = useTexture((st) => st.running)
   const busy = scanBusy || running !== null
-  const current = s.parts !== null && s.vertexCount === vertexCount
+  const current = s.parts !== null && s.vertexCount === onPart
   const textured = current ? s.parts!.filter((p) => !keepsClear(p.kind) && p.kind !== 'other') : []
   const clear = current ? s.parts!.filter((p) => keepsClear(p.kind)) : []
 

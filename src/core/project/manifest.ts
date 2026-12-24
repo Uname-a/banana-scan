@@ -11,6 +11,7 @@
 import { MessageError, msg } from '../../i18n'
 import type { MeshUnits } from '../meshUnits'
 import type { ScanScale } from '../scanScale'
+import type { AppliedReferences } from '../alignment'
 import type { Element, Section, SelectMode } from '../../state/store'
 import type { Dimension } from '../dimensions'
 import type { AlignResult, PointPair } from '../deviation/align'
@@ -198,6 +199,9 @@ export interface ScanPart {
   /** The datum alignment baked into the scan. Elements are saved in the
    *  aligned frame, so the same transform goes onto the raw scan first. */
   appliedAlignment: RigidJson | null
+  /** The reference points the part was laid on, for the record; absent when
+   *  its alignment came any other way. */
+  appliedReferences?: AppliedReferences
   elements: ElementJson[]
   dimensions: Dimension[]
   nextId: number

@@ -233,6 +233,7 @@ function coreProject(
       ...(sources.scan.scale !== undefined && sources.scan.scale !== 1 ? { scale: sources.scan.scale } : {}),
       ...(s.scanScale ? { scaled: s.scanScale } : {}),
       appliedAlignment: s.appliedAlignment ? rigidToJson(s.appliedAlignment) : null,
+      ...(s.appliedReferences ? { appliedReferences: s.appliedReferences } : {}),
       elements: s.elements.map(elementToJson),
       dimensions: s.dimensions,
       nextId: s.nextId,
@@ -385,6 +386,7 @@ function scanPartState(p: ScanPart): Partial<ReturnType<typeof useStore.getState
     sectionDraft: null,
     scaleDraft: null,
     scanScale: p.scaled ?? null,
+    appliedReferences: p.appliedReferences ?? null,
     nextSectionNumber: p.nextSectionNumber ?? 1,
   }
 }

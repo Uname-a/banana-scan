@@ -1,6 +1,6 @@
 {
   "app": "0.15.11",
-  "saved": "2026-12-24T09:16:42.637Z",
+  "saved": "2026-12-24T17:18:57.905Z",
   "commands": [
     {
       "name": "align.auto",
@@ -296,6 +296,273 @@
       "returnsImage": false
     },
     {
+      "name": "align.frame",
+      "title": "Align the part to a coordinate system made by hand",
+      "description": "Make a coordinate system by hand and lay it on X, Y, Z: origin its zero point (an element’s centre or a point, mm), z its Z and x its X (an element’s direction — a plane’s outward normal, a cylinder’s axis — or a vector), all in the coordinates the part is in now. What is left out stays as the part has it: the zero point, Z, X; x null turns the part no further about Z than Z itself asks. Z is kept exactly and X squared to it. Unlike align.datum an element here gives its direction alone and sets no coordinate: the origin sets all three. Returns the transform applied and how many elements moved. One undo step.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "origin": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "element": {
+                    "oneOf": [
+                      {
+                        "type": "integer",
+                        "description": "Its id.",
+                        "minimum": 1
+                      },
+                      {
+                        "type": "string",
+                        "description": "Its name — \"Sphere 1\".",
+                        "minLength": 1
+                      }
+                    ],
+                    "description": "A sphere, circle, torus, slot or point."
+                  }
+                },
+                "required": [
+                  "element"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "point": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "A point, mm.",
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                },
+                "required": [
+                  "point"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "The zero point; 0, 0, 0 by default."
+          },
+          "z": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "element": {
+                    "oneOf": [
+                      {
+                        "type": "integer",
+                        "description": "Its id.",
+                        "minimum": 1
+                      },
+                      {
+                        "type": "string",
+                        "description": "Its name — \"Sphere 1\".",
+                        "minLength": 1
+                      }
+                    ],
+                    "description": "A plane (its normal) or an axis."
+                  }
+                },
+                "required": [
+                  "element"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "direction": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "A direction, of any length.",
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                },
+                "required": [
+                  "direction"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "The Z direction; the part’s own by default."
+          },
+          "x": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "element": {
+                    "oneOf": [
+                      {
+                        "type": "integer",
+                        "description": "Its id.",
+                        "minimum": 1
+                      },
+                      {
+                        "type": "string",
+                        "description": "Its name — \"Sphere 1\".",
+                        "minLength": 1
+                      }
+                    ],
+                    "description": "A plane (its normal) or an axis."
+                  }
+                },
+                "required": [
+                  "element"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "direction": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "A direction, of any length.",
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                },
+                "required": [
+                  "direction"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null",
+                "description": "No X: the least turn that brings Z round."
+              }
+            ],
+            "description": "The X direction; the part’s own by default."
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "full"
+            ],
+            "description": "brief (the default): the transform and how many elements moved. full: every element where it now is."
+          }
+        },
+        "additionalProperties": false
+      },
+      "readOnly": false,
+      "returnsFile": false,
+      "returnsImage": false
+    },
+    {
+      "name": "align.references",
+      "title": "Align the part on reference points",
+      "description": "Lay the part on reference points (RPS): each a sphere, a circle or a point — an element by id or name, or a point on the scan in mm, used as given — with nominal, where the drawing puts it. hold says along which of the new axes it is held there: xyz (the default), x, y, z, xy, xz, yz, or dir with direction, a vector of its own (a surface point: its normal). weight (1 by default) is how much its squared error counts; 0 reads it without holding anything. Six directions placed as a 3-2-1 are met exactly, more share the error out by least squares. nominal needs all three coordinates even where fewer are held: they give the starting pose. Refused, naming the freedom left open (moving along X, turning about Z), when the references do not hold the part. Returns the transform applied, rms over the held directions, and for each reference held (its error along what holds it) and off (measured less nominal, along the new X, Y, Z). Trap: a mirrored or swapped nominal still aligns — read the residuals. One undo step.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "references": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "element": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "description": "Its id.",
+                      "minimum": 1
+                    },
+                    {
+                      "type": "string",
+                      "description": "Its name — \"Sphere 1\".",
+                      "minLength": 1
+                    }
+                  ],
+                  "description": "A sphere, circle, torus, slot or point."
+                },
+                "point": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "description": "Or a point on the scan, mm.",
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "nominal": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "description": "Where it belongs, mm, in the new coordinates.",
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "hold": {
+                  "type": "string",
+                  "enum": [
+                    "xyz",
+                    "x",
+                    "y",
+                    "z",
+                    "xy",
+                    "xz",
+                    "yz",
+                    "dir"
+                  ],
+                  "description": "The axes it is held along; xyz by default, dir when a direction is given."
+                },
+                "direction": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "description": "A direction of its own to be held along.",
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "weight": {
+                  "type": "number",
+                  "description": "How much it counts; 1 by default, 0 to be read only.",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "nominal"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The references, three or more that do not stand on one line.",
+            "minItems": 3
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "full"
+            ],
+            "description": "brief (the default): the transform and how many elements moved. full: every element where it now is."
+          }
+        },
+        "required": [
+          "references"
+        ],
+        "additionalProperties": false
+      },
+      "readOnly": false,
+      "returnsFile": false,
+      "returnsImage": false
+    },
+    {
       "name": "align.symmetry",
       "title": "Align the part on its symmetry plane",
       "description": "Settle the part’s pose on its mirror plane and apply it, as Use symmetry then Confirm alignment do: the pose is Auto-align’s, the mirror plane a measured symmetry plane or one searched for on the scan; the axis nearest its normal is turned onto it and the zero point put on it. Refuses when the scan has no symmetry plane. Returns the note on what it settled on, the transform and how many elements moved. One undo step.",
@@ -320,7 +587,7 @@
     {
       "name": "deviation.align",
       "title": "Best-fit the scan onto the reference",
-      "description": "Rigid best fit (no scale) of the scan onto the reference part, then the deviation map under it. mode auto (the default) finds the pose on its own; points starts from three or more pairs of corresponding points (scan and reference, mm) then refines; local refines the fit in hand on a marked surface only (vertices), within searchDistance mm. Returns the alignment (RMS, points matched, transform) and the map’s statistics. One undo step.",
+      "description": "Rigid best fit (no scale) of the scan onto the reference part, then the deviation map under it. mode auto (the default) finds the pose on its own; points starts from three or more pairs of corresponding points (scan and reference, mm) then refines; local refines the fit in hand on part of the scan only — vertices, or elements: the surface the named planes, cylinders, cones, spheres and tori were fitted on — within searchDistance mm. placed runs no fit: the part is compared where its own alignment put it (align.references, align.frame, align.datum), for a reference drawn in those coordinates; local can refine from there. Elements that leave the part free are refused, naming the freedom. Returns the alignment (RMS, points matched, transform; after elements fittedOn: how far each stands off the reference, mean and rms) and the map’s statistics. One undo step.",
       "input": {
         "type": "object",
         "properties": {
@@ -329,9 +596,10 @@
             "enum": [
               "auto",
               "points",
-              "local"
+              "local",
+              "placed"
             ],
-            "description": "auto (the default), points or local."
+            "description": "auto (the default), points, local or placed."
           },
           "pairs": {
             "type": "array",
@@ -374,6 +642,26 @@
             },
             "description": "local: the surface to refine on, scan vertex numbers.",
             "minItems": 3
+          },
+          "elements": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "description": "Its id.",
+                  "minimum": 1
+                },
+                {
+                  "type": "string",
+                  "description": "Its name — \"Sphere 1\".",
+                  "minLength": 1
+                }
+              ],
+              "description": "A fitted element."
+            },
+            "description": "local: or the elements to refine on.",
+            "minItems": 1
           },
           "searchDistance": {
             "type": "number",
@@ -540,7 +828,7 @@
     {
       "name": "deviation.set_target",
       "title": "Measure against an element",
-      "description": "Map how far the scan strays from one of its own fitted elements — a plane, cylinder, cone, sphere or torus — instead of from a reference part; null goes back to the reference. side is the material side, read off the scan when the element is chosen (outward: the element’s outer side; inward: a bore or shell) — give it to override. facingDeg limits which surface counts to what faces the element within that many degrees, null for any. Needs the viewport. Returns the map’s statistics. One undo step.",
+      "description": "Map how far the scan strays from one of its own fitted elements — a plane, cylinder, cone, sphere, torus or slot — instead of from a reference part; null goes back to the reference. side is the material side, read off the scan when the element is chosen (outward: the element’s outer side; inward: a bore or shell) — give it to override. facingDeg limits which surface counts to what faces the element within that many degrees, null for any. Needs the viewport. Returns the map’s statistics. One undo step.",
       "input": {
         "type": "object",
         "properties": {
@@ -760,7 +1048,7 @@
     {
       "name": "dimension.add",
       "title": "Add a dimension",
-      "description": "Measure between elements, or a size or tolerance of one, as the panel’s dimension box does. refs are the elements by id or name, in slot order (a section counts as the plane it was cut on). Without type, the type follows the elements as clicking them does — two planes their distance, a plane and an axis theirs, and so on; with type, one of dist-point-point, dist-point-axis, dist-point-plane, dist-axis-axis, dist-axis-plane, dist-plane-plane, angle-axis-axis, angle-axis-plane, angle-plane-plane, size-diameter, form-flatness, form-cylindricity, form-circularity, form-sphericity, orient-parallelism, orient-perpendicularity, orient-angularity, loc-coaxiality (the measure-reference guide lists each one’s slots). A width read at one spot, with no element, is dimension.caliper’s. anchor, for two spheres: center (default), gap or span; limit holds the value to a ceiling or a nominal ± band. Returns the dimension with its value (mm or degrees, finer than the panel shows), the formatted value and the verdict. One undo step.",
+      "description": "Measure between elements, or a size or tolerance of one, as the panel’s dimension box does. refs are the elements by id or name, in slot order (a section counts as the plane it was cut on). Without type, the type follows the elements as clicking them does — two planes their distance, a plane and an axis theirs, and so on; with type, one of dist-point-point, dist-point-axis, dist-point-plane, dist-axis-axis, dist-axis-plane, dist-plane-plane, angle-axis-axis, angle-axis-plane, angle-plane-plane, size-diameter, size-slot-length, size-slot-width, form-flatness, form-cylindricity, form-circularity, form-sphericity, form-straightness, form-straightness-axis, orient-parallelism, orient-perpendicularity, orient-angularity, loc-coaxiality, loc-position, runout-circular, runout-total (the measure-reference guide lists each one’s slots). A width read at one spot, with no element, is dimension.caliper’s. anchor, for two spheres: center (default), gap or span; limit holds the value to a ceiling or a nominal ± band. A loc-position takes the feature, then up to three datums in order (none: the part’s coordinate system), and position. Returns the dimension with its value (mm or degrees, finer than the panel shows), the formatted value and the verdict. Trap: straightness and run-out read whole sections of the scan — atLeast says some were not seen, the value is then the least it can be, and a verdict within its limit answers pass null (untold), not true; with none seen whole the tolerance is refused. One undo step.",
       "input": {
         "type": "object",
         "properties": {
@@ -783,7 +1071,7 @@
             },
             "description": "The elements, in slot order.",
             "minItems": 1,
-            "maxItems": 3
+            "maxItems": 4
           },
           "type": {
             "type": "string",
@@ -862,6 +1150,34 @@
             "type": "number",
             "description": "An angularity’s basic angle, degrees."
           },
+          "position": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number",
+                "description": "Basic X, mm."
+              },
+              "y": {
+                "type": "number",
+                "description": "Basic Y, mm."
+              },
+              "z": {
+                "type": "number",
+                "description": "Basic Z, mm."
+              },
+              "dir": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "description": "The basic direction of an axis or of a face’s normal, for one that runs along no axis of the frame; the nearest axis by default.",
+                "minItems": 3,
+                "maxItems": 3
+              }
+            },
+            "additionalProperties": false,
+            "description": "Where a loc-position’s feature should be, in the frame its datums make — in the part’s coordinates without datums. Give what the zone is held by: the two coordinates across an axis, the one along a face’s normal, up to three for a point."
+          },
           "name": {
             "type": "string",
             "description": "A name; otherwise numbered — \"Distance 2\".",
@@ -880,7 +1196,7 @@
     {
       "name": "dimension.caliper",
       "title": "Put a caliper on the scan",
-      "description": "Read a width at one spot the way a hand caliper does: two flat jaws, width across, square to a direction, closed onto the part (mode outside, the default) or opened against the two walls of a gap (inside), each resting on the highest points under it. No element is needed. at is where the first jaw goes; the second finds the far side straight across by itself, through the wall or across the gap, unless opposite puts it. direction: normal (the default, square to the surface at the two spots), x, y or z, chord (the line between the spots), { along } a plane’s normal or an axis, or { across } an axis, from it through at — how a bore’s two-point diameter is taken, with narrow jaws. It reads the scan’s peaks, so a noisy scan reads a little large outside and a little small inside: the answer carries mean (between the averages under the jaws) beside the reading, and for each jaw its contact, the number of points under it, their spread and how far the surface is off square. Returns the dimension, listed, limited and removed like every other. One undo step.",
+      "description": "Read a width at one spot the way a hand caliper does: two flat jaws, width across, square to a direction, closed onto the part (mode outside, the default) or opened against the two walls of a gap (inside), each resting on the highest points under it. No element is needed. at is where the first jaw goes; the second finds the far side straight across by itself, through the wall or across the gap, unless opposite puts it. direction: normal (the default, square to the surface at the two spots), x, y or z, chord (the line between the spots), { along } a plane’s normal or an axis, or { across } an axis, from it through at — how a bore’s two-point diameter is taken, with narrow jaws. It reads the scan’s peaks, so a noisy scan reads a little large outside and a little small inside: the answer carries mean (between the averages under the jaws) beside the reading, and for each jaw its contact, the number of points under it, their spread and how far the surface is off square. With too few points under a jaw the reading is only a bound — atLeast outside, atMost inside — and a verdict it does not settle answers pass null (untold). Returns the dimension, listed, limited and removed like every other. One undo step.",
       "input": {
         "type": "object",
         "properties": {
@@ -1353,9 +1669,70 @@
       "returnsImage": false
     },
     {
+      "name": "dimension.set_position",
+      "title": "Set a position’s basic dimensions",
+      "description": "Where a loc-position tolerance’s feature should be, in the frame its datums make (the part’s coordinates without datums); replaces the whole of what was given before. Refused where the coordinates the zone is held by are not all given — the refusal says which, and where the feature stands. Returns the dimension with its value and verdict. One undo step.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "dimension": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "Its id.",
+                "minimum": 1
+              },
+              {
+                "type": "string",
+                "description": "Its name — \"Distance 1\".",
+                "minLength": 1
+              }
+            ],
+            "description": "The position tolerance."
+          },
+          "position": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number",
+                "description": "Basic X, mm."
+              },
+              "y": {
+                "type": "number",
+                "description": "Basic Y, mm."
+              },
+              "z": {
+                "type": "number",
+                "description": "Basic Z, mm."
+              },
+              "dir": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "description": "The basic direction of an axis or of a face’s normal, for one that runs along no axis of the frame; the nearest axis by default.",
+                "minItems": 3,
+                "maxItems": 3
+              }
+            },
+            "additionalProperties": false,
+            "description": "Where a loc-position’s feature should be, in the frame its datums make — in the part’s coordinates without datums. Give what the zone is held by: the two coordinates across an axis, the one along a face’s normal, up to three for a point."
+          }
+        },
+        "required": [
+          "dimension",
+          "position"
+        ],
+        "additionalProperties": false
+      },
+      "readOnly": false,
+      "returnsFile": false,
+      "returnsImage": false
+    },
+    {
       "name": "element.construct",
       "title": "Construct an element",
-      "description": "Construct an element from others and typed-in numbers, as the panel’s creation methods do — point: point-coords, point-centroid, point-midpoint, point-line-plane, point-center (of a sphere, circle or torus), point-three-planes, point-line-line (params gap: the most two measured lines may pass apart and be taken to cross, 0.1 mm by default; skew past it is refused), point-project (a point onto a plane); line: line-two-points, line-axis (of a cylinder, cone, torus or circle), line-plane-plane, line-plane-point (square to a plane through a point), line-project (a line or axis onto a plane), line-coords (dx, dy, dz, px, py, pz, length); plane: plane-three-points, plane-offset, plane-offset-point (parallel through a point), plane-midplane, plane-line-point (normal to a line through a point), plane-angle (refs axis, zero-angle plane; params angle in degrees, right-handed about the axis), plane-line-plane (through a line, square to a plane), plane-two-lines (params gap as for point-line-line), plane-tangent-sphere, plane-tangent-cylinder (refs the feature, a point on the side to touch), plane-coords, plane-symmetry; circle: circle-plane-cylinder, circle-plane-sphere, circle-coords. Constructions stay linked to their sources, rebuilt when one changes; element.unlink freezes one where it stands. refs fill the slots in order, by id or name (a section stands in a plane’s slot as its cut plane; \"XY\", \"YZ\", \"XZ\" become plane elements, listed under made); params are the numbers in order or by key. point-centroid and plane-symmetry measure the scan (vertices confines them, seed starts the symmetry search), plane-symmetry answering symmetry { rms, matched, sampled }. Returns the element. One undo step.",
+      "description": "Construct an element from others and typed-in numbers, as the panel’s creation methods do — point: point-coords, point-centroid, point-midpoint, point-line-plane, point-center (of a sphere, circle, torus or slot), point-three-planes, point-line-line (params gap: the most two measured lines may pass apart and be taken to cross, 0.1 mm by default; skew past it is refused), point-project (a point onto a plane); line: line-two-points, line-axis (of a cylinder, cone, torus, circle or slot), line-slot-length (a slot’s centre line, along its length), line-plane-plane, line-plane-point (square to a plane through a point), line-project (a line or axis onto a plane), line-coords (dx, dy, dz, px, py, pz, length); plane: plane-three-points, plane-offset, plane-offset-point (parallel through a point), plane-midplane, plane-line-point (normal to a line through a point), plane-angle (refs axis, zero-angle plane; params angle in degrees, right-handed about the axis), plane-line-plane (through a line, square to a plane), plane-two-lines (params gap as for point-line-line), plane-tangent-sphere, plane-tangent-cylinder (refs the feature, a point on the side to touch), plane-slot-middle (midway between a slot’s flat walls), plane-coords, plane-symmetry; slot: slot-coords (length, width, depth, ax, ay, az the depth’s direction, ux, uy, uz the length’s, cx, cy, cz); circle: circle-plane-cylinder, circle-plane-sphere, circle-coords. Constructions stay linked to their sources, rebuilt when one changes; element.unlink freezes one where it stands. refs fill the slots in order, by id or name (a section stands in a plane’s slot as its cut plane; \"XY\", \"YZ\", \"XZ\" become plane elements, listed under made); params are the numbers in order or by key. point-centroid and plane-symmetry measure the scan (vertices confines them, seed starts the symmetry search), plane-symmetry answering symmetry { rms, matched, sampled }. Returns the element. One undo step.",
       "input": {
         "type": "object",
         "properties": {
@@ -1369,7 +1746,8 @@
               "cylinder",
               "cone",
               "circle",
-              "torus"
+              "torus",
+              "slot"
             ],
             "description": "What to construct."
           },
@@ -1408,7 +1786,7 @@
               },
               {
                 "type": "object",
-                "description": "The numbers by key (x, y, z; offset; angle; gap; nx, ny, nz, px, py, pz; dx, dy, dz, length; d, cx, cy, cz).",
+                "description": "The numbers by key (x, y, z; offset; angle; gap; nx, ny, nz, px, py, pz; dx, dy, dz, length; d, cx, cy, cz; length, width, depth, ax, ay, az, ux, uy, uz).",
                 "additionalProperties": true
               }
             ],
@@ -1495,7 +1873,7 @@
     {
       "name": "element.fit",
       "title": "Fit an element",
-      "description": "Fit an element on the scan where the panel would take a click: a plane, sphere, cylinder, cone or torus grows its surface from the place (or places) in at and is best-fitted to it; a point is the place itself; a circle goes through three or more places, or round an open rim (rim, numbered by scan.qa). A place is { vertex } or { point: [x, y, z] } (mm, current frame; the nearest vertex is taken). Trap: a seed near an edge can land on the wrong surface — say what is sought with side, radius, axis or within, and surfaces that do not match are passed over; that guide stays with the element, which is fitted with it again when the project reopens. Returns the element with its fit, the seeds used (inRegion, offMm, deg), the region grown (area, box, normalSpreadDeg, fill, sagitta) and a warning when the points look like two surfaces, a bore steps or is closed at an end, or a plane is a bead’s crown — the measure-reference guide (Elements) says how to read each. A cylinder too scattered to fit whole is read again in slices square to its axis: answered on the slices that agree (from: \"slices\", levels), or refused saying what they saw — flats round the axis (a hexagon, with its size across flats and its axis), a radius running along it, or roughness all along. One undo step.",
+      "description": "Fit an element on the scan where the panel would take a click: a plane, sphere, cylinder, cone, torus or slot grows its surface from the place (or places) in at and is best-fitted to it (a slot: seed on its wall, a flat side or a round end; its fit has center, axis along the depth, dir along the length, length end to end, width, depth and endCoverage, the degrees of each round end seen, of 180); a point is the place itself; a circle goes through three or more places, or round an open rim (rim, numbered by scan.qa). A place is { vertex } or { point: [x, y, z] } (mm, current frame; the nearest vertex is taken). Trap: a seed near an edge can land on the wrong surface — say what is sought with side, radius, axis or within, and surfaces that do not match are passed over; that guide stays with the element, which is fitted with it again when the project reopens. Returns the element with its fit, the seeds used (inRegion, offMm, deg), the region grown (area, box, normalSpreadDeg, fill, sagitta) and a warning when the points look like two surfaces, a bore steps or is closed at an end, or a plane is a bead’s crown — the measure-reference guide (Elements) says how to read each. A cylinder too scattered to fit whole is read again in slices square to its axis: answered on the slices that agree (from: \"slices\", levels), or refused saying what they saw — flats round the axis (a hexagon, with its size across flats and its axis), a radius running along it, or roughness all along. One undo step.",
       "input": {
         "type": "object",
         "properties": {
@@ -1507,6 +1885,7 @@
               "cylinder",
               "cone",
               "torus",
+              "slot",
               "point",
               "circle"
             ],
@@ -1666,7 +2045,7 @@
               "inside",
               "outside"
             ],
-            "description": "Sphere, cylinder, cone: inside (concave, a bore) or outside (convex, a shaft)."
+            "description": "Sphere, cylinder, cone, slot: inside (concave, a bore) or outside (convex, a shaft, a key)."
           },
           "radius": {
             "type": "object",
@@ -1683,14 +2062,14 @@
               }
             },
             "additionalProperties": false,
-            "description": "Sphere, cylinder, cone: the radius range sought."
+            "description": "Sphere, cylinder, cone: the radius range sought; a slot: of its round ends, half its width."
           },
           "axis": {
             "type": "array",
             "items": {
               "type": "number"
             },
-            "description": "Cylinder, cone: the axis direction, roughly (within 20°).",
+            "description": "Cylinder, cone, slot (its depth): the axis direction, roughly (within 20°).",
             "minItems": 3,
             "maxItems": 3
           },
@@ -1834,7 +2213,7 @@
     {
       "name": "element.fit_marked",
       "title": "Fit an element to a marked surface",
-      "description": "Fit a plane, sphere, cylinder, cone or torus to exactly the scan vertices given, with no search for the surface — vertices, or marked: true for the points the last element.fit { mark: true }, scan.segment { mark } or scan.query { mark: true } left marked, or box (with normal: only those facing a way) for every vertex inside it. The element keeps the marking as its recipe. Returns the element, and with box how many points it took. One undo step.",
+      "description": "Fit a plane, sphere, cylinder, cone, torus or slot to exactly the scan vertices given, with no search for the surface — vertices, or marked: true for the points the last element.fit { mark: true }, scan.segment { mark } or scan.query { mark: true } left marked, or box (with normal: only those facing a way) for every vertex inside it. The element keeps the marking as its recipe. Returns the element, and with box how many points it took. One undo step.",
       "input": {
         "type": "object",
         "properties": {
@@ -1845,7 +2224,8 @@
               "sphere",
               "cylinder",
               "cone",
-              "torus"
+              "torus",
+              "slot"
             ],
             "description": "What to fit."
           },

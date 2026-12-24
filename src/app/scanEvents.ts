@@ -4,6 +4,8 @@
 // copies made of it that the app itself knows nothing of. The app does its
 // own part of each first, then tells the listeners, in the order they came.
 
+import type { Rigid } from '../core/deviation/rigid'
+
 /** The scan a session has just loaded, for sizing what goes with it. */
 export interface LoadedScan {
   positions: Float32Array
@@ -13,6 +15,10 @@ export interface LoadedScan {
 }
 
 export interface ScanListener {
+  /** The scan was moved, its vertices with it: aligned, the alignment
+   *  cleared, or either undone — where the undo step's own state is put
+   *  back after this. */
+  moved?(by: Rigid): void
   /** A scan was loaded — or taken away, with null: a different part, so
    *  everything read off the last one goes. */
   loaded?(scan: LoadedScan | null): void
@@ -47,6 +53,10 @@ export function onScan(listener: ScanListener): () => void {
 
 export const scanLoaded = (scan: LoadedScan | null): void => {
   for (const l of [...listeners]) l.loaded?.(scan)
+}
+
+export const scanMoved = (by: Rigid): void => {
+  for (const l of [...listeners]) l.moved?.(by)
 }
 
 export const scanSwapping = (): void => {

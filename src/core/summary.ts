@@ -7,6 +7,7 @@
 // assumed diameter, turned to a reference plane — the summary says so on a
 // line of its own.
 
+import type { AppliedReferences } from './alignment'
 import type { ElementKind, ElementSource, FitData, SigmaPreset, Vec3 } from './types'
 import type { CaliperDef, CaliperResult } from './caliper'
 import { diameterRange, verdictLines, type EvaluatedDimension } from './dimensions'
@@ -73,6 +74,8 @@ export function formatPrimary(fit: FitData, units: DisplayUnits = 'mm'): string 
       return `∠ ${(fit.halfAngle * 2).toFixed(2)}°`
     case 'torus':
       return `R ${fmtLen(fit.minorRadius, units, 3)}`
+    case 'slot':
+      return `${fmtLen(fit.length, units, 3, { bare: true })} × ${fmtLen(fit.width, units, 3)}`
     case 'plane':
       return isFitted(fit) ? `σ ${fmtLen(fit.sigma, units, 4)}` : ''
     case 'point':
@@ -140,6 +143,10 @@ export function detailWords(fit: FitData, units: DisplayUnits = 'mm'): Words[] {
         msg('detail.round', { deg: Math.round(fit.spineCoverage) }),
         points,
       ]
+    case 'slot':
+      return isFitted(fit)
+        ? [sigma, ...form, msg('detail.depth', { depth: len(fit.depth, 3) }), msg('detail.ends', { a: Math.round(fit.endCoverage[0]), b: Math.round(fit.endCoverage[1]) }), points]
+        : [msg('detail.depth', { depth: len(fit.depth, 3) }), msg('detail.center', { at: formatPos(fit.center, units, 3) })]
     case 'plane': {
       const patch = msg('detail.patch', { u: bare(fit.extentU * 2, 2), v: len(fit.extentV * 2, 2) })
       return isFitted(fit) ? [patch, ...form, points] : [patch]
@@ -213,6 +220,8 @@ export function buildSummary(
   /** What the lengths are written in. The dimensions come evaluated, so
    *  their values are in whatever they were evaluated in. */
   units: DisplayUnits = 'mm',
+  /** The reference points the part was laid on. */
+  laidOn: AppliedReferences | null = null,
 ): string {
   const nameOf = (id: number): string =>
     (basePlaneOf(id) ?? elements.find((e) => e.id === id) ?? sections.find((sec) => sec.id === id))?.name ?? '?'
@@ -225,6 +234,13 @@ export function buildSummary(
   // position's coordinates are written bare.
   const lines = [`Banana Scan — ${fileName}`, 'Method: Gaussian best-fit']
   if (units === 'in') lines.push('Lengths and positions in inches')
+  if (laidOn) {
+    lines.push(`Aligned on ${laidOn.references.length} reference points, RMS ${len(laidOn.rms)} over the held directions`)
+    for (const r of laidOn.references) {
+      const held = r.dir ? `along (${r.dir.map((v) => v.toFixed(3)).join(', ')})` : [...r.hold.toUpperCase()].join(', ')
+      lines.push(`  ${r.name}: nominal ${pos(r.nominal)}, ${r.weight > 0 ? `held in ${held}${r.weight !== 1 ? `, weight ${r.weight}` : ''}` : 'read only'}: ${len(r.held)} off (${r.off.map((v) => bare(v)).join(', ')})`)
+    }
+  }
   lines.push('')
   for (const el of elements) {
     lines.push(`${el.name}`)
@@ -265,6 +281,12 @@ export function buildSummary(
       lines.push(`  centre: ${pos(f.center)}`)
       lines.push(`  axis direction: ${formatVec(f.axis)}`)
       lines.push(`  tube arc: ${Math.round(f.tubeCoverage)}°, round the ring: ${Math.round(f.spineCoverage)}°`)
+    } else if (f.kind === 'slot') {
+      lines.push(`  length: ${len(f.length)}, width: ${len(f.width)}, depth: ${len(f.depth)}`)
+      lines.push(`  center: ${pos(f.center)}`)
+      lines.push(`  depth direction: ${formatVec(f.axis)}`)
+      lines.push(`  length direction: ${formatVec(f.dir)}`)
+      if (isFitted(f)) lines.push(`  round ends seen: ${Math.round(f.endCoverage[0])}° and ${Math.round(f.endCoverage[1])}° of 180°`)
     } else if (f.kind === 'plane') {
       lines.push(`  point: ${pos(f.center)}`)
       lines.push(`  normal: ${formatVec(f.normal)}`)
@@ -332,6 +354,7 @@ export function buildSummary(
   // tally at the end is what a build log wants first.
   let checked = 0
   let passed = 0
+  let untold = 0
   for (const { dim, title, value, verdict } of dimensions) {
     if (value.invalid) {
       lines.push(`${dim.name}${title ? ` (${title})` : ''} — ${english(value.label)}: no value — ${english(value.invalid)}`)
@@ -342,15 +365,18 @@ export function buildSummary(
     if (verdict) {
       checked++
       if (verdict.pass) passed++
-      lines.push(`  ${verdictLines(verdict).map(english).join(' · ')} · ${verdict.pass ? 'PASS' : 'FAIL'}`)
+      if (verdict.pass === null) untold++
+      lines.push(`  ${verdictLines(verdict).map(english).join(' · ')} · ${verdict.pass === null ? 'CANNOT BE TOLD' : verdict.pass ? 'PASS' : 'FAIL'}`)
     }
     // A caliper's lines above say what its detail does, and more.
     if (value.detail && !value.caliper) lines.push(`  ${english(value.detail)}`)
+    const bound = value.atLeast ?? value.atMost
+    if (bound) lines.push(`  ⚠ ${english(bound)}`)
     if (value.warning) lines.push(`  ⚠ ${english(value.warning)}`)
   }
   if (checked > 0) {
     lines.push('')
-    lines.push(`Checked against limits: ${checked} — ${passed} pass, ${checked - passed} fail`)
+    lines.push(`Checked against limits: ${checked} — ${passed} pass, ${checked - passed - untold} fail${untold ? `, ${untold} cannot be told` : ''}`)
   }
   return lines.join('\n')
 }

@@ -16,6 +16,7 @@ import { liftFlatFit } from '../core/section/lift'
 import { caliperReader, surfaceSource, useSurfaces } from './surfaces'
 import {
   alignCenterOf,
+  alignDraftRefs,
   blockedRefs,
   alignmentPreview,
   draftColorOf,
@@ -362,7 +363,7 @@ export function useSceneSync({
   const highlightIds = [
     ...(dimDraft?.refs ?? []),
     ...(draft?.refs ?? []),
-    ...(alignDraft ? [alignDraft.primary, alignDraft.secondary, alignDraft.origin] : []),
+    ...(alignDraft ? alignDraftRefs(alignDraft) : []),
     sectionDraft?.ref ?? null,
   ].filter((r): r is number => typeof r === 'number')
   if (peek?.kind === 'element') highlightIds.push(peek.id)
@@ -433,7 +434,7 @@ export function useSceneSync({
       : []
     const verdictOf = (r: EvaluatedDimension) => ({
       notes: pinNotes(r)?.map((note) => t.words(note)),
-      over: r.verdict ? !r.verdict.pass : false,
+      over: r.verdict?.pass === false,
     })
     // A caliper is drawn with its jaws at the ends of its line.
     const jawsOf = (r: EvaluatedDimension): Pick<OverlayPair, 'jaws'> => {
@@ -680,6 +681,7 @@ export function useSceneSync({
               label: 'Zero',
               color: '#2e7d46',
             })),
+            ...(alignDraft.references ?? []).flatMap((r, i) => (r.ref === null && r.pick ? [{ point: r.pick, label: `${i + 1}`, color: '#2e7d46' }] : [])),
           ]
         : scaleDraft
           ? scaleDraft.refs.flatMap((r, row) =>
@@ -716,7 +718,7 @@ export function useSceneSync({
     // The computed preview then takes over and keeps the same centring rule.
     const rigid = alignDraft
       ? (alignmentPreview(alignDraft, elements, modelSize, centerOf).preview?.rigid ??
-        (centerOf ? translationToOrigin(centerOf) : null))
+        (centerOf && !alignDraft.references ? translationToOrigin(centerOf) : null))
       : null
     sceneRef.current?.setAlignPreview(rigid ? rigidToColumnMajor(rigid) : null)
   }, [alignDraft, elements, modelSize, centerOf])

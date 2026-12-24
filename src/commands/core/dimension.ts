@@ -8,20 +8,24 @@ import {
   assignDimensionRefs,
   dimensionTypeInfo,
   dimensionTypes,
-  evaluateDimension,
+  draftRefs,
+  evaluateDraft,
   type Dimension,
   type Limit,
   type SphereAnchor,
 } from '../../core/dimensions'
-import type { FitData } from '../../core/types'
+import type { TruePosition } from '../../core/tolerances'
+import type { Vec3 } from '../../core/types'
+import { normalize } from '../../core/vec'
 import { useStore, type Section } from '../../state/store'
 import { dimensionRefsOf, sectionMeasureRefs, type MeasureRef } from '../../state/sectionModel'
 import { caliperReader } from '../../app/surfaces'
 import { caliperOf } from '../../state/elementModel'
 import { elementRefSchema, locationSchema, measuredElement, refOf, resolveLocation, type ElementRef, type Location } from '../refs'
-import { arr, enumOf, int, num, obj, oneOf, str, type JsonSchema } from '../schema'
+import { arr, enumOf, int, num, obj, oneOf, str, vec3, type JsonSchema } from '../schema'
 import { describeDimension, evaluatedDimensions } from '../state'
 import { CommandError, type Command } from '../types'
+import { surfaceSource } from '../../app/surfaces'
 import { requireMeasureFree, showWorkspace } from './common'
 import { findSection } from './section'
 import { english } from '../../i18n'
@@ -60,6 +64,31 @@ const limitSchema: JsonSchema = oneOf(
   ],
   'What the value is checked against, for a pass or fail verdict.',
 )
+
+/** A true position as a caller gives it. */
+interface PositionIn {
+  x?: number
+  y?: number
+  z?: number
+  dir?: Vec3
+}
+
+const positionSchema: JsonSchema = obj(
+  {
+    x: num('Basic X, mm.'),
+    y: num('Basic Y, mm.'),
+    z: num('Basic Z, mm.'),
+    dir: vec3('The basic direction of an axis or of a face’s normal, for one that runs along no axis of the frame; the nearest axis by default.'),
+  },
+  [],
+  'Where a loc-position’s feature should be, in the frame its datums make — in the part’s coordinates without datums. Give what the zone is held by: the two coordinates across an axis, the one along a face’s normal, up to three for a point.',
+)
+
+function positionOf({ x, y, z, dir }: PositionIn): TruePosition {
+  const unit = dir && normalize(dir)
+  if (dir && !unit) throw new CommandError('invalid_input', 'position.dir: give a direction, not a zero vector.')
+  return { at: [x ?? null, y ?? null, z ?? null], ...(unit ? { dir: unit } : {}) }
+}
 
 export const dimensionRefSchema = (description: string): JsonSchema =>
   oneOf([int('Its id.', { minimum: 1 }), str('Its name — "Distance 1".', { minLength: 1 })], description)
@@ -106,6 +135,7 @@ const add: Command<{
   anchor?: SphereAnchor
   limit?: Limit
   basic?: number
+  position?: PositionIn
   name?: string
 }> = {
   name: 'add',
@@ -113,14 +143,15 @@ const add: Command<{
   description:
     'Measure between elements, or a size or tolerance of one, as the panel’s dimension box does. refs are the elements by id or name, in slot order (a section counts as the plane it was cut on). Without type, the type follows the elements as clicking them does — two planes their distance, a plane and an axis theirs, and so on; with type, one of ' +
     typeIds().join(', ') +
-    ' (the measure-reference guide lists each one’s slots). A width read at one spot, with no element, is dimension.caliper’s. anchor, for two spheres: center (default), gap or span; limit holds the value to a ceiling or a nominal ± band. Returns the dimension with its value (mm or degrees, finer than the panel shows), the formatted value and the verdict. One undo step.',
+    ' (the measure-reference guide lists each one’s slots). A width read at one spot, with no element, is dimension.caliper’s. anchor, for two spheres: center (default), gap or span; limit holds the value to a ceiling or a nominal ± band. A loc-position takes the feature, then up to three datums in order (none: the part’s coordinate system), and position. Returns the dimension with its value (mm or degrees, finer than the panel shows), the formatted value and the verdict. Trap: straightness and run-out read whole sections of the scan — atLeast says some were not seen, the value is then the least it can be, and a verdict within its limit answers pass null (untold), not true; with none seen whole the tolerance is refused. One undo step.',
   input: obj(
     {
-      refs: arr(elementRefSchema('An element.'), 'The elements, in slot order.', { minItems: 1, maxItems: 3 }),
+      refs: arr(elementRefSchema('An element.'), 'The elements, in slot order.', { minItems: 1, maxItems: 4 }),
       type: str('The dimension type — see the description.', { minLength: 1 }),
       anchor: enumOf(['center', 'gap', 'span'] as SphereAnchor[], 'Two spheres: centre to centre (the default), the gap between them, or the span across them.'),
       limit: limitSchema,
       basic: num('An angularity’s basic angle, degrees.'),
+      position: positionSchema,
       name: str('A name; otherwise numbered — "Distance 2".', { minLength: 1 }),
     },
     ['refs'],
@@ -143,10 +174,10 @@ const add: Command<{
       if (input.type) {
         const refs = assignDimensionRefs(input.type, els.map((e) => ({ id: e.id, kind: e.kind })))
         const info = dimensionTypeInfo(input.type)
-        if (refs.some((r) => r === null) || els.length !== info.slots.length) {
+        if (!draftRefs(input.type, refs) || els.some((e) => !refs.includes(e.id))) {
           throw new CommandError(
             'invalid_input',
-            `A ${english(info.label)} ${info.family === 'tolerance' ? 'tolerance' : 'dimension'} takes ${info.slots.map((s) => english(s.label)).join(' and ')} — ${els.map((e) => e.name).join(', ')} do not seat in it.`,
+            `A ${english(info.label)} ${info.family === 'tolerance' ? 'tolerance' : 'dimension'} takes ${info.slots.map((s) => english(s.label) + (s.optional ? ' (optional)' : '')).join(info.slots.length > 2 ? ', ' : ' and ')} — ${els.map((e) => e.name).join(', ')} do not seat in it.`,
           )
         }
         store.startDimension(input.type)
@@ -164,11 +195,12 @@ const add: Command<{
       if (input.anchor) useStore.getState().setDimensionAnchor(input.anchor)
       if (input.limit) useStore.getState().setDimensionLimit(input.limit)
       if (input.basic !== undefined) useStore.getState().setDimensionBasic(input.basic)
+      if (input.position) useStore.getState().setDimensionPosition(positionOf(input.position))
       // What the Add button is held to: a value to show.
       const dd = useStore.getState().dimDraft!
       const pool = dimensionRefsOf(useStore.getState().elements, useStore.getState().sections)
-      const fits = dd.refs.map((id) => pool.find((e) => e.id === id)?.fit) as FitData[]
-      const preview = evaluateDimension(dd.type, fits, { anchor: dd.anchor, basic: dd.basic })
+      const preview = evaluateDraft(dd, pool, surfaceSource)
+      if (!preview) throw new CommandError('internal', 'The dimension box has an empty slot.')
       if (preview.invalid) throw new CommandError('invalid_input', `${english(dimensionTypeInfo(dd.type).label)}: ${english(preview.invalid)}`)
       useStore.getState().commitDimension()
     } finally {
@@ -193,7 +225,7 @@ const caliper: Command<{
   name: 'caliper',
   title: 'Put a caliper on the scan',
   description:
-    'Read a width at one spot the way a hand caliper does: two flat jaws, width across, square to a direction, closed onto the part (mode outside, the default) or opened against the two walls of a gap (inside), each resting on the highest points under it. No element is needed. at is where the first jaw goes; the second finds the far side straight across by itself, through the wall or across the gap, unless opposite puts it. direction: normal (the default, square to the surface at the two spots), x, y or z, chord (the line between the spots), { along } a plane’s normal or an axis, or { across } an axis, from it through at — how a bore’s two-point diameter is taken, with narrow jaws. It reads the scan’s peaks, so a noisy scan reads a little large outside and a little small inside: the answer carries mean (between the averages under the jaws) beside the reading, and for each jaw its contact, the number of points under it, their spread and how far the surface is off square. Returns the dimension, listed, limited and removed like every other. One undo step.',
+    'Read a width at one spot the way a hand caliper does: two flat jaws, width across, square to a direction, closed onto the part (mode outside, the default) or opened against the two walls of a gap (inside), each resting on the highest points under it. No element is needed. at is where the first jaw goes; the second finds the far side straight across by itself, through the wall or across the gap, unless opposite puts it. direction: normal (the default, square to the surface at the two spots), x, y or z, chord (the line between the spots), { along } a plane’s normal or an axis, or { across } an axis, from it through at — how a bore’s two-point diameter is taken, with narrow jaws. It reads the scan’s peaks, so a noisy scan reads a little large outside and a little small inside: the answer carries mean (between the averages under the jaws) beside the reading, and for each jaw its contact, the number of points under it, their spread and how far the surface is off square. With too few points under a jaw the reading is only a bound — atLeast outside, atMost inside — and a verdict it does not settle answers pass null (untold). Returns the dimension, listed, limited and removed like every other. One undo step.',
   input: obj(
     {
       at: locationSchema('Where the first jaw goes: a spot on one side of the wall, or on one wall of the gap.'),
@@ -293,6 +325,26 @@ const setBasic: Command<{ dimension: number | string; basic: number | null }> = 
   },
 }
 
+const setPosition: Command<{ dimension: number | string; position: PositionIn }> = {
+  name: 'set_position',
+  title: 'Set a position’s basic dimensions',
+  description:
+    'Where a loc-position tolerance’s feature should be, in the frame its datums make (the part’s coordinates without datums); replaces the whole of what was given before. Refused where the coordinates the zone is held by are not all given — the refusal says which, and where the feature stands. Returns the dimension with its value and verdict. One undo step.',
+  input: obj({ dimension: dimensionRefSchema('The position tolerance.'), position: positionSchema }, ['dimension', 'position']),
+  label: () => 'set position',
+  run: async ({ dimension, position }) => {
+    requireMeasureFree()
+    const d = findDimension(dimension)
+    if (d.type !== 'loc-position') throw new CommandError('invalid_input', `${d.name} is a ${english(dimensionTypeInfo(d.type).label)} — only a loc-position has a true position.`)
+    const to = positionOf(position)
+    const { elements, sections } = useStore.getState()
+    const value = evaluateDraft({ ...d, position: to }, dimensionRefsOf(elements, sections), surfaceSource)
+    if (value?.invalid) throw new CommandError('invalid_input', `${d.name}: ${english(value.invalid)}`)
+    editDimension(d.id, () => useStore.getState().setDimensionPosition(to))
+    return { dimension: described(d.id) }
+  },
+}
+
 const remove: Command<{ dimension: number | string }> = {
   name: 'remove',
   title: 'Delete a dimension',
@@ -306,4 +358,4 @@ const remove: Command<{ dimension: number | string }> = {
   },
 }
 
-export const dimensionCommands = [add, caliper, setLimit, setBasic, remove]
+export const dimensionCommands = [add, caliper, setLimit, setBasic, setPosition, remove]

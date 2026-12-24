@@ -7,29 +7,29 @@
 
 import { registerBusy, registerCommands, registerStateSection, type BananaScanPlugin } from '../../src/plugins/api'
 import { registerHistory } from '../../src/state/historyStore'
+import { stlCadHistory } from './app/stlCadHistory'
 import { useStlCadPlugin } from './app/useStlCadPlugin'
 import { describeStlCad, stlCadCommands } from './app/stlCadCommands'
 import { registerStlCadGuides } from './guides/guides'
-import { STL_CAD_WORKSPACE, stlCadBusy, useStlCad } from './state/stlCadStore'
+import { RUNNING_WORDS, STL_CAD_WORKSPACE, stlCadBusy, useStlCad } from './state/stlCadStore'
+import { msg } from './words'
 import './ui/stl2cad.css'
 
 const plugin: BananaScanPlugin = {
   id: 'stl2cad',
-  name: 'STL to CAD',
+  name: msg('stl2cad.tab.label'),
   beta: true,
   workspace: {
     id: STL_CAD_WORKSPACE,
-    label: 'STL to CAD',
-    title: 'Find the faces of an STL exported from CAD — planes, cylinders, cones, spheres, tori — and build them into a solid saved as STEP',
+    label: msg('stl2cad.tab.label'),
+    title: msg('stl2cad.tab.title'),
     icon: 'exportStep',
     // After Mesh Tools (20): the last of the tabs.
     order: 30,
     // The card in the middle of the viewport, as in the other workspaces.
     useBusy() {
       const running = useStlCad((s) => s.running)
-      if (running === 'find') return { label: 'Finding the faces…' }
-      if (running === 'build') return { label: 'Building the solid…' }
-      return running === 'step' ? { label: 'Writing the STEP file…' } : null
+      return running ? { label: RUNNING_WORDS[running] } : null
     },
   },
   usePlugin: useStlCadPlugin,
@@ -38,9 +38,7 @@ const plugin: BananaScanPlugin = {
     registerStateSection('stl2cad', describeStlCad)
     registerStlCadGuides()
     registerBusy('stl2cad', stlCadBusy, [useStlCad])
-    registerHistory({
-      blocked: () => useStlCad.getState().running !== null,
-    })
+    registerHistory(stlCadHistory)
   },
 }
 

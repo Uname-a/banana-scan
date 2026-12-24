@@ -106,6 +106,14 @@ export interface CaliperResult {
   invalid?: Message
 }
 
+/** Whether a warning says a jaw has too few points of the scan under it. */
+export const isFewPoints = (w: Message): boolean => w.key === 'caliper.warn.few'
+
+/** What stands before a reading that is only a bound, for too few points
+ *  under a jaw: the part is at least so wide, a gap at most. */
+export const caliperBound = (mode: CaliperMode, r: CaliperResult): '' | '≥ ' | '≤ ' =>
+  !r.warnings.some(isFewPoints) ? '' : mode === 'outside' ? '≥ ' : '≤ '
+
 /** A direction's element, by its id. */
 export type CaliperElements = readonly { id: number; name: string; fit?: FitData }[]
 

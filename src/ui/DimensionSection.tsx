@@ -8,7 +8,7 @@ import {
   dimensionTypeInfo,
   evaluateDimension,
   evaluateDimensions,
-  judgeLimit,
+  judgeValue,
   type DimensionValue,
   type SphereAnchor,
   stemKey,
@@ -144,8 +144,8 @@ export function DimensionSection({
     dimDraft?.type === 'dist-point-point' &&
     dimDraft.refs.every((id) => elements.find((e) => e.id === id)?.kind === 'sphere')
   const previewVerdict =
-    dimPreview?.raw !== undefined && !dimPreview.invalid && dimDraft?.limit && dimInfo
-      ? judgeLimit(dimPreview.raw, dimDraft.limit, dimInfo.unit, units)
+    dimPreview && dimDraft?.limit && dimInfo
+      ? judgeValue(dimPreview, dimDraft.limit, dimInfo.unit, units)
       : undefined
 
   return (
@@ -243,11 +243,14 @@ export function DimensionSection({
                 <ValueWindow
                   value={dimPreview}
                   testId="dim-preview"
-                  over={previewVerdict ? !previewVerdict.pass : false}
+                  over={previewVerdict?.pass === false}
                 />
                 {previewVerdict && <VerdictNote verdict={previewVerdict} />}
                 {dimPreview.detail && !dimPreview.invalid && (
                   <div className="dro-note">{t.words(dimPreview.detail)}</div>
+                )}
+                {(dimPreview.atLeast ?? dimPreview.atMost) && (
+                  <WarningNote text={(dimPreview.atLeast ?? dimPreview.atMost)!} />
                 )}
                 {(dimPreview.warning ?? dimPreview.invalid) && (
                   <WarningNote text={(dimPreview.warning ?? dimPreview.invalid)!} />

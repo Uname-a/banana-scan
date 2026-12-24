@@ -14,10 +14,12 @@ import {
   takesSurface,
 } from '../core/elements/construct'
 import type { Dimension, DimensionFamily, Limit, SphereAnchor } from '../core/dimensions'
+import type { TruePosition } from '../core/tolerances'
 import {
   assignDimensionRefs,
   dimensionElements,
   dimensionTypeInfo,
+  draftRefs,
   resolveDimensionType,
   selectionFits,
   stemKey,
@@ -46,6 +48,7 @@ import {
   ALIGN_PICK_COUNT,
   transformFit,
   type AlignSlot,
+  type AppliedReferences,
   type AxisDir,
 } from '../core/alignment'
 import { moveCaliper, scaleCaliper, type CaliperJaw } from '../core/caliper'
@@ -85,11 +88,24 @@ import type {
 } from '../core/types'
 import { usePrefs } from './prefsStore'
 import { blockedRefs, type CaliperDraft, caliperOf, defaultMethod, dependentsOf, type DimensionDraft, type Draft, draftFromElement, type Element, elementColor, evalConstructDraft, freshCounters, freshCaliper, freshDraft, keptOf, nextPointPick, reevaluateConstructions, type SelectMode, transformSource, unlinkedSource, withJaw, withoutRegion } from './elementModel'
-import { type AlignDraft, type AlignmentProposal, alignSlotPicks, withSlotPicks, withSlotRef } from './alignModel'
+import {
+  type AlignDraft,
+  type AlignmentProposal,
+  alignSlotPicks,
+  type FrameDraft,
+  freshAlignDraft,
+  freshFrame,
+  freshReference,
+  type ReferenceRow,
+  withElement,
+  alignWithoutRefs,
+  withSlotPicks,
+  withSlotRef,
+} from './alignModel'
 import { msg, t as inLanguage, type Words } from '../i18n'
 import { basePlaneRefs, centreShadowDraft, constructionRefsOf, dimensionRefsOf, type Section, sectionMeasureRefs, type SectionDraft, sectionDraftReady, sectionKeyOf, type SectionKind, specFields, settleSectionDraft } from './sectionModel'
 export { type Section, type SectionDraft, sectionDraftColorOf, sectionDraftReady } from './sectionModel'
-export { alignCenterOf, type AlignDraft, alignmentPreview, type AlignmentProposal, type AlignPreview, alignSlotPicks } from './alignModel'
+export { alignCenterOf, type AlignDraft, alignDraftRefs, type FrameDraft, type FramePart, freshReference, type FrameSlot, type ReferenceRow, alignmentPreview, type AlignmentProposal, type AlignPreview, alignSlotPicks } from './alignModel'
 export { blockedRefs, type DimensionDraft, type Draft, draftColorOf, draftHolds, type Element, orientedDraft, picksItsPoints, type SelectMode } from './elementModel'
 
 export type { AlignSlot }
@@ -142,6 +158,9 @@ interface AppState {
   /** Cumulative datum alignment already baked into the scan — inverted to
    *  put the part back where the scanner delivered it. */
   appliedAlignment: Rigid | null
+  /** The reference points the part was last laid on and how each came out;
+   *  null once it has been aligned, moved or scaled any other way. */
+  appliedReferences: AppliedReferences | null
   /** How the scan got its true size, when it was scaled — see
    *  core/scanScale. The factor is already in the scan as it is read (the
    *  source's `scale`); this is the record of it. */
@@ -356,7 +375,13 @@ interface AppState {
    *  where the frames are saved and the polylines cut again. */
   resolveSection: (id: number, cutKey: string, cut: SectionCut) => void
   failSection: (id: number, message: Words) => void
-  startAlignment: () => void
+  /** Open the alignment box: on datums, on reference points, or on a
+   *  coordinate system made by hand. */
+  startAlignment: (by?: 'datums' | 'references' | 'frame') => void
+  setAlignmentReferences: (rows: ReferenceRow[]) => void
+  /** The row takes the next click on the scan as its point. */
+  beginReferencePick: (row: number) => void
+  setAlignmentFrame: (frame: FrameDraft) => void
   /** Open the alignment editor on a proposal: every slot filled with its
    *  picks — the face the part stands on facing down, X along the second
    *  direction — and `note` saying what the proposal was read from. Nothing
@@ -378,7 +403,7 @@ interface AppState {
   selectAlignmentElement: (id: number) => void
   /** Carry every element (and the coordinate datums among the constructions)
    *  through an applied alignment. The mesh itself is the caller's business. */
-  applyAlignment: (m: Rigid) => void
+  applyAlignment: (m: Rigid, on?: AppliedReferences | null) => void
   clearAppliedAlignment: () => void
   /** Open the Scale part box; it closes whatever else is in hand. */
   startScale: () => void
@@ -411,6 +436,8 @@ interface AppState {
   setCaliper: (patch: Partial<CaliperDraft>) => void
   /** Put a jaw of the caliper being set up — which one, see withJaw. */
   putCaliperJaw: (jaw: CaliperJaw) => void
+  /** The basic dimensions of a position. */
+  setDimensionPosition: (position: TruePosition | undefined) => void
   beginDimensionPick: (slot: number) => void
   cancelDimension: () => void
   commitDimension: () => void
@@ -532,6 +559,7 @@ function freshScanState() {
     sectionDraft: null,
     nextSectionNumber: 1,
     appliedAlignment: null,
+    appliedReferences: null,
     scanScale: null,
     nextNumber: 1,
     nextOfKind: freshCounters(),
@@ -582,12 +610,7 @@ function withoutRefs(s: AppState, doomed: ReadonlySet<number>): Partial<AppState
           ? { ...s.sectionDraft, ref: null }
           : s.sectionDraft,
     alignDraft: s.alignDraft
-      ? {
-          ...s.alignDraft,
-          primary: keepRef(s.alignDraft.primary),
-          secondary: keepRef(s.alignDraft.secondary),
-          origin: keepRef(s.alignDraft.origin),
-        }
+      ? alignWithoutRefs(s.alignDraft, keepRef)
       : null,
     // A dimension open for editing that went with the rest closes.
     dimDraft:
@@ -1182,21 +1205,13 @@ export const useStore = create<AppState>()((set, get) => ({
     return id
   },
 
-  startAlignment: () =>
+  startAlignment: (by = 'datums') =>
     set((s) => ({
       alignDraft: {
-        primary: null,
-        primaryPicks: [],
-        primaryPickNormals: [],
-        // The face the part stands on is the one beginners are told to pick,
-        // so "bottom" — outward normal down — is the default reading of it.
-        primaryAxis: 'z-',
-        secondary: null,
-        secondaryPicks: [],
-        secondaryAxis: 'x+',
-        origin: null,
-        originPicks: [],
-        pickSlot: null,
+        ...freshAlignDraft(),
+        // Three points is the least that holds a part.
+        ...(by === 'references' ? { references: [freshReference(), freshReference(), freshReference()] } : {}),
+        ...(by === 'frame' ? { frame: freshFrame() } : {}),
       },
       draft: null,
       discarded: keptOf(s.draft),
@@ -1455,6 +1470,14 @@ export const useStore = create<AppState>()((set, get) => ({
   setAlignmentRef: (slot, id) =>
     set((s) => (s.alignDraft ? { alignDraft: withSlotRef(s.alignDraft, slot, id) } : {})),
 
+  setAlignmentReferences: (references) =>
+    set((s) => (s.alignDraft?.references ? { alignDraft: { ...s.alignDraft, references, pickSlot: null, pickRow: undefined } } : {})),
+
+  beginReferencePick: (row) =>
+    set((s) => (s.alignDraft?.references?.[row] ? { alignDraft: { ...s.alignDraft, pickSlot: 'origin', pickRow: row } } : {})),
+
+  setAlignmentFrame: (frame) => set((s) => (s.alignDraft?.frame ? { alignDraft: { ...s.alignDraft, frame } } : {})),
+
   beginAlignmentPick: (slot) =>
     set((s) =>
       s.alignDraft
@@ -1466,6 +1489,10 @@ export const useStore = create<AppState>()((set, get) => ({
     set((s) => {
       const ad = s.alignDraft
       if (!ad || ad.pickSlot === null) return {}
+      if (ad.references) {
+        const references = ad.references.map((r, i) => (i === ad.pickRow ? { ...r, ref: null, pick: point } : r))
+        return { alignDraft: { ...ad, references, pickSlot: null, pickRow: undefined } }
+      }
       const slot = ad.pickSlot
       const picks = [...alignSlotPicks(ad, slot), point]
       const normals = slot === 'primary' ? [...ad.primaryPickNormals, normal] : []
@@ -1498,6 +1525,7 @@ export const useStore = create<AppState>()((set, get) => ({
     set((s) => {
       const ad = s.alignDraft
       if (!ad || ad.pickSlot === null) return {}
+      if (ad.references) return { alignDraft: { ...ad, pickSlot: null, pickRow: undefined } }
       return { alignDraft: { ...withSlotPicks(ad, ad.pickSlot, []), pickSlot: null } }
     }),
 
@@ -1521,6 +1549,7 @@ export const useStore = create<AppState>()((set, get) => ({
       if (!ad) return {}
       const el = s.elements.find((e) => e.id === id)
       if (!el?.fit) return {}
+      if (ad.references || ad.frame) return { alignDraft: withElement(ad, el) }
       // Clicking a chosen element takes it out of its slot.
       if (ad.primary === id) return { alignDraft: withSlotRef(ad, 'primary', null) }
       if (ad.secondary === id) return { alignDraft: withSlotRef(ad, 'secondary', null) }
@@ -1534,7 +1563,7 @@ export const useStore = create<AppState>()((set, get) => ({
       return { alignDraft: withSlotRef(ad, 'secondary', id) }
     }),
 
-  applyAlignment: (m) =>
+  applyAlignment: (m, on = null) =>
     set((s) => {
       const moved = new Float64Array(3)
       rigidApply(m, s.modelCenter[0], s.modelCenter[1], s.modelCenter[2], moved)
@@ -1578,6 +1607,7 @@ export const useStore = create<AppState>()((set, get) => ({
         alignDraft: null,
         scaleDraft: null,
         appliedAlignment: s.appliedAlignment ? rigidCompose(m, s.appliedAlignment) : m,
+        appliedReferences: on,
         modelCenter: [moved[0], moved[1], moved[2]] as Vec3,
         elements: rebuilt(
           s.elements.map((el) => {
@@ -1605,7 +1635,7 @@ export const useStore = create<AppState>()((set, get) => ({
       }
     }),
 
-  clearAppliedAlignment: () => set({ appliedAlignment: null }),
+  clearAppliedAlignment: () => set({ appliedAlignment: null, appliedReferences: null }),
 
   startScale: () =>
     set((s) => ({
@@ -1653,6 +1683,7 @@ export const useStore = create<AppState>()((set, get) => ({
         discarded: null,
         dimDraft: null,
         appliedAlignment: s.appliedAlignment ? scaleRigid(s.appliedAlignment, k) : null,
+        appliedReferences: null,
         scanScale: record,
         elements: rebuilt(
           s.elements.map((el) => ({
@@ -1695,7 +1726,8 @@ export const useStore = create<AppState>()((set, get) => ({
       return {
         dimDraft: {
           type: d.type,
-          refs: [...d.refs],
+          // An optional slot left empty is not kept, but is there to fill.
+          refs: dimensionTypeInfo(d.type).slots.map((_, i) => d.refs[i] ?? null),
           anchor: d.anchor ?? 'center',
           pickSlot: null,
           editId: d.id,
@@ -1703,6 +1735,7 @@ export const useStore = create<AppState>()((set, get) => ({
           limit: d.limit,
           basic: d.basic,
           ...(d.caliper ? { caliper: { ...d.caliper, pick: null } } : {}),
+          position: d.position,
         },
         draft: null,
         discarded: keptOf(s.draft),
@@ -1775,6 +1808,7 @@ export const useStore = create<AppState>()((set, get) => ({
       const selected = selectionFits(
         family,
         grown.map((sel) => sel.kind),
+        dd.type,
       )
         ? grown
         : [...held.slice(0, -1), pick]
@@ -1803,6 +1837,9 @@ export const useStore = create<AppState>()((set, get) => ({
   putCaliperJaw: (jaw) =>
     set((s) => (s.dimDraft?.caliper ? { dimDraft: { ...s.dimDraft, caliper: withJaw(s.dimDraft.caliper, jaw) } } : {})),
 
+  setDimensionPosition: (position) =>
+    set((s) => (s.dimDraft ? { dimDraft: { ...s.dimDraft, position } } : {})),
+
   beginDimensionPick: (slot) =>
     set((s) =>
       s.dimDraft
@@ -1820,7 +1857,8 @@ export const useStore = create<AppState>()((set, get) => ({
   commitDimension: () =>
     set((s) => {
       const dd = s.dimDraft
-      if (!dd || dd.refs.some((r) => r === null)) return {}
+      const refs = dd && draftRefs(dd.type, dd.refs)
+      if (!dd || !refs) return {}
       const caliper = caliperOf(dd) ?? undefined
       if (dd.type === 'caliper' && !caliper) return {}
       const info = dimensionTypeInfo(dd.type)
@@ -1844,12 +1882,13 @@ export const useStore = create<AppState>()((set, get) => ({
               ? {
                   ...d,
                   type: dd.type,
-                  refs: dd.refs as number[],
+                  refs,
                   anchor: dd.anchor,
                   name,
                   limit: dd.limit,
                   basic: dd.basic,
                   caliper,
+                  position: dd.position,
                 }
               : d,
           ),
@@ -1865,12 +1904,13 @@ export const useStore = create<AppState>()((set, get) => ({
             type: dd.type,
             // i18n-ok: the type's word and a number, as above
             name: dd.name?.trim() || `${inLanguage.words(info.stem)} ${n}`,
-            refs: dd.refs as number[],
+            refs,
             anchor: dd.anchor,
             visible: true,
             limit: dd.limit,
             basic: dd.basic,
             ...(caliper ? { caliper } : {}),
+            ...(dd.position ? { position: dd.position } : {}),
           },
         ],
         nextDimensionId: s.nextDimensionId + 1,

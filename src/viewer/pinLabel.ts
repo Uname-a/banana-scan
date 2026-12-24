@@ -57,12 +57,14 @@ export function pinLabel(
   return new CSS2DObject(div)
 }
 
-/** What an element's viewport pin says under its name: the diameter where
- *  there is one, nothing otherwise — sigma and coordinates stay in the panel.
+/** What an element's viewport pin says under its name: the diameter or
+ *  a slot's length and width where there is one, nothing otherwise — sigma and coordinates stay in the panel.
  *  Written in `units`. */
 export function pinValue(fit: FitData, units: DisplayUnits = 'mm'): string {
   if (fit.kind === 'sphere' || fit.kind === 'cylinder' || fit.kind === 'circle')
     return `Ø ${fmtLen(fit.radius * 2, units, 3)}`
+  // i18n-ok: two figures and their unit
+  if (fit.kind === 'slot') return `${fmtLen(fit.length, units, 3, { bare: true })} × ${fmtLen(fit.width, units, 3)}`
   if (fit.kind === 'cone') return `∠ ${(fit.halfAngle * 2).toFixed(2)}°`
   return ''
 }

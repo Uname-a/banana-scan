@@ -46,7 +46,7 @@ function channel(step = 1) {
 const SCAN = join(mkdtempSync(join(tmpdir(), 'caliper-')), 'channel.stl')
 writeFileSync(SCAN, channel())
 
-const { browser, page, consoleErrors } = await launchApp({ width: 1600, height: 1000 })
+const { browser, page, consoleErrors } = await launchApp({ width: 1280, height: 900 })
 /** Where a place on the part stands on the screen. */
 const screenOf = (p) =>
   page.evaluate((p) => {
@@ -71,14 +71,22 @@ await click(page, '[data-test=new-dimension]')
 check((await page.$eval('[data-test=dim-type]', (e) => e.value)) === 'caliper', 'with no element made, a new dimension is a caliper')
 check(await page.$eval('[data-test=add-dimension]', (e) => e.disabled), 'and cannot be added before a jaw is put')
 const set = fieldSetter(page)
-await set('[data-test=caliper-width]', '6')
 const wall = await screenOf([side * (WIDTH / 2), 0, 6])
+// Jaws so narrow that hardly a point of the scan is under them.
+await set('[data-test=caliper-width]', '0.3')
+await page.mouse.move(wall[0] - 6, wall[1])
+await page.mouse.move(...wall, { steps: 4 })
+await sleep(500)
+const poor = [await text('[data-test=hover-readout]'), await text('[data-test=hover-warning]')]
+await page.screenshot({ path: shotPath('caliper-hover-warning.png') })
+check(poor[0]?.startsWith('≥') && /under jaw A/.test(poor[1] ?? ''), `the reading at the cursor warns too (${poor[0]})`)
+await set('[data-test=caliper-width]', '6')
 await page.mouse.move(wall[0] - 6, wall[1])
 await page.mouse.move(...wall, { steps: 4 })
 await sleep(500)
 const hover = await text('[data-test=hover-readout]')
 await page.screenshot({ path: shotPath('caliper-hover.png') })
-check(Math.abs(figure(hover) - WIDTH) < 0.01, `the reading follows the cursor (${hover})`)
+check(Math.abs(figure(hover) - WIDTH) < 0.01 && !(await text('[data-test=hover-warning]')), `the reading follows the cursor (${hover})`)
 await page.mouse.click(...wall)
 await sleep(400)
 check((await text('[data-test=caliper-jaw-b]')) !== '–', `the second jaw finds the far side (${await text('[data-test=caliper-jaw-b]')})`)

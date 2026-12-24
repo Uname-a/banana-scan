@@ -9,6 +9,7 @@ import { transformFit } from '../core/alignment'
 import { jawWidthFor, type CaliperDef, type CaliperDirection, type CaliperJaw, type CaliperMode } from '../core/caliper'
 import type { Rigid } from '../core/deviation/rigid'
 import type { Limit, SphereAnchor } from '../core/dimensions'
+import type { TruePosition } from '../core/tolerances'
 import { ConstructionError, creationMethod, evaluateConstruction, scanFreeMethods, takesSurface } from '../core/elements/construct'
 import type { Extension } from '../core/elements/extend'
 import { moveGuide, type FitGuide } from '../core/fit/guide'
@@ -148,6 +149,8 @@ export interface DimensionDraft {
   basic?: number
   /** A caliper's jaws while it is set up — only on that type. */
   caliper?: CaliperDraft
+  /** The basic dimensions of a position. */
+  position?: TruePosition
 }
 
 /** A caliper being set up: as it is kept, but with the first jaw still to be
@@ -553,12 +556,20 @@ export function transformSource(source: ElementSource, m: Rigid): ElementSource 
     if (moved.kind !== 'line') return source
     return { ...source, params: [d, ...moved.dir, ...moved.center] }
   }
+  if (source.method === 'slot-coords') {
+    const [length, width, depth, ax, ay, az, ux, uy, uz, cx, cy, cz] = source.params
+    const still = { length: 0, sigma: 0, usedPoints: 0, regionSize: 0 }
+    const down = transformFit({ kind: 'line', center: [cx, cy, cz], dir: [ax, ay, az], ...still }, m)
+    const along = transformFit({ kind: 'line', center: [cx, cy, cz], dir: [ux, uy, uz], ...still }, m)
+    if (down.kind !== 'line' || along.kind !== 'line') return source
+    return { ...source, params: [length, width, depth, ...down.dir, ...along.dir, ...down.center] }
+  }
   return source
 }
 
 /** The constructions that hold coordinates of their own rather than
  *  sources: what an unlinked construction becomes. */
-export const COORDINATE_METHODS: ReadonlySet<string> = new Set(['point-coords', 'line-coords', 'plane-coords', 'circle-coords'])
+export const COORDINATE_METHODS: ReadonlySet<string> = new Set(['point-coords', 'line-coords', 'plane-coords', 'circle-coords', 'slot-coords'])
 
 /**
  * A constructed element's recipe frozen where it stands: the coordinates of
@@ -619,4 +630,5 @@ export const freshCounters = (): Record<ElementKind, number> => ({
   cone: 1,
   circle: 1,
   torus: 1,
+  slot: 1,
 })

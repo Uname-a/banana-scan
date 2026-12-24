@@ -14,6 +14,8 @@ export interface HoverReading {
   text: string
   /** The cursor is on the part, but there is no measurement there. */
   muted: boolean
+  /** Why the figure is not to be trusted as it stands, under it. */
+  warning?: string
   x: number
   y: number
 }
@@ -38,6 +40,7 @@ export function HoverReadout({
       style={{ left: reading.x + 16, top: reading.y + 16 }}
     >
       {reading.text}
+      {reading.warning && <div className="hoverwarn" data-test="hover-warning">⚠ {reading.warning}</div>}
     </div>
   )
 }

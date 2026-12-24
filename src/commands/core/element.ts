@@ -40,12 +40,12 @@ import { requireMeasureFree, showWorkspace, waitFor } from './common'
 import { measureRef } from './dimension'
 import { english } from '../../i18n'
 
-/** The kinds a fit on the scan makes: the five fitted ones, a point picked
+/** The kinds a fit on the scan makes: the six fitted ones, a point picked
  *  on it, and a circle through picked points. */
-const FIT_KINDS = ['plane', 'sphere', 'cylinder', 'cone', 'torus', 'point', 'circle'] as const
+const FIT_KINDS = ['plane', 'sphere', 'cylinder', 'cone', 'torus', 'slot', 'point', 'circle'] as const
 type FitKind = (typeof FIT_KINDS)[number]
-const SURFACE_KINDS = ['plane', 'sphere', 'cylinder', 'cone', 'torus'] as const
-const ALL_KINDS: readonly ElementKind[] = ['point', 'line', 'plane', 'sphere', 'cylinder', 'cone', 'circle', 'torus']
+const SURFACE_KINDS = ['plane', 'sphere', 'cylinder', 'cone', 'torus', 'slot'] as const
+const ALL_KINDS: readonly ElementKind[] = ['point', 'line', 'plane', 'sphere', 'cylinder', 'cone', 'circle', 'torus', 'slot']
 
 const sigmaSchema = enumOf(
   [3, 2, 1, 0] as SigmaPreset[],
@@ -159,15 +159,15 @@ const created = (id: number) => describeElement(useStore.getState().elements.fin
 
 /** What a guide may say, by kind: side, radius and axis are a round
  *  surface's; within any surface's. */
-const ROUND_KINDS: readonly FitKind[] = ['sphere', 'cylinder', 'cone']
+const ROUND_KINDS: readonly FitKind[] = ['sphere', 'cylinder', 'cone', 'slot']
 
 /** The guide the input gives, checked against the kind; undefined when none. */
 function guideOf(input: { kind: FitKind } & FitGuide): FitGuide | undefined {
   const { kind, side, radius, axis, within } = input
   if (side === undefined && radius === undefined && axis === undefined && within === undefined) return undefined
   if (kind === 'point' || kind === 'circle') throw new CommandError('invalid_input', `A ${kind} is picked, not grown — side, radius, axis and within do not apply.`)
-  if ((side !== undefined || radius !== undefined) && !ROUND_KINDS.includes(kind)) throw new CommandError('invalid_input', `side and radius are for a sphere, cylinder or cone, not a ${kind}.`)
-  if (axis !== undefined && kind !== 'cylinder' && kind !== 'cone') throw new CommandError('invalid_input', `axis is for a cylinder or cone, not a ${kind}.`)
+  if ((side !== undefined || radius !== undefined) && !ROUND_KINDS.includes(kind)) throw new CommandError('invalid_input', `side and radius are for a sphere, cylinder, cone or slot, not a ${kind}.`)
+  if (axis !== undefined && kind !== 'cylinder' && kind !== 'cone' && kind !== 'slot') throw new CommandError('invalid_input', `axis is for a cylinder, cone or slot, not a ${kind}.`)
   if (axis !== undefined && !(Math.hypot(...axis) > 0)) throw new CommandError('invalid_input', 'axis: give a direction, not a zero vector.')
   if (radius && radius.min !== undefined && radius.max !== undefined && radius.min > radius.max) throw new CommandError('invalid_input', 'radius: min lies past max.')
   if (within) for (let k = 0; k < 3; k++) if (!(within.min[k] <= within.max[k])) throw new CommandError('invalid_input', 'within: the box’s min lies past its max.')
@@ -337,14 +337,14 @@ const fit: Command<{ kind: FitKind; at?: Location | Location[]; rim?: number; ma
   name: 'fit',
   title: 'Fit an element',
   description:
-    'Fit an element on the scan where the panel would take a click: a plane, sphere, cylinder, cone or torus grows its surface from the place (or places) in at and is best-fitted to it; a point is the place itself; a circle goes through three or more places, or round an open rim (rim, numbered by scan.qa). A place is { vertex } or { point: [x, y, z] } (mm, current frame; the nearest vertex is taken). Trap: a seed near an edge can land on the wrong surface — say what is sought with side, radius, axis or within, and surfaces that do not match are passed over; that guide stays with the element, which is fitted with it again when the project reopens. Returns the element with its fit, the seeds used (inRegion, offMm, deg), the region grown (area, box, normalSpreadDeg, fill, sagitta) and a warning when the points look like two surfaces, a bore steps or is closed at an end, or a plane is a bead’s crown — the measure-reference guide (Elements) says how to read each. A cylinder too scattered to fit whole is read again in slices square to its axis: answered on the slices that agree (from: "slices", levels), or refused saying what they saw — flats round the axis (a hexagon, with its size across flats and its axis), a radius running along it, or roughness all along. One undo step.',
+    'Fit an element on the scan where the panel would take a click: a plane, sphere, cylinder, cone, torus or slot grows its surface from the place (or places) in at and is best-fitted to it (a slot: seed on its wall, a flat side or a round end; its fit has center, axis along the depth, dir along the length, length end to end, width, depth and endCoverage, the degrees of each round end seen, of 180); a point is the place itself; a circle goes through three or more places, or round an open rim (rim, numbered by scan.qa). A place is { vertex } or { point: [x, y, z] } (mm, current frame; the nearest vertex is taken). Trap: a seed near an edge can land on the wrong surface — say what is sought with side, radius, axis or within, and surfaces that do not match are passed over; that guide stays with the element, which is fitted with it again when the project reopens. Returns the element with its fit, the seeds used (inRegion, offMm, deg), the region grown (area, box, normalSpreadDeg, fill, sagitta) and a warning when the points look like two surfaces, a bore steps or is closed at an end, or a plane is a bead’s crown — the measure-reference guide (Elements) says how to read each. A cylinder too scattered to fit whole is read again in slices square to its axis: answered on the slices that agree (from: "slices", levels), or refused saying what they saw — flats round the axis (a hexagon, with its size across flats and its axis), a radius running along it, or roughness all along. One undo step.',
   input: obj(
     {
       kind: enumOf(FIT_KINDS, 'What to fit.'),
       at: oneOf([locationSchema('One place.'), arr(locationSchema('A place.'), 'Several places.', { minItems: 1 })], 'Where on the scan.'),
-      side: enumOf(['inside', 'outside'], 'Sphere, cylinder, cone: inside (concave, a bore) or outside (convex, a shaft).'),
-      radius: obj({ min: num('mm.', { exclusiveMinimum: 0 }), max: num('mm.', { exclusiveMinimum: 0 }) }, [], 'Sphere, cylinder, cone: the radius range sought.'),
-      axis: vec3('Cylinder, cone: the axis direction, roughly (within 20°).'),
+      side: enumOf(['inside', 'outside'], 'Sphere, cylinder, cone, slot: inside (concave, a bore) or outside (convex, a shaft, a key).'),
+      radius: obj({ min: num('mm.', { exclusiveMinimum: 0 }), max: num('mm.', { exclusiveMinimum: 0 }) }, [], 'Sphere, cylinder, cone: the radius range sought; a slot: of its round ends, half its width.'),
+      axis: vec3('Cylinder, cone, slot (its depth): the axis direction, roughly (within 20°).'),
       within: obj({ min: vec3('Lowest corner, mm.'), max: vec3('Highest corner, mm.') }, ['min', 'max'], 'The surface stays inside this box.'),
       mark: bool('Leave the grown region marked for element.fit_marked.'),
       rim: int('Circle: an open rim of the scan by its scan.qa number, in place of at.', { minimum: 0 }),
@@ -445,7 +445,7 @@ const fitMarked: Command<{ kind: (typeof SURFACE_KINDS)[number]; vertices?: numb
   name: 'fit_marked',
   title: 'Fit an element to a marked surface',
   description:
-    'Fit a plane, sphere, cylinder, cone or torus to exactly the scan vertices given, with no search for the surface — vertices, or marked: true for the points the last element.fit { mark: true }, scan.segment { mark } or scan.query { mark: true } left marked, or box (with normal: only those facing a way) for every vertex inside it. The element keeps the marking as its recipe. Returns the element, and with box how many points it took. One undo step.',
+    'Fit a plane, sphere, cylinder, cone, torus or slot to exactly the scan vertices given, with no search for the surface — vertices, or marked: true for the points the last element.fit { mark: true }, scan.segment { mark } or scan.query { mark: true } left marked, or box (with normal: only those facing a way) for every vertex inside it. The element keeps the marking as its recipe. Returns the element, and with box how many points it took. One undo step.',
   input: obj(
     {
       kind: enumOf(SURFACE_KINDS, 'What to fit.'),
@@ -570,7 +570,7 @@ const construct: Command<{
   name: 'construct',
   title: 'Construct an element',
   description:
-    'Construct an element from others and typed-in numbers, as the panel’s creation methods do — point: point-coords, point-centroid, point-midpoint, point-line-plane, point-center (of a sphere, circle or torus), point-three-planes, point-line-line (params gap: the most two measured lines may pass apart and be taken to cross, 0.1 mm by default; skew past it is refused), point-project (a point onto a plane); line: line-two-points, line-axis (of a cylinder, cone, torus or circle), line-plane-plane, line-plane-point (square to a plane through a point), line-project (a line or axis onto a plane), line-coords (dx, dy, dz, px, py, pz, length); plane: plane-three-points, plane-offset, plane-offset-point (parallel through a point), plane-midplane, plane-line-point (normal to a line through a point), plane-angle (refs axis, zero-angle plane; params angle in degrees, right-handed about the axis), plane-line-plane (through a line, square to a plane), plane-two-lines (params gap as for point-line-line), plane-tangent-sphere, plane-tangent-cylinder (refs the feature, a point on the side to touch), plane-coords, plane-symmetry; circle: circle-plane-cylinder, circle-plane-sphere, circle-coords. Constructions stay linked to their sources, rebuilt when one changes; element.unlink freezes one where it stands. refs fill the slots in order, by id or name (a section stands in a plane’s slot as its cut plane; "XY", "YZ", "XZ" become plane elements, listed under made); params are the numbers in order or by key. point-centroid and plane-symmetry measure the scan (vertices confines them, seed starts the symmetry search), plane-symmetry answering symmetry { rms, matched, sampled }. Returns the element. One undo step.',
+    'Construct an element from others and typed-in numbers, as the panel’s creation methods do — point: point-coords, point-centroid, point-midpoint, point-line-plane, point-center (of a sphere, circle, torus or slot), point-three-planes, point-line-line (params gap: the most two measured lines may pass apart and be taken to cross, 0.1 mm by default; skew past it is refused), point-project (a point onto a plane); line: line-two-points, line-axis (of a cylinder, cone, torus, circle or slot), line-slot-length (a slot’s centre line, along its length), line-plane-plane, line-plane-point (square to a plane through a point), line-project (a line or axis onto a plane), line-coords (dx, dy, dz, px, py, pz, length); plane: plane-three-points, plane-offset, plane-offset-point (parallel through a point), plane-midplane, plane-line-point (normal to a line through a point), plane-angle (refs axis, zero-angle plane; params angle in degrees, right-handed about the axis), plane-line-plane (through a line, square to a plane), plane-two-lines (params gap as for point-line-line), plane-tangent-sphere, plane-tangent-cylinder (refs the feature, a point on the side to touch), plane-slot-middle (midway between a slot’s flat walls), plane-coords, plane-symmetry; slot: slot-coords (length, width, depth, ax, ay, az the depth’s direction, ux, uy, uz the length’s, cx, cy, cz); circle: circle-plane-cylinder, circle-plane-sphere, circle-coords. Constructions stay linked to their sources, rebuilt when one changes; element.unlink freezes one where it stands. refs fill the slots in order, by id or name (a section stands in a plane’s slot as its cut plane; "XY", "YZ", "XZ" become plane elements, listed under made); params are the numbers in order or by key. point-centroid and plane-symmetry measure the scan (vertices confines them, seed starts the symmetry search), plane-symmetry answering symmetry { rms, matched, sampled }. Returns the element. One undo step.',
   input: obj(
     {
       kind: enumOf(ALL_KINDS, 'What to construct.'),
@@ -579,7 +579,7 @@ const construct: Command<{
       params: oneOf(
         [
           arr(num(), 'The numbers in the method’s order.'),
-          anyObject('The numbers by key (x, y, z; offset; angle; gap; nx, ny, nz, px, py, pz; dx, dy, dz, length; d, cx, cy, cz).', { additionalProperties: true }),
+          anyObject('The numbers by key (x, y, z; offset; angle; gap; nx, ny, nz, px, py, pz; dx, dy, dz, length; d, cx, cy, cz; length, width, depth, ax, ay, az, ux, uy, uz).', { additionalProperties: true }),
         ],
         'The method’s typed-in numbers, mm.',
       ),

@@ -49,16 +49,17 @@ All workspaces work on the same loaded scan.
 ### 3D Measure
 
 Click a feature on the scan and get a fitted **sphere, cylinder, cone,
-torus, plane or circle**: a Gaussian best fit with its σ and form error,
+torus, slot, plane or circle**: a Gaussian best fit with its σ and form error,
 with the surface around your click picked automatically. You can also mark
 the surface by hand with a brush, a window or a lasso. Build **points, lines
 and planes** from the fits, then add the **distance and angle dimensions** you
 need between them, the way GOM Inspect or PC-DMIS does it. Each dimension
 can be held to a nominal ± tolerance, and **GD&T** checks flatness,
-parallelism, perpendicularity, coaxiality and the rest.
+straightness, parallelism, true position, run-out and the rest.
 
 - **Align the part** with a guided 3-2-1 datum alignment, an **Auto-align**
-  read off the scan's own faces, or its **symmetry plane**.
+  read off the scan's own faces, its **symmetry plane**, **reference points**
+  with nominal places and weights (RPS), or a coordinate system made by hand.
 - **Cut a section** across any element and measure the cut on the 2D
   sheet. A **shadow** section gives the part's widest outline instead, as
   lines and arcs with clearance all round, for drawing a bin, a foam cutout
@@ -76,7 +77,7 @@ press **Align automatically**, and the scan is best-fitted onto it and
 painted with the signed deviation. Hover for a reading, click to pin one.
 If the scan carries a fixture, spray or supports that pull the fit off,
 **align by picking points** or run a **local fine fit** on the surface you
-mark. **Find volume errors** lists whole regions of extra or missing
+mark or on the elements you choose. **Find volume errors** lists whole regions of extra or missing
 material, such as a boss that was never modelled or a pocket that was never
 cut. **Animate the deformation** plays the map as exaggerated motion, like
 an FE deformed-shape plot. Instead of a reference model, the map can also be
@@ -132,6 +133,16 @@ stage it works like a small parametric CAD tool.
 - A modelled replacement piece can be cut to fit the break of a broken part.
 
 ![The Mesh Tools workspace: the bracket scan with its holes filled, the edited copy coloured by its distance from the scan and the new patches shown grey](docs/images/mesh.png)
+
+### Texture (beta)
+
+**Texture**, switched on in **⚙ Settings**, moves surface textures from scans
+to parts. **Capture** lifts a knurl, a leather grain or a cast finish off a
+scan, makes it tile and keeps it in a library. **Apply** paints textures onto
+an STL or a scan with a brush, a bucket or a tool that finds the part's
+handles and faces, lays them flat, round, unrolled or following the surface,
+and exports the part with them pressed in. More in
+[its page](plugins/texture/README.md).
 
 ## Getting started
 
@@ -455,7 +466,6 @@ or running without Compose, are in [docs/docker.md](docs/docker.md).
 
 - Minimum-zone, minimum-circumscribed and maximum-inscribed fits
 - Slots as elements, in 3D and on the 2D sheet; rectangles in 2D
-- GD&T position and runout
 - Point clouds (PLY with no faces) as scans
 - The coloured deviation map exported, and carried onto sections
 

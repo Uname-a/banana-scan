@@ -19,6 +19,7 @@ import type { MeshWorkerClient, ReferenceDeviationResult } from '../core/workerC
 import type { SceneManager } from '../viewer/SceneManager'
 import type { ImportQueue } from './importQueue'
 import type { ElementKind } from '../core/types'
+import { scanMoved } from './scanEvents'
 import { forgetSurface, surfacesMoved } from './surfaces'
 
 export function useProjectHistory(options: {
@@ -70,6 +71,7 @@ export function useProjectHistory(options: {
             await clientRef.current!.transform(delta)
             sceneRef.current?.applyTransform(delta)
             surfacesMoved()
+            scanMoved(delta)
           }
         } catch (error) { useStore.setState({ busy: false }); throw error }
       },

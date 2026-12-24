@@ -108,6 +108,34 @@ export function minimumZone(points: Float32Array | Float64Array, shape: ZoneShap
   return { width: best, start }
 }
 
+/**
+ * The diameter of the narrowest cylinder that holds a handful of points
+ * strung along `axis` — the zone an axis's straightness is judged by. Found
+ * as the zones above are, by moving a line through `center` until its
+ * furthest point is as near as it goes.
+ */
+export function enclosingCylinder(points: Float64Array, center: Vec3, axis: Vec3): number {
+  const n = Math.floor(points.length / 3)
+  const p = new Float64Array(n * 3)
+  let reach = 0
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < 3; k++) p[i * 3 + k] = points[i * 3 + k] - center[k]
+    reach = Math.max(reach, Math.hypot(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]))
+  }
+  const { dims, residuals } = model({ kind: 'cylinder', center, axis }, p)
+  const all = Uint32Array.from({ length: n }, (_, i) => i)
+  const res = new Float64Array(n)
+  const furthest = (x: Float64Array): number => {
+    residuals(x, all, res)
+    return res.reduce((a, b) => Math.max(a, b), 0)
+  }
+  const x = new Float64Array(dims)
+  const start = furthest(x)
+  if (!(start > 0) || !(reach > 0)) return 0
+  const steps = Float64Array.from([start / reach, start / reach, start, start])
+  return 2 * Math.min(start, furthest(descend(furthest, x, steps)))
+}
+
 /** Max minus min of the first `n` values. */
 function range(r: Float64Array, n: number): number {
   let lo = Infinity

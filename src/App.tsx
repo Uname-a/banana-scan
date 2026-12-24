@@ -34,8 +34,9 @@ import { chainBounds, projectCut } from './core/section/slice'
 import { shadowFlatFits } from './core/section/shadow'
 import { creationMethod, takesSurface } from './core/elements/construct'
 import { extensionOf, fitWindow, isExtendable, sideValue } from './core/elements/extend'
-import { roleOf } from './core/elements/refs'
+import { providesRole, roleOf, type RefRole } from './core/elements/refs'
 import { evaluateDimensions } from './core/dimensions'
+import { caliperBound } from './core/caliper'
 import type { CaliperDraft } from './state/elementModel'
 import { attachSurfaceScene, caliperReader, forgetSurface, surfacesMoved, surfaceSource } from './app/surfaces'
 import type { ElementKind, PointFit, SigmaPreset, Vec3 } from './core/types'
@@ -613,12 +614,11 @@ function Workbench() {
 
   const { applyAlignment: handleApplyAlignment, applyManual: handleApplyManual, resetAlignment: handleResetAlignment } = session.alignment
 
-  const handleStartAlignment = () => {
+  const handleStartAlignment = (by: 'datums' | 'references' | 'frame' = 'datums') => {
     clearPreview()
-    useStore.getState().startAlignment()
-    useStore
-      .getState()
-      .setStatus(msg('status.align.step1'))
+    useStore.getState().startAlignment(by)
+    // The other two say what they want in the box.
+    if (by === 'datums') useStore.getState().setStatus(msg('status.align.step1'))
   }
 
   // The exports live in src/app/exports.ts — they read the stores directly,
@@ -645,6 +645,8 @@ function Workbench() {
     togglePreDeformPreview,
     setMapFacing,
     runLocalAlign,
+    runElementAlign,
+    takePlaced,
     handleStartMarking,
     handleStopMarking,
     handleClearMarking,
@@ -808,7 +810,7 @@ function Workbench() {
     const at = { x: hit.clientX, y: hit.clientY }
     return r.reading === undefined
       ? { ...at, value: NaN, text: t.words(r.invalid ?? msg('caliper.invalid.noScan')), muted: true }
-      : { ...at, value: r.reading, text: boundLength(units).fmt(r.reading, 3), muted: false }
+      : { ...at, value: r.reading, text: `${caliperBound(c.mode, r)}${boundLength(units).fmt(r.reading, 3)}`, muted: false, warning: r.warnings.map((w) => t.words(w)).join(' ') || undefined }
   }
 
   const handleHover = (hit: PickHit | null) => {
@@ -1033,13 +1035,13 @@ function Workbench() {
       // A slot takes the click when the element plays its role — and, for the
       // slots narrowed to specific kinds (the cylinder of an intersection
       // circle), when it is one of those kinds. A circle plays the point role
-      // on a click but also provides an axis, so slots of either kind take it.
-      const slot = method.slots.findIndex(
-        (sl, i) =>
-          store.draft!.refs[i] === null &&
-          (sl.role === roleOf(el.kind) || (sl.role === 'axis' && el.kind === 'circle')) &&
-          (!sl.kinds || sl.kinds.includes(el.kind)),
-      )
+      // on a click but also provides an axis, a slot or a torus the other way
+      // round, so slots of either kind take them: the one for the role it
+      // plays first, where both are open.
+      const open = (plays: (role: RefRole) => boolean) =>
+        method.slots.findIndex((sl, i) => store.draft!.refs[i] === null && plays(sl.role) && (!sl.kinds || sl.kinds.includes(el.kind)))
+      const own = open((role) => role === roleOf(el.kind))
+      const slot = own >= 0 ? own : open((role) => providesRole(el.kind, role))
       if (slot >= 0) store.setDraftRef(slot, id)
       else store.setStatus(msg('status.source.noSlot', { name: el.name }))
       return
@@ -1555,6 +1557,7 @@ function Workbench() {
       evaluateDimensions(store.dimensions, dimensionRefsOf(store.elements, store.sections), surfaceSource, units, caliperReader),
       store.sections,
       units,
+      store.appliedReferences,
     )
     void navigator.clipboard?.writeText(text)
   }
@@ -1767,6 +1770,8 @@ function Workbench() {
             onStopMarking={handleStopMarking}
             onClearMarking={handleClearMarking}
             onLocalFit={() => void runLocalAlign()}
+            onElementFit={(ids) => void runElementAlign(ids)}
+            onTakePlaced={() => void takePlaced()}
             onRevertLocal={handleRevertLocal}
             onSelectTarget={handleSelectTarget}
             onScopeChange={handleScopeChange}
@@ -1822,7 +1827,7 @@ function Workbench() {
             onAutoAlign={() => void session.alignment.proposeAutoAlign()}
             onAlignSymmetry={() => void session.alignment.proposeSymmetry()}
             onStartAlignment={handleStartAlignment}
-            onApplyAlignment={(m) => void handleApplyAlignment(m)}
+            onApplyAlignment={(m, on) => void handleApplyAlignment(m, on)}
             onApplyManual={(m) => void handleApplyManual(m)}
             onResetAlignment={() => void handleResetAlignment()}
             scaleRefusal={() => session.scale.refusal()}

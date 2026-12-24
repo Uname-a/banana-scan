@@ -17,10 +17,10 @@
 //
 // All coordinates are millimetres, angles radians.
 
-import type { FitData, Vec3 } from './types'
+import type { FitData, SlotFit, Vec3 } from './types'
 import { orthoBasis } from './fit/linalg'
 import { isFullTurn, type ArcGeometry, type SplineGeometry } from './section/lift'
-import { addScaled } from './vec'
+import { addScaled, cross, scale } from './vec'
 import { esc, num, placement, StepWriter, vec } from './stepWriter'
 import { type PrismInput, writeConeSolid, writeCylinderSolid, writePlaneShell, writePrismSolid, writeSphereSolid, writeTorusSolid } from './stepBrep'
 
@@ -118,6 +118,10 @@ function writeElement(w: StepWriter, name: string, fit: StepGeometry): number {
       return w.add(`RECTANGULAR_TRIMMED_SURFACE('${label}',#${surf},0.,${num(TWO_PI)},0.,${num(TWO_PI)},.T.,.T.)`)
     }
 
+    // Drawn by its four walls: see writeSlotSurfaces.
+    case 'slot':
+      throw new Error('A slot is written as its walls, not as one surface.')
+
     // A circle is a curve in either form, the way a line is: reference
     // geometry to sketch against, not a body.
     case 'circle': {
@@ -154,6 +158,46 @@ function writeElement(w: StepWriter, name: string, fit: StepGeometry): number {
       )
     }
   }
+}
+
+/** A slot's outline stood up through its depth: the body that cuts it. */
+function slotPrism(fit: SlotFit): PrismInput {
+  const r = Math.max(fit.width / 2, 1e-6)
+  const h = Math.max((fit.length - fit.width) / 2, 1e-6)
+  return {
+    frame: { origin: fit.center, normal: fit.axis, basisU: fit.dir, basisV: cross(fit.axis, fit.dir) },
+    outer: [
+      { kind: 'line', from: [-h, -r], to: [h, -r] },
+      { kind: 'arc', from: [h, -r], to: [h, r], center: [h, 0], radius: r, sweep: Math.PI },
+      { kind: 'line', from: [h, r], to: [-h, r] },
+      { kind: 'arc', from: [-h, r], to: [-h, -r], center: [-h, 0], radius: r, sweep: Math.PI },
+    ],
+    holes: [],
+    from: -fit.depth / 2,
+    to: fit.depth / 2,
+  }
+}
+
+/** A slot in the form of loose surfaces: its two flat walls and its two
+ *  round ends, each trimmed where it meets the next. */
+function writeSlotSurfaces(w: StepWriter, name: string, fit: SlotFit): number[] {
+  const label = esc(name)
+  const r = Math.max(fit.width / 2, 1e-6)
+  const h = Math.max((fit.length - fit.width) / 2, 1e-6)
+  const depth = Math.max(fit.depth, 1e-6)
+  const across = cross(fit.axis, fit.dir)
+  return [1, -1].flatMap((side) => {
+    const normal = scale(across, side)
+    const wall = w.add(`PLANE('',#${placement(w, addScaled(fit.center, across, side * r), normal, fit.dir)})`)
+    // Half a turn from the wall's near side round to the other, about the
+    // end's own centre at the foot of the slot.
+    const foot = addScaled(addScaled(fit.center, fit.dir, side * h), fit.axis, -depth / 2)
+    const end = w.add(`CYLINDRICAL_SURFACE('',#${placement(w, foot, fit.axis, scale(across, -side))},${num(r)})`)
+    return [
+      w.add(`RECTANGULAR_TRIMMED_SURFACE('${label}',#${wall},${num(-h)},${num(h)},${num(-depth / 2)},${num(depth / 2)},.T.,.T.)`),
+      w.add(`RECTANGULAR_TRIMMED_SURFACE('${label}',#${end},0.,${num(Math.PI)},0.,${num(depth)},.T.,.T.)`),
+    ]
+  })
 }
 
 /** Everything that is the same in both forms: the product, its definition and
@@ -199,9 +243,9 @@ function writeSurfaceBody(w: StepWriter, elements: StepElement[], shape: number,
   // A set must hold something: with nothing measured in 3D the file is its
   // sections alone, under a bare root.
   if (elements.length === 0) return writeRoot(w, shape, geomCtx)
-  const items = elements.map((el) => writeElement(w, el.name, el.fit))
+  const items = elements.flatMap((el) => (el.fit.kind === 'slot' ? writeSlotSurfaces(w, el.name, el.fit) : [writeElement(w, el.name, el.fit)]))
   const hasSurface = elements.some((el) =>
-    ['plane', 'cylinder', 'cone', 'sphere', 'torus'].includes(el.fit.kind),
+    ['plane', 'cylinder', 'cone', 'sphere', 'torus', 'slot'].includes(el.fit.kind),
   )
   const set = w.add(
     `${hasSurface ? 'GEOMETRIC_SET' : 'GEOMETRIC_CURVE_SET'}('elements',(${items.map((i) => `#${i}`).join(',')}))`,
@@ -268,6 +312,13 @@ function writeSolidBody(w: StepWriter, elements: StepElement[], shape: number, g
         relate(
           w.add(
             `ADVANCED_BREP_SHAPE_REPRESENTATION('${label}',(#${writeTorusSolid(w, el.name, el.fit)}),#${geomCtx})`,
+          ),
+        )
+        break
+      case 'slot':
+        relate(
+          w.add(
+            `ADVANCED_BREP_SHAPE_REPRESENTATION('${label}',(#${writePrismSolid(w, el.name, slotPrism(el.fit))}),#${geomCtx})`,
           ),
         )
         break

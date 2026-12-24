@@ -4,7 +4,7 @@
 // back. Each is set up in the panel's alignment box and confirmed, as a
 // person does it — the elements, dimensions and sections move with the part.
 
-import { ALIGN_PICK_COUNT, axisIndex, fitFromAlignPicks, parallelFaceNear, type AxisDir } from '../../core/alignment'
+import { ALIGN_PICK_COUNT, axisIndex, fitFromAlignPicks, HOLDS, parallelFaceNear, type AxisDir, type HoldId } from '../../core/alignment'
 import type { AutoAlignLevel, AutoAlignTilts } from '../../core/autoAlign'
 import { rigidApply, type Rigid } from '../../core/deviation/rigid'
 import { orthoBasis } from '../../core/fit/linalg'
@@ -12,11 +12,12 @@ import { roundTo } from '../../core/round'
 import type { Vec3 } from '../../core/types'
 import { normalize } from '../../core/vec'
 import { english } from '../../i18n'
-import { alignCenterOf, alignmentPreview, useStore, type AlignSlot } from '../../state/store'
+import { providesRole, type RefRole } from '../../core/elements/refs'
+import { alignCenterOf, alignmentPreview, freshReference, useStore, type AlignPreview, type AlignSlot, type FrameSlot } from '../../state/store'
 import { commandHost } from '../host'
 import { elementRefSchema, measuredElement, requireScan, type ElementRef } from '../refs'
-import { arr, bool, enumOf, obj, oneOf, vec3, type JsonSchema } from '../schema'
-import { describeElement, rigidJson } from '../state'
+import { arr, bool, enumOf, num, obj, oneOf, vec3, type JsonSchema } from '../schema'
+import { describeElement, referencesOut, rigidJson } from '../state'
 import { CommandError, type Command } from '../types'
 import { lastError, requireMeasureFree, showWorkspace } from './common'
 
@@ -93,16 +94,18 @@ async function fillSlot(slot: AlignSlot, value: Slot) {
 /** Confirm the pose the box holds — the Confirm alignment button. With
  *  `keepFree`, a first alignment leaves the coordinates no datum sets where
  *  they are instead of centring the part on them. */
-async function applyOpenBox(keepFree = false): Promise<Rigid> {
+const applyOpenBox = async (keepFree = false): Promise<Rigid> => (await confirmBox(keepFree)).rigid
+
+async function confirmBox(keepFree = false): Promise<AlignPreview> {
   const s = useStore.getState()
   const ad = s.alignDraft
   if (!ad) throw new CommandError('internal', 'The alignment box is not open.')
   const { preview, error } = alignmentPreview(ad, s.elements, s.modelSize, keepFree ? null : alignCenterOf(s))
   if (!preview) throw new CommandError('invalid_input', error ? english(error) : 'The alignment needs a levelling face or a zero point.')
-  if (!(await commandHost().session.alignment.applyAlignment(preview.rigid))) {
+  if (!(await commandHost().session.alignment.applyAlignment(preview.rigid, preview.references))) {
     throw new CommandError('failed', lastError('The alignment could not be applied.'))
   }
-  return preview.rigid
+  return preview
 }
 
 const closeBox = () => {
@@ -391,4 +394,129 @@ const clear: Command<{ detail?: Detail }> = {
   },
 }
 
-export const alignCommands = [datum, auto, symmetry, clear]
+/** An element that stands in a slot of the box, or a refusal that says what
+ *  the slot takes. */
+function elementFor(ref: ElementRef, roles: readonly RefRole[], what: string): number {
+  const el = measuredElement(ref)
+  if (!roles.some((role) => providesRole(el.kind, role))) throw new CommandError('invalid_input', `${el.name} is a ${el.kind}: ${what}.`)
+  return el.id
+}
+
+interface ReferenceIn {
+  element?: ElementRef
+  point?: Vec3
+  nominal: Vec3
+  hold?: HoldId
+  direction?: Vec3
+  weight?: number
+}
+
+const references: Command<{ references: ReferenceIn[]; detail?: Detail }> = {
+  name: 'references',
+  title: 'Align the part on reference points',
+  description:
+    'Lay the part on reference points (RPS): each a sphere, a circle or a point — an element by id or name, or a point on the scan in mm, used as given — with nominal, where the drawing puts it. hold says along which of the new axes it is held there: xyz (the default), x, y, z, xy, xz, yz, or dir with direction, a vector of its own (a surface point: its normal). weight (1 by default) is how much its squared error counts; 0 reads it without holding anything. Six directions placed as a 3-2-1 are met exactly, more share the error out by least squares. nominal needs all three coordinates even where fewer are held: they give the starting pose. Refused, naming the freedom left open (moving along X, turning about Z), when the references do not hold the part. Returns the transform applied, rms over the held directions, and for each reference held (its error along what holds it) and off (measured less nominal, along the new X, Y, Z). Trap: a mirrored or swapped nominal still aligns — read the residuals. One undo step.',
+  input: obj(
+    {
+      references: arr(
+        obj(
+          {
+            element: elementRefSchema('A sphere, circle, torus, slot or point.'),
+            point: vec3('Or a point on the scan, mm.'),
+            nominal: vec3('Where it belongs, mm, in the new coordinates.'),
+            hold: enumOf(HOLDS, 'The axes it is held along; xyz by default, dir when a direction is given.'),
+            direction: vec3('A direction of its own to be held along.'),
+            weight: num('How much it counts; 1 by default, 0 to be read only.', { minimum: 0 }),
+          },
+          ['nominal'],
+        ),
+        'The references, three or more that do not stand on one line.',
+        { minItems: 3 },
+      ),
+      detail: detailIn,
+    },
+    ['references'],
+  ),
+  label: () => 'reference-point alignment',
+  run: async ({ references: given, detail }) => {
+    requireScan()
+    requireMeasureFree()
+    const rows = given.map((r, i) => {
+      if ((r.element === undefined) === (r.point === undefined)) throw new CommandError('invalid_input', `Reference ${i + 1}: give an element or a point.`)
+      if (r.direction && r.hold !== undefined && r.hold !== 'dir') throw new CommandError('invalid_input', `Reference ${i + 1}: a direction goes with hold "dir".`)
+      if (r.hold === 'dir' && !r.direction) throw new CommandError('invalid_input', `Reference ${i + 1}: hold "dir" needs a direction.`)
+      return {
+        ...freshReference(),
+        ref: r.element !== undefined ? elementFor(r.element, ['point'], 'a reference is a sphere, a circle, a torus, a slot or a point') : null,
+        pick: r.point ?? null,
+        nominal: r.nominal,
+        hold: r.direction ? ('dir' as const) : (r.hold ?? 'xyz'),
+        ...(r.direction ? { dir: r.direction } : {}),
+        weight: r.weight ?? 1,
+      }
+    })
+    showWorkspace('elements')
+    try {
+      useStore.getState().startAlignment('references')
+      useStore.getState().setAlignmentReferences(rows)
+      const done = await confirmBox()
+      return applied(done.rigid, detail, referencesOut(done.references!))
+    } finally {
+      closeBox()
+    }
+  },
+}
+
+type FrameIn<K extends string> = { element: ElementRef } | { [k in K]: Vec3 }
+
+const directionSchema = (what: string): JsonSchema =>
+  oneOf([obj({ element: elementRefSchema('A plane (its normal) or an axis.') }, ['element']), obj({ direction: vec3('A direction, of any length.') }, ['direction'])], what)
+
+const frame: Command<{ origin?: FrameIn<'point'>; z?: FrameIn<'direction'>; x?: FrameIn<'direction'> | null; detail?: Detail }> = {
+  name: 'frame',
+  title: 'Align the part to a coordinate system made by hand',
+  description:
+    'Make a coordinate system by hand and lay it on X, Y, Z: origin its zero point (an element’s centre or a point, mm), z its Z and x its X (an element’s direction — a plane’s outward normal, a cylinder’s axis — or a vector), all in the coordinates the part is in now. What is left out stays as the part has it: the zero point, Z, X; x null turns the part no further about Z than Z itself asks. Z is kept exactly and X squared to it. Unlike align.datum an element here gives its direction alone and sets no coordinate: the origin sets all three. Returns the transform applied and how many elements moved. One undo step.',
+  input: obj({
+    origin: oneOf([obj({ element: elementRefSchema('A sphere, circle, torus, slot or point.') }, ['element']), obj({ point: vec3('A point, mm.') }, ['point'])], 'The zero point; 0, 0, 0 by default.'),
+    z: directionSchema('The Z direction; the part’s own by default.'),
+    x: oneOf(
+      [
+        obj({ element: elementRefSchema('A plane (its normal) or an axis.') }, ['element']),
+        obj({ direction: vec3('A direction, of any length.') }, ['direction']),
+        { type: 'null', description: 'No X: the least turn that brings Z round.' },
+      ],
+      'The X direction; the part’s own by default.',
+    ),
+    detail: detailIn,
+  }),
+  label: () => 'coordinate system alignment',
+  run: async ({ origin, z, x, detail }) => {
+    requireScan()
+    requireMeasureFree()
+    if (!origin && !z && !x) throw new CommandError('invalid_input', 'Give an origin, a z or an x: without any the coordinate system is the one the part has.')
+    const direction = (given: FrameIn<'direction'>): FrameSlot =>
+      'element' in given
+        ? { ref: elementFor(given.element, ['axis', 'plane'], 'a direction is a plane’s normal or an axis'), typed: [0, 0, 1] }
+        : { ref: null, typed: given.direction }
+    const slots = {
+      origin: !origin
+        ? { ref: null, typed: [0, 0, 0] as Vec3 }
+        : 'element' in origin
+          ? { ref: elementFor(origin.element, ['point'], 'a zero point is a sphere, a circle, a torus, a slot or a point'), typed: [0, 0, 0] as Vec3 }
+          : { ref: null, typed: origin.point },
+      z: z ? direction(z) : { ref: null, typed: [0, 0, 1] as Vec3 },
+      x: x === null ? null : x ? direction(x) : { ref: null, typed: [1, 0, 0] as Vec3 },
+    }
+    showWorkspace('elements')
+    try {
+      useStore.getState().startAlignment('frame')
+      useStore.getState().setAlignmentFrame(slots)
+      return applied(await applyOpenBox(), detail)
+    } finally {
+      closeBox()
+    }
+  },
+}
+
+export const alignCommands = [datum, auto, symmetry, references, frame, clear]

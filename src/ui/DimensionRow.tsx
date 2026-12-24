@@ -18,11 +18,12 @@ export function WarningNote({ text }: { text: Words }) {
 
 /** How a reading stands to the limit typed for it: the allowance restated
  *  and the signed deviation, with the alarm under them when it is over —
- *  or, when the two would say the same number, the alarm alone. */
+ *  or, when the two would say the same number, the alarm alone. A value too
+ *  little of the part was seen for says that in the alarm's place. */
 export function VerdictNote({ verdict }: { verdict: Verdict }) {
   const t = useT()
   const lines = verdictLines(verdict)
-  const alarm = verdict.pass ? undefined : lines[lines.length - 1]
+  const alarm = verdict.pass === false ? lines[lines.length - 1] : undefined
   const note = lines.length > 1 || verdict.pass ? lines[0] : undefined
   return (
     <>
@@ -34,6 +35,11 @@ export function VerdictNote({ verdict }: { verdict: Verdict }) {
       {alarm && (
         <p className="warnnote fail" data-test="fail">
           ✕ {t.words(alarm)}
+        </p>
+      )}
+      {verdict.open && (
+        <p className="warnnote" data-test="untold">
+          ? {t.words(verdict.open)}
         </p>
       )}
     </>
@@ -98,9 +104,10 @@ export function DimensionRow({
           />
         </span>
       </div>
-      <ValueWindow value={value} testId={`${testPrefix}-value`} over={verdict ? !verdict.pass : false} />
+      <ValueWindow value={value} testId={`${testPrefix}-value`} over={verdict?.pass === false} />
       {verdict && <VerdictNote verdict={verdict} />}
       {value.detail && !value.invalid && <div className="dro-note">{t.words(value.detail)}</div>}
+      {(value.atLeast ?? value.atMost) && <WarningNote text={(value.atLeast ?? value.atMost)!} />}
       {(value.warning ?? value.invalid) && (
         <WarningNote text={(value.warning ?? value.invalid)!} />
       )}

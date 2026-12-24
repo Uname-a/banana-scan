@@ -21,13 +21,13 @@ import { fresh, sources } from './projectKit'
  *  out strands every project that uses it — map such a name to its new one
  *  on load instead. */
 const SCHEMA_2_NAMES: Record<keyof typeof PROJECT_NAMES, string[]> = {
-  elementKinds: ['circle', 'cone', 'cylinder', 'line', 'plane', 'point', 'sphere', 'torus'],
+  elementKinds: ['circle', 'cone', 'cylinder', 'line', 'plane', 'point', 'slot', 'sphere', 'torus'],
   creationMethods: [
     'circle:circle-coords', 'circle:circle-plane-cylinder', 'circle:circle-plane-sphere', 'circle:circle-points',
-    'cone:fit', 'cylinder:fit', 'plane:fit', 'sphere:fit', 'torus:fit',
-    'line:line-axis', 'line:line-coords', 'line:line-plane-plane', 'line:line-plane-point', 'line:line-project', 'line:line-two-points',
+    'cone:fit', 'cylinder:fit', 'plane:fit', 'slot:fit', 'slot:slot-coords', 'sphere:fit', 'torus:fit',
+    'line:line-axis', 'line:line-coords', 'line:line-plane-plane', 'line:line-plane-point', 'line:line-project', 'line:line-slot-length', 'line:line-two-points',
     'plane:plane-angle', 'plane:plane-coords', 'plane:plane-line-plane', 'plane:plane-line-point', 'plane:plane-midplane',
-    'plane:plane-offset', 'plane:plane-offset-point', 'plane:plane-symmetry', 'plane:plane-tangent-cylinder',
+    'plane:plane-offset', 'plane:plane-offset-point', 'plane:plane-slot-middle', 'plane:plane-symmetry', 'plane:plane-tangent-cylinder',
     'plane:plane-tangent-sphere', 'plane:plane-three-points', 'plane:plane-two-lines',
     'point:pick', 'point:point-center', 'point:point-centroid', 'point:point-coords', 'point:point-line-line',
     'point:point-line-plane', 'point:point-midpoint', 'point:point-project', 'point:point-three-planes',
@@ -36,8 +36,8 @@ const SCHEMA_2_NAMES: Record<keyof typeof PROJECT_NAMES, string[]> = {
   dimensionTypes: [
     'angle-axis-axis', 'angle-axis-plane', 'angle-plane-plane', 'caliper',
     'dist-axis-axis', 'dist-axis-plane', 'dist-plane-plane', 'dist-point-axis', 'dist-point-plane', 'dist-point-point',
-    'form-circularity', 'form-cylindricity', 'form-flatness', 'form-sphericity',
-    'loc-coaxiality', 'orient-angularity', 'orient-parallelism', 'orient-perpendicularity', 'size-diameter',
+    'form-circularity', 'form-cylindricity', 'form-flatness', 'form-sphericity', 'form-straightness', 'form-straightness-axis',
+    'loc-coaxiality', 'loc-position', 'runout-circular', 'runout-total', 'orient-angularity', 'orient-parallelism', 'orient-perpendicularity', 'size-diameter', 'size-slot-length', 'size-slot-width',
   ],
   flatKinds: ['arc', 'circle', 'line', 'point', 'spline'],
   flatMethods: [
@@ -100,6 +100,24 @@ describe('project schema', () => {
     }
   })
 
+  it('holds the references an alignment was made on, and refuses ones it could not show', () => {
+    const appliedReferences = {
+      rms: 0.01,
+      references: [{ name: 'Ball 1', nominal: [1, 2, 3], hold: 'dir', dir: [0, 0, 1], weight: 2, held: 0.01, off: [0, 0, 0.01] }],
+    }
+    const manifest: any = project()
+    const align = { transform: { r: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] }, source: 'local', fittedOn: [{ name: 'Plane 1', points: 9, mean: 0, rms: 0.1 }] }
+    manifest.scan = { ...manifest.scan, appliedReferences }
+    manifest.deviation = { ...manifest.deviation, align }
+    expect(() => validateManifest(structuredClone(manifest))).not.toThrow()
+    const spoilt = structuredClone(manifest)
+    spoilt.scan.appliedReferences.references[0].nominal = [1, 2]
+    expect(() => validateManifest(spoilt)).toThrow(/appliedReferences/)
+    const other = structuredClone(manifest)
+    other.deviation.align.fittedOn[0].mean = 'none'
+    expect(() => validateManifest(other)).toThrow(/fittedOn/)
+  })
+
   it('opens a project made with every construction and dimension it knows', () => {
     const manifest = project()
     manifest.scan.elements = SCHEMA_2_NAMES.creationMethods
@@ -137,7 +155,7 @@ describe('project schema', () => {
     ['an element kind', (m: any) => void (m.scan.elements = [constructed('ellipsoid', 'point-coords')]), 'element kind "ellipsoid"'],
     ['a construction', (m: any) => void (m.scan.elements = [constructed('plane', 'plane-bisector')]), 'construction "plane:plane-bisector"'],
     ['a construction of another kind', (m: any) => void (m.scan.elements = [constructed('line', 'point-coords')]), 'construction "line:point-coords"'],
-    ['a dimension type', (m: any) => void (m.scan.dimensions = [{ id: 1, type: 'form-straightness', name: 'S1', refs: [1] }]), 'dimension type "form-straightness"'],
+    ['a dimension type', (m: any) => void (m.scan.dimensions = [{ id: 1, type: 'form-profile', name: 'S1', refs: [1] }]), 'dimension type "form-profile"'],
     ['a fit method', (m: any) => void (m.scan.settings.method = 'chebyshev'), 'fit method "chebyshev"'],
     ['a 2D element kind', (m: any) => void (m.flat.elements = [flatElement('ellipse', 'flat-point-pick')]), '2D element kind "ellipse"'],
     ['a 2D method', (m: any) => void (m.flat.elements = [flatElement('point', 'flat-point-tangent')]), '2D element method "flat-point-tangent"'],
@@ -147,6 +165,17 @@ describe('project schema', () => {
     change(manifest)
     expect(() => validateManifest(manifest)).toThrow(NEWER_PROJECT)
     expect(() => validateManifest(manifest)).toThrow(named)
+  })
+
+  it('takes a position’s basic dimensions as they are saved, and no others', () => {
+    const position = (value: unknown) => () => {
+      const manifest = project()
+      manifest.scan.dimensions = [{ id: 1, type: 'loc-position', name: 'Position 1', refs: [1, 2], position: value }]
+      validateManifest(manifest)
+    }
+    expect(position({ at: [10, null, 5.5] })).not.toThrow()
+    expect(position({ at: [10, null, 5.5], dir: [0, 0, 1] })).not.toThrow()
+    for (const bad of [null, { at: [1, 2] }, { at: [1, 2, 'x'] }, { at: [1, 2, 3], dir: [0, 1] }]) expect(position(bad)).toThrow('Malformed project')
   })
 
   it('still calls a name of the wrong type malformed', () => {

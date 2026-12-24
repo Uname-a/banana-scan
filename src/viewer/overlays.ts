@@ -13,6 +13,7 @@ import type { FitData, Vec3 } from '../core/types'
 import type { PickMarker } from './PickScene'
 import { DEFAULT_THEME, type ViewTheme } from './viewThemes'
 import { frameQuaternion } from './frameBasis'
+import { placeSlot, slotEdges, slotGeometry, slotReach } from './slotShape'
 import { unclip } from './clipTree'
 import { calloutLabel } from './pinCallout'
 import { pinLabel, pinValue, type PinVerdict } from './pinLabel'
@@ -716,6 +717,15 @@ export class Overlays {
       return
     }
 
+    if (fit.kind === 'slot') {
+      const geo = slotGeometry(fit, t)
+      const mesh = new THREE.Mesh(geo, mat)
+      placeSlot(mesh, fit)
+      this.selectionGroup.add(mesh)
+      this.selectionCleanup.push(() => geo.dispose())
+      return
+    }
+
     const mesh = this.buildShape(fit, mat)
     if (fit.kind === 'sphere' || fit.kind === 'circle') {
       mesh.scale.setScalar(Math.max(fit.radius, 1e-5) + t)
@@ -887,6 +897,13 @@ export class Overlays {
       mesh.userData.ownedGeometry = geo
       return mesh
     }
+    if (fit.kind === 'slot') {
+      const geo = slotGeometry(fit)
+      const mesh = new THREE.Mesh(geo, material)
+      placeSlot(mesh, fit)
+      mesh.userData.ownedGeometry = geo
+      return mesh
+    }
     if (fit.kind === 'circle') {
       const geo = this.ringOf(fit.radius, CIRCLE_TUBE_PX, 12, 96)
       const mesh = new THREE.Mesh(geo, material)
@@ -908,7 +925,7 @@ export class Overlays {
   }
 
   /** The border of an element rather than its body: the rectangle a plane patch
-   *  covers, the two rims of a cylinder. Drawn ahead of the depth buffer, so it
+   *  covers, the two rims of a cylinder or a slot. Drawn ahead of the depth buffer, so it
    *  stays a crisp line even where it lies exactly on the surface it was fitted
    *  to — which, for the element a map is measured against, is everywhere.
    *
@@ -925,7 +942,9 @@ export class Overlays {
         ? this.unitPlaneEdges
         : fit.kind === 'cylinder'
           ? this.unitCylinderEdges
-          : null
+          : fit.kind === 'slot'
+            ? slotEdges(fit)
+            : null
     if (!edges) return null
     const material = (mats.outline ??= new THREE.LineBasicMaterial({
       transparent: true,
@@ -936,11 +955,18 @@ export class Overlays {
     material.color.set(color)
     material.opacity = muted ? 0.5 : 0.95
     const line = new THREE.LineSegments(edges, material)
+    line.renderOrder = 3
+    if (fit.kind === 'slot') {
+      // Of its own size, not a unit shape scaled: put in place, and let go
+      // of with the overlay.
+      placeSlot(line, fit)
+      this.overlayCleanup.push(() => edges.dispose())
+      return line
+    }
     const placed = this.buildShape(fit, material)
     line.position.copy(placed.position)
     line.quaternion.copy(placed.quaternion)
     line.scale.copy(placed.scale)
-    line.renderOrder = 3
     return line
   }
 
@@ -964,6 +990,11 @@ export class Overlays {
       // cylinder: the label belongs beside the curve that was measured.
       const out = this.acrossAxis(fit.normal)
       const lift = fit.radius * 1.2
+      return [out.x * lift, out.y * lift, out.z * lift]
+    }
+    if (fit.kind === 'slot') {
+      const out = this.acrossAxis(fit.axis)
+      const lift = slotReach(fit, out) + fit.width * 0.1
       return [out.x * lift, out.y * lift, out.z * lift]
     }
     if (fit.kind === 'torus') {
@@ -1000,6 +1031,11 @@ export class Overlays {
       const dir = new THREE.Vector3(...fit.axis).normalize()
       const over = fit.kind === 'cone' ? fit.radius2 : fit.radius
       const half = fit.length / 2 + over * 0.6
+      a = center.clone().addScaledVector(dir, -half)
+      b = center.clone().addScaledVector(dir, half)
+    } else if (fit.kind === 'slot') {
+      const dir = new THREE.Vector3(...fit.axis).normalize()
+      const half = fit.depth / 2 + fit.width * 0.3
       a = center.clone().addScaledVector(dir, -half)
       b = center.clone().addScaledVector(dir, half)
     } else if (fit.kind === 'torus') {

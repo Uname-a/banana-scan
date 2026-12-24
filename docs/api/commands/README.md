@@ -2,15 +2,15 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # Command reference
 
-Every command of Banana Scan 0.15.11 with the plugins in this repository: 176 in all, 75 read-only. An MCP tool's name is the command's with dots as underscores (`element.fit` → `element_fit`). How commands are called, and what answers and refusals look like: [the API overview](../README.md).
+Every command of Banana Scan 0.15.11 with the plugins in this repository: 179 in all, 75 read-only. An MCP tool's name is the command's with dots as underscores (`element.fit` → `element_fit`). How commands are called, and what answers and refusals look like: [the API overview](../README.md).
 
 Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture, **F** returns a file, **L** long (an MCP server runs it as a job), **H** runs headless.
 
 | Namespace | From | Commands |
 |---|---|--:|
-| [`align`](align.md) | the app | 4 |
+| [`align`](align.md) | the app | 6 |
 | [`deviation`](deviation.md) | the app | 9 |
-| [`dimension`](dimension.md) | the app | 5 |
+| [`dimension`](dimension.md) | the app | 6 |
 | [`element`](element.md) | the app | 7 |
 | [`export`](export.md) | the app | 6 |
 | [`flat`](flat.md) | the app | 15 |
@@ -34,6 +34,8 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`align.auto`](align.md#align_auto) | Auto-align the part | C |
 | [`align.clear`](align.md#align_clear) | Reset the alignment | C |
 | [`align.datum`](align.md#align_datum) | Align the part to datums | C |
+| [`align.frame`](align.md#align_frame) | Align the part to a coordinate system made by hand | C |
+| [`align.references`](align.md#align_references) | Align the part on reference points | C |
 | [`align.symmetry`](align.md#align_symmetry) | Align the part on its symmetry plane | C |
 
 ## [`deviation`](deviation.md)
@@ -59,6 +61,7 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`dimension.remove`](dimension.md#dimension_remove) | Delete a dimension | C |
 | [`dimension.set_basic`](dimension.md#dimension_set_basic) | Set an angularity’s basic angle | C |
 | [`dimension.set_limit`](dimension.md#dimension_set_limit) | Set a dimension’s limit | C |
+| [`dimension.set_position`](dimension.md#dimension_set_position) | Set a position’s basic dimensions | C |
 
 ## [`element`](element.md)
 

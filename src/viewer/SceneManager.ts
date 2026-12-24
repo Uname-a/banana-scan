@@ -220,6 +220,10 @@ export interface MarkingChannel {
   onTreeLanded?: (heard: () => void) => () => void
 }
 
+/** Whose copy of the scan setEditedMesh and showEdited mean unless told:
+ *  the one Mesh Tools edits. */
+const EDITED_COPY = 'edited'
+
 /** A mesh laid out for the scan's place in the viewport: its geometry, the
  *  channels painted on it, their compositor, and how it is framed — the
  *  scan's, or an edited copy's. See SceneManager.showEdited. */
@@ -335,11 +339,11 @@ export class SceneManager {
   /** The attribute versions the copies were last brought level with — see
    *  syncCopies. */
   private synced = { color: -1, tint: -1, paint: -1 }
-  /** An edited copy of the scan, laid out to take the scan's place — see
-   *  setEditedMesh — or, while it is shown there, the scan's own layout,
-   *  waiting. Null with no edited copy. */
-  private other: SlotLayout | null = null
-  private editedShown = false
+  /** The copies of the scan laid out to take its place, by whose they are —
+   *  see setEditedMesh. Under the one on show (`shownCopy`) the scan's own
+   *  layout waits. */
+  private copies = new Map<string, SlotLayout>()
+  private shownCopy: string | null = null
   private nominalMesh: THREE.Mesh | null = null
   /** The deviation map on the reference — see setReferenceMap — and
    *  whether its colours were laid on it: 'unfit' when they were not one a
@@ -799,7 +803,7 @@ export class SceneManager {
     setSurfaceColor(this.uSurfaceColor.value, theme)
     if (this.regions.setBaseColor(theme.surface)) this.surfaceRepainted()
     // The layout waiting out of sight is flagged when it comes back.
-    this.other?.regions.setBaseColor(theme.surface)
+    for (const copy of this.copies.values()) copy.regions.setBaseColor(theme.surface)
     if (this.mesh) applyFinish(this.mesh.material as THREE.MeshStandardMaterial, theme)
     // The caps wear the finish of the scheme, and a tool's the surface colour.
     this.updateCaps()
@@ -1272,12 +1276,12 @@ export class SceneManager {
     copyOf: Uint32Array,
   ): void {
     // Laid out on the scan: the copy, if it is showing, steps aside for it.
-    const shown = this.editedShown
-    if (shown) this.swapSlots()
+    const shown = this.shownCopy
+    if (shown) this.swapSlots(shown)
     try {
       this.resplitShown(positions, indices, normals, wireSlots, copyOf)
     } finally {
-      if (shown) this.swapSlots()
+      if (shown) this.swapSlots(shown)
     }
   }
 
@@ -1290,14 +1294,15 @@ export class SceneManager {
     normals: Float32Array,
     wireSlots: Uint8Array | undefined,
     copyOf: Uint32Array,
+    owner = EDITED_COPY,
   ): void {
-    const shown = this.editedShown
-    if (!shown && !this.other) return
-    if (!shown) this.swapSlots()
+    if (!this.copies.has(owner)) return
+    const shown = this.shownCopy
+    this.showOnly(owner)
     try {
       this.resplitShown(positions, indices, normals, wireSlots, copyOf)
     } finally {
-      if (!shown) this.swapSlots()
+      this.showOnly(shown)
     }
   }
 
@@ -1351,7 +1356,7 @@ export class SceneManager {
   /** How many vertices the scan itself has — the render arrays may carry
    *  shading copies past this many; see core/geometry/crease.ts. */
   scanVertexCount(): number {
-    return this.editedShown && this.other ? this.other.scanVertices : this.scanVertices
+    return this.waitingScan()?.scanVertices ?? this.scanVertices
   }
 
   /** The scan's own vertex behind a render index: a corner split for sharp
@@ -2777,7 +2782,8 @@ export class SceneManager {
    *  copy or a second tree — three.js keeps per-renderer GPU state, so one
    *  geometry can safely appear in two canvases. */
   scanGeometry(): THREE.BufferGeometry | null {
-    if (this.editedShown && this.other) return this.other.geometry
+    const waiting = this.waitingScan()
+    if (waiting) return waiting.geometry
     return (this.mesh?.geometry as THREE.BufferGeometry) ?? null
   }
 
@@ -2978,16 +2984,16 @@ export class SceneManager {
     normals.needsUpdate = true
     // Also renews the bounding box and sphere.
     refitAfterRigid(geometry)
-    // The edited copy — or the scan, while the copy is shown — is in the same
-    // frame, and moves with it.
-    if (this.other) {
-      const g = this.other.geometry
+    // The copies — or the scan, while one is shown — are in the same frame,
+    // and move with it.
+    for (const copy of this.copies.values()) {
+      const g = copy.geometry
       rigidApplyToPoints(m, g.getAttribute('position').array as Float32Array)
       rigidRotateVectors(m, g.getAttribute('normal').array as Float32Array)
       g.getAttribute('position').needsUpdate = true
       g.getAttribute('normal').needsUpdate = true
       refitAfterRigid(g)
-      this.other.axis = rotatedDirection(m, this.other.axis)
+      copy.axis = rotatedDirection(m, copy.axis)
     }
     // So does whatever the layers keep in the scan's frame.
     for (const layer of this.layers) layer.partMoved?.(m)
@@ -3236,7 +3242,8 @@ export class SceneManager {
    * An edited copy of the scan — its render arrays, laid out as a scan's
    * are, in the scan's frame — or null to throw it away. It waits beside the
    * scan until showEdited puts it in the scan's place; a copy replaced while
-   * it is shown stays shown.
+   * it is shown stays shown. Each `owner` — Mesh Tools' edits, a plugin's
+   * own working copy — has one of its own, and one at most is shown.
    */
   setEditedMesh(
     mesh: {
@@ -3246,14 +3253,16 @@ export class SceneManager {
       wireSlots?: Uint8Array
       copyOf: Uint32Array
     } | null,
+    owner = EDITED_COPY,
   ): void {
-    const shown = this.editedShown
-    if (shown) this.swapSlots()
-    if (this.other) {
-      this.other.geometry.disposeBoundsTree?.()
-      this.other.geometry.dispose()
-      this.other.regions.detach()
-      this.other = null
+    const shown = this.shownCopy === owner
+    if (shown) this.swapSlots(owner)
+    const old = this.copies.get(owner)
+    if (old) {
+      old.geometry.disposeBoundsTree?.()
+      old.geometry.dispose()
+      old.regions.detach()
+      this.copies.delete(owner)
     }
     if (mesh && this.mesh) {
       const geometry = new THREE.BufferGeometry()
@@ -3271,7 +3280,7 @@ export class SceneManager {
       const own = mesh.positions.length / 3 - mesh.copyOf.length
       const regions = new RegionColors(this.theme.surface)
       regions.attach(colors, paint, tint, own, mesh.copyOf)
-      this.other = {
+      this.copies.set(owner, {
         geometry,
         colorAttr: geometry.getAttribute('color') as THREE.BufferAttribute,
         tintAttr: geometry.getAttribute('tint') as THREE.BufferAttribute,
@@ -3281,8 +3290,8 @@ export class SceneManager {
         regions,
         modelRadius: Math.max(geometry.boundingBox!.min.distanceTo(geometry.boundingBox!.max) / 2, 1e-4),
         axis: principalAxis(mesh.positions),
-      }
-      if (shown) this.swapSlots()
+      })
+      if (shown) this.swapSlots(owner)
     }
     this.invalidate()
   }
@@ -3292,22 +3301,39 @@ export class SceneManager {
    *  it is shown: the marking, a map painted on it, picking, the slice. The
    *  scan keeps its element tints and its maps out of sight, and has them
    *  back as it was. */
-  showEdited(on: boolean): void {
-    if (on === this.editedShown || (on && !this.other)) return
-    this.swapSlots()
+  showEdited(on: boolean, owner = EDITED_COPY): void {
+    if (on === (this.shownCopy === owner) || (on && !this.copies.has(owner))) return
+    this.showOnly(on ? owner : null)
   }
 
   /** Whether the edited copy is what is on screen in the scan's place. */
-  showingEdited(): boolean {
-    return this.editedShown
+  showingEdited(owner = EDITED_COPY): boolean {
+    return this.shownCopy === owner
   }
 
-  /** Trade the layout on screen for the one waiting — see showEdited. The
+  /** Put this copy on screen, or the scan with null, whatever is there. */
+  private showOnly(owner: string | null): void {
+    if (this.shownCopy === owner) return
+    if (this.shownCopy) this.swapSlots(this.shownCopy)
+    if (owner) this.swapSlots(owner)
+  }
+
+  /** The scan's own layout while a copy stands in its place, else null. */
+  private waitingScan(): SlotLayout | null {
+    return this.shownCopy ? (this.copies.get(this.shownCopy) ?? null) : null
+  }
+
+  /** Every copy thrown away: the scan they are of goes. */
+  private dropCopies(): void {
+    for (const owner of [...this.copies.keys()]) this.setEditedMesh(null, owner)
+  }
+
+  /** Trade the scan's layout for a copy's, or back — see showEdited. The
    *  mesh object, its material and everything set on them stay; only the
    *  geometry and the channels painted on it change hands. The compositor
    *  keeps its identity, since the marking holds it, and trades its state. */
-  private swapSlots(): void {
-    const next = this.other
+  private swapSlots(owner: string): void {
+    const next = this.copies.get(owner)
     const mesh = this.mesh
     if (!next || !mesh || !this.colorAttr || !this.tintAttr || !this.paintAttr) return
     this.marking.meshDisposed()
@@ -3337,8 +3363,8 @@ export class SceneManager {
     this.colorAttr.needsUpdate = true
     this.tintAttr.needsUpdate = true
     this.paintAttr.needsUpdate = true
-    this.other = waiting
-    this.editedShown = !this.editedShown
+    this.copies.set(owner, waiting)
+    this.shownCopy = this.shownCopy ? null : owner
     // The slice's cap is cut from the geometry on screen.
     this.applySlice()
     this.hoverDirty = true
@@ -3349,13 +3375,13 @@ export class SceneManager {
    *  fit's preview — wherever the scan is: on screen, or waiting while the
    *  edited copy is shown. */
   private scanRegions(): RegionColors {
-    return this.editedShown && this.other ? this.other.regions : this.regions
+    return this.waitingScan()?.regions ?? this.regions
   }
 
   /** The scan's colouring changed: uploaded now if it is on screen, or when
    *  it comes back. */
   private scanRepainted(): void {
-    if (!this.editedShown) this.surfaceRepainted()
+    if (!this.shownCopy) this.surfaceRepainted()
   }
 
   /**
@@ -3378,7 +3404,7 @@ export class SceneManager {
   ): void {
     if (!this.mesh) return
     // A copy of the scan that went is not a copy of this one.
-    this.setEditedMesh(null)
+    this.dropCopies()
     const geometry = this.mesh.geometry as THREE.BufferGeometry
     this.marking.meshDisposed()
     // Keyed by vertex number, like the colouring: whoever moves this scan
@@ -3543,7 +3569,7 @@ export class SceneManager {
   setDeflectionHeld(held: boolean): void {
     this.deflectHeld = held
     if (held) return
-    for (const geometry of [this.mesh?.geometry, this.other?.geometry]) {
+    for (const geometry of [this.mesh?.geometry, ...[...this.copies.values()].map((c) => c.geometry)]) {
       if (geometry && geometry !== this.deflection?.geometry) this.releaseDeflect(geometry as THREE.BufferGeometry)
     }
   }
@@ -3612,7 +3638,7 @@ export class SceneManager {
     const src = index.array as Uint32Array
     const out = new Uint32Array(src.length)
     const own = this.scanVertexCount()
-    const copyOf = this.editedShown && this.other ? this.other.copyOf : this.copyOf
+    const copyOf = this.waitingScan()?.copyOf ?? this.copyOf
     for (let i = 0; i < src.length; i++) out[i] = src[i] < own ? src[i] : copyOf[src[i] - own]
     return out
   }
@@ -3620,7 +3646,7 @@ export class SceneManager {
   /** The colour the scan wears at one of its vertices, for the development
    *  hook and the end-to-end checks. */
   scanColorAt(v: number): [number, number, number] | null {
-    const a = this.editedShown && this.other ? this.other.colorAttr : this.colorAttr
+    const a = this.waitingScan()?.colorAttr ?? this.colorAttr
     if (!a || v < 0 || v >= this.scanVertexCount()) return null
     const c = a.array as Uint8Array
     return [c[v * 3], c[v * 3 + 1], c[v * 3 + 2]]
@@ -3728,7 +3754,7 @@ export class SceneManager {
     this.dropLod()
     // A new scan is timed afresh.
     this.lodSlow.reset()
-    this.setEditedMesh(null)
+    this.dropCopies()
     this.regions.detach()
     this.marking.meshDisposed()
     this.dropDeflection()
