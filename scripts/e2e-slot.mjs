@@ -91,7 +91,10 @@ const made = await elements()
 console.log('fit:', JSON.stringify(made[0]?.fit))
 check(made.length === 2 && made.every((e) => e.kind === 'slot' && sizes(e.fit)), 'both read 24 × 8 mm')
 check(Math.abs(made[0].fit.length - made[1].fit.length) < 1e-3 && Math.hypot(...made[0].fit.center.map((c, k) => c - made[1].fit.center[k])) < 1e-3, 'and are the same slot')
-check(Math.abs(made[0].fit.depth - DEPTH) < 0.6 && Math.min(...made[0].fit.endCoverage) > 170, 'with its depth, both ends seen whole')
+// The depth is the fitted wall's: its rim and its floor are left out, here a
+// row and a half of points at either end.
+check(DEPTH - made[0].fit.depth > 0 && DEPTH - made[0].fit.depth < 1.3, `the wall fitted is ${made[0].fit.depth.toFixed(1)} of the ${DEPTH} mm deep`)
+check(Math.min(...made[0].fit.endCoverage) > 170, 'both ends are seen whole')
 const rows = await rowTexts(page)
 console.log('row:', rows[0])
 check(/2[34]\.\d{3} × [78]\.\d{3} mm/.test(rows[0]), `the row reads length × width (${rows[0]})`)
