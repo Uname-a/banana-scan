@@ -8,6 +8,7 @@
 // line of its own.
 
 import type { ElementKind, ElementSource, FitData, SigmaPreset, Vec3 } from './types'
+import type { CaliperDef, CaliperResult } from './caliper'
 import { diameterRange, verdictLines, type EvaluatedDimension } from './dimensions'
 import { hasDiameter } from './elements/assumed'
 import { describeConstruction } from './elements/construct'
@@ -180,6 +181,29 @@ export interface SummaryElement {
   message?: Words
 }
 
+/** What a caliper was set to and what it rests on: enough to put a real one
+ *  to the same spot. */
+function caliperLines(def: CaliperDef, r: CaliperResult, nameOf: (id: number) => string, units: DisplayUnits): string[] {
+  const len = (v: number) => fmtLen(v, units, 3)
+  const { direction: d } = def
+  const along =
+    d.kind === 'normal'
+      ? 'square to the surface'
+      : d.kind === 'chord'
+        ? 'between the two spots'
+        : d.kind === 'world'
+          ? `along ${d.axis.toUpperCase()}`
+          : `${d.square ? 'across' : 'along'} ${nameOf(d.id)}`
+  const lines = [`  ${def.mode} jaws ${len(def.width)} wide, ${along}${r.direction ? ` ${formatVec(r.direction)}` : ''}`]
+  if (r.mean !== undefined) lines.push(`  mean to mean: ${len(r.mean)}`)
+  r.jaws?.forEach((j, i) => {
+    const under = j.spread === null ? 'no scan points' : `${j.count} points within ${len(j.spread)}`
+    const found = i === 1 && !def.b ? ', found across from the first' : ''
+    lines.push(`  jaw ${i === 0 ? 'A' : 'B'} touches at ${formatPos(j.contact, units)}, over ${under}${found}`)
+  })
+  return lines
+}
+
 export function buildSummary(
   fileName: string,
   elements: readonly SummaryElement[],
@@ -310,16 +334,18 @@ export function buildSummary(
   let passed = 0
   for (const { dim, title, value, verdict } of dimensions) {
     if (value.invalid) {
-      lines.push(`${dim.name} (${title}) — ${english(value.label)}: no value — ${english(value.invalid)}`)
+      lines.push(`${dim.name}${title ? ` (${title})` : ''} — ${english(value.label)}: no value — ${english(value.invalid)}`)
       continue
     }
-    lines.push(`${dim.name} (${title}) — ${english(value.label)}: ${value.value}`)
+    lines.push(`${dim.name}${title ? ` (${title})` : ''} — ${english(value.label)}: ${value.value}`)
+    if (dim.caliper && value.caliper) lines.push(...caliperLines(dim.caliper, value.caliper, nameOf, units))
     if (verdict) {
       checked++
       if (verdict.pass) passed++
       lines.push(`  ${verdictLines(verdict).map(english).join(' · ')} · ${verdict.pass ? 'PASS' : 'FAIL'}`)
     }
-    if (value.detail) lines.push(`  ${english(value.detail)}`)
+    // A caliper's lines above say what its detail does, and more.
+    if (value.detail && !value.caliper) lines.push(`  ${english(value.detail)}`)
     if (value.warning) lines.push(`  ⚠ ${english(value.warning)}`)
   }
   if (checked > 0) {

@@ -141,7 +141,9 @@ stage it works like a small parametric CAD tool.
    that feature on the scan. The fit previews in grey; press **Create** (or
    `Enter`, or the middle mouse button). If the feature is broken into
    patches, click each one.
-3. Press **New dimension**, choose the type and pick the two elements.
+3. Press **New dimension**, choose the type and pick the two elements. The
+   **Caliper** type needs none: click a spot and read the width there, as a
+   hand caliper would.
    **Copy summary** puts every result on the clipboard.
 4. Everything stays editable: the **✎** key on any row reopens it, and
    **Undo / Redo** (`Ctrl+Z`, `Ctrl+Shift+Z`) work across all workspaces.

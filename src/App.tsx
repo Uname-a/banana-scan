@@ -36,7 +36,8 @@ import { creationMethod, takesSurface } from './core/elements/construct'
 import { extensionOf, fitWindow, isExtendable, sideValue } from './core/elements/extend'
 import { roleOf } from './core/elements/refs'
 import { evaluateDimensions } from './core/dimensions'
-import { attachSurfaceScene, forgetSurface, surfaceSource } from './app/surfaces'
+import type { CaliperDraft } from './state/elementModel'
+import { attachSurfaceScene, caliperReader, forgetSurface, surfacesMoved, surfaceSource } from './app/surfaces'
 import type { ElementKind, PointFit, SigmaPreset, Vec3 } from './core/types'
 import {
   blockedRefs,
@@ -740,6 +741,10 @@ function Workbench() {
     // A plugin's workspace reads its own map.
     const plugin = activeRef.current
     if (plugin?.readingAt) return plugin.readingAt(hit)
+    // A caliper with no jaw put yet reads the part under the cursor.
+    const hovering = useStore.getState()
+    const held = workspace === 'elements' && !hovering.draft ? hovering.dimDraft?.caliper : undefined
+    if (held && !held.a) return caliperAt(held, hit)
     // Curvature shading reads its own map, in the Measure workspace.
     if (workspace === 'elements') {
       const curv = useCurvature.getState()
@@ -791,6 +796,19 @@ function Workbench() {
           : t('deviation.app.hover.noReference'),
       muted: !matched,
     }
+  }
+
+  /** What the caliper being set up reads with its first jaw at a point of the
+   *  scan, or, muted, why it reads nothing there. */
+  const caliperAt = (c: CaliperDraft, hit: PickHit): HoverReading & { value: number } => {
+    const { elements, sections } = useStore.getState()
+    const units = usePrefs.getState().units
+    const def = { mode: c.mode, direction: c.direction, width: c.width, a: { point: hit.point, normal: hit.normal }, b: c.b }
+    const r = caliperReader(def, dimensionRefsOf(elements, sections), units)
+    const at = { x: hit.clientX, y: hit.clientY }
+    return r.reading === undefined
+      ? { ...at, value: NaN, text: t.words(r.invalid ?? msg('caliper.invalid.noScan')), muted: true }
+      : { ...at, value: r.reading, text: boundLength(units).fmt(r.reading, 3), muted: false }
   }
 
   const handleHover = (hit: PickHit | null) => {
@@ -878,6 +896,11 @@ function Workbench() {
       moveSectionTo(hit.point)
       return
     }
+    // A caliper takes the spot for the jaw that is open.
+    if (store.dimDraft?.caliper && !store.draft) {
+      store.putCaliperJaw({ point: hit.point, normal: hit.normal })
+      return
+    }
     if (!store.draft) {
       store.setStatus(
         msg(store.dimDraft ? 'status.nothingSelectable' : 'status.pickKind'),
@@ -946,6 +969,13 @@ function Workbench() {
   const handleElementPick = (id: number, clientX = 0, clientY = 0) => {
     if (commandRunning()) return
     const store = useStore.getState()
+    // A caliper goes on the scan: a click on an element is one on what it
+    // lies over.
+    if (store.dimDraft?.caliper && !store.draft) {
+      const hit = sceneRef.current?.scanHitAt(clientX, clientY)
+      if (hit) handlePick(hit)
+      return
+    }
     // A section's cut, clicked while a dimension takes it as a plane.
     if (store.dimDraft && !store.draft && store.sections.some((sec) => sec.id === id)) {
       store.selectDimensionElement(id)
@@ -1391,6 +1421,8 @@ function Workbench() {
   const hasThicknessMap = useThickness((s) => s.status === 'ready')
   // Curvature shading reads the radius under the cursor, in Measure.
   const curvatureOn = useCurvature((s) => s.on && s.values !== null)
+  // And a caliper being set up reads the part there until its first jaw is put.
+  const caliperOpen = useStore((s) => s.dimDraft?.caliper !== undefined && s.dimDraft.caliper.a === null)
 
   // Error toasts clear themselves.
   const errorText = useStore((s) => s.errorText)
@@ -1520,7 +1552,7 @@ function Workbench() {
     const text = buildSummary(
       store.fileName ?? '',
       store.elements,
-      evaluateDimensions(store.dimensions, dimensionRefsOf(store.elements, store.sections), surfaceSource, units),
+      evaluateDimensions(store.dimensions, dimensionRefsOf(store.elements, store.sections), surfaceSource, units, caliperReader),
       store.sections,
       units,
     )
@@ -1812,6 +1844,9 @@ function Workbench() {
               onReady={(s) => {
                 sceneRef.current = s
                 attachSurfaceScene(() => sceneRef.current)
+                // A caliper reads off the scan's bounds tree, which may land
+                // after the scan is up: it is read again then.
+                s.markingChannel().onTreeLanded?.(surfacesMoved)
                 // A part's closed shells are searched in the worker as it
                 // loads, not on the main thread at the first cut.
                 s.closedShellsFrom = (which) => clientRef.current!.closedShells(which)
@@ -2019,7 +2054,7 @@ function Workbench() {
               sample={ownSample ?? undefined}
             />
           )}
-          {(onDeviation || onThickness || (workspace === 'elements' && curvatureOn) || Boolean(active?.hoverReadout)) && !picking && <HoverReadout register={registerHover} />}
+          {(onDeviation || onThickness || (workspace === 'elements' && (curvatureOn || caliperOpen)) || Boolean(active?.hoverReadout)) && !picking && <HoverReadout register={registerHover} />}
           {/* The bottom-left corner: the view bar at the very bottom, where a
               hand learns to find it, and the support card stacked above it so
               neither ever covers the other. Before the error toast below it:

@@ -6,6 +6,7 @@
 
 import { english, MessageError, msg } from '../../i18n'
 import { basePlaneOf } from '../basePlanes'
+import { CALIPER_DIRECTIONS, CALIPER_MODES } from '../caliper'
 import { dimensionTypes } from '../dimensions'
 import { CREATION_METHODS } from '../elements/construct'
 import { FLAT_METHODS } from '../flat/construct'
@@ -72,6 +73,24 @@ export function vector(value: unknown, size: number, path: string): void {
   const values = array(value, path)
   if (values.length !== size || !values.every((v) => typeof v === 'number' && Number.isFinite(v))) invalid(path)
 }
+/** Where a caliper's jaws stand, and what they are square to. */
+function caliper(value: unknown): void {
+  const c = object(value, 'dimension.caliper')
+  known(c.mode, new Set(CALIPER_MODES), 'caliper mode')
+  if (typeof c.width !== 'number' || !Number.isFinite(c.width) || c.width <= 0) invalid('dimension.caliper.width')
+  const d = object(c.direction, 'dimension.caliper.direction')
+  known(d.kind, new Set(CALIPER_DIRECTIONS), 'caliper direction')
+  if (d.kind === 'element') indices([d.id], 'dimension.caliper.direction.id')
+  if (d.kind === 'world' && !['x', 'y', 'z'].includes(d.axis as string)) invalid('dimension.caliper.direction.axis')
+  for (const side of ['a', 'b'] as const) {
+    // The second jaw is found by itself unless it was put by hand.
+    if (side === 'b' && c.b === null) continue
+    const jaw = object(c[side], `dimension.caliper.${side}`)
+    vector(jaw.point, 3, `dimension.caliper.${side}.point`)
+    vector(jaw.normal, 3, `dimension.caliper.${side}.normal`)
+  }
+}
+
 /** A fitted element's guide: each part optional, each as element.fit takes it. */
 function fitGuide(value: unknown): void {
   const g = object(value, 'element.guide')
@@ -260,6 +279,7 @@ export function validateProjectParts(raw: unknown): void {
       fields(e, 'type name', 'string', 'dimension')
       known(e.type, PROJECT_NAMES.dimensionTypes, 'dimension type')
       indices(e.refs, 'dimension.refs')
+      if (e.type === 'caliper' || e.caliper !== undefined) caliper(e.caliper)
     })
     if (s.sections !== undefined) entries(s.sections, 'scan.sections', (e) => object(e.frame, 'section.frame'))
   }

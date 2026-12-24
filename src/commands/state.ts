@@ -7,6 +7,7 @@
 // A plugin adds its part under its id with registerStateSection
 // (stateSections.ts).
 
+import type { CaliperDef, CaliperResult } from '../core/caliper'
 import { evaluateDimensions, dimensionTypeInfo, type EvaluatedDimension } from '../core/dimensions'
 import { deviationStats, type DeviationStats } from '../core/deviation/deviation'
 import { MAX_SAMPLE_SPACING, MAX_SAMPLE_TRIANGLES, MIN_SAMPLE_SPACING, referenceCoverage } from '../core/deviation/onReference'
@@ -31,7 +32,7 @@ import { draftHolds, useStore, type Element, type Section } from '../state/store
 import { dimensionRefsOf, shadowParams } from '../state/sectionModel'
 import { useThickness } from '../state/thicknessStore'
 import { plugins } from '../plugins/registry'
-import { surfaceSource } from '../app/surfaces'
+import { caliperReader, surfaceSource } from '../app/surfaces'
 import { projectUnsaved, sessionHolds } from '../app/project'
 import { hintNow } from '../app/useHints'
 import { APP_VERSION } from '../version'
@@ -144,6 +145,7 @@ export function describeDimension({ dim, title, value, verdict }: EvaluatedDimen
     ...(dim.anchor && dim.anchor !== 'center' ? { anchor: dim.anchor } : {}),
     ...(dim.limit ? { limit: dim.limit } : {}),
     ...(dim.basic !== undefined ? { basic: dim.basic } : {}),
+    ...(dim.caliper ? { caliper: describeCaliper(dim.caliper, value.caliper) } : {}),
     ...(verdict
       ? {
           verdict: {
@@ -162,10 +164,30 @@ export function describeDimension({ dim, title, value, verdict }: EvaluatedDimen
   }
 }
 
+/** A caliper as it was set up and as it was read: where it touches, and what
+ *  of the scan lies under each jaw. */
+function describeCaliper(def: CaliperDef, read: CaliperResult | undefined) {
+  return {
+    mode: def.mode,
+    direction: def.direction.kind === 'element' ? { element: def.direction.id, square: def.direction.square === true } : def.direction.kind === 'world' ? def.direction.axis : def.direction.kind,
+    width: def.width,
+    at: def.a.point,
+    opposite: read?.b?.point ?? def.b?.point ?? null,
+    oppositeFound: def.b === null,
+    ...(read?.jaws && read.direction
+      ? {
+          along: read.direction,
+          mean: read.mean ?? null,
+          jaws: read.jaws.map((j) => ({ contact: j.contact, points: j.count, spread: j.spread, offSquare: j.tilt })),
+        }
+      : {}),
+  }
+}
+
 /** Every dimension of the session, evaluated as the panel evaluates them. */
 export const evaluatedDimensions = () => {
   const s = useStore.getState()
-  return evaluateDimensions(s.dimensions, dimensionRefsOf(s.elements, s.sections), surfaceSource)
+  return evaluateDimensions(s.dimensions, dimensionRefsOf(s.elements, s.sections), surfaceSource, undefined, caliperReader)
 }
 
 export function describeSection(sec: Section) {

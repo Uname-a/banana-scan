@@ -13,9 +13,13 @@
 // elements moved, is read again rather than shown from the old frame.
 
 import { create } from 'zustand'
-import type { SurfaceSource } from '../core/dimensions'
+import type { MeshBVH } from 'three-mesh-bvh'
+import { readCaliper, type CaliperSurface } from '../core/caliper'
+import type { CaliperReader, SurfaceSource } from '../core/dimensions'
+import { caliperSurface } from '../core/mesh/caliperMesh'
 import type { FitData, Vec3 } from '../core/types'
 import { dot, len, scale, sub } from '../core/vec'
+import { msg } from '../i18n'
 import { useStore } from '../state/store'
 import type { SceneManager } from '../viewer/SceneManager'
 
@@ -36,6 +40,32 @@ const bump = () => useSurfaces.setState((s) => ({ version: s.version + 1 }))
 export function attachSurfaceScene(getScene: () => SceneManager | null): void {
   sceneOf = getScene
   bump()
+}
+
+/** The scan as a caliper asks for it, made once for as long as the scan's
+ *  tree and coordinates are the same. */
+let caliperOver: { tree: MeshBVH; positions: ArrayLike<number>; normals: ArrayLike<number>; surface: CaliperSurface } | null = null
+
+function scanForCaliper(): CaliperSurface | 'preparing' | null {
+  const g = sceneOf()?.scanGeometry()
+  const positions = g?.getAttribute('position')?.array
+  const normals = g?.getAttribute('normal')?.array
+  const index = g?.getIndex()?.array
+  if (!g || !positions || !normals || !index) return null
+  const tree = (g as { boundsTree?: MeshBVH }).boundsTree
+  if (!tree) return 'preparing'
+  if (caliperOver?.tree !== tree || caliperOver.positions !== positions || caliperOver.normals !== normals) {
+    caliperOver = { tree, positions, normals, surface: caliperSurface(tree, positions, normals, index) }
+  }
+  return caliperOver.surface
+}
+
+/** Reads a caliper off the scan in the viewport — on its own bounds tree, so
+ *  a reading costs no more than what lies under the jaws. */
+export const caliperReader: CaliperReader = (def, elements, units) => {
+  const scan = scanForCaliper()
+  if (scan === 'preparing') return { warnings: [], invalid: msg('caliper.invalid.notReady') }
+  return readCaliper(def, elements, scan, units)
 }
 
 /** A fit landed: this is the surface it rests on. */

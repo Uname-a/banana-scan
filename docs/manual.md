@@ -20,6 +20,7 @@ workspaces have references of their own, in
   - [Settings](#settings)
   - [Elements: fitted, picked and constructed](#elements-fitted-picked-and-constructed)
   - [Dimensions](#dimensions)
+  - [Caliper: a width at one spot](#caliper-a-width-at-one-spot)
   - [Comparing with a 2D slice](#comparing-with-a-2d-slice)
   - [GD&T: form, orientation and location](#gdt-form-orientation-and-location)
   - [Extending a plane or a cylinder past what was measured](#extending-a-plane-or-a-cylinder-past-what-was-measured)
@@ -648,6 +649,7 @@ GOM Inspect / PC-DMIS conventions:
 | Axis – Axis | offset of near-parallel axes, or the distance at closest approach of skew axes |
 | Axis – Plane | distance from the middle of a near-parallel axis, signed |
 | Plane – Plane | distance between near-parallel planes, from the center of the first |
+| Caliper | the width between two flat jaws at one spot, outside or inside — see [Caliper](#caliper-a-width-at-one-spot) |
 | Angle: Axis – Axis | 0–90° |
 | Angle: Axis – Plane | angle to the surface, 0–90° |
 | Angle: Plane – Plane | via outward normals, 0–180° (opposing faces read 180°) |
@@ -676,6 +678,47 @@ nominal beside the allowance, the digits turn red when the value is outside
 the band, and the copied summary says PASS or FAIL. Leave − empty for a
 symmetric tolerance. A **Diameter** dimension on a sphere, a cylinder or a
 circle is there so a size can be held to a drawing the same way.
+
+### Caliper: a width at one spot
+
+Every other dimension here averages: a plane fitted over a whole face, a
+cylinder over a whole wall. A hand caliper does not. Its two flat jaws rest on
+the highest points under them, at the one spot it is put. The **Caliper** type
+reads the scan that way, and needs no element: with a scan open press **New
+dimension**, choose **Caliper** under Distance, and point at the part — the
+reading follows the cursor. A click puts jaw **A** there; jaw **B** finds the
+far side by itself, straight through the wall or straight across the gap. Both
+jaws are drawn on the part with a dot where each touches. A click on the far
+side puts jaw B by hand, a click on jaw A's own side moves the caliper, and
+**Add dimension** or **Enter** keeps it, with a nominal and a tolerance like
+any other.
+
+- **Mode.** *Outside* closes the jaws onto the part: a wall, a width, a
+  diameter. *Inside* opens them against the two walls of a gap: a slot, a
+  groove, a bore.
+- **Direction**, what the jaws are square to. *Square to the surface* is how a
+  caliper is held: the surface under both jaws gives it. *Along* a plane's
+  normal, an axis or X, Y or Z holds it to the drawing instead. *Across* a
+  cylinder's, cone's or circle's axis stands it on the diameter through the
+  spot, for two-point diameters round a hole. *Between the two spots* takes the
+  line from one click to the other.
+- **Jaw width.** Wide jaws bridge the layer lines of a print and read their
+  tops; narrow ones read the surface at the spot. A flat jaw touches a bore's
+  hollow wall at its edges and reads it small, so take narrow jaws inside a
+  round hole; the caliper warns when the wall curves in under a jaw.
+
+Under the value stand the distance between the *averages* under the two jaws,
+and for each jaw how far the lowest point under it is from the highest and how
+many there are. The caliper warns when the surface under a jaw is more than 2°
+off square to it, when fewer than twelve points lie under one, and when the two
+spots face more than 20° away from each other.
+
+**A caliper on a scan reads the scan's peaks, the way a real one reads burrs.**
+A stray point pushes a jaw out by its whole height, and noise pushes both out
+by two or three times its sigma: expect an outside width some hundredths of a
+millimetre large and an inside one small. The mean to mean beside it has
+neither, and the difference between the two is what the surface's form and the
+noise are worth at that spot.
 
 ### Comparing with a 2D slice
 
@@ -707,6 +750,9 @@ them is an error on either side.
   of two single vertices. Point – Plane measures the way a CMM does,
   perpendicular to the fitted face, and Plane – Plane averages both faces;
   the surface-to-surface range says how far the faces themselves spread it.
+  A [Caliper](#caliper-a-width-at-one-spot) is the third way: the width at one
+  spot, from the highest points on either side, which is what a hand caliper
+  put there reads.
 
 ### GD&T: form, orientation and location
 

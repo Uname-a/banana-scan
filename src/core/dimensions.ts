@@ -23,6 +23,7 @@ import {
   slotTakes,
   type SlotRoles,
 } from './elements/refs'
+import { caliperBeam, readCaliper, type CaliperDef, type CaliperElements, type CaliperResult } from './caliper'
 import { hasDiameter } from './elements/assumed'
 import { TOLERANCE_TYPES, evaluateTolerance, sentences, type ToleranceOptions } from './tolerances'
 import { english, msg, type Message, type Words } from '../i18n'
@@ -159,6 +160,18 @@ const DIMENSIONS: readonly DimensionTypeInfo[] = [
       { roles: ['plane'], label: msg('dim.slot.from') },
       { roles: ['plane'], label: msg('dim.slot.to') },
     ],
+  },
+  // Read off the scan at one spot rather than off elements, so it has no
+  // slots: what it is made of is its caliper (see core/caliper).
+  {
+    id: 'caliper',
+    family: 'dimension',
+    group: 'distance',
+    label: msg('dim.type.caliper'),
+    stem: msg('dim.stem.caliper'),
+    unit: 'mm', // units-ok: the value's kind, an id — printed through unitWord
+    hint: msg('dim.type.caliper.hint'),
+    slots: [],
   },
   {
     id: 'angle-axis-axis',
@@ -439,7 +452,18 @@ export interface Dimension {
   limit?: Limit
   /** The basic angle of an angularity, in degrees. */
   basic?: number
+  /** Where the jaws of a caliper stand. Only on that type, and always there. */
+  caliper?: CaliperDef
 }
+
+/** The elements a dimension stands on: its references, and the one that gives
+ *  a caliper its direction. */
+export const dimensionElements = (d: Pick<Dimension, 'refs' | 'caliper'>): number[] =>
+  d.caliper?.direction.kind === 'element' ? [...d.refs, d.caliper.direction.id] : [...d.refs]
+
+/** Reads a caliper off the scan on the stage: the viewport's (app/surfaces),
+ *  or a test's own. */
+export type CaliperReader = (def: CaliperDef, elements: CaliperElements, units: DisplayUnits) => CaliperResult
 
 export interface DimensionValue {
   /** 'Center distance', 'Plane angle', … */
@@ -468,6 +492,8 @@ export interface DimensionValue {
    *  smallest and the largest diameter a bore reaches. Absent where nothing
    *  in the dimension has a measured surface. */
   range?: [number, number]
+  /** A caliper as it was read: its jaws, to be drawn and reported. */
+  caliper?: CaliperResult
 }
 
 /** The signed residual extremes of a fitted surface, null when it carries
@@ -541,6 +567,42 @@ function deltaDetail(a: Vec3, b: Vec3, units: DisplayUnits): string {
 export interface EvaluateOptions extends ToleranceOptions {
   /** How a point–point distance between two spheres is anchored. */
   anchor?: SphereAnchor
+  /** A caliper's own: where its jaws stand, null while they have no spot
+   *  yet; what reads it off the scan; and the elements its direction may
+   *  come from. */
+  caliper?: { def: CaliperDef | null; read?: CaliperReader; elements: CaliperElements }
+}
+
+/** What a caliper reads, as a dimension's value: the reading between the
+ *  jaws, the beam between them to draw, and what lies under each. */
+function evaluateCaliper(opts: EvaluateOptions): DimensionValue {
+  const units = opts.units ?? 'mm' // units-ok: the default units, an id
+  const def = opts.caliper?.def
+  if (!def) return invalid(msg('dim.type.caliper'), msg('caliper.invalid.noSpot'))
+  const label = msg(def.mode === 'outside' ? 'dim.label.caliper.outside' : 'dim.label.caliper.inside')
+  const { elements, read } = opts.caliper!
+  const r = read ? read(def, elements, units) : readCaliper(def, elements, null, units)
+  if (r.invalid || r.reading === undefined || !r.jaws || !r.direction) return invalid(label, r.invalid ?? msg('caliper.invalid.noScan'))
+  const mm = (v: number): string => fmtLen(v, units, 3)
+  const [a, b] = r.jaws
+  const spreads = msg('dim.detail.caliper', {
+    spreadA: a.spread === null ? '–' : mm(a.spread),
+    spreadB: b.spread === null ? '–' : mm(b.spread),
+    a: msg('caliper.points', { n: a.count }),
+    b: msg('caliper.points', { n: b.count }),
+  })
+  return {
+    label,
+    value: mm(r.reading),
+    raw: r.reading,
+    segment: caliperBeam(r.jaws, r.direction),
+    detail: r.mean === undefined ? spreads : msg('dim.detail.caliper.mean', { mean: mm(r.mean), rest: spreads }),
+    // The jaws against the averages under them: how far the one reading is
+    // from the other is what the surface's form is worth here.
+    range: r.mean === undefined ? undefined : [Math.min(r.mean, r.reading), Math.max(r.mean, r.reading)],
+    warning: sentences(r.warnings),
+    caliper: r,
+  }
 }
 
 /**
@@ -555,6 +617,7 @@ export function evaluateDimension(
   opts: EvaluateOptions = {},
 ): DimensionValue {
   if (TOLERANCE_TYPES.some((t) => t.id === type)) return evaluateTolerance(type, fits, opts)
+  if (type === 'caliper') return evaluateCaliper(opts)
   const anchor = opts.anchor
   // The value and its supporting figures, in the units shown.
   const units = opts.units ?? 'mm' // units-ok: the default units, an id
@@ -910,17 +973,24 @@ export function evaluateDimensions(
   /** What the values and verdicts are written in; the agent's are in
    *  millimetres. */
   units: DisplayUnits = 'mm',
+  /** Reads a caliper off the scan; without it every caliper is invalid. */
+  caliper?: CaliperReader,
 ): EvaluatedDimension[] {
   return dims.map((dim) => {
     const info = dimensionTypeInfo(dim.type)
     const els = dim.refs.map((id) => elements.find((e) => e.id === id))
-    const title = els.map((e) => e?.name ?? '?').join(' → ')
+    // A caliper runs between no elements; the one that gives its direction
+    // is what there is to name.
+    const title = dim.caliper
+      ? dimensionElements(dim).map((id) => elements.find((e) => e.id === id)?.name ?? '?').join(' → ')
+      : els.map((e) => e?.name ?? '?').join(' → ')
     const fits = els.map((e) => e?.fit)
     const value = fits.every((f): f is FitData => f !== undefined)
       ? evaluateDimension(dim.type, fits, {
           anchor: dim.anchor,
           basic: dim.basic,
           units,
+          caliper: info.id === 'caliper' ? { def: dim.caliper ?? null, read: caliper, elements } : undefined,
           surfaces:
             info.family === 'tolerance' && surfaces ? dim.refs.map((id) => surfaces(id)) : undefined,
         })

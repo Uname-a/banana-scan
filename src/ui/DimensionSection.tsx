@@ -15,13 +15,15 @@ import {
 } from '../core/dimensions'
 import type { FitData } from '../core/types'
 import { useStore } from '../state/store'
+import { caliperOf } from '../state/elementModel'
 import { dimHolds } from '../state/historyStore'
 import { dimensionRefsOf } from '../state/sectionModel'
 import { usePulse } from '../app/useHints'
-import { surfaceSource, useSurfaces } from '../app/surfaces'
+import { caliperReader, surfaceSource, useSurfaces } from '../app/surfaces'
 import { useUnits } from '../app/useUnits'
 import { msg } from '../i18n'
 import { useT } from '../i18n/react'
+import { CaliperFields } from './CaliperFields'
 import { ValueWindow } from './DroValue'
 import { InfoDot } from './InfoDot'
 import { NameField, providersFor, RefSelect } from './RefSelect'
@@ -78,6 +80,7 @@ export function DimensionSection({
   const refs = useMemo(() => dimensionRefsOf(elements, sections), [elements, sections])
   const dimensions = useStore((s) => s.dimensions)
   const dimDraft = useStore((s) => s.dimDraft)
+  const hasScan = useStore((s) => s.vertexCount > 0)
   // An element box open — even an empty one, the kind merely in hand —
   // stands the key and the rows' edits down: one box at a time, put down
   // with Cancel or Esc before a dimension is opened.
@@ -111,7 +114,7 @@ export function DimensionSection({
   // Values and verdicts are written in the units shown.
   const units = useUnits()
   const evaluated = useMemo(
-    () => evaluateDimensions(own, refs, surfaceSource, units),
+    () => evaluateDimensions(own, refs, surfaceSource, units, caliperReader),
     // Runs on the listed dependencies only, not on everything it reads.
     [own, refs, surfaceVersion, units],
   )
@@ -125,7 +128,11 @@ export function DimensionSection({
   if (dimDraft && dimInfo && dimDraft.refs.every((r) => r !== null)) {
     const fits = dimDraft.refs.map((id) => refs.find((e) => e.id === id)?.fit)
     dimPreview = fits.every((f): f is FitData => f !== undefined)
-      ? evaluateDimension(dimDraft.type, fits, { anchor: dimDraft.anchor, units })
+      ? evaluateDimension(dimDraft.type, fits, {
+          anchor: dimDraft.anchor,
+          units,
+          caliper: dimDraft.caliper && { def: caliperOf(dimDraft), read: caliperReader, elements: refs },
+        })
       : {
           label: dimInfo.label,
           invalid: msg('dim.invalid.unavailable'),
@@ -149,6 +156,7 @@ export function DimensionSection({
           <p>{t('dim.info.what')}</p>
           <p>{t('dim.info.fill')}</p>
           <p>{t('dim.info.spheres')}</p>
+          <p>{t.rich('caliper.info')}</p>
           <p>{t.rich('dim.info.add')}</p>
           <p>{t.rich('dim.info.oneBox')}</p>
         </InfoDot>
@@ -161,8 +169,9 @@ export function DimensionSection({
           data-test="new-dimension"
           // An empty tolerance box, as Add tolerance leaves for the next,
           // is no work to keep: a dimension starts over it.
-          disabled={refs.every((e) => !e.fit) || dimHolds(dimDraft) || draftOpen}
-          onClick={() => startDimension('dist-point-point')}
+          // With nothing to measure between, a caliper still reads the scan.
+          disabled={(refs.every((e) => !e.fit) && !hasScan) || dimHolds(dimDraft) || draftOpen}
+          onClick={() => startDimension(refs.every((e) => !e.fit) ? 'caliper' : 'dist-point-point')}
         >
           {t('dim.new')}
         </button>
@@ -204,6 +213,7 @@ export function DimensionSection({
                 }
               />
             ))}
+            {dimDraft.caliper && <CaliperFields caliper={dimDraft.caliper} elements={refs} />}
             {dimRefsAreSpheres && (
               <label className="field">
                 <span>{t('dim.anchor')}</span>

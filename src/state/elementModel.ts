@@ -6,6 +6,7 @@
 // and re-exports these.
 
 import { transformFit } from '../core/alignment'
+import { jawWidthFor, type CaliperDef, type CaliperDirection, type CaliperJaw, type CaliperMode } from '../core/caliper'
 import type { Rigid } from '../core/deviation/rigid'
 import type { Limit, SphereAnchor } from '../core/dimensions'
 import { ConstructionError, creationMethod, evaluateConstruction, scanFreeMethods, takesSurface } from '../core/elements/construct'
@@ -145,6 +146,48 @@ export interface DimensionDraft {
   limit?: Limit
   /** The basic angle of an angularity, in degrees. */
   basic?: number
+  /** A caliper's jaws while it is set up — only on that type. */
+  caliper?: CaliperDraft
+}
+
+/** A caliper being set up: as it is kept, but with the first jaw still to be
+ *  put, and which jaw the next click on the scan puts where the row's key
+ *  asked for one. */
+export interface CaliperDraft extends Omit<CaliperDef, 'a'> {
+  a: CaliperJaw | null
+  pick: 'a' | 'b' | null
+}
+
+/** The caliper a draft holds, once its first jaw has a spot. */
+export function caliperOf(d: Pick<DimensionDraft, 'caliper'> | null): CaliperDef | null {
+  const c = d?.caliper
+  return c?.a ? { mode: c.mode, direction: c.direction, width: c.width, a: c.a, b: c.b } : null
+}
+
+/** A caliper with no jaw put yet, set up as the last one was. The width is
+ *  remembered from one to the next, but not onto a part it is no size for. */
+export function freshCaliper(modelSize: number, last?: { mode?: CaliperMode; direction?: CaliperDirection; width?: number }): CaliperDraft {
+  const width = last?.width
+  const fits = width !== undefined && width <= modelSize && width >= modelSize * 0.002
+  return {
+    mode: last?.mode ?? 'outside',
+    direction: last?.direction ?? { kind: 'normal' },
+    width: fits ? width : jawWidthFor(modelSize),
+    a: null,
+    b: null,
+    pick: null,
+  }
+}
+
+/** A click on the scan while a caliper is set up. The first puts the first
+ *  jaw; after that a click on the side the first is on moves it — the second
+ *  is then found again — and one on the other side puts the second by hand.
+ *  A jaw whose own key asked for the click takes it wherever it lands. */
+export function withJaw(c: CaliperDraft, jaw: CaliperJaw): CaliperDraft {
+  if (c.pick === 'b' && c.a) return { ...c, b: jaw, pick: null }
+  if (c.pick === 'a' || !c.a) return { ...c, a: jaw, b: c.a ? c.b : null, pick: null }
+  const along = jaw.normal[0] * c.a.normal[0] + jaw.normal[1] * c.a.normal[1] + jaw.normal[2] * c.a.normal[2]
+  return along >= 0 ? { ...c, a: jaw, b: null } : { ...c, b: jaw }
 }
 
 /** The region is a large typed array only the scene needs, so it is stripped

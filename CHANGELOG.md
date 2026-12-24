@@ -10,6 +10,19 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **A virtual caliper** (3D Measure, 2026-12-24). A dimension type that reads
+  a width at one spot, as a hand caliper does, with no element fitted: two
+  flat jaws of a width you set, closed onto the part from outside or opened in
+  a slot or a bore, each resting on the highest points under it. The reading
+  follows the cursor; a click puts the first jaw and the second finds the far
+  side by itself. The jaws stand square to the surface, along or across an
+  element, along X, Y or Z, or between two spots. Beside the reading: the
+  distance between the averages under the jaws, the spread and the number of
+  points under each, and a warning where a jaw is not square or rests on too
+  little. It takes a nominal and a tolerance, goes into the summary and the
+  project, and follows the part when that is aligned or scaled. For agents:
+  `dimension.caliper`.
+
 - **ScanRuler 0.15.11 taken in** (2026-12-23). The version number, and its
   entries under their own heading below. The one with code here, a build
   that is one workspace, came with 0.15.10. What the others say of threads,

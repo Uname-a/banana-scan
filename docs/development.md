@@ -46,6 +46,7 @@ node scripts/e2e-paint.mjs      # hand-marked surface fitting + back-face tint
 node scripts/e2e-deviation.mjs  # load, align, measure, split-screen picking
 node scripts/e2e-local-fit.mjs  # window / brush / lasso marking + local fine fit
 node scripts/e2e-align.mjs      # 3-2-1 datum alignment + STEP export round-trip
+node scripts/e2e-caliper.mjs    # the virtual caliper: read under the cursor, put across a wall and in a slot, the summary and the project
 node scripts/e2e-auto-align.mjs # Auto-align: a block at an odd angle, then proposed the pose it is in
 node scripts/e2e-align-symmetry.mjs # Use symmetry: a pose askew and off the middle, settled on the mirror plane
 node scripts/e2e-crease.mjs     # sharp-edge shading: Auto / Always / Never, marking on a split mesh

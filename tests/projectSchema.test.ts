@@ -34,7 +34,7 @@ const SCHEMA_2_NAMES: Record<keyof typeof PROJECT_NAMES, string[]> = {
   ],
   fitMethods: ['gaussian'],
   dimensionTypes: [
-    'angle-axis-axis', 'angle-axis-plane', 'angle-plane-plane',
+    'angle-axis-axis', 'angle-axis-plane', 'angle-plane-plane', 'caliper',
     'dist-axis-axis', 'dist-axis-plane', 'dist-plane-plane', 'dist-point-axis', 'dist-point-plane', 'dist-point-point',
     'form-circularity', 'form-cylindricity', 'form-flatness', 'form-sphericity',
     'loc-coaxiality', 'orient-angularity', 'orient-parallelism', 'orient-perpendicularity', 'size-diameter',
@@ -105,8 +105,32 @@ describe('project schema', () => {
     manifest.scan.elements = SCHEMA_2_NAMES.creationMethods
       .filter((m) => !m.endsWith(':fit') && !m.endsWith(':pick'))
       .map((m, i) => ({ ...constructed(...(m.split(':') as [string, string])), id: i + 1 }))
-    manifest.scan.dimensions = SCHEMA_2_NAMES.dimensionTypes.map((type, i) => ({ id: i + 1, type, name: `D${i + 1}`, refs: [1] }))
+    manifest.scan.dimensions = SCHEMA_2_NAMES.dimensionTypes.map((type, i) => ({
+      id: i + 1, type, name: `D${i + 1}`, refs: [1],
+      ...(type === 'caliper' ? { caliper: { mode: 'outside', direction: { kind: 'normal' }, width: 2, a: { point: [0, 0, 0], normal: [0, 0, 1] }, b: null } } : {}),
+    }))
     expect(() => validateManifest(manifest)).not.toThrow()
+  })
+
+  it('opens a caliper, its second jaw put or found, and no other shape of one', () => {
+    const manifest = project()
+    const jaw = { point: [1, 2, 3], normal: [0, 0, 1] }
+    const caliper = { mode: 'inside', direction: { kind: 'element', id: 1, square: true }, width: 3, a: jaw, b: null }
+    const saved = (c: unknown) => {
+      manifest.scan.dimensions = [{ id: 1, type: 'caliper', name: 'Caliper 1', refs: [], caliper: c }]
+      return () => validateManifest(manifest)
+    }
+    expect(saved(caliper)).not.toThrow()
+    expect(saved({ ...caliper, b: jaw, direction: { kind: 'world', axis: 'y' } })).not.toThrow()
+    for (const wrong of [
+      undefined,
+      { ...caliper, mode: 'sideways' },
+      { ...caliper, width: 0 },
+      { ...caliper, a: null },
+      { ...caliper, b: { point: [1, 2], normal: [0, 0, 1] } },
+      { ...caliper, direction: { kind: 'world', axis: 'w' } },
+      { ...caliper, direction: { kind: 'element' } },
+    ]) expect(saved(wrong), JSON.stringify(wrong)).toThrow()
   })
 
   it.each([

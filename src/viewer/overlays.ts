@@ -97,6 +97,9 @@ export interface OverlayPair extends PinVerdict {
   b: Vec3
   title: string
   value: string
+  /** A caliper: its two jaws at the ends of the line — a disc of `width`
+   *  square to `normal` about each centre — and where each touches. */
+  jaws?: { normal: Vec3; width: number; centres: [Vec3, Vec3]; contacts: [Vec3, Vec3] }
 }
 
 /** An angle dimension in the viewport: two rays from a vertex and the arc
@@ -262,6 +265,7 @@ export class Overlays {
    *  lines, and the white strokes of a selection, which are rebuilt on every
    *  hover and every change of zoom. */
   private calloutMaterial: THREE.LineBasicMaterial | null = null
+  private jawMaterials: { plate: THREE.MeshBasicMaterial; dot: THREE.MeshBasicMaterial } | null = null
   private strokeMaterials: { hull?: THREE.MeshBasicMaterial; frame?: THREE.MeshBasicMaterial } = {}
   /** What was last drawn, and whether something has moved the overlays since
    *  without going through updateOverlays — see setShown. */
@@ -443,6 +447,8 @@ export class Overlays {
       this.overlayGroup.add(new THREE.Line(geo, this.calloutMaterialOf()))
       this.overlayCleanup.push(() => geo.dispose())
 
+      if (p.jaws) this.addJaws(p.jaws)
+
       const label = pinLabel('distance-label', p.title, p.value, undefined, p)
       label.position.set((p.a[0] + p.b[0]) / 2, (p.a[1] + p.b[1]) / 2, (p.a[2] + p.b[2]) / 2)
       this.overlayGroup.add(label)
@@ -453,6 +459,40 @@ export class Overlays {
     for (const t of tags) this.addTag(t)
     this.rebuildSelectionOutlines()
     return true
+  }
+
+  /** A caliper's jaws: two thin discs seen through, the rim of each, and a
+   *  dot where it touches. */
+  private addJaws(j: NonNullable<OverlayPair['jaws']>): void {
+    const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...j.normal))
+    const { plate, dot } = this.jawMaterialsOf()
+    const rim = new THREE.BufferGeometry().setFromPoints(
+      Array.from({ length: 64 }, (_, i) => new THREE.Vector3(Math.cos((i * Math.PI) / 32), Math.sin((i * Math.PI) / 32), 0)),
+    )
+    this.overlayCleanup.push(() => rim.dispose())
+    for (const side of [0, 1] as const) {
+      for (const mark of [new THREE.Mesh(this.unitDisc, plate), new THREE.LineLoop(rim, this.calloutMaterialOf())]) {
+        mark.position.set(...j.centres[side])
+        mark.quaternion.copy(turn)
+        mark.scale.setScalar(j.width / 2)
+        this.overlayGroup.add(mark)
+      }
+      const touch = new THREE.Mesh(this.unitSphere, dot)
+      touch.position.set(...j.contacts[side])
+      this.hold(this.overlayHeld, () => touch.scale.setScalar(this.px(CENTRE_PX)))
+      this.overlayGroup.add(touch)
+    }
+  }
+
+  /** Every caliper's jaws are alike and wear the callouts' colour. */
+  private jawMaterialsOf(): { plate: THREE.MeshBasicMaterial; dot: THREE.MeshBasicMaterial } {
+    this.jawMaterials ??= {
+      plate: new THREE.MeshBasicMaterial({ color: this.accents.callout, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide, ...ON_SURFACE }),
+      dot: new THREE.MeshBasicMaterial({ color: this.accents.callout }),
+    }
+    unclip(this.jawMaterials.plate)
+    unclip(this.jawMaterials.dot)
+    return this.jawMaterials
   }
 
   /** What an element's marks are drawn with: the one set it has had since it
@@ -572,6 +612,8 @@ export class Overlays {
   setTheme(theme: ViewTheme): void {
     this.accents = theme.accents
     this.calloutMaterial?.color.setHex(theme.accents.callout)
+    this.jawMaterials?.plate.color.setHex(theme.accents.callout)
+    this.jawMaterials?.dot.color.setHex(theme.accents.callout)
     if (this.previewShape)
       (this.previewShape.material as THREE.MeshStandardMaterial).color.setHex(theme.accents.ghost)
     this.rebuildPreviewEnds()
@@ -1254,6 +1296,9 @@ export class Overlays {
     this.updateOverlays([], [], [], [], false)
     this.calloutMaterial?.dispose()
     this.calloutMaterial = null
+    this.jawMaterials?.plate.dispose()
+    this.jawMaterials?.dot.dispose()
+    this.jawMaterials = null
     for (const m of Object.values(this.strokeMaterials)) m.dispose()
     this.strokeMaterials = {}
     this.setPreview(null)

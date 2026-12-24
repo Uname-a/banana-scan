@@ -17,6 +17,9 @@ import { useEffect } from 'react'
 import { creationMethod, takesSurface } from '../core/elements/construct'
 import { evaluateDimension } from '../core/dimensions'
 import type { FitData } from '../core/types'
+import { caliperReader } from './surfaces'
+import { caliperOf } from '../state/elementModel'
+import { dimensionRefsOf } from '../state/sectionModel'
 import { draftHolds, picksItsPoints, sectionDraftReady, useStore } from '../state/store'
 import { useDeviation } from '../state/deviationStore'
 import { useMark } from '../state/markStore'
@@ -90,6 +93,10 @@ export function useGlobalShortcuts({
       const s = useStore.getState()
       const dd = s.dimDraft
       if (!dd || s.draft || dd.refs.some((r) => r === null)) return false
+      if (dd.type === 'caliper') {
+        const def = caliperOf(dd)
+        return def !== null && !caliperReader(def, dimensionRefsOf(s.elements, s.sections), 'mm').invalid // units-ok: an id; only whether it reads
+      }
       const fits = dd.refs.map((id) => s.elements.find((el) => el.id === id)?.fit)
       if (!fits.every((f): f is FitData => f !== undefined)) return false
       return !evaluateDimension(dd.type, fits, { anchor: dd.anchor, basic: dd.basic }).invalid
