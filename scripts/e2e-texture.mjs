@@ -113,7 +113,9 @@ check(await page.evaluate(() => window.__bananascan.scene().paintedVertices().le
 
 // The brush on the copy, inside a face that has no point of the part.
 await click(page, '[data-test=texture-tool-brush]')
-await sleep(200)
+await click(page, '[data-test=mark-brush]')
+await page.evaluate(() => window.__bananascan.scene().viewFrom('iso'))
+await sleep(900)
 const [bx, by] = await screenOf([X / 2, 0, Z / 2])
 await page.mouse.move(bx - 30, by)
 await page.mouse.down()
