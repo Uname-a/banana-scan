@@ -12,6 +12,7 @@ import { create } from 'zustand'
 import {
   creationMethod,
   takesSurface,
+  unfound,
 } from '../core/elements/construct'
 import type { Dimension, DimensionFamily, Limit, SphereAnchor } from '../core/dimensions'
 import type { TruePosition } from '../core/tolerances'
@@ -853,7 +854,7 @@ export const useStore = create<AppState>()((set, get) => ({
           draft: {
             ...s.draft,
             selection: selection ?? undefined,
-            params: m.params.map(() => NaN),
+            params: unfound(m, s.draft.params),
             fit: undefined,
             message: undefined,
             note: selection
@@ -880,8 +881,13 @@ export const useStore = create<AppState>()((set, get) => ({
       // An element cannot be built on itself, nor on anything that is already
       // built on it.
       if (id !== null && blockedRefs(s.draft.editId, s.elements).has(id)) return {}
+      const m = creationMethod(s.draft.kind, s.draft.method)
       const refs = s.draft.refs.map((r, i) => (i === slot ? id : r))
-      const draft = evalConstructDraft({ ...s.draft, refs }, constructionRefsOf(s.elements, s.sections, s.modelSize), s.modelSize)
+      // The slot past those of a construction that takes any number.
+      if (m.repeat && slot === refs.length && id !== null) refs.push(id)
+      // What was found along the direction before was along another.
+      const params = m.along ? unfound(m, s.draft.params) : s.draft.params
+      const draft = evalConstructDraft({ ...s.draft, refs, params, ...(m.along ? { note: undefined } : {}) }, constructionRefsOf(s.elements, s.sections, s.modelSize), s.modelSize)
       // A slot filled from the list or by a click on an element hands the
       // pick on to the next empty one, as a click on the scan does.
       const waiting = s.draft.pickSlot

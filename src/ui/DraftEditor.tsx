@@ -3,7 +3,7 @@
 // rides along while a surface fit is open. Renders nothing without a draft.
 
 import { hasDiameter } from '../core/elements/assumed'
-import { creationMethod, methodsForKind, scanFreeMethods, takesSurface } from '../core/elements/construct'
+import { creationMethod, methodsForKind, scanFreeMethods, slotAt, slotCount, slotRoles, takesSurface } from '../core/elements/construct'
 import { isExtendable } from '../core/elements/extend'
 import { isOrientable } from '../core/elements/orient'
 import { elementKindInfo } from '../core/elements/kinds'
@@ -256,12 +256,13 @@ export function DraftEditor({
                   {t.words(draft.note)}
                 </p>
               )}
-              {method.slots.map((slot, i) => (
+              {Array.from({ length: slotCount(method, draft.refs) }, (_, i) => slotAt(method, i)!).map((slot, i) => (
                 <RefSelect
                   key={i}
                   label={slot.label}
-                  options={providersFor([slot.role], slotPool, blocked, slot.kinds)}
-                  value={draft.refs[i]}
+                  // A construction of any number takes each once.
+                  options={providersFor(slotRoles(slot), slotPool, blocked, slot.kinds).filter((e) => !method.repeat || !draft.refs.some((r, j) => j !== i && r === e.id))}
+                  value={draft.refs[i] ?? null}
                   testId={`draft-ref-${i}`}
                   picking={draft.pickSlot === i}
                   onChange={(id) => setDraftRef(i, id)}

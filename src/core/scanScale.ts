@@ -157,6 +157,10 @@ export function scaleSource(source: ElementSource, s: number): ElementSource {
       return { ...source, params: times(0, 3) }
     case 'plane-offset':
       return { ...source, params: times(0, 1) }
+    case 'point-furthest':
+    case 'plane-furthest':
+      // The side, then the two points found.
+      return { ...source, params: times(1, 7) }
     case 'plane-coords':
       return { ...source, params: times(3, 6) }
     case 'plane-symmetry':

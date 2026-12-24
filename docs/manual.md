@@ -558,9 +558,9 @@ choice of creation methods:
 
 | Element | Created by |
 | --- | --- |
-| **Point** | pick on the scan surface · typed-in coordinates · **centroid of the scan** · midpoint of two points · intersection of a line/axis with a plane |
-| **Line** | through two points · a cylinder's axis · intersection of two planes |
-| **Plane** | fit to the scan · through three points · offset from a plane · midplane of two planes · typed-in normal + point · **symmetry plane of the scan** |
+| **Point** | pick on the scan surface · typed-in coordinates · **centroid of the scan** · midpoint of two points · intersection of a line/axis with a plane · the scan’s furthest point along a direction |
+| **Line** | through two points · a cylinder's axis · intersection of two planes · parallel to a line or axis through a point |
+| **Plane** | fit to the scan · through three points · offset from a plane · midplane of two planes · mean of several planes · at the scan’s furthest point along a direction · typed-in normal + point · **symmetry plane of the scan** |
 | **Sphere, Cylinder, Cone** | fit to the scan |
 | **Torus** | fit to the scan — one click on a round: a fillet, a bend, an O-ring seat. Reads the tube radius (the fillet's R) and the ring's; its axis is an axis wherever one is asked for |
 | **Slot** | fit to the scan — one click on its wall, a flat side or a round end, reads the whole of it: [length, width, depth and centre](#slots) · typed-in sizes, directions and center |

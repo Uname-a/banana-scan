@@ -28,6 +28,18 @@ the same number as `appVersion`. How a release is cut is in
   changed; without a limit, and for the **Auto layout** button, the layout
   gets the 300 s a step of a build has.
 
+- **Four more ways to make an element** (3D Measure and Reverse engineer,
+  2026-12-24), each following what it is made from. A plane as the **mean of
+  several** — two or more, facing one way or opposite ways. A line **parallel
+  to a line or axis through a point**. And a point, or a plane square to the
+  direction, at the **scan’s furthest** along a plane’s normal or an axis: the
+  end of a casting, the top of a dome, on a marked surface alone if you mark
+  one. The furthest place is found when the direction is chosen; a direction
+  that moves later turns the plane about it, and choosing it anew looks
+  again. For an agent: `plane-mean`, `line-parallel-point`, `point-furthest`
+  and `plane-furthest` of `element.construct`. A project that holds one does
+  not open in an earlier version.
+
 - **An extrude pulled from a face can be changed by an agent** (Reverse
   engineer, 2026-12-24). `reverse.feature.update` on one made the change and
   then refused with “There is no feature 0.”; it answers as for any extrude

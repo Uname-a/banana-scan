@@ -11,6 +11,7 @@ import type { Words } from '../i18n'
 import { WorkerRpc } from './workerRpc'
 import { readSourceFile } from './sourceFile'
 import type { MeshCentroid } from './geometry/centroid'
+import type { Furthest } from './geometry/furthest'
 import type { CreaseSetting, CreaseReport } from './geometry/crease'
 import type { ScanSpot } from './geometry/nearest'
 import type { SeedPlane, SymmetryPlane } from './symmetry'
@@ -744,6 +745,14 @@ export class MeshWorkerClient {
       requestId,
       vertices: vertices ?? undefined,
     })
+    return res.result
+  }
+
+  /** The furthest points of the scan along `dir` and against it, as the scan
+   *  now stands — of a marked surface alone, with one. */
+  async furthest(dir: Vec3, vertices?: Uint32Array | null): Promise<Furthest> {
+    const requestId = this.nextId++
+    const res = await this.request<Extract<WorkerResponse, { type: 'furthest-ok' }>>({ type: 'furthest', requestId, dir, vertices: vertices ?? undefined })
     return res.result
   }
 

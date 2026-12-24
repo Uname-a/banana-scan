@@ -10,7 +10,7 @@ import { jawWidthFor, type CaliperDef, type CaliperDirection, type CaliperJaw, t
 import type { Rigid } from '../core/deviation/rigid'
 import type { Limit, SphereAnchor } from '../core/dimensions'
 import type { TruePosition } from '../core/tolerances'
-import { ConstructionError, creationMethod, evaluateConstruction, scanFreeMethods, takesSurface } from '../core/elements/construct'
+import { ConstructionError, constructRefs, creationMethod, evaluateConstruction, scanFreeMethods, takesSurface } from '../core/elements/construct'
 import type { Extension } from '../core/elements/extend'
 import { moveGuide, type FitGuide } from '../core/fit/guide'
 import { isOrientable, type Orient, OrientError, orientFit, referenceNormal } from '../core/elements/orient'
@@ -400,9 +400,10 @@ function orientElement(el: Element, byId: ReadonlyMap<number, FitData>): Element
  *  and sections, which stand in a plane's slot as the plane they were cut on
  *  and share the elements' ids (see sectionMeasureRefs). Pure math, so the
  *  preview is always in step with its inputs. */
-export function evalConstructDraft(d: Draft, elements: readonly Pick<Element, 'id' | 'fit'>[], modelSize: number): Draft {
-  const m = creationMethod(d.kind, d.method)
-  if (m.mode !== 'construct') return d
+export function evalConstructDraft(draft: Draft, elements: readonly Pick<Element, 'id' | 'fit'>[], modelSize: number): Draft {
+  const m = creationMethod(draft.kind, draft.method)
+  if (m.mode !== 'construct') return draft
+  const d = m.repeat ? { ...draft, refs: constructRefs(m, draft.refs) } : draft
   if (d.refs.some((r) => r === null) || d.params.some((p) => !Number.isFinite(p))) {
     return { ...d, status: 'empty', fit: undefined, message: undefined }
   }
@@ -526,6 +527,12 @@ export function transformSource(source: ElementSource, m: Rigid): ElementSource 
       m,
     )
     return { ...source, params: [...p.center] }
+  }
+  if (source.method === 'point-furthest' || source.method === 'plane-furthest') {
+    // The side taken, then the two points found on the scan, which go with it.
+    const [side, ...at] = source.params
+    const moved = [at.slice(0, 3), at.slice(3, 6)].flatMap((p) => [...transformFit({ kind: 'point', center: p as Vec3, sigma: 0, usedPoints: 0, regionSize: 0 }, m).center])
+    return { ...source, params: [side, ...moved] }
   }
   if (source.method === 'plane-coords' || source.method === 'plane-symmetry') {
     // A symmetry plane carries its search's residual and counts after the

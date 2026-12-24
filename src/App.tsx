@@ -32,7 +32,7 @@ import {
 } from './core/section/frame'
 import { chainBounds, projectCut } from './core/section/slice'
 import { shadowFlatFits } from './core/section/shadow'
-import { creationMethod, takesSurface } from './core/elements/construct'
+import { creationMethod, openSlot, slotRoles, takesSurface } from './core/elements/construct'
 import { extensionOf, fitWindow, isExtendable, sideValue } from './core/elements/extend'
 import { providesRole, roleOf, type RefRole } from './core/elements/refs'
 import { evaluateDimensions } from './core/dimensions'
@@ -1039,7 +1039,7 @@ function Workbench() {
       // round, so slots of either kind take them: the one for the role it
       // plays first, where both are open.
       const open = (plays: (role: RefRole) => boolean) =>
-        method.slots.findIndex((sl, i) => store.draft!.refs[i] === null && plays(sl.role) && (!sl.kinds || sl.kinds.includes(el.kind)))
+        openSlot(method, store.draft!.refs, (sl) => slotRoles(sl).some(plays) && (!sl.kinds || sl.kinds.includes(el.kind)))
       const own = open((role) => role === roleOf(el.kind))
       const slot = own >= 0 ? own : open((role) => providesRole(el.kind, role))
       if (slot >= 0) store.setDraftRef(slot, id)

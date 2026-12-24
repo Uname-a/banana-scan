@@ -8,7 +8,7 @@
 // scene call is optional.
 
 import type { RefObject } from 'react'
-import { creationMethod } from '../core/elements/construct'
+import { creationMethod, refDirection } from '../core/elements/construct'
 import { basePlaneOf } from '../core/basePlanes'
 import { fitWindow } from '../core/elements/extend'
 import { circleFromPoints, withCircleZone } from '../core/fit/circle'
@@ -18,7 +18,7 @@ import type { ElementKind, FitTold, Vec3 } from '../core/types'
 import type { MeshWorkerClient } from '../core/workerClient'
 import { draftColorOf, useStore } from '../state/store'
 import { useMark } from '../state/markStore'
-import { dimensionRefsOf } from '../state/sectionModel'
+import { constructionRefsOf, dimensionRefsOf } from '../state/sectionModel'
 import type { SceneManager } from '../viewer/SceneManager'
 import { forgetSurface, rememberSurface } from './surfaces'
 import { usePrefs } from '../state/prefsStore'
@@ -360,19 +360,53 @@ export function measureWorkspace({ clientRef, sceneRef }: MeasureDeps) {
     )
   }
 
-  /** Keyed on the draft being an unmeasured centroid, so choosing the method
-   *  again measures again and a failed measurement stays failed rather than
+  /** A furthest point or plane finds its place the moment its direction is
+   *  chosen, both ends at once, and again on a surface marked for it. */
+  let looked = 0
+  const measureFurthest = () => {
+    const s = useStore.getState()
+    const d = s.draft!
+    const mine = ++looked
+    const still = () => {
+      const now = useStore.getState().draft
+      return mine === looked && now?.method === d.method && now.status === 'fitting' ? now : null
+    }
+    const source = constructionRefsOf(s.elements, s.sections, s.modelSize).find((e) => e.id === d.refs[0])
+    const dir = source?.fit ? refDirection(source.fit) : null
+    if (!dir) {
+      s.failDraft(msg('construct.error.refUnavailable'))
+      return Promise.resolve()
+    }
+    s.setDraftWorking(msg('status.furthest.looking'))
+    return clientRef.current!.furthest(dir, d.selection ?? null).then(
+      (f) => {
+        const now = still()
+        if (now) useStore.getState().setDraftParams([now.params[0], ...f.front, ...f.back], d.selection ? msg('status.furthest.marked', { n: d.selection.length }) : msg('status.furthest.found'))
+      },
+      (e: unknown) => {
+        if (still()) useStore.getState().failDraft(e instanceof Error ? wordsOf(e) : msg('status.furthest.failed'))
+      },
+    )
+  }
+
+  /** Keyed on the draft being an unmeasured centroid, or a furthest place
+   *  not yet looked for along its direction, so choosing the method again
+   *  measures again and a failed measurement stays failed rather than
    *  looping. The returned function stops watching. */
   const watch = () => {
-    const pending = (s: ReturnType<typeof useStore.getState>) =>
-      s.draft?.method === 'point-centroid' &&
-      s.draft.status === 'empty' &&
-      s.draft.params.some((p) => !Number.isFinite(p))
+    const pending = (s: ReturnType<typeof useStore.getState>) => {
+      const d = s.draft
+      if (!d || d.status !== 'empty') return false
+      const along = creationMethod(d.kind, d.method).along === true
+      if (!along && d.method !== 'point-centroid') return false
+      return d.refs.every((r) => r !== null) && d.params.some((p, i) => !Number.isFinite(p) && !(along && i === 0))
+    }
     return useStore.subscribe((s, prev) => {
       if (!pending(s) || pending(prev)) return
       // After the change that opened it has reached everyone listening.
       queueMicrotask(() => {
-        if (pending(useStore.getState())) void measureCentroid()
+        const now = useStore.getState()
+        if (pending(now)) void (now.draft!.method === 'point-centroid' ? measureCentroid() : measureFurthest())
       })
     })
   }
