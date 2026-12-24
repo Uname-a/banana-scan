@@ -4,16 +4,13 @@
 // and the commands go through the same functions, so an agent sees what a
 // person would.
 
+import { wordsOf } from '../../../src/i18n'
 import { saveBuilt, textBytes, type BuiltFile } from '../../../src/app/exports'
 import type { SceneManager } from '../../../src/viewer/SceneManager'
 import { useStore } from '../../../src/state/store'
 import { stlCadClient } from '../worker/stlCadClient'
 import { useStlCad, type FoundFaces } from '../state/stlCadStore'
-
-/** The error a worker answered with, said plainly. */
-function said(e: unknown): string {
-  return e instanceof Error ? e.message : String(e)
-}
+import { msg } from '../words'
 
 /** Find the faces of the mesh on screen. Resolves to the faces, or null when
  *  there was no mesh or it failed (the store's error says why). */
@@ -21,39 +18,43 @@ export async function findFaces(scene: SceneManager | null): Promise<FoundFaces 
   const st = useStlCad.getState()
   const mesh = scene?.scanMesh()
   if (!mesh) {
-    st.setError('Open an STL first.')
+    st.setError(msg('stl2cad.error.noMesh'))
     return null
   }
   st.setError(null)
   st.setRunning('find')
+  let found: FoundFaces | null = null
   try {
     const answer = await stlCadClient().find(mesh.positions, mesh.indices, { smoothDeg: st.smoothDeg, tolerance: st.tolerance ?? undefined })
-    const found: FoundFaces = { faceOf: answer.faceOf, faces: answer.faces, tolerance: answer.tolerance, smoothDeg: answer.smoothDeg, seconds: answer.seconds, of: mesh.indices }
-    useStlCad.getState().setFound(found)
-    return found
+    found = { faceOf: answer.faceOf, faces: answer.faces, tolerance: answer.tolerance, smoothDeg: answer.smoothDeg, seconds: answer.seconds, of: mesh.indices }
+    stlCadClient().nowHolds(found)
   } catch (e) {
-    useStlCad.getState().setError(said(e))
-    return null
+    useStlCad.getState().setError(wordsOf(e))
   } finally {
+    // Before the step is made: the history refuses one while it runs.
     useStlCad.getState().setRunning(null)
   }
+  if (found) useStlCad.getState().setFound(found)
+  return found
 }
 
 /** Build the solid from the faces found. Resolves to the report, or null. */
-export async function buildSolid() {
+export async function buildSolid(scene: SceneManager | null) {
   const st = useStlCad.getState()
-  if (!st.found) {
-    st.setError('Find the faces first.')
+  const mesh = scene?.scanMesh()
+  if (!st.found || !mesh || mesh.indices !== st.found.of) {
+    st.setError(msg('stl2cad.error.noFaces'))
     return null
   }
   st.setError(null)
   st.setRunning('build')
   try {
+    await stlCadClient().hold(mesh, st.found)
     const answer = await stlCadClient().build()
     useStlCad.getState().setSolid({ report: answer.report, mesh: answer.mesh })
     return answer.report
   } catch (e) {
-    useStlCad.getState().setError(said(e))
+    useStlCad.getState().setError(wordsOf(e))
     return null
   } finally {
     useStlCad.getState().setRunning(null)
@@ -70,20 +71,20 @@ function baseName(): string {
 export async function stepFile(): Promise<BuiltFile | null> {
   const st = useStlCad.getState()
   if (!st.solid?.report.ok) {
-    st.setError('Build the solid first.')
+    st.setError(msg('stl2cad.error.noSolid'))
     return null
   }
   st.setRunning('step')
   try {
     const answer = await stlCadClient().step()
     if (answer.text === null) {
-      useStlCad.getState().setError('The solid is gone — build it again.')
+      useStlCad.getState().setError(msg('stl2cad.error.solidGone'))
       return null
     }
     const name = `${baseName()}.step`
-    return { name, mimeType: 'model/step', bytes: textBytes(answer.text), status: `Saved ${name}.` }
+    return { name, mimeType: 'model/step', bytes: textBytes(answer.text), status: msg('stl2cad.saved', { name }) }
   } catch (e) {
-    useStlCad.getState().setError(said(e))
+    useStlCad.getState().setError(wordsOf(e))
     return null
   } finally {
     useStlCad.getState().setRunning(null)

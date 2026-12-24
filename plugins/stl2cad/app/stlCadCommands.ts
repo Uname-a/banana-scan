@@ -1,14 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The STL to CAD workspace's commands for an agent: the panel's three buttons
-// — find the faces, build the solid, save it as STEP — and the workspace's
-// part of session.state. Each goes through the panel's own functions.
+// i18n-ok-file: an agent's words, in English for every language.
+// The STL to CAD workspace's commands for an agent: what the panel's buttons
+// do — find the faces, edit them by hand, build the solid, save it as STEP —
+// and the workspace's part of session.state. Each goes through the panel's
+// own functions.
 
 import { CommandError, type Command } from '../../../src/plugins/api'
-import { num, obj } from '../../../src/commands/schema'
+import { english } from '../../../src/i18n'
+import { arr, bool, enumOf, int, num, obj, vec3 } from '../../../src/commands/schema'
 import { requireScene } from '../../../src/commands/host'
 import { requireScan } from '../../../src/commands/refs'
-import { SURFACE_KINDS, type Surface } from '../core/surfaces'
-import { useStlCad } from '../state/stlCadStore'
+import type { SceneManager } from '../../../src/viewer/SceneManager'
+import type { FaceEdit, PickUnit } from '../core/edit'
+import { closestOnTriangle } from '../../../src/core/deviation/surface'
+import { SURFACE_KINDS, type Surface, type SurfaceKind } from '../core/surfaces'
+import { useStlCad, type FoundFaces } from '../state/stlCadStore'
+import type { FaceSummary } from '../worker/stlCadWorker'
+import { editFaces, growSelection, looseCount, reach, trianglesOf } from './faceEdit'
+import { flankAngle } from './surfaceWords'
 import { buildSolid, findFaces, stepFile } from './stlCadActions'
 
 const r6 = (v: number) => Number(v.toPrecision(6))
@@ -27,6 +36,19 @@ export function surfaceOut(s: Surface): Record<string, unknown> {
       return { kind: 'sphere', center: v6([s.sphere.cx, s.sphere.cy, s.sphere.cz]), diameter: r6(2 * s.sphere.r) }
     case 'torus':
       return { kind: 'torus', center: v6([s.torus.cx, s.torus.cy, s.torus.cz]), axis: v6([s.torus.ax, s.torus.ay, s.torus.az]), majorRadius: r6(s.torus.R), minorRadius: r6(s.torus.r) }
+    case 'helix': {
+      const h = s.helix
+      return {
+        kind: 'helix',
+        point: v6(h.origin),
+        axis: v6(h.axis),
+        lead: r6(Math.abs(h.lead)),
+        hand: h.lead < 0 ? 'left' : 'right',
+        flankAngle: r6(flankAngle(h.slope)),
+        diameters: v6([2 * h.r0, 2 * h.r1]),
+        turns: r6((h.t1 - h.t0) / (2 * Math.PI)),
+      }
+    }
     case 'freeform':
       return { kind: 'freeform' }
   }
@@ -39,11 +61,12 @@ export function describeStlCad(): unknown {
   for (const k of SURFACE_KINDS) counts[k] = 0
   for (const f of st.found?.faces ?? []) counts[f.surface.kind]++
   return {
-    faces: st.found ? { count: st.found.faces.length, byKind: counts, tolerance: r6(st.found.tolerance), smoothDeg: st.found.smoothDeg } : null,
+    faces: st.found ? { count: st.found.faces.length, byKind: counts, loose: looseCount(st.found), tolerance: r6(st.found.tolerance), smoothDeg: st.found.smoothDeg } : null,
+    selected: st.selected.length,
     solid: st.solid ? solidOut() : null,
     shown: st.show,
     running: st.running,
-    error: st.error,
+    error: st.error && english(st.error),
   }
 }
 
@@ -52,7 +75,7 @@ function solidOut() {
   if (!r) return null
   return {
     built: r.ok,
-    why: r.why,
+    why: r.why && english(r.why),
     valid: r.valid,
     bodies: r.solids,
     faces: r.faces,
@@ -68,12 +91,11 @@ const find: Command<{ smoothDeg?: number; tolerance?: number }> = {
   name: 'find_faces',
   title: 'Find the faces',
   description:
-    'Split the open mesh — an STL exported from CAD, not a scan — into the faces of the part it came from, each named by its surface: plane, cylinder, cone, sphere, torus, or freeform where none holds every vertex. smoothDeg (default 40) is the sharpest edge still read as one facet of a round running into the next; tolerance (mm, default a fifty-thousandth of the mesh’s size) how far a vertex may lie off its face’s surface. Returns every face with its surface’s figures (mm, degrees), its triangle count, its area and how far its farthest vertex lies off. The faces show in the STL to CAD workspace; a solid built before goes.',
+    'Split the open mesh — an STL exported from CAD, not a scan — into the faces of the part it came from, each named by its surface: plane, cylinder, cone, sphere, torus, helix (a thread’s flank), or freeform where none holds every vertex. smoothDeg (default 40) is the sharpest edge still read as one facet of a round running into the next; tolerance (mm, default a fifty-thousandth of the mesh’s size) how far a vertex may lie off its face’s surface. Returns every face with its surface’s figures (mm, degrees), its triangle count, its area and how far its farthest vertex lies off. The faces show in the STL to CAD workspace; a solid built before goes, and so does what was edited by hand.',
   input: obj({
     smoothDeg: num('The sharpest edge still smooth, in degrees (5–80).', { minimum: 5, maximum: 80 }),
     tolerance: num('How far a vertex may lie off its surface, in mm.', { exclusiveMinimum: 0 }),
   }),
-  history: false,
   long: true,
   run: async ({ smoothDeg, tolerance }) => {
     requireScan()
@@ -82,12 +104,151 @@ const find: Command<{ smoothDeg?: number; tolerance?: number }> = {
     if (smoothDeg !== undefined) st.setSmoothDeg(smoothDeg)
     if (tolerance !== undefined) st.setTolerance(tolerance)
     const found = await findFaces(scene)
-    if (!found) throw new CommandError('failed', useStlCad.getState().error ?? 'The faces could not be found.')
-    return {
-      tolerance: r6(found.tolerance),
-      seconds: r6(found.seconds),
-      faces: found.faces.map((f) => ({ id: f.id, surface: surfaceOut(f.surface), triangles: f.triangles, area: r6(f.area), farthest: r6(f.error) })),
+    if (!found) throw new CommandError('failed', failed('The faces could not be found.'))
+    return { tolerance: r6(found.tolerance), seconds: r6(found.seconds), faces: found.faces.map(faceOut) }
+  },
+}
+
+const failed = (otherwise: string): string => {
+  const e = useStlCad.getState().error
+  return e ? english(e) : otherwise
+}
+
+const faceOut = (f: FaceSummary) => ({ id: f.id, surface: surfaceOut(f.surface), triangles: f.triangles, area: r6(f.area), farthest: r6(f.error) })
+
+function requireFaces(): FoundFaces {
+  requireScan()
+  const found = useStlCad.getState().found
+  if (!found) throw new CommandError('invalid_state', 'No faces have been found — stl2cad.find_faces first.')
+  return found
+}
+
+/** What an edit works on: whole faces by id, and patches by a place on them. */
+interface Where {
+  faces?: number[]
+  at?: [number, number, number][]
+  unit?: PickUnit
+  grow?: boolean
+}
+
+const WHERE = {
+  faces: arr(int('A face’s id.', { minimum: 0 }), 'Whole faces, by their ids.'),
+  at: arr(vec3('A point on the part, [x, y, z] in mm.'), 'Points on the part; what lies at each is taken by unit.'),
+  unit: enumOf(['face', 'flat', 'triangle'], 'What is taken at each point of at: its whole face (default), the flat patch, or the one triangle. A triangle on no face counts with the loose ones it touches.'),
+  grow: bool('Take, too, all that is reached over edges no sharper than smoothDeg.'),
+} as const
+
+/** The triangle nearest a point of the part. */
+function triangleAt(scene: SceneManager, p: readonly number[]): number {
+  const mesh = scene.scanMesh()
+  if (!mesh) throw new CommandError('invalid_state', 'No mesh is open.')
+  const { positions, indices } = mesh
+  let best = -1, least = Infinity
+  const near = new Float64Array(4)
+  for (let t = 0; 3 * t < indices.length; t++) {
+    const a = 3 * indices[3 * t], b = 3 * indices[3 * t + 1], c = 3 * indices[3 * t + 2]
+    closestOnTriangle(
+      p[0], p[1], p[2],
+      positions[a], positions[a + 1], positions[a + 2],
+      positions[b], positions[b + 1], positions[b + 2],
+      positions[c], positions[c + 1], positions[c + 2],
+      near,
+    )
+    const d = (near[0] - p[0]) ** 2 + (near[1] - p[1]) ** 2 + (near[2] - p[2]) ** 2
+    if (d < least) {
+      least = d
+      best = t
     }
+  }
+  return best
+}
+
+/** The triangles meant, selected in the viewport as they are taken. */
+async function taken(where: Where, scene: SceneManager): Promise<Uint32Array> {
+  const found = requireFaces()
+  for (const f of where.faces ?? []) if (!found.faces[f]) throw new CommandError('not_found', `There is no face ${f}: the ids run from 0 to ${found.faces.length - 1}.`)
+  const all = new Set<number>(where.faces?.length ? trianglesOf(found, where.faces) : [])
+  for (const p of where.at ?? []) {
+    const got = await reach(scene, triangleAt(scene, p), where.unit ?? 'face')
+    for (const t of got ?? []) all.add(t)
+  }
+  if (all.size === 0) throw new CommandError('invalid_input', 'Say what to take: faces by id, or points at which something lies.')
+  useStlCad.getState().setSelected(Uint32Array.from(all).sort())
+  if (where.grow) await growSelection(scene)
+  return useStlCad.getState().selected
+}
+
+async function edited(scene: SceneManager, edit: FaceEdit) {
+  const done = await editFaces(scene, edit)
+  if (!done) throw new CommandError('failed', failed('The faces could not be changed.'))
+  const { found, note } = done
+  return {
+    count: found.faces.length,
+    loose: note.loose,
+    changed: note.touched.map((f) => faceOut(found.faces[f])),
+    nearest: note.nearest ? { kind: note.nearest.kind, farthest: r6(note.nearest.off) } : undefined,
+  }
+}
+
+const EDIT_ANSWER =
+  ' Returns count (the faces there are now), loose (triangles on no face), and changed: the faces made or changed. The other faces’ ids may have moved: read stl2cad.faces.'
+
+const listFaces: Command<{ at?: [number, number, number] }> = {
+  name: 'faces',
+  title: 'List the faces',
+  description: 'The faces as they stand, after any edit by hand: every face with its id, its surface’s figures (mm, degrees), triangles, area and farthest vertex, and how many triangles are on none (loose). With at — a point on the part — only the face there; face is null where the triangle is on none.',
+  input: obj({ at: vec3('A point on the part, [x, y, z] in mm.') }),
+  readOnly: true,
+  run: async ({ at }) => {
+    const found = requireFaces()
+    if (!at) return { count: found.faces.length, loose: looseCount(found), tolerance: r6(found.tolerance), faces: found.faces.map(faceOut) }
+    const f = found.faceOf[triangleAt(requireScene('Reading a face'), at)]
+    return { face: f >= 0 ? faceOut(found.faces[f]) : null }
+  },
+}
+
+const makeFace: Command<Where & { kind?: SurfaceKind | 'auto' }> = {
+  name: 'make_face',
+  title: 'Make a face',
+  description:
+    'Put triangles on one new face, taken from the faces they were on: whole faces by id — two or more are merged — or what lies at points. kind auto (default) takes the simplest surface that holds every vertex within the tolerance, else freeform, and nearest then says which came closest; a named kind is fitted however far off its vertices are: read farthest.' + EDIT_ANSWER,
+  input: obj({ ...WHERE, kind: enumOf(['auto', ...SURFACE_KINDS], 'The kind of surface the face lies on.') }),
+  run: async ({ kind, ...where }) => {
+    const scene = requireScene('Editing the faces')
+    return edited(scene, { op: 'make', triangles: await taken(where, scene), kind: kind ?? 'auto' })
+  },
+}
+
+const addToFace: Command<Where & { to: number }> = {
+  name: 'add_to_face',
+  title: 'Add to a face',
+  description: 'Give triangles to a face that stands: it keeps its kind and is fitted again on all it has.' + EDIT_ANSWER,
+  input: obj({ to: int('The id of the face they go to.', { minimum: 0 }), ...WHERE }, ['to']),
+  run: async ({ to, ...where }) => {
+    const scene = requireScene('Editing the faces')
+    return edited(scene, { op: 'add', triangles: await taken(where, scene), face: to })
+  },
+}
+
+const removeFromFace: Command<Where> = {
+  name: 'remove_from_face',
+  title: 'Take out of a face',
+  description: 'Take triangles out of the faces they are on and leave them on none. No solid is built while any is left so: put them on a face with stl2cad.make_face or stl2cad.add_to_face, or stl2cad.absorb_loose.' + EDIT_ANSWER,
+  input: obj({ ...WHERE }),
+  run: async (where) => {
+    const scene = requireScene('Editing the faces')
+    return edited(scene, { op: 'remove', triangles: await taken(where, scene) })
+  },
+}
+
+const absorbLoose: Command = {
+  name: 'absorb_loose',
+  title: 'Give loose triangles to the faces beside them',
+  description: 'Give every triangle on no face to the face beside it whose surface holds it best.' + EDIT_ANSWER,
+  input: obj({}),
+  run: async () => {
+    requireFaces()
+    return edited(requireScene('Editing the faces'), { op: 'absorb' })
   },
 }
 
@@ -95,15 +256,14 @@ const build: Command = {
   name: 'build_solid',
   title: 'Build the solid',
   description:
-    'Build the faces stl2cad.find_faces found into one closed solid, every face on its exact surface. Refused (built: false, with why) while any face is freeform. Returns whether it is valid, its bodies, its faces per surface kind as the CAD kernel reads them, its volume beside the mesh’s (mm³), how it was built — route sewn: its faces trimmed on their surfaces and sewn together; cut: the space round it cut up by the surfaces, with how many pieces were inside — and the time taken.',
+    'Build the faces stl2cad.find_faces found, as edited, into one closed solid, every face on its exact surface. Refused (built: false, with why) while any face is freeform or a triangle is on none. A thread’s flank is a spline surface (bspline in the faces it answers). Returns whether it is valid, its bodies, its faces per surface kind as the CAD kernel reads them, its volume beside the mesh’s (mm³), how it was built — route sewn: its faces trimmed on their surfaces and sewn together; cut: the space round it cut up by the surfaces, with how many pieces were inside — and the time taken.',
   input: obj({}),
   history: false,
   long: true,
   run: async () => {
-    requireScan()
-    if (!useStlCad.getState().found) throw new CommandError('invalid_state', 'No faces have been found — stl2cad.find_faces first.')
-    const report = await buildSolid()
-    if (!report) throw new CommandError('failed', useStlCad.getState().error ?? 'The solid could not be built.')
+    requireFaces()
+    const report = await buildSolid(requireScene('Building the solid'))
+    if (!report) throw new CommandError('failed', failed('The solid could not be built.'))
     return solidOut()
   },
 }
@@ -118,9 +278,9 @@ const exportStep: Command = {
   run: async () => {
     if (!useStlCad.getState().solid?.report.ok) throw new CommandError('invalid_state', 'No solid has been built — stl2cad.build_solid first.')
     const file = await stepFile()
-    if (!file) throw new CommandError('failed', useStlCad.getState().error ?? 'The STEP file could not be written.')
+    if (!file) throw new CommandError('failed', failed('The STEP file could not be written.'))
     return { file: { name: file.name, mimeType: file.mimeType, bytes: file.bytes } }
   },
 }
 
-export const stlCadCommands: readonly Command<never>[] = [find, build, exportStep] as unknown as readonly Command<never>[]
+export const stlCadCommands: readonly Command<never>[] = [find, listFaces, makeFace, addToFace, removeFromFace, absorbLoose, build, exportStep] as unknown as readonly Command<never>[]

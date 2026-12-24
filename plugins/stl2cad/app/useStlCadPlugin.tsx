@@ -11,6 +11,8 @@ import { useStore } from '../../../src/state/store'
 import { StlCadPanel } from '../ui/StlCadPanel'
 import { StlCadLayer } from '../viewer/stlCadLayer'
 import { STL_CAD_WORKSPACE, useStlCad } from '../state/stlCadStore'
+import { useT } from '../useT'
+import { clickTriangle, editFaces, growSelection } from './faceEdit'
 import { buildSolid, findFaces, meshGone, saveStep } from './stlCadActions'
 
 export function useStlCadPlugin(host: PluginHost): PluginRuntime {
@@ -20,7 +22,9 @@ export function useStlCadPlugin(host: PluginHost): PluginRuntime {
   const found = useStlCad((s) => s.found)
   const solid = useStlCad((s) => s.solid)
   const show = useStlCad((s) => s.show)
-  const picked = useStlCad((s) => s.picked)
+  const selected = useStlCad((s) => s.selected)
+  const adding = useStlCad((s) => s.adding)
+  const t = useT()
   const layer = useRef<StlCadLayer | null>(null)
   const scene = host.sceneRef.current
 
@@ -28,7 +32,11 @@ export function useStlCadPlugin(host: PluginHost): PluginRuntime {
   useEffect(() => {
     if (!scene) return
     const l = new StlCadLayer(scene.layerHost())
-    l.onPick = (face) => useStlCad.getState().setPicked(face)
+    l.onPick = (triangle, additive) => void clickTriangle(scene, triangle, additive)
+    l.onAway = () => {
+      const st = useStlCad.getState()
+      if (!st.adding && st.selected.length > 0) st.setSelected(new Uint32Array(0))
+    }
     const remove = scene.addLayer(l)
     layer.current = l
     return () => {
@@ -43,7 +51,19 @@ export function useStlCadPlugin(host: PluginHost): PluginRuntime {
     const now = host.sceneRef.current?.scanMesh()
     const f = useStlCad.getState().found
     if (f && (!now || now.indices !== f.of)) meshGone()
-  }, [triangles, fileName, host.sceneRef])
+  }, [triangles, fileName, found, host.sceneRef])
+
+  // Escape leaves the choice of a face to add to.
+  useEffect(() => {
+    if (!adding) return
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      useStlCad.getState().setAdding(false)
+    }
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
+  }, [adding])
 
   // What the layer draws follows the store.
   useEffect(() => {
@@ -61,8 +81,8 @@ export function useStlCadPlugin(host: PluginHost): PluginRuntime {
     layer.current?.setSolid(solid?.mesh ?? null)
   }, [solid])
   useEffect(() => {
-    layer.current?.setPicked(picked)
-  }, [picked])
+    layer.current?.setSelected(selected)
+  }, [selected])
   const drawn = open && show !== 'mesh' && (show === 'faces' ? found !== null : solid?.mesh != null) ? show : null
   useEffect(() => {
     layer.current?.setShown(drawn)
@@ -77,14 +97,16 @@ export function useStlCadPlugin(host: PluginHost): PluginRuntime {
 
   return {
     startPane: {
-      title: 'Open an STL exported from CAD',
-      blurb: 'Its faces are found — planes, cylinders, cones, spheres, tori — and built into a solid with every face on its exact surface, saved as STEP.',
+      title: t('stl2cad.start.title'),
+      blurb: t('stl2cad.start.blurb'),
     },
     panel: (
       <StlCadPanel
         onOpenModel={(f) => void host.openScan(f)}
         onFind={() => void findFaces(host.sceneRef.current)}
-        onBuild={() => void buildSolid()}
+        onEdit={(edit) => void editFaces(host.sceneRef.current, edit)}
+        onGrow={() => void growSelection(host.sceneRef.current)}
+        onBuild={() => void buildSolid(host.sceneRef.current)}
         onSaveStep={() => void saveStep()}
         looksScanned={looksScanned}
       />

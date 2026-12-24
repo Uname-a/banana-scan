@@ -1,31 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The STL to CAD workspace's panel: the mesh to convert, its faces found and
-// counted by kind, the solid built from them with what the kernel says of it,
-// the STEP file, and what the viewport shows.
+// counted by kind, the faces edited by hand, the solid built from them with
+// what the kernel says of it, the STEP file, and what the viewport shows.
 
 import { useLength } from '../../../src/app/useUnits'
 import { useStore } from '../../../src/state/store'
 import { InfoDot } from '../../../src/ui/InfoDot'
 import { ModelSlot } from '../../../src/ui/ModelSlot'
 import { NumberField } from '../../../src/ui/NumberField'
+import { looseCount, wholeFace } from '../app/faceEdit'
+import { surfaceWords } from '../app/surfaceWords'
+import type { FaceEdit as Edit } from '../core/edit'
 import { SURFACE_KINDS, type SurfaceKind } from '../core/surfaces'
 import { useStlCad, type StlCadShow } from '../state/stlCadStore'
-import { KIND_COLORS } from '../viewer/stlCadLayer'
-
-const KIND_LABEL: Record<SurfaceKind, string> = {
-  plane: 'Planes',
-  cylinder: 'Cylinders',
-  cone: 'Cones',
-  sphere: 'Spheres',
-  torus: 'Tori',
-  freeform: 'Freeform',
-}
-
-const count = (n: number) => n.toLocaleString('en-US')
+import { useT } from '../useT'
+import { KIND_COLORS, LOOSE_COLOR, kernelKind } from '../viewer/stlCadLayer'
+import { FaceEdit } from './FaceEdit'
 
 export interface StlCadPanelProps {
   onOpenModel(file: File): void
   onFind(): void
+  onEdit(edit: Edit): void
+  onGrow(): void
   onBuild(): void
   onSaveStep(): void
   /** Whether the mesh reads as a scan rather than a CAD export, or null
@@ -33,7 +29,8 @@ export interface StlCadPanelProps {
   looksScanned: boolean | null
 }
 
-export function StlCadPanel({ onOpenModel, onFind, onBuild, onSaveStep, looksScanned }: StlCadPanelProps) {
+export function StlCadPanel({ onOpenModel, onFind, onEdit, onGrow, onBuild, onSaveStep, looksScanned }: StlCadPanelProps) {
+  const t = useT()
   const len = useLength()
   const name = useStore((s) => s.fileName)
   const triangles = useStore((s) => s.triangleCount)
@@ -45,10 +42,13 @@ export function StlCadPanel({ onOpenModel, onFind, onBuild, onSaveStep, looksSca
   const error = useStlCad((s) => s.error)
   const smoothDeg = useStlCad((s) => s.smoothDeg)
   const tolerance = useStlCad((s) => s.tolerance)
-  const picked = useStlCad((s) => s.picked)
+  const selected = useStlCad((s) => s.selected)
   const busy = scanBusy || running !== null
   const hasMesh = triangles > 0
+  const picked = wholeFace(found, selected)
   const pickedFace = found && picked !== null ? found.faces[picked] : null
+  const count = (n: number) => t('number.count', { n })
+  const ofTriangles = (n: number) => t('stl2cad.mesh.triangles', { n })
 
   const perKind = (kind: SurfaceKind) => {
     let faces = 0, tris = 0
@@ -59,63 +59,50 @@ export function StlCadPanel({ onOpenModel, onFind, onBuild, onSaveStep, looksSca
     }
     return { faces, tris }
   }
+  const loose = found ? looseCount(found) : 0
 
   const shows: { id: StlCadShow; label: string; enabled: boolean }[] = [
-    { id: 'faces', label: 'Faces found', enabled: found !== null },
-    { id: 'solid', label: 'Solid', enabled: solid?.mesh != null },
-    { id: 'mesh', label: 'Mesh as loaded', enabled: hasMesh },
+    { id: 'faces', label: t('stl2cad.show.faces'), enabled: found !== null },
+    { id: 'solid', label: t('stl2cad.solid.title'), enabled: solid?.mesh != null },
+    { id: 'mesh', label: t('stl2cad.show.mesh'), enabled: hasMesh },
   ]
 
   return (
     <aside className="panel stl2cad-panel" data-test="stl2cad-panel">
       <div className="group">
         <div className="sec-head">
-          Mesh
-          <InfoDot title="The mesh to convert">
-            <p>
-              An STL exported from CAD: its vertices lie on the part's true surfaces, which is what the
-              faces are read from. A 3D scan is not that — its surface is measured, noise and all, and
-              has no faces to find. Model a scan in the Reverse engineer instead.
-            </p>
+          {t('stl2cad.mesh.title')}
+          <InfoDot title={t('stl2cad.mesh.info.title')}>
+            <p>{t('stl2cad.mesh.info')}</p>
           </InfoDot>
         </div>
         <ModelSlot
           role="Mesh"
           name={name}
-          detail={`${count(triangles)} triangles`}
+          detail={ofTriangles(triangles)}
           dotColor="#8b9099"
           busy={busy}
-          emptyLabel="No mesh loaded"
+          emptyLabel={t('stl2cad.mesh.none')}
           onOpen={onOpenModel}
         />
         {looksScanned && (
           <p className="hint warn" data-test="stl2cad-scan-warning">
-            This mesh looks like a scan, not an export from CAD: next to none of its neighbouring triangles lie
-            in one plane. Its faces will not be found exactly.
+            {t('stl2cad.mesh.scan')}
           </p>
         )}
       </div>
 
       <div className="group">
         <div className="sec-head">
-          Faces
-          <InfoDot title="Finding the faces">
-            <p>
-              <b>Find faces</b> splits the mesh into the faces of the CAD part it came from, and names the
-              surface each lies on: plane, cylinder, cone, sphere or torus, or freeform where none of them
-              holds every vertex. Each kind is drawn in its own colour, with the borders between faces in
-              black. Click a face to see what it lies on.
-            </p>
-            <p>
-              <b>Smooth up to</b> is the sharpest edge still read as one facet of a round running into the
-              next; a round cut more coarsely comes out as flat faces. <b>Tolerance</b> is how far a vertex
-              may lie off its face's surface; 0 takes a fifty-thousandth of the part's size.
-            </p>
+          {t('stl2cad.faces.title')}
+          <InfoDot title={t('stl2cad.faces.info.title')}>
+            <p>{t.rich('stl2cad.faces.info.find')}</p>
+            <p>{t.rich('stl2cad.faces.info.settings')}</p>
           </InfoDot>
         </div>
-        <NumberField label="Smooth up to" value={smoothDeg} step={5} min={5} unit="°" disabled={busy} onCommit={(v) => useStlCad.getState().setSmoothDeg(Math.min(Math.max(v, 5), 80))} />
+        <NumberField label={t('stl2cad.faces.smooth')} value={smoothDeg} step={5} min={5} unit="°" disabled={busy} onCommit={(v) => useStlCad.getState().setSmoothDeg(Math.min(Math.max(v, 5), 80))} />
         <NumberField
-          label="Tolerance"
+          label={t('stl2cad.faces.tolerance')}
           value={tolerance ?? 0}
           step={0.001}
           min={0}
@@ -125,13 +112,13 @@ export function StlCadPanel({ onOpenModel, onFind, onBuild, onSaveStep, looksSca
         />
         <div className="toolrow">
           <button className="primary" disabled={busy || !hasMesh} onClick={onFind} data-test="stl2cad-find">
-            {found ? 'Find faces again' : 'Find faces'}
+            {t(found ? 'stl2cad.faces.again' : 'stl2cad.faces.find')}
           </button>
         </div>
         {found && (
           <>
             <p className="hint" data-test="stl2cad-found">
-              {count(found.faces.length)} faces on {count(triangles)} triangles · {found.seconds.toFixed(1)} s · within {len.fmt(found.tolerance, 4)}
+              {t('stl2cad.faces.found', { faces: t('stl2cad.faces.count', { n: found.faces.length }), triangles: ofTriangles(triangles), seconds: found.seconds.toFixed(1), tolerance: len.fmt(found.tolerance, 4) })}
             </p>
             <table className="stl2cad-kinds">
               <tbody>
@@ -141,57 +128,68 @@ export function StlCadPanel({ onOpenModel, onFind, onBuild, onSaveStep, looksSca
                     <tr key={kind} className={k.faces === 0 ? 'none' : undefined}>
                       <td>
                         <span className="stl2cad-swatch" style={{ background: KIND_COLORS[kind] }} />
-                        {KIND_LABEL[kind]}
+                        {t(`stl2cad.kind.${kind}`)}
                       </td>
                       <td>{count(k.faces)}</td>
                       <td>{count(k.tris)} △</td>
                     </tr>
                   )
                 })}
+                {loose > 0 && (
+                  <tr>
+                    <td>
+                      <span className="stl2cad-swatch" style={{ background: LOOSE_COLOR }} />
+                      {t('stl2cad.kind.loose')}
+                    </td>
+                    <td />
+                    <td>{count(loose)} △</td>
+                  </tr>
+                )}
               </tbody>
             </table>
             {pickedFace && (
               <p className="hint" data-test="stl2cad-picked">
-                Face {pickedFace.id + 1}: {describeSurface(pickedFace.surface, (mm) => len.fmt(mm, 3))} · {count(pickedFace.triangles)} triangles
-                {pickedFace.surface.kind !== 'freeform' && <> · farthest vertex {len.fmt(pickedFace.error, 4)} off</>}
+                {pickedFace.surface.kind === 'freeform'
+                  ? t('stl2cad.picked.freeform', { id: pickedFace.id + 1, surface: t('stl2cad.surface.freeform'), triangles: ofTriangles(pickedFace.triangles) })
+                  : t('stl2cad.picked.exact', {
+                      id: pickedFace.id + 1,
+                      surface: surfaceWords(pickedFace.surface, (mm) => len.fmt(mm, 3)),
+                      triangles: ofTriangles(pickedFace.triangles),
+                      off: len.fmt(pickedFace.error, 4),
+                    })}
               </p>
             )}
           </>
         )}
       </div>
 
+      {found && <FaceEdit busy={busy} onEdit={onEdit} onGrow={onGrow} />}
+
       <div className="group">
         <div className="sec-head">
-          Solid
-          <InfoDot title="Building the solid">
-            <p>
-              <b>Build solid</b> makes the faces into one closed solid, every face on its exact surface. Each
-              face is put on its surface and trimmed there by its edges, which the mesh gives — its vertices lie
-              on the CAD model's edges — and the faces are sewn together. Where they will not sew shut, the
-              space round the part is cut up by the faces' surfaces instead and the pieces inside the mesh put
-              together. A face of no simple surface — freeform — cannot be built exactly, so a mesh with one is
-              refused.
-            </p>
+          {t('stl2cad.solid.title')}
+          <InfoDot title={t('stl2cad.solid.info.title')}>
+            <p>{t.rich('stl2cad.solid.info')}</p>
           </InfoDot>
         </div>
         <div className="toolrow">
           <button className="primary" disabled={busy || !found} onClick={onBuild} data-test="stl2cad-build">
-            {solid ? 'Build solid again' : 'Build solid'}
+            {t(solid ? 'stl2cad.solid.again' : 'stl2cad.solid.build')}
           </button>
         </div>
         {solid && <SolidSummary />}
         {solid?.report.ok && (
           <div className="toolrow">
             <button disabled={busy} onClick={onSaveStep} data-test="stl2cad-step">
-              Save STEP…
+              {t('stl2cad.solid.save')}
             </button>
           </div>
         )}
       </div>
 
       <div className="group">
-        <div className="sec-head">Show</div>
-        <div className="radiolist" role="radiogroup" aria-label="Show">
+        <div className="sec-head">{t('stl2cad.show.title')}</div>
+        <div className="radiolist" role="radiogroup" aria-label={t('stl2cad.show.title')}>
           {shows.map((s) => (
             <label key={s.id} className={`checkrow${s.enabled ? '' : ' disabled'}`}>
               <input type="radio" name="stl2cad-show" checked={show === s.id} disabled={!s.enabled} onChange={() => useStlCad.getState().setShow(s.id)} /> {s.label}
@@ -202,7 +200,7 @@ export function StlCadPanel({ onOpenModel, onFind, onBuild, onSaveStep, looksSca
 
       {error && (
         <p className="hint warn" role="alert" data-test="stl2cad-error">
-          {error}
+          {t.words(error)}
         </p>
       )}
     </aside>
@@ -210,6 +208,7 @@ export function StlCadPanel({ onOpenModel, onFind, onBuild, onSaveStep, looksSca
 }
 
 function SolidSummary() {
+  const t = useT()
   const len = useLength()
   const solid = useStlCad((s) => s.solid)
   if (!solid) return null
@@ -217,62 +216,46 @@ function SolidSummary() {
   if (!r.ok) {
     return (
       <p className="hint warn" data-test="stl2cad-solid-refused">
-        {r.why}
+        {r.why && t.words(r.why)}
       </p>
     )
   }
+  const count = (n: number) => t('number.count', { n })
   const faces = Object.entries(r.faces).sort((a, b) => b[1] - a[1])
-  const volumeRatio = r.meshVolume > 0 ? r.volume / r.meshVolume : NaN
+  const percent = r.meshVolume > 0 ? ((r.volume / r.meshVolume - 1) * 100).toFixed(2) : null
+  const volume = len.vol(r.volume, 1)
   return (
     <div data-test="stl2cad-solid">
       <table className="stl2cad-kinds">
         <tbody>
-          {faces.map(([kind, n]) => (
-            <tr key={kind}>
-              <td>
-                <span className="stl2cad-swatch" style={{ background: KIND_COLORS[(kind in KIND_COLORS ? kind : 'freeform') as SurfaceKind] }} />
-                {KIND_LABEL[(kind in KIND_LABEL ? kind : 'freeform') as SurfaceKind]}
-              </td>
-              <td>{count(n)}</td>
-              <td />
-            </tr>
-          ))}
+          {faces.map(([name, n]) => {
+            const kind = kernelKind(name)
+            return (
+              <tr key={name}>
+                <td>
+                  <span className="stl2cad-swatch" style={{ background: KIND_COLORS[kind] }} />
+                  {t(`stl2cad.kind.${kind}`)}
+                </td>
+                <td>{count(n)}</td>
+                <td />
+              </tr>
+            )
+          })}
         </tbody>
       </table>
       <dl className="stl2cad-facts">
-        <dt>Solid</dt>
+        <dt>{t('stl2cad.solid.title')}</dt>
         <dd>
-          {r.valid ? 'closed, valid' : 'not valid'}
-          {r.solids > 1 && ` · ${r.solids} bodies`}
+          {t(r.valid ? 'stl2cad.solid.closed' : 'stl2cad.solid.invalid')}
+          {r.solids > 1 && <> · {t('stl2cad.solid.bodies', { n: r.solids })}</>}
         </dd>
-        <dt>Volume</dt>
-        <dd>
-          {len.vol(r.volume, 1)} (mesh {len.vol(r.meshVolume, 1)}
-          {Number.isFinite(volumeRatio) && `, ${((volumeRatio - 1) * 100).toFixed(2)} %`})
-        </dd>
-        <dt>Built by</dt>
-        <dd>{r.route === 'cut' ? `cutting the space round it — ${count(r.cellsInside)} of ${count(r.cells)} pieces inside` : 'sewing its faces together'}</dd>
-        <dt>Time</dt>
+        <dt>{t('stl2cad.solid.volume')}</dt>
+        <dd>{percent === null ? volume : t('stl2cad.solid.volume.beside', { volume, mesh: len.vol(r.meshVolume, 1), percent })}</dd>
+        <dt>{t('stl2cad.solid.by')}</dt>
+        <dd>{r.route === 'cut' ? t('stl2cad.solid.by.cut', { inside: count(r.cellsInside), all: count(r.cells) }) : t('stl2cad.solid.by.sewn')}</dd>
+        <dt>{t('stl2cad.solid.time')}</dt>
         <dd>{r.seconds.toFixed(1)} s</dd>
       </dl>
     </div>
   )
-}
-
-/** A surface in words, its sizes through the display units. */
-export function describeSurface(s: import('../core/surfaces').Surface, fmt: (mm: number) => string): string {
-  switch (s.kind) {
-    case 'plane':
-      return 'a plane'
-    case 'cylinder':
-      return `a cylinder, Ø ${fmt(2 * s.cylinder.r)}`
-    case 'cone':
-      return `a cone, ${((2 * s.cone.half * 180) / Math.PI).toFixed(2)}° included`
-    case 'sphere':
-      return `a sphere, Ø ${fmt(2 * s.sphere.r)}`
-    case 'torus':
-      return `a torus, R ${fmt(s.torus.R)}, r ${fmt(s.torus.r)}`
-    case 'freeform':
-      return 'freeform'
-  }
 }
