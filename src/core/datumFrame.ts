@@ -11,7 +11,7 @@
 // still open, and the position refuses only where one of those matters.
 
 import type { FitData, PlaneFit, Vec3 } from './types'
-import { refAxis, refPlane, refPoint } from './elements/refs'
+import { locatingPoint, refAxis, refPlane } from './elements/refs'
 import { orthoBasis } from './fit/linalg'
 import { acuteAngle, addScaled, cross, dot, normalize, scale, sub } from './vec'
 
@@ -107,7 +107,7 @@ export function datumFrame(datums: readonly FitData[]): DatumFrame | FrameProble
     const fit = datums[i]
     const plane: PlaneFit | null = refPlane(fit)
     // A ball, a picked point and a circle stand by their centre.
-    const centre = refPoint(fit)
+    const centre = locatingPoint(fit)
     const axis = plane || centre ? null : refAxis(fit)
     let gave = false
     if (plane && acuteAngle(plane.normal, z) < ALONG_DEG) gave = level(plane.center)

@@ -73,11 +73,11 @@ export interface AxialWindow {
   end: number
 }
 
-export type ElementKind = 'point' | 'line' | 'plane' | 'sphere' | 'cylinder' | 'cone' | 'circle' | 'torus'
+export type ElementKind = 'point' | 'line' | 'plane' | 'sphere' | 'cylinder' | 'cone' | 'circle' | 'torus' | 'slot'
 
 /** The kinds that are measured by fitting to the scan surface. Points are
- *  picked, lines only constructed; these five run the worker pipeline. */
-export type FittedElementKind = 'sphere' | 'cylinder' | 'cone' | 'plane' | 'torus'
+ *  picked, lines only constructed; these six run the worker pipeline. */
+export type FittedElementKind = 'sphere' | 'cylinder' | 'cone' | 'plane' | 'torus' | 'slot'
 
 export interface Sphere {
   cx: number
@@ -133,6 +133,28 @@ export interface Torus {
   /** The spine circle's radius. */
   R: number
   /** The tube's radius. */
+  r: number
+}
+
+/** The wall of a slot with half-round ends — or of a key of that shape — as
+ *  an endless prism: every point `r` off the stretch of line through c along
+ *  the length u, `h` to either side, seen along the depth a. Both directions
+ *  are units and square to one another. */
+export interface Slot {
+  cx: number
+  cy: number
+  cz: number
+  /** The depth. */
+  ax: number
+  ay: number
+  az: number
+  /** The length. */
+  ux: number
+  uy: number
+  uz: number
+  /** Half the distance between the two ends' centres. */
+  h: number
+  /** The ends' radius, half the width. */
   r: number
 }
 
@@ -247,6 +269,25 @@ export interface TorusFit extends FitBase {
   spineCoverage: number
 }
 
+export interface SlotFit extends FitBase {
+  kind: 'slot'
+  /** The middle of the slot, halfway down the depth the fitted wall reaches. */
+  center: Vec3
+  /** The depth: the way the walls run, square to the slot's outline. */
+  axis: Vec3
+  /** The length: from one end's centre to the other's. */
+  dir: Vec3
+  /** End to end over the two rounds, and between the two flat walls. */
+  length: number
+  width: number
+  /** How far the fitted wall reaches along the depth. */
+  depth: number
+  /** Degrees of each half-round end the fitted wall covers, out of 180: the
+   *  end `dir` points away from, then the one it points to. The length is
+   *  only as good as the lesser of them. */
+  endCoverage: [number, number]
+}
+
 export interface PlaneFit extends FitBase {
   kind: 'plane'
   /** Middle of the fitted patch (lies in the plane). */
@@ -271,7 +312,7 @@ export interface CircleFit extends FitBase {
 
 /** The geometry of one element — everything except the (large) list of mesh
  *  vertices a fitted one was measured on. */
-export type FitData = SphereFit | CylinderFit | ConeFit | PlaneFit | PointFit | LineFit | CircleFit | TorusFit
+export type FitData = SphereFit | CylinderFit | ConeFit | PlaneFit | PointFit | LineFit | CircleFit | TorusFit | SlotFit
 
 /** How an element came to be, and what is needed to rebuild it: fitted
  *  elements re-fit from their seeds with their own fit settings, picked
@@ -332,3 +373,4 @@ export type FitOutput = FitData & WithRegion
 
 export type SphereFitOutput = SphereFit & WithRegion
 export type TorusFitOutput = TorusFit & WithRegion
+export type SlotFitOutput = SlotFit & WithRegion

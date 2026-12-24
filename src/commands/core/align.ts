@@ -421,7 +421,7 @@ const references: Command<{ references: ReferenceIn[]; detail?: Detail }> = {
       references: arr(
         obj(
           {
-            element: elementRefSchema('A sphere, circle, torus or point.'),
+            element: elementRefSchema('A sphere, circle, torus, slot or point.'),
             point: vec3('Or a point on the scan, mm.'),
             nominal: vec3('Where it belongs, mm, in the new coordinates.'),
             hold: enumOf(HOLDS, 'The axes it is held along; xyz by default, dir when a direction is given.'),
@@ -447,7 +447,7 @@ const references: Command<{ references: ReferenceIn[]; detail?: Detail }> = {
       if (r.hold === 'dir' && !r.direction) throw new CommandError('invalid_input', `Reference ${i + 1}: hold "dir" needs a direction.`)
       return {
         ...freshReference(),
-        ref: r.element !== undefined ? elementFor(r.element, ['point'], 'a reference is a sphere, a circle, a torus or a point') : null,
+        ref: r.element !== undefined ? elementFor(r.element, ['point'], 'a reference is a sphere, a circle, a torus, a slot or a point') : null,
         pick: r.point ?? null,
         nominal: r.nominal,
         hold: r.direction ? ('dir' as const) : (r.hold ?? 'xyz'),
@@ -478,7 +478,7 @@ const frame: Command<{ origin?: FrameIn<'point'>; z?: FrameIn<'direction'>; x?: 
   description:
     'Make a coordinate system by hand and lay it on X, Y, Z: origin its zero point (an element’s centre or a point, mm), z its Z and x its X (an element’s direction — a plane’s outward normal, a cylinder’s axis — or a vector), all in the coordinates the part is in now. What is left out stays as the part has it: the zero point, Z, X; x null turns the part no further about Z than Z itself asks. Z is kept exactly and X squared to it. Unlike align.datum an element here gives its direction alone and sets no coordinate: the origin sets all three. Returns the transform applied and how many elements moved. One undo step.',
   input: obj({
-    origin: oneOf([obj({ element: elementRefSchema('A sphere, circle, torus or point.') }, ['element']), obj({ point: vec3('A point, mm.') }, ['point'])], 'The zero point; 0, 0, 0 by default.'),
+    origin: oneOf([obj({ element: elementRefSchema('A sphere, circle, torus, slot or point.') }, ['element']), obj({ point: vec3('A point, mm.') }, ['point'])], 'The zero point; 0, 0, 0 by default.'),
     z: directionSchema('The Z direction; the part’s own by default.'),
     x: oneOf(
       [
@@ -503,7 +503,7 @@ const frame: Command<{ origin?: FrameIn<'point'>; z?: FrameIn<'direction'>; x?: 
       origin: !origin
         ? { ref: null, typed: [0, 0, 0] as Vec3 }
         : 'element' in origin
-          ? { ref: elementFor(origin.element, ['point'], 'a zero point is a sphere, a circle, a torus or a point'), typed: [0, 0, 0] as Vec3 }
+          ? { ref: elementFor(origin.element, ['point'], 'a zero point is a sphere, a circle, a torus, a slot or a point'), typed: [0, 0, 0] as Vec3 }
           : { ref: null, typed: origin.point },
       z: z ? direction(z) : { ref: null, typed: [0, 0, 1] as Vec3 },
       x: x === null ? null : x ? direction(x) : { ref: null, typed: [1, 0, 0] as Vec3 },

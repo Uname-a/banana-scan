@@ -53,6 +53,7 @@ const KIND_ICON: Record<(typeof ELEMENT_KINDS)[number]['id'], IconName> = {
   cone: 'elCone',
   circle: 'elCircle',
   torus: 'elTorus',
+  slot: 'elSlot',
 }
 
 export function Panel({

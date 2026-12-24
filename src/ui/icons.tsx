@@ -607,6 +607,13 @@ const ICONS = {
       <circle className="i-dt" cx="16" cy="8.8" r="1" />
     </>
   ),
+  elSlot: (
+    <>
+      <path className="i-f" fillRule="evenodd" d="M7 6.5h10a5.5 5.5 0 0 1 0 11H7a5.5 5.5 0 0 1 0-11ZM8 9.5a2.5 2.5 0 0 0 0 5h8a2.5 2.5 0 0 0 0-5Z" />
+      <circle className="i-dt" cx="8" cy="12" r="1" />
+      <circle className="i-dt" cx="16" cy="12" r="1" />
+    </>
+  ),
   section: (
     <>
       <path className="i-g" d="M7 5v14a5 2 0 0 0 10 0V5Z" />

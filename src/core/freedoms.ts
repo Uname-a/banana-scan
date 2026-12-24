@@ -7,6 +7,7 @@
 
 import { addScaled, cross, dot, normalize, scale, sub } from './vec'
 import { symmetricEigen3, symmetricEigenN } from './fit/linalg'
+import { slotOf, slotOutward } from './fit/slot'
 import type { FitData, Vec3 } from './types'
 import { msg, type Words } from '../i18n'
 
@@ -157,6 +158,8 @@ function surfaceNormalOf(fit: FitData): ((p: Vec3) => Vec3 | null) | null {
         const r = out(p, fit.axis)
         return r && normalize(sub(p, addScaled(fit.center, r, fit.majorRadius)))
       }
+    case 'slot':
+      return (p) => slotOutward(slotOf(fit), p[0], p[1], p[2])
     default:
       return null
   }

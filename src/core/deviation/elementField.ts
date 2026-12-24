@@ -30,7 +30,8 @@
 // the element keeps its value, so the display's max search distance stays a
 // pure display control that can be dragged either way without recomputing.
 
-import type { CylinderFit, FitData, PlaneFit, SphereFit, TorusFit } from '../types'
+import type { CylinderFit, FitData, PlaneFit, SlotFit, SphereFit, TorusFit } from '../types'
+import { slotNear } from '../fit/slot'
 import { writeDirection } from './deflection'
 import { fmtLen, type DisplayUnits } from '../units'
 import { msg, type Message } from '../../i18n'
@@ -39,10 +40,10 @@ import { msg, type Message } from '../../i18n'
  *  surface and therefore two sides. A point and a line have neither — the
  *  distance to them is unsigned, so there is no zero for a scale to run warm
  *  and cool around, and a map of one would be a different instrument. */
-export type ElementTarget = PlaneFit | CylinderFit | SphereFit | TorusFit
+export type ElementTarget = PlaneFit | CylinderFit | SphereFit | TorusFit | SlotFit
 
 export function isDeviationTarget(fit: FitData | undefined): fit is ElementTarget {
-  return fit !== undefined && (fit.kind === 'plane' || fit.kind === 'cylinder' || fit.kind === 'sphere' || fit.kind === 'torus')
+  return fit !== undefined && (fit.kind === 'plane' || fit.kind === 'cylinder' || fit.kind === 'sphere' || fit.kind === 'torus' || fit.kind === 'slot')
 }
 
 /** Which side of the element the material is on: `1` the element's own outward
@@ -163,6 +164,11 @@ function probeElement(fit: ElementTarget, x: number, y: number, z: number, out: 
     return
   }
 
+  if (fit.kind === 'slot') {
+    slotNear(fit, x, y, z, out)
+    return
+  }
+
   const dx = x - fit.center[0]
   const dy = y - fit.center[1]
   const dz = z - fit.center[2]
@@ -278,6 +284,9 @@ export function describeTarget(fit: ElementTarget, units: DisplayUnits = 'mm'): 
   }
   if (fit.kind === 'cylinder') {
     return msg('deviation.target.is.cylinder', { diameter: len(2 * fit.radius, 3), length: len(fit.length, 1) })
+  }
+  if (fit.kind === 'slot') {
+    return msg('deviation.target.is.slot', { length: fmtLen(fit.length, units, 3, { bare: true }), width: len(fit.width, 3) })
   }
   if (fit.kind === 'torus') {
     return msg('deviation.target.is.torus', { tube: len(fit.minorRadius, 3), ring: len(2 * fit.majorRadius, 3) })

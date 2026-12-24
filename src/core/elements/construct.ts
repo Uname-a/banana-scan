@@ -7,7 +7,7 @@
 // is carried as a parameter, so the element rebuilds, moves and saves exactly
 // like one typed in by hand.
 
-import type { CircleFit, ElementKind, FitData, LineFit, PlaneFit, PointFit, Vec3 } from '../types'
+import type { CircleFit, ElementKind, FitData, LineFit, PlaneFit, PointFit, SlotFit, Vec3 } from '../types'
 import {
   acuteAngle,
   add,
@@ -159,7 +159,7 @@ export const CREATION_METHODS: readonly CreationMethod[] = [
     mode: 'construct',
     label: msg('method.point-center'),
     hint: msg('method.point-center.hint'),
-    slots: [{ role: 'point', label: msg('slot.sphereCircleOrTorus'), kinds: ['sphere', 'circle', 'torus'] }],
+    slots: [{ role: 'point', label: msg('slot.featureWithCentre'), kinds: ['sphere', 'circle', 'torus', 'slot'] }],
     params: [],
   },
   {
@@ -219,6 +219,15 @@ export const CREATION_METHODS: readonly CreationMethod[] = [
     label: msg('method.line-axis'),
     hint: msg('method.line-axis.hint'),
     slots: [{ role: 'axis', label: msg('slot.cylinderConeTorusOrCircle') }],
+    params: [],
+  },
+  {
+    id: 'line-slot-length',
+    kind: 'line',
+    mode: 'construct',
+    label: msg('method.line-slot-length'),
+    hint: msg('method.line-slot-length.hint'),
+    slots: [{ role: 'axis', label: msg('kind.slot'), kinds: ['slot'] }],
     params: [],
   },
   {
@@ -314,6 +323,15 @@ export const CREATION_METHODS: readonly CreationMethod[] = [
       { role: 'plane', label: msg('slot.planeA') },
       { role: 'plane', label: msg('slot.planeB') },
     ],
+    params: [],
+  },
+  {
+    id: 'plane-slot-middle',
+    kind: 'plane',
+    mode: 'construct',
+    label: msg('method.plane-slot-middle'),
+    hint: msg('method.plane-slot-middle.hint'),
+    slots: [{ role: 'axis', label: msg('kind.slot'), kinds: ['slot'] }],
     params: [],
   },
   {
@@ -468,6 +486,36 @@ export const CREATION_METHODS: readonly CreationMethod[] = [
     hint: msg('method.torus-fit.hint'),
     slots: [],
     params: [],
+  },
+  // ---- Slot ------------------------------------------------------------------
+  {
+    id: 'fit',
+    kind: 'slot',
+    mode: 'fit',
+    label: msg('method.slot-fit'),
+    hint: msg('method.slot-fit.hint'),
+    slots: [],
+    params: [],
+  },
+  {
+    id: 'slot-coords',
+    kind: 'slot',
+    mode: 'construct',
+    label: msg('method.slot-coords'),
+    hint: msg('method.slot-coords.hint'),
+    slots: [],
+    params: [
+      { key: 'length', label: msg('param.length'), unit: 'mm' }, // units-ok: an id
+      { key: 'width', label: msg('param.width'), unit: 'mm' }, // units-ok: an id
+      { key: 'depth', label: msg('param.depth'), unit: 'mm' }, // units-ok: an id
+      { key: 'ax', label: msg('param.depthX') },
+      { key: 'ay', label: msg('param.depthY') },
+      { key: 'az', label: msg('param.depthZ') },
+      { key: 'ux', label: msg('param.lengthX') },
+      { key: 'uy', label: msg('param.lengthY') },
+      { key: 'uz', label: msg('param.lengthZ') },
+      ...CENTER_XYZ,
+    ],
   },
   // ---- Circle ----------------------------------------------------------------
   {
@@ -713,6 +761,45 @@ export function evaluateConstruction(
         length: Math.max(axis.halfLength * 2, fallbackSize * 0.1),
         ...NO_FIT_STATS,
       } satisfies LineFit
+    }
+
+    case 'line-slot-length': {
+      const slot = refs[0]
+      if (slot.kind !== 'slot') throw new ConstructionError(msg('construct.error.missingSlot'))
+      return { kind: 'line', center: slot.center, dir: slot.dir, length: slot.length, ...NO_FIT_STATS } satisfies LineFit
+    }
+
+    case 'plane-slot-middle': {
+      const slot = refs[0]
+      if (slot.kind !== 'slot') throw new ConstructionError(msg('construct.error.missingSlot'))
+      const normal = normalize(cross(slot.axis, slot.dir))
+      if (!normal) throw new ConstructionError(msg('construct.error.missingSlot'))
+      return {
+        kind: 'plane',
+        center: slot.center,
+        normal,
+        basisU: slot.dir,
+        basisV: cross(normal, slot.dir),
+        extentU: slot.length / 2,
+        extentV: slot.depth / 2,
+        ...NO_FIT_STATS,
+      } satisfies PlaneFit
+    }
+
+    case 'slot-coords': {
+      const [length, width, depth, ax, ay, az, ux, uy, uz, cx, cy, cz] = params
+      if (![length, width, depth, ax, ay, az, ux, uy, uz, cx, cy, cz].every(Number.isFinite))
+        throw new ConstructionError(msg('construct.error.enterSlot'))
+      if (!(width > 0) || !(depth > 0)) throw new ConstructionError(msg('construct.error.slotSizes'))
+      if (!(length >= width)) throw new ConstructionError(msg('construct.error.slotShort'))
+      const axis = normalize([ax, ay, az])
+      if (!axis || !normalize([ux, uy, uz])) throw new ConstructionError(msg('construct.error.zeroDirection'))
+      // The length typed is taken across the depth: a drawing's direction is
+      // rounded, and the two have to stand square.
+      const dir = normalize(addScaled([ux, uy, uz], axis, -dot([ux, uy, uz], axis)))
+      if (!dir || acuteAngle(axis, [ux, uy, uz]) < INTERSECT_MIN_ANGLE)
+        throw new ConstructionError(msg('construct.error.slotLengthAlongDepth'))
+      return { kind: 'slot', center: [cx, cy, cz], axis, dir, length, width, depth, endCoverage: [180, 180], ...NO_FIT_STATS } satisfies SlotFit
     }
 
     case 'line-plane-plane': {
@@ -1088,6 +1175,19 @@ export function describeConstruction(
       return msg('construct.is.line-two-points', { a, b })
     case 'line-axis':
       return msg('construct.is.line-axis', { a })
+    case 'line-slot-length':
+      return msg('construct.is.line-slot-length', { a })
+    case 'plane-slot-middle':
+      return msg('construct.is.plane-slot-middle', { a })
+    case 'slot-coords':
+      return msg('construct.is.slot-coords', {
+        length: bare(params[0]),
+        width: bare(params[1]),
+        depth: fmtLen(params[2], units, 3),
+        axis: direction(params.slice(3, 6)),
+        dir: direction(params.slice(6, 9)),
+        at: at(params.slice(9)),
+      })
     case 'line-plane-plane':
       return msg('construct.is.line-plane-plane', { a, b })
     case 'plane-three-points':

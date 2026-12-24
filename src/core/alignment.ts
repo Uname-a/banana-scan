@@ -99,11 +99,12 @@ function axisVector(a: AxisDir): Vec3 {
 }
 
 /** The direction an element contributes as a datum: a plane or circle its
- *  normal, a line, cylinder or cone its axis. Points and spheres have none. */
+ *  normal, a line, cylinder, cone or slot its axis. Points and spheres have
+ *  none. */
 export function datumDirection(fit: FitData): Vec3 | null {
   if (fit.kind === 'plane') return fit.normal
   if (fit.kind === 'line') return fit.dir
-  if (fit.kind === 'cylinder' || fit.kind === 'cone') return fit.axis
+  if (fit.kind === 'cylinder' || fit.kind === 'cone' || fit.kind === 'slot') return fit.axis
   if (fit.kind === 'circle') return fit.normal
   return null
 }
@@ -507,6 +508,8 @@ export function transformFit(fit: FitData, m: Rigid): FitData {
     case 'cone':
     case 'torus':
       return { ...fit, center: movePoint(m, fit.center), axis: moveDir(m, fit.axis) }
+    case 'slot':
+      return { ...fit, center: movePoint(m, fit.center), axis: moveDir(m, fit.axis), dir: moveDir(m, fit.dir) }
     case 'circle':
       return { ...fit, center: movePoint(m, fit.center), normal: moveDir(m, fit.normal) }
     case 'plane':

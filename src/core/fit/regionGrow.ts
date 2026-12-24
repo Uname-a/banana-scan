@@ -8,11 +8,12 @@
 // that still get in are peeled off the rim afterwards. A plain flood bounded
 // by the turn between neighbouring normals sits beside it, fitting nothing.
 
-import type { Cone, Cylinder, MeshGraph, Plane, Sphere, Torus } from '../types'
+import type { Cone, Cylinder, MeshGraph, Plane, Slot, Sphere, Torus } from '../types'
 import { acquireStamps } from '../geometry/scratch'
 import { coneNormalAlign, coneNormalSigned, coneResidual, fitConeClipped } from './cone'
 import { cylinderResidual, fitCylinderClipped } from './cylinder'
 import { fitPlaneClipped, planeResidual } from './plane'
+import { fitSlotClipped, slotNormalAlign, slotNormalSigned, slotResidual } from './slot'
 import { fitSphereClipped } from './sphere'
 import { fitTorusClipped, torusNormalAlign, torusResidual } from './torus'
 import { inBox, type FitGuide } from './guide'
@@ -120,8 +121,9 @@ export function seededFit<C, G extends { region: Uint32Array }, R>(
     grow(estimate: C): G | null
     finish(grown: G): R | null
   },
+  patches: readonly number[] = SEED_PATCHES,
 ): R | null {
-  for (const patchSize of SEED_PATCHES) {
+  for (const patchSize of patches) {
     const patch = collectPatch(g, seeds, patchSize)
     if (patch.length < 30) break
     const cand = steps.estimate(patch, (seeds[0] ?? 1) + patchSize)
@@ -461,6 +463,29 @@ export function growTorusRegion(
     refit: (positions, idx, t) => {
       const fit = fitTorusClipped(positions, idx, 3, t)
       return fit && { model: fit.torus, sigma: fit.sigma }
+    },
+  }, guide)
+}
+
+/** Grow a slot's wall around the seed: both flat sides and both round ends,
+ *  which are one surface to it. The band floor hangs off the ends' radius. */
+export function growSlotRegion(
+  g: MeshGraph,
+  seeds: ArrayLike<number>,
+  init: Slot,
+  initSigma: number,
+  initCount: number,
+  guide?: FitGuide,
+): GrowResult<Slot> | null {
+  return growRegion(g, seeds, init, initSigma, initCount, {
+    cosMax: COS_CYLINDER_MAX,
+    band: (s, sigma) => Math.max(3.5 * sigma, 0.004 * s.r),
+    residual: slotResidual,
+    align: slotNormalAlign,
+    signed: slotNormalSigned,
+    refit: (positions, idx, s) => {
+      const fit = fitSlotClipped(positions, idx, 3, s)
+      return fit && { model: fit.slot, sigma: fit.sigma }
     },
   }, guide)
 }

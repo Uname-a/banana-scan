@@ -22,7 +22,7 @@ export interface ElementKindInfo {
 // The words themselves are the languages' (src/locales, kind.<id> and
 // kind.<id>.noun): on screen a kind is named with t(`kind.${id}`). `label`
 // and `noun` here are the English of those — what an agent is told.
-const KIND_IDS = ['point', 'line', 'plane', 'sphere', 'cylinder', 'cone', 'circle', 'torus'] as const
+const KIND_IDS = ['point', 'line', 'plane', 'sphere', 'cylinder', 'cone', 'circle', 'torus', 'slot'] as const
 
 export const ELEMENT_KINDS: readonly ElementKindInfo[] = KIND_IDS.map((id) => ({
   id,

@@ -92,6 +92,7 @@ const ORIENTABLE_KINDS: readonly ElementKind[] = [
   'cone',
   'circle',
   'torus',
+  'slot',
 ]
 
 export type OrientableFit = Exclude<FitData, { kind: 'point' | 'sphere' }>
@@ -198,6 +199,7 @@ export function orientFit(fit: FitData, reference: { normal: Vec3 }, relation: O
 function withDirection(fit: OrientableFit, d: Vec3, center: Vec3): FitData {
   if (fit.kind === 'plane' || fit.kind === 'circle') return { ...fit, normal: d, center }
   if (fit.kind === 'line') return { ...fit, dir: d, center }
+  if (fit.kind === 'slot') return { ...fit, axis: d, dir: normalize(addScaled(fit.dir, d, -dot(fit.dir, d)))!, center }
   return { ...fit, axis: d, center }
 }
 
