@@ -10,6 +10,16 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **One search tree of the scan for wall thickness and deviation**
+  (performance, 2026-12-24). The wall thickness built a search tree of the
+  scan of its own beside the one the deviation on the reference, the
+  deviation as volumes and the symmetry search had built already. They share
+  one now, whichever is asked for first, which saves the second build — several
+  seconds on a scan of millions of triangles — and its memory. The readings are
+  the same to the last digit. A map of the deviation on the scan alone searches
+  the reference and never needed a tree of the scan, so the first thickness
+  after one still builds it.
+
 - **ScanRuler 0.15.11 taken in** (2026-12-23). The version number, and its
   entries under their own heading below. The one with code here, a build
   that is one workspace, came with 0.15.10. What the others say of threads,

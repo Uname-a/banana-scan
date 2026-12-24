@@ -24,6 +24,7 @@ import { buildMeshGraph } from './geometry/buildGraph'
 import { wireSlots } from './geometry/wireSlots'
 import { scanRender, splitCreases, type CreaseSetting } from './geometry/crease'
 import { getFitter, getSelectionFitter } from './elements/registry'
+import { SearchTrees } from './deviation/searchTrees'
 import { NominalSurface } from './deviation/surface'
 import {
   alignFromPairsSteps,
@@ -43,7 +44,7 @@ import { icpCardPool, type CardPool } from './deviation/icpCard'
 import { computeDeviationAuto } from './deviation/parallel'
 import { rigidApplyToPoints, rigidInvert, rigidRotateVectors, type Rigid } from './deviation/rigid'
 import { facingSearches, meshArea, meshLongEdges, readReference, sampleSpacing, subdivideForMap, type FacingFound, type ReferenceSamples } from './deviation/onReference'
-import { buildSolidIndex, computeThickness, suggestThicknessScale } from './thickness/thickness'
+import { computeThickness, suggestThicknessScale } from './thickness/thickness'
 import { computeThicknessParallel, helpersFor } from './thickness/parallel'
 import { sliceMesh } from './section/slice'
 import { shadowMesh } from './section/shadow'
@@ -89,14 +90,11 @@ let nominal: NominalSurface | null = null
  *  export (deviation/preDeform.ts); it goes when the reference does, since it
  *  is keyed by it. */
 let refinedCache: { of: NominalSurface; edge: number; cut: RefinedMesh & { capped: boolean; longest: number } } | null = null
-/** A tree over the scan itself, for the wall thickness rays. Built on first
- *  use — most sessions never ask for it — and dropped whenever the scan's
- *  vertices change under it. */
-let scanSolid: MeshBVH | null = null
-/** The scan prepared for closest-point queries, for the symmetry search —
- *  the same structure a reference gets. Built on first use, and remembered
- *  with the graph it describes so a new scan or moved vertices drop it. */
-let scanSurfaces = new WeakMap<MeshGraph, NominalSurface>()
+/** The scan's search tree, for the wall thickness rays and for closest-point
+ *  queries. Built on first use — most sessions never ask for it — and
+ *  remembered with the graph it describes, so a new scan or moved vertices
+ *  drop it. */
+const searched = new SearchTrees()
 /** The scan's winding-number tree, for the deviation as volumes: built on
  *  first use and kept, like the surface, with the graph it describes. */
 let scanTrees = new WeakMap<MeshGraph, WindingTree>()
@@ -320,13 +318,7 @@ function needsMeshopt(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): boo
  *  reference gets — built on first use and kept until the scan or its
  *  vertices change. */
 function scanSurfaceOf(g: MeshGraph, progress: (t: Words) => void, why: Words): NominalSurface {
-  let surface = scanSurfaces.get(g)
-  if (!surface) {
-    progress(why)
-    surface = new NominalSurface(g.positions, g.indices)
-    scanSurfaces.set(g, surface)
-  }
-  return surface
+  return searched.surface(g, () => progress(why))
 }
 
 /** The scan was replaced or taken away: the plugins let go of what they made
@@ -367,7 +359,6 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     }
     if (msg.scan !== undefined) {
       graph = nextScan ?? null
-      scanSolid = null
       if (typeof msg.scan === 'number') stagedScans.delete(msg.scan)
       scanReplaced()
     }
@@ -390,7 +381,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       }
       postScan(msg.requestId, candidate, msg.crease, progress, { colors: parsed.colors, texture: parsed.texture, step })
       if (msg.staged) stagedScans.set(msg.requestId, candidate)
-      else { graph = candidate; scanSolid = null; scanReplaced() }
+      else { graph = candidate; scanReplaced() }
     } catch (e) {
       post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
@@ -570,8 +561,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     // The vertices moved, so the tree built over them no longer describes
     // them. Thickness itself is unaffected — it is a property of the part, not
     // of where the part sits.
-    scanSolid = null
-    scanSurfaces = new WeakMap()
+    searched.clear()
     scanTrees = new WeakMap()
     post({ type: 'transform-ok', requestId: msg.requestId })
     return
@@ -794,12 +784,12 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     }
     try {
       if (msg.type === 'heights') {
-        if (!scanSolid) scanSolid = buildSolidIndex(graph.positions, graph.indices)
+        const tree = searched.solid(graph)
         if (msg.corners) {
-          const { values, corners, weights } = firstHitsAt(scanSolid, graph.positions, msg.grid)
+          const { values, corners, weights } = firstHitsAt(tree, graph.positions, msg.grid)
           post({ type: 'heights-ok', requestId: msg.requestId, values, corners, weights }, [values.buffer, corners.buffer, weights.buffer])
         } else {
-          const values = firstHits(scanSolid, msg.grid)
+          const values = firstHits(tree, msg.grid)
           post({ type: 'heights-ok', requestId: msg.requestId, values }, [values.buffer])
         }
       } else if (msg.type === 'scan-rim') {
@@ -811,8 +801,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         const tessellation = tessellationOf(graph, msg.sample)
         let sheet: SheetReading | undefined
         if (msg.sheet) {
-          if (!scanSolid) scanSolid = buildSolidIndex(graph.positions, graph.indices)
-          sheet = sheetReading(graph, scanSolid, { ...msg.sheet, noise: noise.median })
+          sheet = sheetReading(graph, searched.solid(graph), { ...msg.sheet, noise: noise.median })
         }
         post({ type: 'scan-qa-ok', requestId: msg.requestId, rims, noise, tessellation, ...(sheet ? { sheet } : {}) })
       }
@@ -1020,10 +1009,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       return
     }
     try {
-      if (!scanSolid) {
-        progress(words('worker.thickness.indexing'))
-        scanSolid = buildSolidIndex(graph.positions, graph.indices)
-      }
+      const solid = searched.solid(graph, () => progress(words('worker.thickness.indexing')))
       let lastPercent = -1
       const options = {
         method: msg.method,
@@ -1047,7 +1033,6 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         const { low, high } = suggestThicknessScale(values)
         post({ type: 'thickness-ok', requestId: msg.requestId, values, suggestedLow: low, suggestedHigh: high }, [values.buffer])
       }
-      const solid = scanSolid
       const { positions, normals } = graph
       const helpers = helpersFor(positions.length / 3, options.method === 'sphere' ? 8 : 1 + options.coneRays)
       if (helpers > 0) {
