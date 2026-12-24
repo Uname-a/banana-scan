@@ -23,10 +23,15 @@
 // A face of no simple surface cannot be built exactly, so a mesh with
 // freeform faces is refused rather than built wrong.
 
+import { triangleAdjacency, triangleNormals } from '../../../src/core/geometry/triangleAdjacency'
 import { WindingTree } from '../../../src/core/deviation/winding'
 import type { Vec3 } from '../../../src/core/types'
+import type { Message } from '../../../src/i18n'
+import { msg } from '../words'
+import { looseTriangles } from './edit'
 import type { FaceFinding, FoundFace } from './faces'
-import { sameSurface, type Surface, type SurfaceKind } from './surfaces'
+import { helicoidPoint, type Helicoid } from './helicoid'
+import { SURFACE_KINDS, sameSurface, type Surface, type SurfaceKind } from './surfaces'
 
 /** The part of the CAD kernel the builder speaks to — the names and shapes of
  *  occt-wasm's OcctKernel, so the kernel itself is handed in. */
@@ -48,6 +53,7 @@ export interface SolidKernel {
   makeCone(r1: number, r2: number, h: number): number
   makeSphere(r: number): number
   makeTorus(R: number, r: number): number
+  nurbsSurface(data: { degreeU: number; degreeV: number; poles: XYZ[][]; knotsU: number[]; knotsV: number[]; multiplicitiesU: number[]; multiplicitiesV: number[] }): number
   transform(shape: number, matrix: number[]): number
   translate(shape: number, dx: number, dy: number, dz: number): number
   getSubShapes(shape: number, type: 'face' | 'solid' | 'shell' | 'edge'): number[]
@@ -76,7 +82,7 @@ export interface SolidOptions {
    *  cut up is too much for the browser. */
   maxCells?: number
   /** Said between the steps, for a progress line. */
-  onStep?(text: string): void
+  onStep?(text: Message): void
   /** Build by this route only — for a test of the cut. */
   route?: 'sewn' | 'cut'
 }
@@ -88,7 +94,7 @@ export interface SolidReport {
    *  up — see the top of this file. */
   route: 'sewn' | 'cut' | null
   /** Why not, when not. */
-  why: string | null
+  why: Message | null
   /** The surfaces the box was cut by, per kind, after the same surface on
    *  either side of a gap was taken once. */
   surfaces: Record<SurfaceKind, number>
@@ -124,8 +130,6 @@ export function meshVolume(positions: Float32Array, indices: Uint32Array): numbe
   }
   return v / 6
 }
-
-const KINDS: SurfaceKind[] = ['plane', 'cylinder', 'cone', 'sphere', 'torus', 'freeform']
 
 interface Box {
   min: Vec3
@@ -290,8 +294,58 @@ function toolFace(k: SolidKernel, tool: Tool, own: number[]): number | null {
       own.push(prim)
       return lateral(k.transform(prim, placing([c.cx, c.cy, c.cz], [c.ax, c.ay, c.az])), 'torus')
     }
+    case 'helix': {
+      const f = k.nurbsSurface(flankSurface(s.helix))
+      own.push(f)
+      return f
+    }
     case 'freeform':
       return null
+  }
+}
+
+/** The spans a turn of a flank is written in: cubics matched to its place and
+ *  direction at their ends stray from it by r·(2π/64)⁴/384, a
+ *  four-millionth of the distance from the axis. */
+const SPANS_A_TURN = 64
+
+/**
+ * A thread's flank as a B-spline surface, a little larger than the face:
+ * along the turns a chain of cubics, and straight from the axis out. STEP and
+ * the kernel have no helical surface of their own; CAD programs write their
+ * threads' flanks this way too.
+ */
+export function flankSurface(h: Helicoid): Parameters<SolidKernel['nurbsSurface']>[0] {
+  const past = 0.1 * (h.r1 - h.r0)
+  const r = [Math.max(h.r0 - past, 0.5 * h.r0), h.r1 + past]
+  const t0 = h.t0 - 0.1, t1 = h.t1 + 0.1
+  const n = Math.max(1, Math.ceil(((t1 - t0) * SPANS_A_TURN) / (2 * Math.PI)))
+  const dt = (t1 - t0) / n
+  const poles: XYZ[][] = []
+  const at = (t: number, along: number): XYZ[] =>
+    r.map((rho) => {
+      // The place, moved along the way it runs there per radian.
+      const p = helicoidPoint(h, t, rho)
+      const a = helicoidPoint(h, t + Math.PI / 2, rho), b = helicoidPoint(h, t - Math.PI / 2, rho)
+      // Half the difference of the places a quarter turn either side is the
+      // way round at t, with a quarter turn's rise for one radian's.
+      const rise = h.lead / (2 * Math.PI)
+      return xyz([0, 1, 2].map((i) => p[i] + along * ((a[i] - b[i]) / 2 + h.axis[i] * (rise - h.lead / 4))) as Vec3)
+    })
+  for (let i = 0; i <= n; i++) {
+    const t = t0 + i * dt
+    if (i === 0) poles.push(at(t, 0), at(t, dt / 3))
+    else if (i === n) poles.push(at(t, -dt / 3), at(t, 0))
+    else poles.push(at(t, -dt / 3), at(t, dt / 3))
+  }
+  return {
+    degreeU: 3,
+    degreeV: 1,
+    poles,
+    knotsU: Array.from({ length: n + 1 }, (_, i) => t0 + i * dt),
+    knotsV: r,
+    multiplicitiesU: Array.from({ length: n + 1 }, (_, i) => (i === 0 || i === n ? 4 : 2)),
+    multiplicitiesV: [2, 2],
   }
 }
 
@@ -410,6 +464,88 @@ export function faceBorders(indices: Uint32Array, faceOf: Int32Array, faceCount:
   return borders
 }
 
+/** The most of a turn a face is trimmed on a cylinder or a cone in one
+ *  piece, where it winds on past a full one. */
+const PIECE = 0.8 * 2 * Math.PI
+
+/**
+ * The faces as they are trimmed. A strip that winds round a cylinder or a
+ * cone for a turn or more — a thread's crest, its root — goes over its
+ * surface's seam and over itself, which no one face can: it is cut across
+ * into pieces of under a turn. A face that closes round the axis, a tube, is
+ * left whole; the kernel knows it.
+ */
+export function trimmedPieces(positions: Float32Array, indices: Uint32Array, found: FaceFinding): { pieceOf: Int32Array; pieces: { surface: Surface; triangles: Uint32Array }[] } {
+  const pieceOf = found.faceOf.slice()
+  const pieces: { surface: Surface; triangles: Uint32Array }[] = []
+  const { across } = triangleAdjacency(positions, indices)
+  for (const face of found.faces) {
+    const s = face.surface
+    const [p, a]: [Vec3, Vec3] | [null, null] =
+      s.kind === 'cylinder' ? [[s.cylinder.px, s.cylinder.py, s.cylinder.pz], [s.cylinder.ax, s.cylinder.ay, s.cylinder.az]] : s.kind === 'cone' ? [s.cone.apex, s.cone.axis] : [null, null]
+    const cuts = p && a ? windingCuts(positions, indices, across, found.faceOf, face, p, a) : null
+    if (!cuts) {
+      for (const t of face.triangles) pieceOf[t] = pieces.length
+      pieces.push({ surface: s, triangles: face.triangles })
+      continue
+    }
+    for (const list of cuts) {
+      for (const t of list) pieceOf[t] = pieces.length
+      pieces.push({ surface: s, triangles: Uint32Array.from(list).sort() })
+    }
+  }
+  return { pieceOf, pieces }
+}
+
+/** A winding face's triangles in pieces by the angle followed on over them,
+ *  or null for a face that need not be cut: under a turn long, or closed. */
+function windingCuts(positions: Float32Array, indices: Uint32Array, across: Int32Array, faceOf: Int32Array, face: FoundFace, p: Vec3, a: Vec3): number[][] | null {
+  const [u, v] = frame(a)
+  const angleOf = (t: number): number => {
+    let x = 0, y = 0
+    for (let c = 0; c < 3; c++) {
+      const q = 3 * indices[3 * t + c]
+      const d = [positions[q] - p[0], positions[q + 1] - p[1], positions[q + 2] - p[2]]
+      x += d[0] * u[0] + d[1] * u[1] + d[2] * u[2]
+      y += d[0] * v[0] + d[1] * v[1] + d[2] * v[2]
+    }
+    return Math.atan2(y, x)
+  }
+  const TURN = 2 * Math.PI
+  const angle = new Map<number, number>()
+  const start = face.triangles[0]
+  angle.set(start, angleOf(start))
+  const queue = [start]
+  let lo = angle.get(start)!, hi = lo
+  for (let i = 0; i < queue.length; i++) {
+    const t = queue[i]
+    const from = angle.get(t)!
+    for (let k = 0; k < 3; k++) {
+      const o = across[3 * t + k]
+      if (o < 0) continue
+      const w = Math.floor(o / 3)
+      if (faceOf[w] !== face.id) continue
+      const raw = angleOf(w)
+      const on = raw + TURN * Math.round((from - raw) / TURN)
+      const had = angle.get(w)
+      if (had !== undefined) {
+        // Back at a triangle a turn on: the face closes round the axis.
+        if (Math.abs(had - on) > Math.PI) return null
+        continue
+      }
+      angle.set(w, on)
+      lo = Math.min(lo, on)
+      hi = Math.max(hi, on)
+      queue.push(w)
+    }
+  }
+  if (hi - lo < 0.95 * TURN || angle.size < face.triangles.length) return null
+  const n = Math.ceil((hi - lo) / PIECE)
+  const out: number[][] = Array.from({ length: n }, () => [])
+  for (const [t, at] of angle) out[Math.min(n - 1, Math.floor(((at - lo) / (hi - lo)) * n))].push(t)
+  return out.filter((l) => l.length > 0)
+}
+
 /** A loop's size: the diagonal of the box round its vertices. */
 function loopSize(positions: Float32Array, loop: Run[]): number {
   const b = boxOf(positions, loop.flatMap((r) => r.verts))
@@ -426,12 +562,13 @@ function sewnSolid(
   reach: number,
   own: number[],
 ): number | null {
-  const borders = faceBorders(indices, found.faceOf, found.faces.length)
+  const { pieceOf, pieces } = trimmedPieces(positions, indices, found)
+  const borders = faceBorders(indices, pieceOf, pieces.length)
   const at = (v: number): XYZ => ({ x: positions[3 * v], y: positions[3 * v + 1], z: positions[3 * v + 2] })
   const tol = found.tolerance
   const faces: number[] = []
-  for (const face of found.faces) {
-    const loops = borders[face.id]
+  for (const [i, face] of pieces.entries()) {
+    const loops = borders[i]
     if (loops.length === 0) return null
     const verts = new Set<number>()
     for (const t of face.triangles) for (let c = 0; c < 3; c++) verts.add(indices[3 * t + c])
@@ -477,7 +614,7 @@ function sewnSolid(
  */
 export function buildSolid(k: SolidKernel, positions: Float32Array, indices: Uint32Array, found: FaceFinding, opts: SolidOptions = {}): SolidResult {
   const started = performance.now()
-  const surfaces = Object.fromEntries(KINDS.map((kind) => [kind, 0])) as Record<SurfaceKind, number>
+  const surfaces = Object.fromEntries(SURFACE_KINDS.map((kind) => [kind, 0])) as Record<SurfaceKind, number>
   const report: SolidReport = {
     ok: false,
     route: null,
@@ -493,7 +630,7 @@ export function buildSolid(k: SolidKernel, positions: Float32Array, indices: Uin
     solids: 0,
     seconds: 0,
   }
-  const done = (why: string | null, shape: number | null): SolidResult => {
+  const done = (why: Message | null, shape: number | null): SolidResult => {
     report.why = why
     report.ok = why === null && shape !== null
     report.seconds = (performance.now() - started) / 1000
@@ -501,9 +638,11 @@ export function buildSolid(k: SolidKernel, positions: Float32Array, indices: Uin
   }
   const freeform = found.faces.filter((f: FoundFace) => f.surface.kind === 'freeform')
   if (freeform.length > 0) {
-    return done(`${freeform.length} ${freeform.length === 1 ? 'face is' : 'faces are'} freeform: a solid is built only from faces on planes, cylinders, cones, spheres and tori.`, null)
+    return done(msg('stl2cad.solid.why.freeform', { n: freeform.length }), null)
   }
-  if (found.faces.length === 0) return done('No faces have been found.', null)
+  if (found.faces.length === 0) return done(msg('stl2cad.solid.why.none'), null)
+  const loose = looseTriangles(indices, triangleNormals(positions, indices), found.faceOf)
+  if (loose > 0) return done(msg('stl2cad.solid.why.loose', { n: loose }), null)
 
   const all = boxOf(positions, indices)
   const size = Math.hypot(all.max[0] - all.min[0], all.max[1] - all.min[1], all.max[2] - all.min[2])
@@ -538,7 +677,7 @@ export function buildSolid(k: SolidKernel, positions: Float32Array, indices: Uin
     return done(null, solid)
   }
   try {
-    if (opts.route !== 'cut') opts.onStep?.(`Sewing ${found.faces.length} faces together`)
+    if (opts.route !== 'cut') opts.onStep?.(msg('stl2cad.progress.sew', { n: found.faces.length }))
     if (opts.route !== 'cut') try {
       const sewn = sewnSolid(k, positions, indices, found, reach, own)
       if (sewn !== null) {
@@ -551,8 +690,8 @@ export function buildSolid(k: SolidKernel, positions: Float32Array, indices: Uin
       // The cut is tried instead.
     }
     releaseOwn()
-    if (opts.route === 'sewn') return done('The faces would not sew together into a closed solid.', null)
-    opts.onStep?.(`Cutting the space round the part by ${tools.length} surfaces`)
+    if (opts.route === 'sewn') return done(msg('stl2cad.solid.why.sew'), null)
+    opts.onStep?.(msg('stl2cad.progress.cut', { n: tools.length }))
     const box = grown(all, reach * 2)
     const boxShape = k.makeBoxFromCorners(xyz(box.min), xyz(box.max))
     own.push(boxShape)
@@ -567,9 +706,9 @@ export function buildSolid(k: SolidKernel, positions: Float32Array, indices: Uin
     own.push(...cells)
     report.cells = cells.length
     if (opts.maxCells !== undefined && cells.length > opts.maxCells) {
-      return done(`The surfaces cut the space round the part into ${cells.length} pieces, more than the ${opts.maxCells} allowed.`, null)
+      return done(msg('stl2cad.solid.why.many', { cells: cells.length, most: opts.maxCells }), null)
     }
-    opts.onStep?.(`Sorting ${cells.length} pieces into inside and outside`)
+    opts.onStep?.(msg('stl2cad.progress.sort', { n: cells.length }))
     const winding = new WindingTree(positions, indices)
     const inside: number[] = []
     for (const cell of cells) {
@@ -578,15 +717,15 @@ export function buildSolid(k: SolidKernel, positions: Float32Array, indices: Uin
       if (winding.at(p[0], p[1], p[2]) > 0.5) inside.push(cell)
     }
     report.cellsInside = inside.length
-    if (inside.length === 0) return done('No piece of the cut space lies inside the mesh: is it closed and wound outward?', null)
-    opts.onStep?.(`Joining ${inside.length} pieces into the solid`)
+    if (inside.length === 0) return done(msg('stl2cad.solid.why.outside'), null)
+    opts.onStep?.(msg('stl2cad.progress.join', { n: inside.length }))
     let solid = inside.length === 1 ? inside[0] : k.fuseAll(inside)
     if (inside.length > 1) own.push(solid)
     solid = k.unifySameDomain(solid)
     own.push(solid)
     return finish(solid, 'cut')
   } catch (e) {
-    return done(`The CAD kernel could not build the solid: ${e instanceof Error ? e.message : String(e)}`, null)
+    return done(msg('stl2cad.solid.why.kernel', { reason: e instanceof Error ? e.message : String(e) }), null)
   } finally {
     releaseOwn()
   }

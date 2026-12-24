@@ -10,6 +10,21 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **STL to CAD: thread flanks, and the faces edited by hand** (beta,
+  2026-12-24). The flanks of a thread are found as what they are — helical
+  surfaces, with their lead, hand and angle — where a threaded rod came out as
+  over a thousand slivers of planes, cones and tori; its crest and root are
+  found whole, and the part is built into a solid, the flanks as spline
+  surfaces within a four-millionth of their size. The new **Edit faces** card
+  changes what was found: click to select a face, a flat patch or a triangle,
+  grow the selection over smooth edges, and make it a face of its own — two
+  faces selected are merged — on the simplest surface that holds it or on a
+  kind you choose; add it to another face, take it out, or give what is on no
+  face to the neighbours that hold it best. Finding the faces and each edit
+  are steps of undo and redo, and an agent has the same with
+  `stl2cad.faces`, `make_face`, `add_to_face`, `remove_from_face` and
+  `absorb_loose`. The workspace speaks German too.
+
 - **Texture: textures that follow the surface, turned and slid by hand**
   (beta, 2026-12-24). Two more ways to lay a layer on: **Unrolled** puts the
   texture on a cylinder or cone at its true size, and **Follow** lays any

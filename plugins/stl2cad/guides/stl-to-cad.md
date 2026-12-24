@@ -12,14 +12,16 @@ exactly. Model a scan in the Reverse engineer instead.
 1. Open the STL (`scan.open`) and switch to the workspace
    (`workspace.set` `stl2cad`) if you want the person to watch.
 2. `stl2cad.find_faces` splits the mesh into the faces of the part, each
-   named by its surface: plane, cylinder, cone, sphere, torus, or freeform.
+   named by its surface: plane, cylinder, cone, sphere, torus, helix (a
+   thread's flank), or freeform.
    Its answer lists every face with its surface's figures in millimetres
    and degrees.
-3. `stl2cad.build_solid` makes the faces into a solid. Read `valid`,
+3. Where a face came out wrong, edit it: see "Editing the faces" below.
+4. `stl2cad.build_solid` makes the faces into a solid. Read `valid`,
    `bodies` and the volume beside the mesh's: a solid within a fraction of
    a percent of the mesh's volume (a little more, since the mesh's facets
    cut the rounds' chords) is the part.
-4. `stl2cad.export_step` gives the STEP file (AP214, millimetres).
+5. `stl2cad.export_step` gives the STEP file (AP214, millimetres).
 
 ## Judging the faces
 
@@ -37,6 +39,29 @@ exactly. Model a scan in the Reverse engineer instead.
   surface. On a mesh exported from CAD it is far below a micrometre; much
   more than that is a face read on the wrong surface.
 
+- A thread's two flanks are two `helix` faces with its `lead` (mm along the
+  axis per turn), `hand` and `flankAngle` (30° for a metric thread); its
+  crest and root are cylinders. Hundreds of little faces along a thread mean
+  its flanks were not found: a larger `tolerance`, or `stl2cad.make_face`
+  with `grow` from a point on one flank and kind `helix`.
+
+## Editing the faces
+
+Each edit is one step of the undo history. What it works on is said by
+`faces` (whole faces, by id) and `at` (points on the part, each taking its
+`unit`: the whole `face` there, the `flat` patch, or one `triangle`);
+`grow` adds all that is reached over smooth edges.
+
+- `stl2cad.make_face` puts it on one new face: two faces' ids merge them.
+  `kind: auto` takes the simplest surface that holds every vertex; a named
+  kind is fitted whatever the distance, so read `farthest` after it.
+- `stl2cad.add_to_face` gives it to a face that stands (`to`).
+- `stl2cad.remove_from_face` leaves it on no face, and
+  `stl2cad.absorb_loose` gives all such triangles to the faces beside them.
+  No solid is built while a triangle is on none (`loose` over 0).
+
+An edit renumbers the faces: read `stl2cad.faces` before naming one again.
+
 ## How the solid is built
 
 Each face is put on its surface and trimmed there by its edges, which the
@@ -44,4 +69,6 @@ mesh gives — an exported mesh's vertices lie on the CAD model's edges —
 and the faces are sewn together (`route: sewn`). Where they will not sew
 shut, the space round the part is cut up by the faces' surfaces and the
 pieces inside the mesh put together (`route: cut`); that route cannot take
-surfaces that touch tangentially, which every fillet does.
+surfaces that touch tangentially, which every fillet does. A thread's flanks
+are B-spline surfaces in the STEP file (`bspline` among the solid's faces),
+within a four-millionth of their size of the true helical ones.
