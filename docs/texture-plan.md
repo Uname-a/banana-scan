@@ -8,9 +8,9 @@ the export caught in the page); not yet on `dev`.
 
 | State | Items |
 |---|---|
-| Built | T1, T2, T3–T8, T10, T13–T17, T19, T20, T22, T23, T25, T27, T29, T31–T35, T37–T40, T42 |
+| Built | T1, T2, T3–T8, T10, T13–T20, T22–T25, T27, T29, T31–T35, T37–T40, T42 |
 | Built, a first form | T9 (marked region or a box; no whole-scan choice), T11 (no colour ramp legend), T12 (no `picture`), T21 (PNG and JPEG in, PNG out; no ideaMaker `.texture`), T26 (no hardness), T28 (core whole; in the panel only keep-clear, the bed and the edge guard), T30 (the part coloured by height; no displaced preview mesh), T36 (STL only; no "use as the scan" or "compare with the original"), T41 (one part at a time), T43 (guide; no `texture.fill { part }`, smart_apply instead) |
-| Not built | T18 (no undo steps for the Texture workspace's changes), T24 (no working copy: a coarse CAD STL is painted on its own vertices, refined only at the bake), T44, T45 (wait for unroll and flatten on `dev`), T46 (this table, the README, the changelog: done; the user guide chapter not), T47 |
+| Not built | T44, T45 (wait for unroll and flatten on `dev`), T46 (this table, the README, the changelog: done; the user guide chapter not), T47 |
 
 Open problems noted while building and in the browser check:
 
@@ -39,8 +39,7 @@ Open problems noted while building and in the browser check:
   repeats do not close.
 - **Smart tool.** Read on test shapes only, not yet on real scans; about 3 s
   for 335,000 triangles in the worker, so a few million wants a reduced
-  copy. On a coarse CAD STL a part lists only the mesh's own vertices (T24
-  would cure it). Tapped threads and lettering on curved faces are not
+  copy. Tapped threads and lettering on curved faces are not
   found.
 
 The request: open a scan of a textured surface, lift the texture off it with
@@ -392,7 +391,13 @@ requires, in `plugins/texture/core/`.
   slope and the narrowest feature — the last two say whether a printer can
   make it.
 - **T18 Commands and undo.** `texture.tile`, `texture.clean { steps }`;
-  each change one undo step.
+  each change one undo step. *Built 2026-12-24
+  (`app/textureHistory.ts`): the layers, their order and masks, what is
+  kept clear and the part's copy are one section of the history, the
+  texture being made another; the library, which outlives the session, is
+  not in it. The two commands are the one `texture.capture_tile { mode,
+  cleanup }`; `texture.layer_move` and `texture.layer_remove` came with
+  it.*
 
 ### Phase 3 — Save, load, library
 
@@ -419,7 +424,16 @@ requires, in `plugins/texture/core/`.
   working copy with the shared densify to a paint resolution (suggested from
   the part's size, shown with its triangle count, capped), keeps the map
   back to the original, and leaves the original untouched. A dense scan is
-  used as it is.
+  used as it is. *Built 2026-12-24 (`core/partCut.ts`,
+  `app/workingPart.ts`): made with the first layer of a coarse part rather
+  than on entering Apply, in the same undo step, and changed in the **Paint
+  on** card or by `texture.part`. A part is coarse when 5 % of its area is in
+  triangles with an edge over four times the spacing it would be cut to,
+  1/250 of its diagonal (0.1 to 2 mm); 250,000 triangles unasked, 1.5
+  million at most. What is kept is how it was cut — each added vertex the
+  middle of two others — so it holds through an alignment and a change of
+  scale, and a project carries it. An edit of the scan taken into use drops
+  it; the layers keep what they covered of the scan's own vertices.*
 - **T25 Layers.** `state/layers.ts`: each layer has a texture, a mapping,
   scale / rotation / offset, depth, a direction (outward, inward, both), a
   blend (cover or add), a falloff, and a mask — one weight per vertex. No

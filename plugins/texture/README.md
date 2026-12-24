@@ -33,7 +33,10 @@ grain, a cast finish — into a texture: a tile of heights in real size.
 
 **Apply** puts textures onto a part — an STL out of CAD, or a scan — in
 layers. Pick a texture in the library and **Add layer**, then paint where it
-goes:
+goes. A part out of CAD has points only at its corners, none inside its faces
+to paint on: its first layer gives it a finer copy to be painted on, with the
+part itself left as it is. **Paint on** says how fine the copy is, changes
+that, or goes back to the part's own points.
 
 - **Brush** — the app's marking tools.
 - **Bucket** — a click fills the whole plane, cylinder, cone or sphere under
@@ -47,6 +50,9 @@ goes:
 move. **Export textured STL** refines the part only where it is textured,
 presses the textures in, checks for walls left too thin and rounds tighter
 than the texture is deep, and reduces the flat areas again.
+
+Every change of a layer or of the texture being made is one step of undo;
+what is done to the library is not.
 
 The **library** is kept in the browser. A texture is saved and shared as a
 **.bananatex** file (a zip of a manifest, a 16-bit height map and a preview),

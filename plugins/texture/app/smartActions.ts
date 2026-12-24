@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // The smart tool (T41): the part read in the worker for its handles, knobs,
 // levers, faces and what to keep clear; a part found put on the active
 // layer with the mapping that suits it — a handle wrapped about its own
@@ -16,6 +17,10 @@ import { activeLayer, maskVertices, useApply } from '../state/applyStore'
 import { useTexture } from '../state/textureStore'
 import { showActiveMask } from './applyPaint'
 import { textureOf } from './libraryActions'
+import { historyAction } from '../../../src/state/historyStore'
+import { cutVertices, maskOntoCut } from '../core/partCut'
+import { msg } from '../words'
+import { holdPart, partInView } from './workingPart'
 
 interface SmartState {
   parts: SmartPart[] | null
@@ -62,13 +67,41 @@ export const KIND_NAMES: Record<PartKind, string> = {
   other: 'Other',
 }
 
+/** How many vertices the mesh the layers go on has: the part's finer copy
+ *  when there is one, else the scan. */
+export const partVertices = () => {
+  const { cut } = useApply.getState()
+  return cut ? cutVertices(cut) : useStore.getState().vertexCount
+}
+
+// The parts found are vertices of the mesh the layers are on: they go along
+// onto a finer copy of it and back, and are found again on another copy.
+useApply.subscribe((s, was) => {
+  if (s.cut === was.cut) return
+  const { parts, vertexCount } = useSmart.getState()
+  if (!parts) return
+  const { cut } = s
+  let carried: SmartPart[] | null = null
+  if (cut && !was.cut && vertexCount === cut.base) {
+    carried = parts.map((p) => {
+      const mask = new Uint8Array(cut.base)
+      for (const v of p.vertices) mask[v] = 1
+      return { ...p, vertices: maskVertices(maskOntoCut(mask, cut)) }
+    })
+  } else if (!cut && was.cut && vertexCount === cutVertices(was.cut)) {
+    const { base } = was.cut
+    carried = parts.map((p) => ({ ...p, vertices: p.vertices.filter((v) => v < base) }))
+  }
+  useSmart.setState({ parts: carried, vertexCount: cut ? cutVertices(cut) : (was.cut?.base ?? 0) })
+})
+
 export const keepsClear = (kind: PartKind) => (KEEP_CLEAR as readonly PartKind[]).includes(kind)
 
 /** The vertices kept out of every layer, one byte each, or null for none:
  *  the keep-clear parts when that is on and they were found on this part. */
 export function keepClearMask(): Uint8Array | null {
   const s = useSmart.getState()
-  const n = useStore.getState().vertexCount
+  const n = partVertices()
   if (!s.keepClear || !s.parts || s.vertexCount !== n) return null
   const mask = new Uint8Array(n)
   let any = false
@@ -93,8 +126,8 @@ export async function findSmartParts(client: RefObject<MeshWorkerClient | null>)
   }
   tex.setRunning('finding the parts')
   try {
-    const parts = await worker.pluginCall<TextureOps['smart']['result']>(TEXTURE, 'smart', { tileWidth } satisfies TextureOps['smart']['payload'])
-    useSmart.getState().setParts(parts, useStore.getState().vertexCount)
+    const parts = await worker.pluginCall<TextureOps['smart']['result']>(TEXTURE, 'smart', { part: await holdPart(worker), tileWidth } satisfies TextureOps['smart']['payload'])
+    useSmart.getState().setParts(parts, partVertices())
     const kinds = parts.filter((p) => !keepsClear(p.kind) && p.kind !== 'other')
     useStore.getState().setStatus(
       kinds.length
@@ -117,10 +150,12 @@ export function applySmartPart(id: number, scene: SceneManager | null): boolean 
   const part = s.parts?.find((p) => p.id === id)
   const layer = activeLayer()
   if (!part || !layer) return false
-  const a = useApply.getState()
-  a.fill(layer.id, part.vertices)
-  if (part.mapping) a.updateLayer(layer.id, { mapping: part.mapping })
-  if (part.fadeEnds) a.updateLayer(layer.id, { falloff: { distance: part.fadeEnds, curve: 'smooth' } })
+  historyAction(msg('texture.step.smart', { name: layer.name }), () => {
+    const a = useApply.getState()
+    a.fill(layer.id, part.vertices)
+    if (part.mapping) a.updateLayer(layer.id, { mapping: part.mapping })
+    if (part.fadeEnds) a.updateLayer(layer.id, { falloff: { distance: part.fadeEnds, curve: 'smooth' } })
+  })
   showActiveMask(scene)
   useStore.getState().setStatus(`${layer.name} is on the ${KIND_NAMES[part.kind].toLowerCase()}${part.mapping?.kind === 'wrapped' ? `, wrapped round it ${part.mapping.repeats} times` : ''}.`)
   return true
@@ -129,11 +164,11 @@ export function applySmartPart(id: number, scene: SceneManager | null): boolean 
 /** Show a part found in the marking, in the active layer's colour, without
  *  putting it on the layer; null shows the layer again. */
 export function showSmartPart(id: number | null, scene: SceneManager | null): void {
-  if (!scene) return
+  if (!scene || !partInView()) return
   const part = id === null ? null : useSmart.getState().parts?.find((p) => p.id === id)
   if (!part) return showActiveMask(scene)
   const layer = activeLayer()
-  const mask = new Uint8Array(useStore.getState().vertexCount)
+  const mask = new Uint8Array(partVertices())
   if (layer) mask.set(layer.mask.subarray(0, mask.length))
   for (const v of part.vertices) if (v < mask.length) mask[v] = 1
   scene.setPaintedVertices(maskVertices(mask), keepsClear(part.kind) ? '#8b9099' : (layer?.color ?? '#e0a526'))

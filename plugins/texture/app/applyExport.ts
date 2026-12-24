@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // The Apply half's export: the visible layers that cover anything baked
 // into the part in the worker, and the result saved as a binary STL. The
 // worker's report — what was refined, what the checks found — is worded
@@ -14,6 +15,7 @@ import type { Layer } from '../core/types'
 import { maskCount, useApply, type LayerState } from '../state/applyStore'
 import { useTexture } from '../state/textureStore'
 import { textureOf } from './libraryActions'
+import { holdPart } from './workingPart'
 import { keepClearMask } from './smartActions'
 
 export interface ExportChoices {
@@ -82,9 +84,11 @@ export async function bakeFile(client: RefObject<MeshWorkerClient | null>, choic
   }
   tex.setRunning('baking the textures')
   try {
+    const part = await holdPart(worker)
     const { layers: full, weights } = await bakeInputs(layers)
     const stem = (store.fileName ?? 'part').replace(/\.[^.]+$/, '')
     const payload: TextureOps['bake']['payload'] = {
+      part,
       layers: full,
       weights,
       title: `${stem} textured`,

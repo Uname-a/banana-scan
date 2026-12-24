@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: an agent's commands — their descriptions and answers are English.
 // The Texture workspace's commands, texture.*, for an agent: the library,
 // the Capture half's steps — lift, find the repeat, make the tile, keep it —
-// and the Apply half's — a layer, the bucket from a place, the export. Each
-// does what the panel's button does, and answers what it made.
+// and the Apply half's — what the layers are painted on, a layer, the bucket
+// from a place, the export. Each does what the panel's button does, and
+// answers what it made; one that changes the session is one step of the
+// undo history, one that changes only the library is none.
 
 import { fileResult, invalid } from '../../../src/commands/core/common'
 import { commandHost } from '../../../src/commands/host'
@@ -22,6 +25,7 @@ import { TEXTURE_WORKSPACE, useTexture } from '../state/textureStore'
 import { bakeFile } from './applyExport'
 import { bucketFill, showActiveMask } from './applyPaint'
 import { applySmartPart, findSmartParts, useSmart } from './smartActions'
+import { addTextureLayer, describePart, partAsItIs, refinePart } from './workingPart'
 import { describeWarnings, findRepeat, keepTexture, liftTexture, makeTexture } from './captureActions'
 import { deleteFromLibrary, makeStarter, refreshLibrary, renameInLibrary } from './libraryActions'
 
@@ -124,7 +128,6 @@ const captureLift: Command<{ box?: { min: number[]; max: number[] }; base?: Base
     base: enumOf(['auto', 'plane', 'curved', 'cylinder', 'cone', 'follow'] as const),
     cell: num('Grid spacing, mm.', { exclusiveMinimum: 0 }),
   }),
-  history: false,
   run: async ({ box, base, cell }) => {
     requireScan()
     requireIdle()
@@ -172,7 +175,6 @@ const captureTile: Command<{ mode?: TileMode; crop?: { center: number[]; width: 
     }),
     findRepeat: bool('Read the lattice again before stacking.'),
   }),
-  history: false,
   run: async ({ mode, crop, cleanup, findRepeat: again }) => {
     requireIdle()
     open('capture')
@@ -221,18 +223,65 @@ const captureKeep: Command<{ name?: string }> = {
 const layerAdd: Command<{ texture: string; name?: string }> = {
   name: 'layer_add',
   title: 'Add a layer',
-  description: 'Apply: adds a layer of a library texture (id from texture.library) and makes it the active one; it covers nothing until painted (texture.fill, or the panel’s brush). Returns the layer.',
+  description: 'Apply: adds a layer of a library texture (id from texture.library) and makes it the active one; it covers nothing until painted (texture.fill, or the panel’s brush). The first layer on a coarse part — one from CAD, with no points inside its faces — also makes a finer copy of the part to paint on (texture.part). Returns the layer, and what the layers are on.',
   input: obj({ texture: str('The texture’s id.', { minLength: 1 }), name: str('The layer’s name.', { minLength: 1 }) }, ['texture']),
-  history: false,
+  long: true,
   run: async ({ texture, name }) => {
     requireScan()
     if (!entryOut(texture)) await refreshLibrary()
     const e = entryOut(texture)
     if (!e) throw new CommandError('not_found', `No texture ${texture} in the library.`)
+    requireIdle()
     open('apply')
-    const id = useApply.getState().addLayer(e.id, name ?? e.name, useStore.getState().vertexCount)
+    const id = await addTextureLayer(session().clientRef, e.id, name ?? e.name)
+    if (id === null) throw new CommandError('failed', 'The layer was not added.')
     showActiveMask(session().sceneRef.current)
-    return { layer: { id, name: name ?? e.name, texture: e.id } }
+    return { layer: { id, name: name ?? e.name, texture: e.id }, part: describePart() }
+  },
+}
+
+const layerRemove: Command<{ layer: number }> = {
+  name: 'layer_remove',
+  title: 'Remove a layer',
+  description: 'Apply: removes a layer (id from texture.layers), with what was painted for it. history.undo brings it back. Returns the layers left and the active one.',
+  input: obj({ layer: int('The layer’s id.') }, ['layer']),
+  run: async ({ layer }) => {
+    requireIdle()
+    requireLayer(layer)
+    useApply.getState().removeLayer(layer)
+    showActiveMask(session().sceneRef.current)
+    return layersOut()
+  },
+}
+
+const layerMove: Command<{ layer: number; by: number }> = {
+  name: 'layer_move',
+  title: 'Move a layer',
+  description: 'Apply: moves a layer one place earlier (by -1) or later (by 1). A later layer covers an earlier one where both are painted. Returns the layers in their order.',
+  input: obj({ layer: int('The layer’s id.'), by: enumOf([-1, 1] as const, '-1 earlier, 1 later.') }, ['layer', 'by']),
+  run: async ({ layer, by }) => {
+    requireIdle()
+    requireLayer(layer)
+    useApply.getState().moveLayer(layer, by as -1 | 1)
+    return layersOut()
+  },
+}
+
+const partCommand: Command<{ edge?: number; asItIs?: boolean }> = {
+  name: 'part',
+  title: 'Choose what the layers are painted on',
+  description:
+    'Apply: a layer is painted point by point, and a part from CAD has points only at its corners. This puts the layers on a finer copy of the part, its edges cut to at most edge, mm — left out, one that suits the part’s size, and only when the part is coarse — or with asItIs back on the part’s own points, where what was painted between them goes. What is painted is carried along. The part itself is never changed. Made on its own with the first layer of a coarse part. Returns the vertices the layers number, and copy: its edge (longer than asked where that would make too many triangles) and triangles, or null for the part itself.',
+  input: obj({ edge: num('The longest edge of the copy, mm.', { exclusiveMinimum: 0 }), asItIs: bool('Paint the part itself.') }),
+  long: true,
+  run: async ({ edge, asItIs }) => {
+    requireScan()
+    requireIdle()
+    if (asItIs && edge !== undefined) invalid('Give edge or asItIs, not both.')
+    open('apply')
+    if (asItIs) partAsItIs()
+    else await refinePart(session().clientRef, edge, 'finer copy')
+    return describePart()
   },
 }
 
@@ -254,11 +303,9 @@ const layerSet: Command<{ layer: number; visible?: boolean; direction?: 'out' | 
     },
     ['layer'],
   ),
-  history: false,
   run: async ({ layer, visible, direction, blend, depth, scale, rotation, offset }) => {
     const a = useApply.getState()
-    const l = a.layers.find((x) => x.id === layer)
-    if (!l) throw new CommandError('not_found', `No layer ${layer}.`)
+    const l = requireLayer(layer)
     const placement = {
       scale: (scale as [number, number] | undefined) ?? l.placement.scale,
       rotationDeg: rotation ?? l.placement.rotationDeg,
@@ -272,6 +319,17 @@ const layerSet: Command<{ layer: number; visible?: boolean; direction?: 'out' | 
   },
 }
 
+function requireLayer(id: number) {
+  const l = useApply.getState().layers.find((x) => x.id === id)
+  if (!l) throw new CommandError('not_found', `No layer ${id}.`)
+  return l
+}
+
+const layersOut = () => {
+  const a = useApply.getState()
+  return { layers: a.layers.map((l) => layerOut(l.id)), active: a.active, part: describePart() }
+}
+
 function layerOut(id: number) {
   const l = useApply.getState().layers.find((x) => x.id === id)
   if (!l) return null
@@ -281,13 +339,10 @@ function layerOut(id: number) {
 const layers: Command<Record<string, never>> = {
   name: 'layers',
   title: 'List the layers',
-  description: 'Apply: the layers, earliest first — each one’s id, name, texture, how many vertices it covers, and how it is placed — and the active one. Read-only.',
+  description: 'Apply: the layers, earliest first — each one’s id, name, texture, how many vertices it covers, and how it is placed — the active one, and part: what they are painted on (texture.part). Read-only.',
   input: obj({}),
   readOnly: true,
-  run: async () => {
-    const a = useApply.getState()
-    return { layers: a.layers.map((l) => layerOut(l.id)), active: a.active }
-  },
+  run: async () => layersOut(),
 }
 
 const fill: Command<{ at: Location; layer?: number; mode?: 'surface' | 'angle'; angle?: number; erase?: boolean }> = {
@@ -305,7 +360,6 @@ const fill: Command<{ at: Location; layer?: number; mode?: 'surface' | 'angle'; 
     },
     ['at'],
   ),
-  history: false,
   run: async ({ at, layer, mode, angle, erase }) => {
     requireIdle()
     const a = useApply.getState()
@@ -315,13 +369,15 @@ const fill: Command<{ at: Location; layer?: number; mode?: 'surface' | 'angle'; 
     }
     if (!activeLayer()) throw new CommandError('invalid_state', 'No layer — texture.layer_add first.')
     open('apply')
-    const spot = await resolveLocation(at)
+    // A place is looked up on the mesh the layers are on, which has points
+    // where a coarse part has none.
+    const seed = 'point' in at ? at.point : (await resolveLocation(at)).vertex
     if (mode) a.setBucketMode(mode)
     if (angle !== undefined) a.setBucketAngle(angle)
     const was = useMark.getState().erase
     useMark.getState().setErase(erase ?? false)
     try {
-      const r = await bucketFill(spot.vertex, session().clientRef, session().sceneRef)
+      const r = await bucketFill(seed, session().clientRef, session().sceneRef)
       if (!r) throw new CommandError('failed', said() || 'Nothing was filled.')
       return { filled: r.vertices, surface: r.kind, layer: layerOut(activeLayer()!.id) }
     } finally {
@@ -371,7 +427,6 @@ const smartApply: Command<{ part: number; layer?: number }> = {
   title: 'Texture a part found',
   description: 'Apply, after texture.smart_find: puts a layer (the active one by default) on a part found — its vertices into the layer’s mask, its mapping (a handle or knob wrapped about its own axis in whole repeats, a face square to it) and its fade off the ends onto the layer. Returns the layer.',
   input: obj({ part: int('The part’s id from texture.smart_find.'), layer: int('The layer’s id.') }, ['part']),
-  history: false,
   run: async ({ part, layer }) => {
     const a = useApply.getState()
     if (layer !== undefined) {
@@ -390,11 +445,10 @@ const smartKeepClear: Command<{ on: boolean }> = {
   title: 'Keep the found keep-clear parts clear',
   description: 'Apply: whether the bores, threads, details, mating faces and bed texture.smart_find found are kept out of every layer at the export and in the preview.',
   input: obj({ on: bool() }, ['on']),
-  history: false,
   run: async ({ on }) => {
     useSmart.getState().setKeepClear(on)
     return { keepClear: on }
   },
 }
 
-export const textureCommands = [library, makeStarterCommand, renameCommand, deleteCommand, captureLift, captureTile, captureKeep, layers, layerAdd, layerSet, fill, smartFind, smartApply, smartKeepClear, exportStl] as Command<never>[]
+export const textureCommands = [library, makeStarterCommand, renameCommand, deleteCommand, captureLift, captureTile, captureKeep, layers, partCommand, layerAdd, layerSet, layerMove, layerRemove, fill, smartFind, smartApply, smartKeepClear, exportStl] as Command<never>[]

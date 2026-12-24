@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // The Apply half's cards: the layers put on the part, each a texture of the
 // library, and the tool that paints the active one — the brush (the app's
 // marking tools), the bucket (by angle, or the whole fitted surface under
@@ -32,7 +33,7 @@ const count = (n: number) => n.toLocaleString('en-US')
 /** One empty list for a selector to answer, so the store sees no change. */
 const NONE: readonly string[] = []
 
-export function ApplyCard({ onClearMask, onFit, smart }: { onClearMask: () => void; onFit: (kind: FittedKind) => void; smart?: ReactNode }) {
+export function ApplyCard({ onClearMask, onAdd, onFit, part, smart }: { onClearMask: () => void; onAdd: (textureId: string, name: string) => void; onFit: (kind: FittedKind) => void; part?: ReactNode; smart?: ReactNode }) {
   const a = useApply()
   const vertexCount = useStore((s) => s.vertexCount)
   const scanBusy = useStore((s) => s.busy)
@@ -106,7 +107,7 @@ export function ApplyCard({ onClearMask, onFit, smart }: { onClearMask: () => vo
             disabled={busy || !hasPart || !pickedEntry}
             title={pickedEntry ? `A layer of ${pickedEntry.name}` : 'Pick a texture in the library first'}
             data-test="texture-add-layer"
-            onClick={() => pickedEntry && a.addLayer(pickedEntry.id, pickedEntry.name, vertexCount)}
+            onClick={() => pickedEntry && onAdd(pickedEntry.id, pickedEntry.name)}
           >
             Add layer
           </button>
@@ -115,6 +116,8 @@ export function ApplyCard({ onClearMask, onFit, smart }: { onClearMask: () => vo
           </button>
         </div>
       </div>
+
+      {hasPart && part}
 
       {active && (
         <div className="group" data-test="texture-paint">

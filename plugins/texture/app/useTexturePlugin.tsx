@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // The Texture workspace's part in the app, for one render — see
 // src/plugins/api.ts. Each half adds its stage, its marking and its
 // colouring of the part as it is built.
@@ -8,12 +9,17 @@ import type { PluginHost, PluginRuntime } from '../../../src/plugins/api'
 import { useLength } from '../../../src/app/useUnits'
 import { useStore } from '../../../src/state/store'
 import { activeLayer, useApply } from '../state/applyStore'
-import { useTexture } from '../state/textureStore'
+import { TEXTURE_WORKSPACE, useTexture } from '../state/textureStore'
 import { ApplyCard } from '../ui/ApplyCard'
 import { CaptureCard } from '../ui/CaptureCard'
 import { HeightView } from '../ui/HeightView'
 import { useCapture } from '../state/captureStore'
 import { findRepeat, keepTexture, liftTexture, makeTexture } from './captureActions'
+import { wordsOf } from '../../../src/i18n'
+import { useHistory } from '../../../src/state/historyStore'
+import { useShell } from '../../../src/state/shellStore'
+import { cutVertices } from '../core/partCut'
+import { PartCard } from '../ui/PartCard'
 import { ExportCard } from '../ui/ExportCard'
 import { SmartCard } from '../ui/SmartCard'
 import { TexturePanel } from '../ui/TexturePanel'
@@ -23,6 +29,7 @@ import { applySmartPart, findSmartParts, showSmartPart } from './smartActions'
 import { brushChanged, bucketClick, showActiveMask } from './applyPaint'
 import { previewScale, readPreview, usePreview } from './applyPreview'
 import { fitLayerMapping } from './applyMapping'
+import { addTextureLayer, finer, partAsItIs, recreasePart, showPart, usePartView } from './workingPart'
 
 /** The colour the textured surface is marked in, in Capture. */
 const CAPTURE_MARK = '#e0a526'
@@ -39,7 +46,8 @@ export function useTexturePlugin(host: PluginHost): PluginRuntime {
   const preview = usePreview((s) => s.read)
   const running = useTexture((s) => s.running)
   const previewRgb = useRef<Uint8Array | null>(null)
-  const showPreview = applying && previewOn && preview !== null
+  const partCount = useApply((s) => (s.cut ? cutVertices(s.cut) : vertexCount))
+  const showPreview = applying && previewOn && preview !== null && preview.values.length === partCount
   const relief = useCapture((s) => s.relief)
   const crop = useCapture((s) => s.crop)
   const period = useCapture((s) => s.period)
@@ -60,24 +68,47 @@ export function useTexturePlugin(host: PluginHost): PluginRuntime {
     for (const id of new Set(textureIds.split('|').filter(Boolean))) void textureOf(id).catch(() => undefined)
   }, [textureIds])
 
+  // The part's finer copy, when the layers are on one, stands in the scan's
+  // place while the half is open.
+  const cut = useApply((s) => s.cut)
+  const shown = usePartView((s) => s.shown)
+  const scans = usePartView((s) => s.scans)
+  const onScreen = useShell((s) => s.workspace) === TEXTURE_WORKSPACE && applying
+  const inView = shown === cut
+  useEffect(() => {
+    void showPart(host.clientRef, host.sceneRef, onScreen).catch((e: unknown) => useStore.getState().setStatus(wordsOf(e)))
+  }, [onScreen, cut, scans, host.clientRef, host.sceneRef])
+  const creaseMode = useStore((s) => s.creaseMode)
+  const creaseAngle = useStore((s) => s.creaseAngle)
+  const creased = useRef(`${creaseMode}:${creaseAngle}`)
+  useEffect(() => {
+    const key = `${creaseMode}:${creaseAngle}`
+    if (key === creased.current) return
+    creased.current = key
+    const timer = setTimeout(() => void recreasePart(host.clientRef, host.sceneRef).catch(() => undefined), 250)
+    return () => clearTimeout(timer)
+  }, [creaseMode, creaseAngle, host.clientRef, host.sceneRef])
+
   // A part of another size leaves the layers' masks meaningless.
   useEffect(() => {
     useApply.getState().partChanged(vertexCount)
   }, [vertexCount])
 
   // The marking shows the active layer's mask: put it there whenever the
-  // layer changes, and take it away out of the Apply half and while the
+  // layer changes or a step of the history went by, and take it away out of the Apply half and while the
   // preview shows, whose colours the mask's paint would cover.
+  const revision = useHistory((s) => s.revision)
   useEffect(() => {
     const scene = host.sceneRef.current
     if (!scene) return
     if (applying && !showPreview) showActiveMask(scene)
     else scene.clearPaint()
-  }, [applying, showPreview, activeId, vertexCount, host.sceneRef])
+  }, [applying, showPreview, activeId, vertexCount, inView, revision, host.sceneRef])
 
+  const failed = (e: unknown) => useStore.getState().setStatus(wordsOf(e))
   const clearMask = () => {
     const layer = activeLayer()
-    if (layer) useApply.getState().setMask(layer.id, new Uint32Array(0), vertexCount)
+    if (layer) useApply.getState().setMask(layer.id, new Uint32Array(0), useApply.getState().vertexCount)
     host.sceneRef.current?.clearPaint()
   }
 
@@ -105,6 +136,13 @@ export function useTexturePlugin(host: PluginHost): PluginRuntime {
           <>
             <ApplyCard
               onClearMask={clearMask}
+              onAdd={(id, name) => void addTextureLayer(host.clientRef, id, name).catch(failed)}
+              part={
+                <PartCard
+                  onFiner={(edge) => void finer(host.clientRef, edge).catch(failed)}
+                  onAsIs={partAsItIs}
+                />
+              }
               onFit={(kind) => void fitLayerMapping(kind, host.clientRef)}
               smart={
                 <SmartCard
@@ -141,14 +179,14 @@ export function useTexturePlugin(host: PluginHost): PluginRuntime {
       ) : null,
     marking: capturing
       ? { color: CAPTURE_MARK, gestures: true }
-      : applying && activeColor && !showPreview
+      : applying && activeColor && !showPreview && inView
         ? { color: activeColor, gestures: tool === 'brush' }
         : null,
-    field: showPreview ? { values: preview.values, rgb: previewRgb, scale: previewScale(preview.low, preview.high) } : null,
-    fieldVersion: showPreview ? preview : null,
+    field: showPreview && inView ? { values: preview.values, rgb: previewRgb, scale: previewScale(preview.low, preview.high) } : null,
+    fieldVersion: showPreview && inView ? preview : null,
     paintChange: () => capturing || brushChanged(host.sceneRef.current),
     pick: (hit) => {
-      if (applying && tool === 'bucket' && !showPreview) void bucketClick(hit, host.clientRef, host.sceneRef)
+      if (applying && tool === 'bucket' && !showPreview && inView) void bucketClick(hit, host.clientRef, host.sceneRef)
     },
   }
 }

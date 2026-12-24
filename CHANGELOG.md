@@ -10,6 +10,18 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **Texture: undo, and a part from CAD fine enough to paint** (beta,
+  2026-12-24). Each change of a layer, of what is kept clear and of the
+  texture being made is one step of undo and redo, by hand and by command.
+  A part out of CAD has points only at its corners, so there was nothing on
+  its faces for the brush to paint: with its first layer it is given a finer
+  copy, painted on in its place — the same surface, its long edges cut — and
+  the part itself is never changed. **Paint on** says how fine the copy is
+  and changes it, carrying what is painted along; the preview, the bucket,
+  the smart tool and the export read it, and a project keeps it. New
+  commands `texture.part`, `texture.layer_move` and `texture.layer_remove`;
+  `texture.fill` from a point takes the nearest point of the copy.
+
 - **ScanRuler 0.15.11 taken in** (2026-12-23). The version number, and its
   entries under their own heading below. The one with code here, a build
   that is one workspace, came with 0.15.10. What the others say of threads,

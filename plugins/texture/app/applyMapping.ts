@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // How the active layer's texture is laid onto the part: triplanar, or square
 // onto a plane or round an axis fitted to the area it covers. A round
 // mapping takes a whole number of repeats round, so the texture closes on
@@ -12,6 +13,7 @@ import type { FittedKind } from '../core/fitMapping'
 import type { Mapping } from '../core/types'
 import { activeLayer, maskVertices, useApply, type LayerState } from '../state/applyStore'
 import { useTexture } from '../state/textureStore'
+import { holdPart } from './workingPart'
 import { cachedTexture } from './libraryActions'
 
 /** The tile's width on the part, mm: the texture's own times the layer's
@@ -62,7 +64,7 @@ export async function fitLayerMapping(kind: FittedKind, client: RefObject<MeshWo
   }
   useTexture.getState().setRunning('fitting')
   try {
-    const r = await worker.pluginCall<TextureOps['fitMapping']['result']>(TEXTURE, 'fitMapping', { vertices, kind } satisfies TextureOps['fitMapping']['payload'])
+    const r = await worker.pluginCall<TextureOps['fitMapping']['result']>(TEXTURE, 'fitMapping', { part: await holdPart(worker), vertices, kind } satisfies TextureOps['fitMapping']['payload'])
     if ('error' in r) {
       store.setStatus(`${layer.name}: ${r.error}`)
       return false

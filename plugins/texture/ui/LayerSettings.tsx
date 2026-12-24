@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // How the active layer's texture is laid on: the mapping (triplanar, or
 // square onto a plane or round an axis fitted to where it is painted), its
 // size, turn and depth, which way it goes and how it meets the layers below.
