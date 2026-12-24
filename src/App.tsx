@@ -34,7 +34,7 @@ import { chainBounds, projectCut } from './core/section/slice'
 import { shadowFlatFits } from './core/section/shadow'
 import { creationMethod, takesSurface } from './core/elements/construct'
 import { extensionOf, fitWindow, isExtendable, sideValue } from './core/elements/extend'
-import { roleOf } from './core/elements/refs'
+import { providesRole, roleOf, type RefRole } from './core/elements/refs'
 import { evaluateDimensions } from './core/dimensions'
 import { attachSurfaceScene, forgetSurface, surfaceSource } from './app/surfaces'
 import type { ElementKind, PointFit, SigmaPreset, Vec3 } from './core/types'
@@ -1004,13 +1004,13 @@ function Workbench() {
       // A slot takes the click when the element plays its role — and, for the
       // slots narrowed to specific kinds (the cylinder of an intersection
       // circle), when it is one of those kinds. A circle plays the point role
-      // on a click but also provides an axis, so slots of either kind take it.
-      const slot = method.slots.findIndex(
-        (sl, i) =>
-          store.draft!.refs[i] === null &&
-          (sl.role === roleOf(el.kind) || (sl.role === 'axis' && el.kind === 'circle')) &&
-          (!sl.kinds || sl.kinds.includes(el.kind)),
-      )
+      // on a click but also provides an axis, a slot or a torus the other way
+      // round, so slots of either kind take them: the one for the role it
+      // plays first, where both are open.
+      const open = (plays: (role: RefRole) => boolean) =>
+        method.slots.findIndex((sl, i) => store.draft!.refs[i] === null && plays(sl.role) && (!sl.kinds || sl.kinds.includes(el.kind)))
+      const own = open((role) => role === roleOf(el.kind))
+      const slot = own >= 0 ? own : open((role) => providesRole(el.kind, role))
       if (slot >= 0) store.setDraftRef(slot, id)
       else store.setStatus(msg('status.source.noSlot', { name: el.name }))
       return

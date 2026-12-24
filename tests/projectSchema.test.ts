@@ -21,13 +21,13 @@ import { fresh, sources } from './projectKit'
  *  out strands every project that uses it — map such a name to its new one
  *  on load instead. */
 const SCHEMA_2_NAMES: Record<keyof typeof PROJECT_NAMES, string[]> = {
-  elementKinds: ['circle', 'cone', 'cylinder', 'line', 'plane', 'point', 'sphere', 'torus'],
+  elementKinds: ['circle', 'cone', 'cylinder', 'line', 'plane', 'point', 'slot', 'sphere', 'torus'],
   creationMethods: [
     'circle:circle-coords', 'circle:circle-plane-cylinder', 'circle:circle-plane-sphere', 'circle:circle-points',
-    'cone:fit', 'cylinder:fit', 'plane:fit', 'sphere:fit', 'torus:fit',
-    'line:line-axis', 'line:line-coords', 'line:line-plane-plane', 'line:line-plane-point', 'line:line-project', 'line:line-two-points',
+    'cone:fit', 'cylinder:fit', 'plane:fit', 'slot:fit', 'slot:slot-coords', 'sphere:fit', 'torus:fit',
+    'line:line-axis', 'line:line-coords', 'line:line-plane-plane', 'line:line-plane-point', 'line:line-project', 'line:line-slot-length', 'line:line-two-points',
     'plane:plane-angle', 'plane:plane-coords', 'plane:plane-line-plane', 'plane:plane-line-point', 'plane:plane-midplane',
-    'plane:plane-offset', 'plane:plane-offset-point', 'plane:plane-symmetry', 'plane:plane-tangent-cylinder',
+    'plane:plane-offset', 'plane:plane-offset-point', 'plane:plane-slot-middle', 'plane:plane-symmetry', 'plane:plane-tangent-cylinder',
     'plane:plane-tangent-sphere', 'plane:plane-three-points', 'plane:plane-two-lines',
     'point:pick', 'point:point-center', 'point:point-centroid', 'point:point-coords', 'point:point-line-line',
     'point:point-line-plane', 'point:point-midpoint', 'point:point-project', 'point:point-three-planes',
@@ -37,7 +37,7 @@ const SCHEMA_2_NAMES: Record<keyof typeof PROJECT_NAMES, string[]> = {
     'angle-axis-axis', 'angle-axis-plane', 'angle-plane-plane',
     'dist-axis-axis', 'dist-axis-plane', 'dist-plane-plane', 'dist-point-axis', 'dist-point-plane', 'dist-point-point',
     'form-circularity', 'form-cylindricity', 'form-flatness', 'form-sphericity', 'form-straightness', 'form-straightness-axis',
-    'loc-coaxiality', 'loc-position', 'runout-circular', 'runout-total', 'orient-angularity', 'orient-parallelism', 'orient-perpendicularity', 'size-diameter',
+    'loc-coaxiality', 'loc-position', 'runout-circular', 'runout-total', 'orient-angularity', 'orient-parallelism', 'orient-perpendicularity', 'size-diameter', 'size-slot-length', 'size-slot-width',
   ],
   flatKinds: ['arc', 'circle', 'line', 'point', 'spline'],
   flatMethods: [

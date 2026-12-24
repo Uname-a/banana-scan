@@ -60,7 +60,7 @@ function ElementFit({ busy, running, onFit }: { busy: boolean; running: boolean;
   const reach = useDeviation((s) => s.localMaxDistance)
   const setReach = useDeviation((s) => s.setLocalMaxDistance)
   const [chosen, setChosen] = useState<readonly number[] | null>(null)
-  const offered = elements.filter((e) => e.source.type === 'fitted' && (e.fit?.kind === 'plane' || e.fit?.kind === 'cylinder' || e.fit?.kind === 'cone' || e.fit?.kind === 'sphere' || e.fit?.kind === 'torus'))
+  const offered = elements.filter((e) => e.source.type === 'fitted' && (e.fit?.kind === 'plane' || e.fit?.kind === 'cylinder' || e.fit?.kind === 'cone' || e.fit?.kind === 'sphere' || e.fit?.kind === 'torus' || e.fit?.kind === 'slot'))
   if (chosen === null) {
     return (
       <button className="block" data-test="elements-start" disabled={busy || offered.length === 0} title={t(offered.length === 0 ? 'deviation.elements.none' : 'deviation.elements.title')} onClick={() => setChosen([])}>

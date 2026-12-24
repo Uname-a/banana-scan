@@ -19,6 +19,7 @@ workspaces have references of their own, in
   - [How the part is shown](#how-the-part-is-shown)
   - [Settings](#settings)
   - [Elements: fitted, picked and constructed](#elements-fitted-picked-and-constructed)
+  - [Slots](#slots)
   - [Dimensions](#dimensions)
   - [Comparing with a 2D slice](#comparing-with-a-2d-slice)
   - [GD&T: form, orientation, location and run-out](#gdt-form-orientation-location-and-run-out)
@@ -555,6 +556,7 @@ choice of creation methods:
 | **Plane** | fit to the scan · through three points · offset from a plane · midplane of two planes · typed-in normal + point · **symmetry plane of the scan** |
 | **Sphere, Cylinder, Cone** | fit to the scan |
 | **Torus** | fit to the scan — one click on a round: a fillet, a bend, an O-ring seat. Reads the tube radius (the fillet's R) and the ring's; its axis is an axis wherever one is asked for |
+| **Slot** | fit to the scan — one click on its wall, a flat side or a round end, reads the whole of it: [length, width, depth and centre](#slots) · typed-in sizes, directions and center |
 | **Circle** | through **3 or more picked points** (three give the exact circle, more refine a best fit — a hole rim, a boss edge) · intersection of a plane with a cylinder or a sphere · typed-in diameter + normal + center |
 
 A construction made of points alone — through three points, through two,
@@ -564,7 +566,7 @@ click on the scan picking a new point and a click on a point, a sphere or a
 circle taking its centre.
 
 Anywhere a *point* is asked for, a sphere or a circle stands in with its
-center; anywhere an *axis* is asked for, a cylinder stands in with its axis —
+center; anywhere an *axis* is asked for, a cylinder or a slot stands in with its axis —
 the standard metrology reduction — and a circle offers its normal in the
 dropdowns too, so a line through two circle centers or a 3-2-1 alignment off a
 bore's rim needs nothing special. Anywhere a *plane* is asked for in a
@@ -633,6 +635,40 @@ as it does for a hand-marked fit: the first press hands the camera back and
 leaves the marking alone, and a draft discarded by a second press can be
 brought back from the panel, marking and all.
 
+### Slots
+
+A **slot** with round ends is one feature on a drawing — *24 × 8*, its middle
+at so and so — and is fitted as one: a click on its wall, on either flat side
+or round either end, takes the whole wall and fits two parallel flats and two
+half rounds to it at once. The row reads **length × width**; the box adds
+
+- the **length**, end to end over the two rounds, and the **width** between
+  the flats;
+- the **depth** of the wall that was fitted. A slot's rim and floor are
+  rounded in a scan and are left out, so this is a little under what a depth
+  gauge reads: measure a depth that matters from the floor to the face, as two
+  planes;
+- the **center**, halfway along the length, across the width and down that
+  depth;
+- how many degrees of the 180° of **each round end** the scan saw. Under 120°
+  the length, and a position, warn.
+
+A **key** or a boss of the same shape is taken as well: the wall then faces
+out. What is no such slot is refused with the reason — one as long as it is
+wide is a round hole, and one whose two round ends were not both seen has no
+length to measure, which is also what a slot cut square, or open at the edge
+of the part, comes to.
+
+A slot stands in for an **axis** as a bore does: the line through its center
+down its depth, for a distance to a hole or a face, a datum, an alignment or
+the direction a [section](#sections-cutting-the-scan-to-measure-the-cut) is
+taken along, its length then lying across the sheet. Its center does as a
+**point**. Two constructions give the rest: **Middle of a slot** is the plane
+midway between its flats, which is what a drawing places the width by, and
+**Centre line of a slot** the line along its length. The two sizes are the
+dimensions **Slot length** and **Slot width**, each with a limit of its own; a
+[position](#gdt-form-orientation-location-and-run-out) holds a slot by its axis, as it does a hole.
+
 ### Dimensions
 
 Measurements are created deliberately, not generated for every pair — with a
@@ -648,6 +684,7 @@ GOM Inspect / PC-DMIS conventions:
 | Axis – Axis | offset of near-parallel axes, or the distance at closest approach of skew axes |
 | Axis – Plane | distance from the middle of a near-parallel axis, signed |
 | Plane – Plane | distance between near-parallel planes, from the center of the first |
+| Slot length, Slot width | end to end over the round ends, and between the flat walls, each with the least and the most over the wall's own extremes |
 | Angle: Axis – Axis | 0–90° |
 | Angle: Axis – Plane | angle to the surface, 0–90° |
 | Angle: Plane – Plane | via outward normals, 0–180° (opposing faces read 180°) |
@@ -984,8 +1021,8 @@ the two differ.
 
 A bore drilled square to the base fits at 89.7°, the top face at 0.2° to the
 bottom. That is the measurement and it stays reported, but CAD usually wants
-the relation that was designed. While a **plane, line, cylinder, cone, circle
-or torus** is being created or edited, the **Align** block turns it onto one:
+the relation that was designed. While a **plane, line, cylinder, cone, circle,
+torus or slot** is being created or edited, the **Align** block turns it onto one:
 choose a **Reference** — the **XY, YZ or ZX plane**, or a measured plane — and
 whether the element is *parallel* or *perpendicular* to it. The element keeps
 its measured position and size and pivots about its own centre by the
@@ -1136,7 +1173,7 @@ is no symmetry, and the pose is left alone.
 
 **Reference points** (RPS) lays the part on points whose places the drawing
 gives, instead of on faces and edges. Each reference is a sphere, a circle, a
-torus or a point element, or one point picked on the scan, and carries:
+torus, a slot or a point element, or one point picked on the scan, and carries:
 
 - its **nominal** X, Y and Z. All three are needed even where only one is
   held: the fit starts from them, so that the part comes in right however the

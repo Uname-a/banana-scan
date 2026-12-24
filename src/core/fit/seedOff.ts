@@ -6,6 +6,7 @@
 
 import type { FitData, Vec3 } from '../types'
 import { coneNormalAlign, coneResidual } from './cone'
+import { slotOf, slotOutward, slotResidual } from './slot'
 import { torusNormalAlign, torusResidual } from './torus'
 
 /** The angle a |cos| stands for, degrees. */
@@ -44,6 +45,11 @@ export function seedOff(fit: FitData, point: Vec3, normal: Vec3): { offMm: numbe
   if (fit.kind === 'torus') {
     const t = { cx: fit.center[0], cy: fit.center[1], cz: fit.center[2], ax: fit.axis[0], ay: fit.axis[1], az: fit.axis[2], R: fit.majorRadius, r: fit.minorRadius }
     return { offMm: torusResidual(t, x, y, z), deg: degOf(torusNormalAlign(t, x, y, z, n[0], n[1], n[2])) }
+  }
+  if (fit.kind === 'slot') {
+    const s = slotOf(fit)
+    const out = slotOutward(s, x, y, z)
+    return out && { offMm: slotResidual(s, x, y, z), deg: degOf(dot(out, n)) }
   }
   return null
 }

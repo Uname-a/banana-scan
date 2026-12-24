@@ -29,7 +29,7 @@
 
 import type { DimensionTypeInfo, DimensionValue } from './dimensions'
 import type { ElementKind, FitData, PlaneFit, Vec3 } from './types'
-import { EXTENT_MARGIN, refAxis, refPoint, type AxisRef } from './elements/refs'
+import { EXTENT_MARGIN, locatingPoint, refAxis, refPoint, type AxisRef } from './elements/refs'
 import { orthoBasis } from './fit/linalg'
 import { minimumZone, type ZoneShape } from './fit/minZone'
 import {
@@ -250,6 +250,8 @@ const DEG = Math.PI / 180
 /** Under this much arc a fitted axis is only weakly placed — the same
  *  threshold the element panel warns at. */
 const WEAK_ARC_DEG = 90
+/** Of a slot's round end, half a turn of it there to be seen. */
+export const WEAK_END_DEG = 120
 
 const lengthIn = (units: DisplayUnits) => (v: number): string => fmtLen(v, units, 3)
 const deg = (v: number): string => `${v.toFixed(3)}°`
@@ -302,6 +304,8 @@ function axisEnds(axis: AxisRef): [Vec3, Vec3] {
 function weakArc(fit: FitData, what: 'feature' | 'datum'): Message | undefined {
   if ((fit.kind === 'cylinder' || fit.kind === 'cone') && fit.coverage < WEAK_ARC_DEG)
     return msg(`tol.warn.weakArc.${what}`, { deg: Math.round(fit.coverage) })
+  if (fit.kind === 'slot' && Math.min(...fit.endCoverage) < WEAK_END_DEG)
+    return msg(`tol.warn.weakEnds.${what}`, { deg: Math.round(Math.min(...fit.endCoverage)) })
   return undefined
 }
 
@@ -661,7 +665,7 @@ function positionValue(fits: readonly FitData[], at: TruePosition | undefined, s
   if ('problem' in frame) return invalid(label, msg(`tol.invalid.datum.${frame.problem}`, { datum: 'ABC'[frame.datum] }))
 
   const plane = fit.kind === 'plane' ? fit : null
-  const centre = refPoint(fit)
+  const centre = locatingPoint(fit)
   const measured = plane?.normal ?? refAxis(fit)?.dir ?? null
   const place = inFrame(frame, plane?.center ?? centre ?? refAxis(fit)!.origin)
   const true0 = at?.at ?? [null, null, null]

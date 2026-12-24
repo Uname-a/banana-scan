@@ -104,7 +104,7 @@ The reference part moved the opposite way to the deformation the map shows, as a
 **Measure against an element** · change — one undo step  
 MCP tool `deviation_set_target` — adds `wait`, `timings`
 
-Map how far the scan strays from one of its own fitted elements — a plane, cylinder, cone, sphere or torus — instead of from a reference part; null goes back to the reference. side is the material side, read off the scan when the element is chosen (outward: the element’s outer side; inward: a bore or shell) — give it to override. facingDeg limits which surface counts to what faces the element within that many degrees, null for any. Needs the viewport. Returns the map’s statistics. One undo step.
+Map how far the scan strays from one of its own fitted elements — a plane, cylinder, cone, sphere, torus or slot — instead of from a reference part; null goes back to the reference. side is the material side, read off the scan when the element is chosen (outward: the element’s outer side; inward: a bore or shell) — give it to override. facingDeg limits which surface counts to what faces the element within that many degrees, null for any. Needs the viewport. Returns the map’s statistics. One undo step.
 
 | Field | Type | Req. | Description |
 |---|---|:-:|---|

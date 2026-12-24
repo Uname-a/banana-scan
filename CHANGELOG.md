@@ -10,6 +10,18 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **Slots, fitted as one feature** (3D Measure, 2026-12-24). **Slot** joins
+  the element kinds: one click on the wall of a slot with round ends, or of a
+  key of that shape, fits its two flats and its two half rounds at once and
+  reads its length end to end, its width, its depth and its center, with how
+  much of each round end the scan saw. It stands in for an axis as a bore
+  does and for a point by its center; **Middle of a slot** and **Centre line
+  of a slot** are new constructions, **Slot length** and **Slot width** new
+  dimensions. A position holds it by its axis, it can be a datum, and it is
+  marked, typed in, mapped against, cut along and exported to STEP like the
+  others. A round hole, a square end and an end not seen are refused by name.
+  For an agent, `element_fit` and `element_fit_marked` take `kind: "slot"`.
+
 - **Alignment on reference points, on a coordinate system made by hand, and
   on chosen elements** (3D Measure, Deviation, 2026-12-23). **Reference
   points** lays the part on spheres, circles and points whose places the

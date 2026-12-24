@@ -73,6 +73,8 @@ export function formatPrimary(fit: FitData, units: DisplayUnits = 'mm'): string 
       return `∠ ${(fit.halfAngle * 2).toFixed(2)}°`
     case 'torus':
       return `R ${fmtLen(fit.minorRadius, units, 3)}`
+    case 'slot':
+      return `${fmtLen(fit.length, units, 3, { bare: true })} × ${fmtLen(fit.width, units, 3)}`
     case 'plane':
       return isFitted(fit) ? `σ ${fmtLen(fit.sigma, units, 4)}` : ''
     case 'point':
@@ -140,6 +142,10 @@ export function detailWords(fit: FitData, units: DisplayUnits = 'mm'): Words[] {
         msg('detail.round', { deg: Math.round(fit.spineCoverage) }),
         points,
       ]
+    case 'slot':
+      return isFitted(fit)
+        ? [sigma, ...form, msg('detail.depth', { depth: len(fit.depth, 3) }), msg('detail.ends', { a: Math.round(fit.endCoverage[0]), b: Math.round(fit.endCoverage[1]) }), points]
+        : [msg('detail.depth', { depth: len(fit.depth, 3) }), msg('detail.center', { at: formatPos(fit.center, units, 3) })]
     case 'plane': {
       const patch = msg('detail.patch', { u: bare(fit.extentU * 2, 2), v: len(fit.extentV * 2, 2) })
       return isFitted(fit) ? [patch, ...form, points] : [patch]
@@ -251,6 +257,12 @@ export function buildSummary(
       lines.push(`  centre: ${pos(f.center)}`)
       lines.push(`  axis direction: ${formatVec(f.axis)}`)
       lines.push(`  tube arc: ${Math.round(f.tubeCoverage)}°, round the ring: ${Math.round(f.spineCoverage)}°`)
+    } else if (f.kind === 'slot') {
+      lines.push(`  length: ${len(f.length)}, width: ${len(f.width)}, depth: ${len(f.depth)}`)
+      lines.push(`  center: ${pos(f.center)}`)
+      lines.push(`  depth direction: ${formatVec(f.axis)}`)
+      lines.push(`  length direction: ${formatVec(f.dir)}`)
+      if (isFitted(f)) lines.push(`  round ends seen: ${Math.round(f.endCoverage[0])}° and ${Math.round(f.endCoverage[1])}° of 180°`)
     } else if (f.kind === 'plane') {
       lines.push(`  point: ${pos(f.center)}`)
       lines.push(`  normal: ${formatVec(f.normal)}`)

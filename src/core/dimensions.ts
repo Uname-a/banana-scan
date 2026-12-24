@@ -24,7 +24,7 @@ import {
   type SlotRoles,
 } from './elements/refs'
 import { hasDiameter } from './elements/assumed'
-import { TOLERANCE_TYPES, evaluateTolerance, sentences, type ToleranceOptions, type TruePosition } from './tolerances'
+import { TOLERANCE_TYPES, WEAK_END_DEG, evaluateTolerance, sentences, type ToleranceOptions, type TruePosition } from './tolerances'
 import { english, msg, type Message, type Words } from '../i18n'
 import { fmtLen, fromDisplay, lengthDecimals, unitWord, type DisplayUnits } from './units'
 import {
@@ -224,14 +224,27 @@ const DIMENSIONS: readonly DimensionTypeInfo[] = [
   },
 ]
 
+/** The two sizes a slot is drawn by, each a type of its own so that each has
+ *  its own limit. */
+const SLOT_SIZES: readonly DimensionTypeInfo[] = (['length', 'width'] as const).map((size) => ({
+  id: `size-slot-${size}`,
+  family: 'dimension',
+  group: 'size',
+  label: msg(`dim.type.size-slot-${size}`),
+  stem: msg(`dim.stem.slot-${size}`),
+  unit: 'mm', // units-ok: the value's kind, an id — printed through unitWord
+  hint: msg(`dim.type.size-slot-${size}.hint`),
+  slots: [{ roles: ['axis'], kinds: ['slot'], label: msg('kind.slot') }],
+}))
+
 /** Every type of both families, dimensions first. The tolerance family
  *  lives in core/tolerances, which imports only types from here. */
 export function dimensionTypes(): readonly DimensionTypeInfo[] {
-  return [...DIMENSIONS, ...TOLERANCE_TYPES]
+  return [...DIMENSION_TYPES, ...TOLERANCE_TYPES]
 }
 
 /** The dimension family's types alone — what the dimension editor offers. */
-export const DIMENSION_TYPES: readonly DimensionTypeInfo[] = DIMENSIONS
+export const DIMENSION_TYPES: readonly DimensionTypeInfo[] = [...DIMENSIONS, ...SLOT_SIZES]
 
 export function dimensionTypeInfo(id: string): DimensionTypeInfo {
   const info = dimensionTypes().find((t) => t.id === id)
@@ -885,6 +898,30 @@ export function evaluateDimension(
           ? msg('dim.detail.diameterRange', { min: bare(range[0], units), max: bare(range[1], units), unit: unitWord(units) })
           : undefined,
         range,
+      }
+    }
+
+    case 'size-slot-length':
+    case 'size-slot-width': {
+      const size = type === 'size-slot-length' ? 'length' : 'width'
+      const label = msg(`dim.stem.slot-${size}`)
+      const f = fits[0]
+      if (f?.kind !== 'slot') return invalid(label, msg('dim.invalid.noSlot'))
+      const s = spread(f)
+      const v = f[size]
+      const range: [number, number] | undefined = s ? [v + 2 * s[0], v + 2 * s[1]] : undefined
+      // The length hangs on the two round ends; the width has the flat walls.
+      const seen = Math.min(...f.endCoverage)
+      return {
+        label,
+        value: mm(v),
+        raw: v,
+        anchor: f.center,
+        detail: range
+          ? msg('dim.detail.slotRange', { min: bare(range[0], units), max: bare(range[1], units), unit: unitWord(units) })
+          : undefined,
+        range,
+        warning: size === 'length' && f.usedPoints > 0 && seen < WEAK_END_DEG ? msg('dim.warn.slotEnds', { deg: Math.round(seen) }) : undefined,
       }
     }
 

@@ -91,6 +91,7 @@ const TRANSLATED = [
   'src/core/fit/fitConeFromSeed.ts',
   'src/core/fit/fitCylinderFromSeed.ts',
   'src/core/fit/fitTorusFromSeed.ts',
+  'src/core/fit/fitSlotFromSeed.ts',
   // Dimensions and tolerances
   'src/core/dimensions.ts',
   'src/core/tolerances.ts',

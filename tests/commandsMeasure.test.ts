@@ -15,8 +15,10 @@ import { registerStateSection } from '../src/commands/stateSections'
 import { registerHistory, useHistory } from '../src/state/historyStore'
 import { useShell } from '../src/state/shellStore'
 import { useStore } from '../src/state/store'
+import type { SlotFit } from '../src/core/types'
 import type { SceneManager } from '../src/viewer/SceneManager'
 import { boxMesh, cylinderMesh, icosphere } from './helpers'
+import { slotPart, type SlotPart } from './slotKit'
 import { refused, run, soupOf, startHeadless, stlBytes, undoLabels, type Headless } from './commandKit'
 
 type Vec3 = [number, number, number]
@@ -39,6 +41,7 @@ beforeAll(async () => {
 })
 afterAll(() => headless.stop())
 
+const SLOT: SlotPart = { length: 24, width: 8, depth: 6, mouth: [5, 4, 10], out: [0, 0, 1], along: [1, 0, 0], noise: 0.01 }
 const openBox = () => run('scan.open', { bytes: BOX, name: 'box.stl', discard: true })
 const elements = () => useStore.getState().elements
 /** Open the box with the scan buffer the viewport would hold, which the
@@ -268,7 +271,15 @@ describe('elements', () => {
     expect((Math.acos(Math.abs(turned.fit!.normal![2])) * 180) / Math.PI).toBeCloseTo(30, 3)
     const onTop = (await run<{ element: El }>('element.construct', { kind: 'point', method: 'point-project', refs: [corner.id, top.id] })).element
     expect(Math.abs(onTop.fit!.center[2])).toBeCloseTo(20, 2)
-    // A torus is a point now (its ring's centre) — and a plane is still not.
+    // A torus is a point now (its ring's centre), a slot too — and a plane is
+    // still not.
+    const slot = (await run<{ element: El }>('element.construct', { kind: 'slot', method: 'slot-coords', params: { length: 24, width: 8, depth: 6, ax: 0, ay: 0, az: 1, ux: 1, uy: 0, uz: 0, cx: 1, cy: 2, cz: 3 } })).element
+    expect(slot.fit).toMatchObject({ length: 24, width: 8, depth: 6 })
+    const middle = (await run<{ element: El }>('element.construct', { kind: 'point', method: 'point-center', refs: [slot.id] })).element
+    expect(middle.fit!.center).toEqual([1, 2, 3])
+    const width = await run<{ dimension: { value: number } }>('dimension.add', { refs: [slot.id], type: 'size-slot-width' })
+    expect(width.dimension.value).toBe(8)
+    await undo()
     expect((await refused('element.construct', { kind: 'point', method: 'point-center', refs: [top.id] })).code).toBe('invalid_input')
 
     const unlinked = (await run<{ element: El & { source: { method?: string } } }>('element.unlink', { element: turned.id })).element
@@ -276,6 +287,22 @@ describe('elements', () => {
     expect((Math.acos(Math.abs(unlinked.fit!.normal![2])) * 180) / Math.PI).toBeCloseTo(30, 3)
     expect((await refused('element.unlink', { element: turned.id })).code).toBe('invalid_input')
     expect(undoLabels().at(-1)).toBe('Agent: unlink element')
+  })
+
+  it('element.fit fits a slot whole, and refuses to size it by a diameter', async () => {
+    await run('scan.open', { bytes: stlBytes(soupOf(slotPart(SLOT) as { positions: Float32Array; indices: Uint32Array })), name: 'slot.stl', discard: true })
+    type S = { element: El & { fit: SlotFit }; region: { area: number }; warning?: string }
+    const at = { point: [5, 8, 7] }
+    const s = await run<S>('element.fit', { kind: 'slot', at, side: 'inside', radius: { min: 3, max: 5 }, axis: [0, 0, 1], mark: true })
+    expect(s.element.fit.length).toBeCloseTo(24, 1)
+    expect(s.element.fit.width).toBeCloseTo(8, 1)
+    expect(s.warning).toBeUndefined()
+    const again = await run<S>('element.fit_marked', { kind: 'slot', marked: true })
+    expect(again.element.fit.length).toBeCloseTo(s.element.fit.length, 4)
+    expect((await refused('element.fit', { kind: 'slot', at, side: 'outside' })).code).toBe('failed')
+    expect((await refused('element.fit', { kind: 'slot', at, knownDiameter: 8 })).code).toBe('invalid_input')
+    const report = await run<{ report: string }>('report.get', { format: 'text' })
+    expect(JSON.stringify(report)).toMatch(/length: 2\d\.\d+.*width: 8?7?\.\d+/)
   })
 
   it('element.rename, element.set_visible and element.remove are a step each', async () => {

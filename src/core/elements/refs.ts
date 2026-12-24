@@ -12,13 +12,15 @@ import type { ElementKind, FitData, PlaneFit, Vec3 } from '../types'
  *  metrology reduction: spheres, points and circles act as a point, cylinders,
  *  cones and lines as an axis, planes as a plane. A circle is on both lists:
  *  its center is the point it stands for, but its normal is a perfectly good
- *  axis for whoever asks for one in a dropdown. */
+ *  axis for whoever asks for one in a dropdown. A slot is on both as well, the
+ *  other way round: it is measured as a bore is, by the axis through its
+ *  middle along its depth, and its centre is there for who asks for a point. */
 export type RefRole = 'point' | 'axis' | 'plane'
 
 const ROLE_PROVIDERS: Record<RefRole, readonly ElementKind[]> = {
   // A torus is its ring's centre as a point, as a circle is (issue 46).
-  point: ['point', 'sphere', 'circle', 'torus'],
-  axis: ['line', 'cylinder', 'cone', 'circle', 'torus'],
+  point: ['point', 'sphere', 'circle', 'torus', 'slot'],
+  axis: ['line', 'cylinder', 'cone', 'circle', 'torus', 'slot'],
   plane: ['plane'],
 }
 
@@ -29,7 +31,7 @@ export function providesRole(kind: ElementKind, role: RefRole): boolean {
 /** The one role an element kind plays in a measurement. */
 export function roleOf(kind: ElementKind): RefRole {
   if (kind === 'plane') return 'plane'
-  if (kind === 'line' || kind === 'cylinder' || kind === 'cone' || kind === 'torus') return 'axis'
+  if (kind === 'line' || kind === 'cylinder' || kind === 'cone' || kind === 'torus' || kind === 'slot') return 'axis'
   return 'point'
 }
 
@@ -50,10 +52,15 @@ export function slotTakes(slot: SlotRoles, kind: ElementKind): boolean {
 
 /** The point an element stands for, or null if it has none. */
 export function refPoint(fit: FitData): Vec3 | null {
-  return fit.kind === 'point' || fit.kind === 'sphere' || fit.kind === 'circle' || fit.kind === 'torus'
+  return fit.kind === 'point' || fit.kind === 'sphere' || fit.kind === 'circle' || fit.kind === 'torus' || fit.kind === 'slot'
     ? fit.center
     : null
 }
+
+/** The point an element is located by where it could go either way: null for
+ *  a slot, which a drawing places by its middle along the whole depth, as it
+ *  does a bore. */
+export const locatingPoint = (fit: FitData): Vec3 | null => (fit.kind === 'slot' ? null : refPoint(fit))
 
 export interface AxisRef {
   origin: Vec3
@@ -71,6 +78,7 @@ export const EXTENT_MARGIN = 1.3
 export function refAxis(fit: FitData): AxisRef | null {
   if (fit.kind === 'cylinder' || fit.kind === 'cone')
     return { origin: fit.center, dir: fit.axis, halfLength: fit.length / 2 }
+  if (fit.kind === 'slot') return { origin: fit.center, dir: fit.axis, halfLength: fit.depth / 2 }
   if (fit.kind === 'line') return { origin: fit.center, dir: fit.dir, halfLength: fit.length / 2 }
   // A torus's axis is the ring's; the tube radius stands in for its reach
   // along the axis, as the circle's radius does.

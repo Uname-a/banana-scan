@@ -35,7 +35,7 @@ export interface SectionFrame {
 
 /** The kinds a section can be taken along: the ones with a direction. A
  *  sphere and a point have none to cut across. */
-export const SECTION_REF_KINDS: readonly ElementKind[] = ['plane', 'cylinder', 'cone', 'line', 'circle']
+export const SECTION_REF_KINDS: readonly ElementKind[] = ['plane', 'cylinder', 'cone', 'line', 'circle', 'slot']
 
 export function canCutAlong(kind: ElementKind): boolean {
   return SECTION_REF_KINDS.includes(kind)
@@ -140,6 +140,8 @@ export function cutAxisOf(fit: FitData): CutAxis | null {
     case 'cylinder':
     case 'cone':
       return { origin: fit.center, dir: fit.axis }
+    case 'slot':
+      return { origin: fit.center, dir: fit.axis, basisU: fit.dir }
     case 'line':
       return { origin: fit.center, dir: fit.dir }
     case 'circle':
@@ -150,14 +152,15 @@ export function cutAxisOf(fit: FitData): CutAxis | null {
 }
 
 /** The kinds a plane can be laid through the axis of. */
-export const RADIAL_AXIS_KINDS: readonly ElementKind[] = ['cylinder', 'cone', 'line', 'circle']
+export const RADIAL_AXIS_KINDS: readonly ElementKind[] = ['cylinder', 'cone', 'line', 'circle', 'slot']
 
-/** An element's axis as a line: a cylinder's or cone's axis, a line itself,
+/** An element's axis as a line: a cylinder's, cone's or slot's axis, a line itself,
  *  a circle's normal through its centre. Null for the kinds with none. */
 export function axisLineOf(fit: FitData): { origin: Vec3; dir: Vec3 } | null {
   switch (fit.kind) {
     case 'cylinder':
     case 'cone':
+    case 'slot':
       return { origin: fit.center, dir: fit.axis }
     case 'line':
       return { origin: fit.center, dir: fit.dir }
