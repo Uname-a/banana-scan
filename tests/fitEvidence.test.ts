@@ -21,6 +21,24 @@ import { useStore } from '../src/state/store'
 import { refused, run, startHeadless, stlBytes, undoLabels, type Headless } from './commandKit'
 import { allIndices, boxMesh } from './helpers'
 
+/** A tube on Z, its walls facing out of the material and its ends closed. */
+function tubeMesh(outer: number, inner: number, height: number, round = 96, rows = 20): Float32Array {
+  const out: number[] = []
+  // The last column is the first again, to the bit.
+  const at = (r: number, i: number, z: number): Vec3 => [r * Math.cos((2 * Math.PI * (i % round)) / round), r * Math.sin((2 * Math.PI * (i % round)) / round), z]
+  const quad = (a: Vec3, b: Vec3, c: Vec3, d: Vec3) => out.push(...a, ...b, ...c, ...a, ...c, ...d)
+  for (let i = 0; i < round; i++) {
+    for (let j = 0; j < rows; j++) {
+      const z = (height * j) / rows, up = (height * (j + 1)) / rows
+      quad(at(outer, i, z), at(outer, i + 1, z), at(outer, i + 1, up), at(outer, i, up))
+      quad(at(inner, i, up), at(inner, i + 1, up), at(inner, i + 1, z), at(inner, i, z))
+    }
+    quad(at(outer, i, height), at(outer, i + 1, height), at(inner, i + 1, height), at(inner, i, height))
+    quad(at(inner, i, 0), at(inner, i + 1, 0), at(outer, i + 1, 0), at(outer, i, 0))
+  }
+  return Float32Array.from(out)
+}
+
 const stats = { sigma: 0, usedPoints: 0, regionSize: 0 }
 const ALL = { sigma: 0 as const }
 // A frame along no axis, off the origin.
@@ -235,5 +253,37 @@ describe('element.evidence', () => {
     const made = (await run<{ element: { name: string } }>('element.construct', { kind: 'plane', method: 'plane-offset', refs: [face.name], params: [5] })).element
     expect((await refused('element.evidence', { element: made.name })).message).toMatch(/made from other elements/)
     expect((await refused('element.evidence', { element: face.name, points: 7000 })).code).toBe('invalid_input')
+  })
+
+  it('tells a bore from a shaft, on a tube that has both', async () => {
+    const tube = tubeMesh(10, 5, 20)
+    await run('scan.open', { bytes: stlBytes(tube), name: 'tube.stl', discard: true })
+    const { vertices, positions: read } = await headless.session.clientRef.current!.query({ min: [-99, -99, -99], max: [99, 99, 99], limit: 1e6 })
+    const positions = new Float32Array(3 * useStore.getState().vertexCount)
+    const normals = new Float32Array(positions.length)
+    vertices.forEach((n, i) => {
+      const [x, y, z] = read.subarray(3 * i, 3 * i + 3)
+      positions.set([x, y, z], 3 * n)
+      // Out of the tube's own wall: away from the axis outside, to it inside.
+      const r = Math.hypot(x, y), way = r > 7.5 ? 1 : -1
+      normals.set([(way * x) / r, (way * y) / r, 0], 3 * n)
+    })
+    attachSurfaceScene(() => ({ scanGeometry: () => ({ getAttribute: () => ({ array: positions }) }) }) as unknown as SceneManager)
+    const scene = headless.session.sceneRef as { current: unknown }
+    const before = scene.current
+    const walls = []
+    for (const [r, side] of [[10, 'outside'], [5, 'inside']] as const) walls.push({ r, side, element: (await run<{ element: { name: string } }>('element.fit', { kind: 'cylinder', at: { point: [r, 0, 10] } })).element })
+    // The normals the viewport would hold, there for the reading alone.
+    scene.current = { scanGeometry: () => ({ getAttribute: (name: string) => ({ array: name === 'normal' ? normals : positions }) }) }
+    try {
+      for (const { r, side, element } of walls) {
+        const e = await run<{ side?: string; coverage: { roundDeg: number }; covariance: number[][] | null }>('element.evidence', { element: element.name })
+        expect(e.side, `Ø${2 * r}`).toBe(side)
+        expect(e.coverage.roundDeg).toBeGreaterThan(350)
+        expect(e.covariance).toHaveLength(5)
+      }
+    } finally {
+      scene.current = before
+    }
   })
 })
