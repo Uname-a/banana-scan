@@ -16,6 +16,7 @@ const SOURCE: Record<AlignSource, string> = {
   points: 'from picked points',
   local: 'local fine fit on marked surface',
   built: 'none',
+  placed: 'none',
 }
 
 /** How a report writes its lengths: a reading to four decimals (five in
@@ -76,7 +77,7 @@ export function buildDeviationReport(
   /** What the lengths are written in — millimetres for the agent. */
   units: DisplayUnits = 'mm',
 ): string {
-  const { len, setting } = reportLengths(units)
+  const { len, setting, signed } = reportLengths(units)
   return [
     'Banana Scan — deviation from nominal',
     ...unitsHeading(units),
@@ -90,8 +91,13 @@ export function buildDeviationReport(
           'Alignment: none — the reference was modelled on this scan and is',
           '  compared in the scan’s own frame',
         ]
+      : align.source === 'placed'
+      ? [
+          'Alignment: no best fit — the part is compared where it stands, in the',
+          '  coordinate system it was aligned to',
+        ]
       : [
-          `Alignment: rigid best fit (6 DOF, no scale), ${SOURCE[align.source]}`,
+          `Alignment: rigid best fit (6 DOF, no scale), ${align.fittedOn ? 'local fine fit on chosen elements' : SOURCE[align.source]}`,
           `  fit RMS         ${len(align.rms)} over ${align.matched} of ${align.sampled} sampled points`,
           `  passes          ${align.iterations}${align.ambiguous ? '  (a second starting pose fitted almost as well)' : ''}`,
         ]),
@@ -99,7 +105,12 @@ export function buildDeviationReport(
     // a local fit says so here rather than passing for a whole-part best fit.
     ...(align.source === 'local'
       ? [
-          `  marked surface  ${align.selected ?? 0} scan points, hand-marked`,
+          ...(align.fittedOn
+            ? [
+                `  fitted on       ${align.selected ?? 0} scan points of ${align.fittedOn.length} elements`,
+                ...align.fittedOn.map((f) => `    ${f.name}: ${f.points > 0 ? `${signed(f.mean)} off on average, RMS ${len(f.rms)} over ${f.points} points` : 'no reference surface within reach'}`),
+              ]
+            : [`  marked surface  ${align.selected ?? 0} scan points, hand-marked`]),
           `  search limit    ${setting(align.searchDistance ?? 0)}`,
           ...(align.underconstrained
             ? ['  NOTE: the marked surface faces one way — the fit is free to slide along it']

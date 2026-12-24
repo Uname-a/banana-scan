@@ -20,9 +20,20 @@ import type { NominalSurface } from './surface'
 import { MessageError, msg, type Words } from '../../i18n'
 
 /** How the scan came to lie on the reference: a best fit of one of three
- *  kinds — or none at all, `built`, for a reference modelled on this very
- *  scan, which is in its frame already. */
-export type AlignSource = 'auto' | 'points' | 'local' | 'built'
+ *  kinds — or none at all: `built`, for a reference modelled on this very
+ *  scan, which is in its frame already, and `placed`, for a part that was
+ *  laid in the reference's coordinate system by its own alignment. */
+export type AlignSource = 'auto' | 'points' | 'local' | 'built' | 'placed'
+
+/** An element a fine fit was made on, and how far its surface stands off the
+ *  reference after it, mm, outwards positive. */
+export interface FittedOn {
+  name: string
+  /** Its points that found reference surface within the map's reach. */
+  points: number
+  mean: number
+  rms: number
+}
 
 export interface AlignResult {
   /** Carries scan coordinates into the nominal's frame. The scan itself is
@@ -52,6 +63,9 @@ export interface AlignResult {
    *  patch fixes the distance across itself and nothing else, so the fit is
    *  free to slide along it. Local fits only. */
   underconstrained?: boolean
+  /** The elements the fit was made on, for a local fit on elements rather
+   *  than on marked surface; read off the map that follows it. */
+  fittedOn?: FittedOn[]
 }
 
 /** The alignment of a reference built on the scan, in the scan's own frame:
@@ -59,7 +73,12 @@ export interface AlignResult {
  *  with such a reference is there to show — so the figures a fit would
  *  report stay at zero and the panel reads the source instead. */
 export function builtAlignment(): AlignResult {
-  return { transform: identityRigid(), source: 'built', rms: 0, meanDistance: 0, iterations: 0, matched: 0, sampled: 0, ambiguous: false }
+  return standingAlignment('built')
+}
+
+/** The scan compared where it stands: no best fit, for one of two reasons. */
+export function standingAlignment(source: 'built' | 'placed'): AlignResult {
+  return { transform: identityRigid(), source, rms: 0, meanDistance: 0, iterations: 0, matched: 0, sampled: 0, ambiguous: false }
 }
 
 export interface AlignOptions {

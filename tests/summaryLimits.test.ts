@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildSummary } from '../src/core/summary'
 import { evaluateDimensions } from '../src/core/dimensions'
-import type { PlaneFit, SphereFit } from '../src/core/types'
+import type { CylinderFit, PlaneFit, SphereFit } from '../src/core/types'
 
 const measured = { sigma: 0.002, usedPoints: 1000, regionSize: 1100 }
 
@@ -62,6 +62,25 @@ describe('the summary with limits', () => {
     const text = buildSummary('scan.stl', elements, rows)
     expect(text).toContain('Flatness: 0.031 mm\n  limit 0.020 mm · 0.011 mm over the limit · FAIL')
     expect(text).not.toContain('Δ +0.011')
+  })
+
+  it('counts a value that cannot be told apart from the passes and the fails', () => {
+    const pin: CylinderFit = { kind: 'cylinder', center: [0, 0, 0], axis: [0, 0, 1], radius: 10, length: 40, coverage: 360, ...measured, formError: 0.01 }
+    // Seen all round below z = 5 and from one side above it.
+    const wall: number[] = []
+    for (let z = -20; z <= 20; z += 0.5) for (let deg = 0; deg < (z < 5 ? 360 : 200); deg += 3) wall.push(10 * Math.cos((deg * Math.PI) / 180), 10 * Math.sin((deg * Math.PI) / 180), z)
+    const parts = [...elements, { id: 3, name: 'Pin', kind: 'cylinder' as const, source: fitted, fit: pin }]
+    const rows = evaluateDimensions(
+      [
+        { id: 1, type: 'form-flatness', name: 'Flatness 1', refs: [1], limit: { kind: 'max', max: 0.05 } },
+        { id: 2, type: 'form-straightness', name: 'Straightness 1', refs: [3], limit: { kind: 'max', max: 0.05 } },
+      ],
+      parts,
+      (id) => (id === 3 ? Float32Array.from(wall) : null),
+    )
+    const text = buildSummary('scan.stl', parts, rows)
+    expect(text).toMatch(/Straightness 1 \(Pin\) — Straightness of lines: ≥ 0\.000 mm\n {2}limit 0\.050 mm .*CANNOT BE TOLD/)
+    expect(text.trimEnd().endsWith('Checked against limits: 2 — 1 pass, 0 fail, 1 cannot be told')).toBe(true)
   })
 
   it('has no tally when nothing was held to a limit', () => {

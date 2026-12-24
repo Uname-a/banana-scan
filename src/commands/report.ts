@@ -25,6 +25,7 @@ import {
   describeSection,
   describeThickness,
   evaluatedDimensions,
+  referencesOut,
   rigidJson,
   thicknessFigures,
 } from './state'
@@ -39,7 +40,7 @@ export function reportText(workspace: ReportWorkspace): string {
   const session = commandHost().session
   if (workspace === 'measure') {
     if (!s.fileName) throw new CommandError('no_scan', 'No scan is open — there is nothing to report.')
-    return buildSummary(s.fileName, s.elements, evaluatedDimensions(), s.sections)
+    return buildSummary(s.fileName, s.elements, evaluatedDimensions(), s.sections, 'mm', s.appliedReferences)
   }
   if (workspace === 'deviation') {
     const text = session.deviation.reportText(useDeviation.getState().stats ?? deviationFigures())
@@ -66,6 +67,7 @@ export function reportJson() {
   const dimensions = evaluatedDimensions().map(describeDimension)
   const checked = dimensions.filter((d) => d.verdict)
   const passed = checked.filter((d) => d.verdict!.pass).length
+  const untold = checked.filter((d) => d.verdict!.pass === null).length
   const dev = describeDeviation()
   const thickness = describeThickness()
   const f = useFlat.getState()
@@ -85,6 +87,7 @@ export function reportJson() {
         ? 'Coordinates are in the part’s datum frame: the alignment below was applied to the scan.'
         : 'Coordinates are the scan’s own, as the scanner delivered them.',
       appliedAlignment: rigidJson(s.appliedAlignment),
+      ...(s.appliedReferences ? { appliedReferences: referencesOut(s.appliedReferences) } : {}),
       fitMethod: 'Gaussian best fit (least squares); each fitted element states its own outlier cut-off.',
     },
     elements: s.elements.map((el) => ({
@@ -92,7 +95,7 @@ export function reportJson() {
       ...(el.source.type === 'fitted' ? { cutoff: cutoffLabel(el.source.settings.sigma) } : {}),
     })),
     dimensions,
-    checks: { checked: checked.length, passed, failed: checked.length - passed },
+    checks: { checked: checked.length, passed, failed: checked.length - passed - untold, ...(untold ? { untold } : {}) },
     sections: s.sections.map(describeSection),
     deviation:
       dev.stats || dev.align

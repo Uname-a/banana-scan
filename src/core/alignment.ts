@@ -12,12 +12,15 @@ import {
   rigidApply,
   rigidCompose,
   rigidFromAxisAngle,
+  rigidFromTwist,
   rigidRotate,
   rigidRotationAngle,
   type Rigid,
 } from './deviation/rigid'
 import { acuteAngle, addScaled, cross, dot, normalize } from './vec'
-import { orthoBasis } from './fit/linalg'
+import { choleskySolve, orthoBasis } from './fit/linalg'
+import { absoluteOrientation } from './deviation/absoluteOrientation'
+import { freedomWords, openFreedoms, type Hold } from './freedoms'
 import { ConstructionError, evaluateConstruction } from './elements/construct'
 import { MessageError, msg } from '../i18n'
 
@@ -97,7 +100,7 @@ function axisVector(a: AxisDir): Vec3 {
 
 /** The direction an element contributes as a datum: a plane or circle its
  *  normal, a line, cylinder or cone its axis. Points and spheres have none. */
-function datumDirection(fit: FitData): Vec3 | null {
+export function datumDirection(fit: FitData): Vec3 | null {
   if (fit.kind === 'plane') return fit.normal
   if (fit.kind === 'line') return fit.dir
   if (fit.kind === 'cylinder' || fit.kind === 'cone') return fit.axis
@@ -108,6 +111,8 @@ function datumDirection(fit: FitData): Vec3 | null {
 export interface DatumSpec {
   fit: FitData
   axis: AxisDir
+  /** Only its direction counts: it sets the zero of no coordinate. */
+  bare?: true
 }
 
 /** Below this angle two datum directions cannot clock a rotation. Matches the
@@ -204,6 +209,7 @@ export function computeDatumAlignment(
   }
   const datumCoords = (spec: DatumSpec): number[] => {
     const k = axisIndex(spec.axis)
+    if (spec.bare) return []
     // A plane owns the coordinate along its normal; an axis the two across it.
     return spec.fit.kind === 'plane' ? [k] : [0, 1, 2].filter((i) => i !== k)
   }
@@ -213,6 +219,167 @@ export function computeDatumAlignment(
   if (centerOf) zeroAt(centerOf, [0, 1, 2])
 
   return rigid
+}
+
+/** A coordinate system made by hand: its zero point, its Z and, where the
+ *  turn about Z matters, its X — in the coordinates the part is in now.
+ *  Directions of any length. */
+export interface HandFrame {
+  origin: Vec3
+  z: Vec3
+  x: Vec3 | null
+}
+
+/** The transform that lays a coordinate system made by hand onto the global
+ *  one. Z is kept exactly and X squared to it, as a primary datum and a
+ *  secondary are; without an X the part is turned no further than Z asks. */
+export function computeFrameAlignment({ origin, z, x }: HandFrame): Rigid {
+  const along = (v: Vec3): FitData => {
+    const dir = normalize(v)
+    if (!dir) throw new AlignmentError(msg('align.error.noDirection'))
+    return { kind: 'line', center: origin, dir, length: 0, sigma: 0, usedPoints: 0, regionSize: 0 }
+  }
+  return computeDatumAlignment(
+    { fit: along(z), axis: 'z+', bare: true },
+    x ? { fit: along(x), axis: 'x+', bare: true } : null,
+    { kind: 'point', center: origin, sigma: 0, usedPoints: 0, regionSize: 0 },
+  )
+}
+
+/** A reference of a reference-point alignment: a point measured on the part
+ *  — a picked point, a circle's or a sphere's centre — and where the drawing
+ *  puts it. */
+export interface AlignReference {
+  /** As measured, in the coordinates the part is in now. */
+  at: Vec3
+  /** Where it belongs, in the coordinates the part is to have. */
+  nominal: Vec3
+  /** The directions it is held along there, of unit length and square to one
+   *  another: three hold it to its place, one to a plane. */
+  hold: Vec3[]
+  /** How much its error counts for, against the others'. Zero is read and
+   *  reported, and holds nothing. */
+  weight: number
+}
+
+/** The directions a reference can be held along: the new axes by their
+ *  letters, or one of its own. */
+export type HoldId = 'xyz' | 'xy' | 'xz' | 'yz' | 'x' | 'y' | 'z' | 'dir'
+
+export const HOLDS: readonly HoldId[] = ['xyz', 'x', 'y', 'z', 'xy', 'xz', 'yz', 'dir']
+
+/** The held directions a choice stands for; `dir` is of any length. */
+export function holdDirections(hold: HoldId, dir?: Vec3 | null): Vec3[] {
+  if (hold !== 'dir') return [...hold].map((c) => axisVector(`${c}+` as AxisDir))
+  const unit = dir && normalize(dir)
+  if (!unit) throw new AlignmentError(msg('align.error.noDirection'))
+  return [unit]
+}
+
+/** A reference-point alignment as the session keeps it after it is applied:
+ *  what the part was laid on and how each came out. */
+export interface AppliedReferences {
+  rms: number
+  references: {
+    name: string
+    nominal: Vec3
+    hold: HoldId
+    dir?: Vec3
+    weight: number
+    off: Vec3
+    held: number
+  }[]
+}
+
+/** How a reference came out: how far it stands from its nominal place. */
+export interface ReferenceResidual {
+  /** Measured less nominal, along the new X, Y and Z. */
+  off: Vec3
+  /** How much of that is along the directions it is held by. */
+  held: number
+}
+
+export interface ReferenceAlignment {
+  rigid: Rigid
+  residuals: ReferenceResidual[]
+  /** RMS over every held direction of the references that count. */
+  rms: number
+}
+
+/** The share of the best-held freedom the least-held one must have, as a mean
+ *  square: references a fortieth as wide apart one way as another still hold
+ *  the turn. */
+const REFERENCES_HOLD = 1 / 1600
+/** Below this share of their longest spread the measured points stand on one
+ *  line, whatever the drawing says. */
+const REFERENCES_SPREAD = 1e-4
+const REFERENCE_ITERATIONS = 60
+
+/**
+ * The part laid on its references — the reference point system of a car
+ * body's drawing: each held only along the directions the drawing holds it
+ * by, the weighted squares of what is left there made least. Six held
+ * directions placed as a 3-2-1 are met exactly; more share the error out.
+ *
+ * What the references leave open is asked of the drawing's own layout, not
+ * of the scan, and refused by name. The start is the pose that best lays all
+ * the points on their nominal places, which is why each reference has all
+ * three coordinates even where it is held along one.
+ */
+export function computeReferenceAlignment(references: readonly AlignReference[]): ReferenceAlignment {
+  const counted = references.filter((r) => r.weight > 0)
+  if (counted.length === 0) throw new AlignmentError(msg('align.error.noReferences'))
+  const holds: (Hold & { from: Vec3; weight: number })[] = counted.flatMap((r) =>
+    r.hold.map((dir) => ({ at: r.nominal, dir, from: r.at, weight: r.weight })),
+  )
+  const open = openFreedoms(holds, REFERENCES_HOLD)
+  if (open) throw new AlignmentError(msg('align.error.referencesOpen', { open: freedomWords(open) }))
+  const start = absoluteOrientation(counted.map((r) => r.at), counted.map((r) => r.nominal))
+  if (!start || start.conditioning < REFERENCES_SPREAD) throw new AlignmentError(msg('align.error.referencesInLine'))
+
+  // Worked out about the middle of the nominal places, with turns measured
+  // by the arm the points have there, so the steps are well scaled wherever
+  // the part lies and however large it is.
+  const c = [0, 1, 2].map((k) => counted.reduce((s, r) => s + r.nominal[k], 0) / counted.length) as Vec3
+  const arm = Math.sqrt(counted.reduce((s, r) => s + (r.nominal[0] - c[0]) ** 2 + (r.nominal[1] - c[1]) ** 2 + (r.nominal[2] - c[2]) ** 2, 0) / counted.length)
+  let rigid = start.transform
+  rigid.t[0] -= c[0]
+  rigid.t[1] -= c[1]
+  rigid.t[2] -= c[2]
+  const heaviest = Math.max(...holds.map((h) => h.weight))
+  let settled = false
+  for (let pass = 0; pass < REFERENCE_ITERATIONS && !settled; pass++) {
+    const a = new Float64Array(36)
+    const b = new Float64Array(6)
+    for (const h of holds) {
+      const p = movePoint(rigid, h.from)
+      const e = dot(p, h.dir) - (dot(h.at, h.dir) - dot(c, h.dir))
+      const turn = cross(p, h.dir)
+      const row = [turn[0] / arm, turn[1] / arm, turn[2] / arm, ...h.dir]
+      const w = h.weight / heaviest
+      for (let i = 0; i < 6; i++) {
+        b[i] -= w * row[i] * e
+        for (let j = 0; j < 6; j++) a[i * 6 + j] += w * row[i] * row[j]
+      }
+    }
+    const step = choleskySolve(6, a, b)
+    if (!step) throw new AlignmentError(msg('align.error.referencesUnsettled'))
+    rigid = rigidCompose(rigidFromTwist([step[0] / arm, step[1] / arm, step[2] / arm], [step[3], step[4], step[5]]), rigid)
+    settled = Math.hypot(...step) < 1e-10 * arm
+  }
+  if (!settled) throw new AlignmentError(msg('align.error.referencesUnsettled'))
+  rigid = reorthonormalize(rigid)
+  rigid.t[0] += c[0]
+  rigid.t[1] += c[1]
+  rigid.t[2] += c[2]
+
+  const residuals = references.map((r): ReferenceResidual => {
+    const p = movePoint(rigid, r.at)
+    const off: Vec3 = [p[0] - r.nominal[0], p[1] - r.nominal[1], p[2] - r.nominal[2]]
+    return { off, held: Math.hypot(...r.hold.map((d) => dot(off, d))) }
+  })
+  const squares = references.reduce((s, r, i) => s + (r.weight > 0 ? residuals[i].held ** 2 : 0), 0)
+  return { rigid, residuals, rms: Math.sqrt(squares / holds.length) }
 }
 
 /** How far either side of a levelling plane another face is looked for,

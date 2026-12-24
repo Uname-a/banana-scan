@@ -5,6 +5,7 @@
 // change nothing). On a 40 mm box and a pair of balls, in the in-process
 // worker — see commandKit.ts.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { attachSurfaceScene } from '../src/app/surfaces'
 import { sheetPlaneOf, sheetThrough } from '../src/commands/core/section'
 import { listCommands } from '../src/commands/registry'
 import { parsePlaneName } from '../src/commands/refs'
@@ -14,6 +15,7 @@ import { registerStateSection } from '../src/commands/stateSections'
 import { registerHistory, useHistory } from '../src/state/historyStore'
 import { useShell } from '../src/state/shellStore'
 import { useStore } from '../src/state/store'
+import type { SceneManager } from '../src/viewer/SceneManager'
 import { boxMesh, cylinderMesh, icosphere } from './helpers'
 import { refused, run, soupOf, startHeadless, stlBytes, undoLabels, type Headless } from './commandKit'
 
@@ -39,6 +41,15 @@ afterAll(() => headless.stop())
 
 const openBox = () => run('scan.open', { bytes: BOX, name: 'box.stl', discard: true })
 const elements = () => useStore.getState().elements
+/** Open the box with the scan buffer the viewport would hold, which the
+ *  readings off an element's own surface are taken from. */
+async function openBoxInView(): Promise<void> {
+  await openBox()
+  const { vertices, positions: at } = await headless.session.clientRef.current!.query({ min: [-99, -99, -99], max: [99, 99, 99], limit: 1e6 })
+  const positions = new Float32Array(3 * useStore.getState().vertexCount)
+  vertices.forEach((v, i) => positions.set(at.subarray(3 * i, 3 * i + 3), 3 * v))
+  attachSurfaceScene(() => ({ scanGeometry: () => ({ getAttribute: () => ({ array: positions }) }) }) as unknown as SceneManager)
+}
 const fitFace = async (point: Vec3) => (await run<{ element: El }>('element.fit', { kind: 'plane', at: { point } })).element
 const undo = () => run('history.undo')
 
@@ -48,8 +59,8 @@ describe('the command list', () => {
     for (const name of [
       'session.state', 'session.reset', 'workspace.set', 'scan.open', 'scan.nearest', 'scan.query', 'scan.fit_surface', 'scan.draft',
       'element.fit', 'element.fit_marked', 'element.construct', 'element.rename', 'element.unlink', 'element.remove', 'element.set_visible',
-      'dimension.add', 'dimension.set_limit', 'dimension.set_basic', 'dimension.remove',
-      'align.datum', 'align.auto', 'align.symmetry', 'align.clear', 'section.cut', 'section.get',
+      'dimension.add', 'dimension.set_limit', 'dimension.set_basic', 'dimension.set_position', 'dimension.remove',
+      'align.datum', 'align.auto', 'align.symmetry', 'align.references', 'align.frame', 'align.clear', 'section.cut', 'section.get',
       'deviation.open_reference', 'deviation.align', 'deviation.measure', 'deviation.set_target', 'deviation.settings', 'deviation.hotspots',
       'thickness.measure', 'thickness.settings',
       'flat.open_image', 'flat.calibrate', 'flat.set_alignment', 'flat.detect_edges', 'flat.fit', 'flat.dimension_add', 'flat.report',
@@ -317,6 +328,50 @@ describe('dimensions', () => {
     expect(useStore.getState().dimensions).toHaveLength(0)
   })
 
+  it('dimension.add and dimension.set_position hold a face to its true position', async () => {
+    type D = { dimension: { id: number; type: string; refs: number[]; value: number; position?: unknown; detail?: string; verdict?: { pass: boolean | null } } }
+    // Off the bottom face, Z running into the box: the top stands at 40.
+    const p = (await run<D>('dimension.add', { refs: [top.id, bottom.id], type: 'loc-position', position: { z: 39.9 }, limit: { kind: 'max', max: 0.1 } })).dimension
+    expect(p).toMatchObject({ type: 'loc-position', refs: [top.id, bottom.id], position: { z: 39.9 }, verdict: { pass: false } })
+    expect(p.value).toBeCloseTo(0.2, 3)
+    const moved = (await run<D>('dimension.set_position', { dimension: p.id, position: { z: 40 } })).dimension
+    expect(moved).toMatchObject({ position: { z: 40 }, verdict: { pass: true } })
+    // Without datums it is read in the part's own coordinates.
+    const own = (await run<D>('dimension.add', { refs: [side.id], type: 'loc-position', position: { x: 20 } })).dimension
+    expect(own.value).toBeCloseTo(0, 3)
+    expect(undoLabels().slice(-3)).toEqual(['Agent: add dimension', 'Agent: set position', 'Agent: add dimension'])
+
+    const missing = await refused('dimension.add', { refs: [top.id, bottom.id], type: 'loc-position' })
+    expect(missing.code).toBe('invalid_input')
+    expect(missing.message).toMatch(/Type the true position: Z\. The feature stands at Z 40\.000 mm/)
+    const open = await refused('dimension.add', { refs: [side.id, bottom.id], type: 'loc-position', position: { x: 20, y: 20 } })
+    expect(open.message).toMatch(/hangs on: /)
+    expect((await refused('dimension.set_position', { dimension: p.id, position: { x: 1 } })).code).toBe('invalid_input')
+    expect((await refused('dimension.set_position', { dimension: p.id, position: { z: 40, dir: [0, 0, 0] } })).code).toBe('invalid_input')
+    const height = (await run<D>('dimension.add', { refs: [top.id, bottom.id] })).dimension
+    expect((await refused('dimension.set_position', { dimension: height.id, position: { z: 1 } })).code).toBe('invalid_input')
+  })
+
+  it('dimension.add reads straightness and run-out off the scan, and refuses what it did not see', async () => {
+    type D = { dimension: { type: string; value: number; unit: string; atLeast?: string } }
+    const unseen = await refused('dimension.add', { refs: [top.id], type: 'form-straightness' })
+    expect(unseen.message).toMatch(/no measured surface/)
+    await openBoxInView()
+    top = await fitFace([0, 0, 20])
+    side = await fitFace([20, 0, 0])
+    const s = await run<D>('dimension.add', { refs: [top.id], type: 'form-straightness' })
+    expect(s.dimension).toMatchObject({ type: 'form-straightness', unit: 'mm' })
+    expect(s.dimension.value).toBeLessThan(1e-3)
+    // A box's side does not turn about its other side.
+    const z = await run<{ element: El }>('element.construct', { kind: 'line', method: 'line-coords', params: [0, 0, 1, 0, 0, 0, 40] })
+    const r = await run<D>('dimension.add', { refs: [top.id, z.element.id], type: 'runout-circular' })
+    expect(r.dimension.value).toBeLessThan(1e-3)
+    const e = await refused('dimension.add', { refs: [side.id, z.element.id], type: 'runout-circular' })
+    expect(e.code).toBe('invalid_input')
+    expect(e.message).toMatch(/does not turn/)
+    attachSurfaceScene(() => null)
+  })
+
   it('dimension.set_limit, dimension.set_basic and dimension.remove are a step each', async () => {
     type D = { dimension: { id: number; value: number; limit?: unknown; basic?: number; verdict?: { pass: boolean } } }
     const d = (await run<D>('dimension.add', { refs: [top.id, bottom.id] })).dimension
@@ -380,6 +435,68 @@ describe('alignment', () => {
     expect(useStore.getState().appliedAlignment).toBeNull()
     expect((await refused('align.clear')).code).toBe('invalid_state')
     expect(undoLabels()).toEqual(['Agent: datum alignment', 'Agent: reset alignment'])
+  })
+
+  type Refs = { rms: number; references: { name: string; held: number; off: Vec3; weight: number; hold: string }[] }
+  it('align.references lays the part on points and centres, and says how each came out', async () => {
+    const ball = await run<{ element: El }>('element.construct', { kind: 'point', method: 'point-coords', params: [20, 20, 20] })
+    // The corner of the box to 100, 50, 0; its Z edge along the new X.
+    const refs = [
+      { element: ball.element.id, nominal: [100, 50, 0] },
+      { point: [20, 20, -20], nominal: [60, 50, 0], hold: 'yz' },
+      { point: [-20, 20, 20], nominal: [100, 90, 0], hold: 'z' },
+      { point: [-20, 20, -20], nominal: [60, 90, 0.5], weight: 0 },
+    ]
+    const r = await run<Refs & { applied: unknown; elements: number }>('align.references', { references: refs })
+    expect(r.rms).toBeLessThan(1e-3)
+    expect(r.elements).toBe(1)
+    expect(r.references.map((x) => [x.name, x.hold, x.weight])).toEqual([[ball.element.name, 'xyz', 1], ['Reference 2', 'yz', 1], ['Reference 3', 'z', 1], ['Reference 4', 'xyz', 0]])
+    expect(r.references[3].off[2]).toBeCloseTo(-0.5, 3)
+    const center = (elements()[0].fit as { center: Vec3 }).center
+    center.forEach((v, k) => expect(v).toBeCloseTo([100, 50, 0][k], 3))
+    expect(undoLabels().at(-1)).toBe('Agent: reference-point alignment')
+    // It is told by the state and the report, and kept with the project.
+    expect((await run<{ scan: { appliedReferences: Refs } }>('session.state')).scan.appliedReferences.references).toHaveLength(4)
+    expect(JSON.stringify(await run('report.get', { format: 'json' }))).toContain('"appliedReferences":{')
+    expect((await run<{ text: string }>('report.get', { format: 'text' })).text).toMatch(/Aligned on 4 reference points.*\n.*held in X, Y, Z.*\n.*held in Y, Z/)
+    // Another alignment is not one on those references any more, and undo
+    // brings them back.
+    await run('align.frame', { origin: { point: [1, 0, 0] } })
+    expect(useStore.getState().appliedReferences).toBeNull()
+    await undo()
+    expect(useStore.getState().appliedReferences?.references).toHaveLength(4)
+    await undo()
+    expect(useStore.getState().appliedReferences).toBeNull()
+    expect(useStore.getState().appliedAlignment).toBeNull()
+  })
+
+  it('align.references refuses what leaves the part free, by name, and moves nothing', async () => {
+    const at = (hold?: string) => [[20, 20, 20], [-20, 20, 20], [20, -20, 20]].map((p) => ({ point: p, nominal: p, ...(hold ? { hold } : {}) }))
+    const e = await refused('align.references', { references: at('z') })
+    expect(e.code).toBe('invalid_input')
+    expect(e.message).toMatch(/moving along X, moving along Y, turning about Z/)
+    expect(useStore.getState().alignDraft).toBeNull()
+    expect(useStore.getState().appliedAlignment).toBeNull()
+    const face = await fitFace([0, 0, 20])
+    expect((await refused('align.references', { references: [...at().slice(1), { element: face.id, nominal: [0, 0, 0] }] })).message).toMatch(/is a plane: a reference is/)
+    expect((await refused('align.references', { references: at().slice(1) })).code).toBe('invalid_input')
+    expect((await refused('align.references', { references: at('dir') })).message).toMatch(/needs a direction/)
+    expect((await refused('align.references', { references: [...at().slice(1), { nominal: [0, 0, 0] }] })).message).toMatch(/an element or a point/)
+  })
+
+  it('align.frame lays the part on a coordinate system made by hand', async () => {
+    const side = await fitFace([20, 0, 0])
+    await run('align.frame', { origin: { point: [20, 0, 0] }, z: { element: side.id }, x: { direction: [0, 0, 5] } })
+    const fit = elements()[0].fit as { normal: Vec3; center: Vec3 }
+    fit.normal.forEach((v, k) => expect(v).toBeCloseTo([0, 0, 1][k], 5))
+    fit.center.forEach((v) => expect(v).toBeCloseTo(0, 3))
+    // The box's own Z runs along X now.
+    const state = await run<{ scan: { bounds: { min: Vec3; max: Vec3 } } }>('session.state')
+    expect(state.scan.bounds.min[2]).toBeCloseTo(-40, 3)
+    expect(undoLabels().at(-1)).toBe('Agent: coordinate system alignment')
+    expect((await refused('align.frame', {})).code).toBe('invalid_input')
+    expect((await refused('align.frame', { z: { direction: [0, 0, 1] }, x: { direction: [0, 0, 2] } })).message).toMatch(/parallel/)
+    expect(useStore.getState().alignDraft).toBeNull()
   })
 
   it('align.auto and align.symmetry apply the pose read off the scan, a step each', async () => {

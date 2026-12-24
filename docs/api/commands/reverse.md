@@ -2,7 +2,7 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # `reverse.*` commands
 
-55 commands, from the [`reverse`](../../../plugins/reverse/) plugin, Banana Scan 0.15.0. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
+55 commands, from the [`reverse`](../../../plugins/reverse/) plugin, Banana Scan 0.15.11. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
 
 - [`reverse.body.check`](#reverse_body_check) — Check a body
 - [`reverse.body.clearance`](#reverse_body_clearance) — How bodies stand to each other
@@ -299,6 +299,7 @@ The design loop in one call — after every step that changes the part, from the
 | `places` | integer |  | How many places to name; 6 by default. (*≥ 1*, *≤ 20*) |
 | `picture` | boolean |  | The picture of the map with the places pinned (true, the default); false leaves it out. |
 | `cell` | number |  | The volume compare’s cell, mm; as reverse.body.volume_compare takes it by default. (*> 0*) |
+| `limit` | number |  | Seconds the volume compare may take (300): past them the review answers without it — volume null, volumeWhy saying so, the places from the comparison with the scan alone, and the review not kept for the trend. (*> 0*) |
 
 <a id="reverse_body_section"></a>
 ### `reverse.body.section`
@@ -347,6 +348,7 @@ The bodies and the scan compared as solids on a grid of small cells: each cell i
 | `within.min` | number[3] | ✓ | The lowest corner, mm. |
 | `within.max` | number[3] | ✓ | The highest corner, mm. |
 | `kinds` | ("excess" \| "missing" \| "unsure")[] |  | Only regions of these kinds named; all by default. The totals are of all. |
+| `limit` | number |  | Seconds the measurement may take: past them it is given up on, the call failing saying so, and the engine free at once — rather than held to the command’s own 600 s. A coarser cell, or within a box, measures faster. (*> 0*) |
 
 <a id="reverse_build"></a>
 ### `reverse.build`
@@ -570,6 +572,7 @@ A closed solid fitted to a region of the scan, where profiles stop: a bent bar, 
 | `smoothness` | number |  | Fairing weight (0.001): 0.01 fairs a noisy scan more. (*≥ 0*) |
 | `name` | string |  | The feature’s name. Unique across sketches and features. |
 | `detail` | "none" \| "brief" |  | none: id, status, closed, valid, the per cent within tolerance; brief (the default): all of it. |
+| `limit` | number |  | Seconds for the layouts tried, together, and again for the body’s build, its meshing with it: no layout is tried past them (the best so far is kept; a try under way runs to its end), and a build past them is stopped, the body suppressed and the part built without it — the call fails saying so. Left out, the tries stop after 180 s and the build has the engine’s own limit. (*> 0*) |
 
 Names new things at `name`, unique among sketches and features.
 
@@ -607,6 +610,7 @@ Make a Patch network laid out by itself over the whole scan, one undo step: the 
 | `fit.tolerance` | number |  | mm, 0.01 by default: how far Auto lets a patch miss the scan before adding spans. (*≥ 0*) |
 | `fit.continuity` | "g1" \| "g2" |  | g1 (the default): tangent across each curve not a crease. g2: their curvature square to the curve held alike either side too (curvature-continuous, Class A) — as near as the scan lets; each curve’s curvature jump is read either way. |
 | `detail` | "none" \| "brief" |  | none: id, status, line, the curves’ ids, the bar, failed; brief (the default): the row, result, joined, offScan, openEnds, patches, refused, unfilled, bodies. |
+| `limit` | number |  | Seconds the network’s build may take, its fitting and meshing with it: past them the build is stopped, the network suppressed (its layout kept) and the part built without it, and the call fails saying so. Left out, only the engine’s own limit. (*> 0*) |
 
 Names new things at `name`, unique among sketches and features.
 

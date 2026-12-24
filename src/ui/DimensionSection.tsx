@@ -233,7 +233,7 @@ export function DimensionSection({
                 <ValueWindow
                   value={dimPreview}
                   testId="dim-preview"
-                  over={previewVerdict ? !previewVerdict.pass : false}
+                  over={previewVerdict?.pass === false}
                 />
                 {previewVerdict && <VerdictNote verdict={previewVerdict} />}
                 {dimPreview.detail && !dimPreview.invalid && (

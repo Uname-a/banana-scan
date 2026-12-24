@@ -7,15 +7,15 @@
 // strip.
 
 import { ALIGN_PICK_COUNT } from '../core/alignment'
-import { dimensionTypeInfo, evaluateDimension } from '../core/dimensions'
+import { dimensionTypeInfo, evaluateDraft } from '../core/dimensions'
 import { creationMethod, type CreationMethod } from '../core/elements/construct'
-import type { FitData } from '../core/types'
 import type { MarkGesture } from '../state/markStore'
 import { alignSlotPicks, picksItsPoints, sectionDraftReady, type AlignDraft, type DimensionDraft, type Draft, type Element, type Section, type SectionDraft } from '../state/store'
 import { dimensionRefsOf, isShadow } from '../state/sectionModel'
 import { markChipText } from '../ui/MarkTools'
 import type { ScaleDraft } from '../state/scaleModel'
 import { msg, type Words } from '../i18n'
+import { surfaceSource } from './surfaces'
 
 type DraftMode = CreationMethod['mode'] | null
 
@@ -54,6 +54,8 @@ export function openSlotHintOf(s: {
       : msg('stage.section.slide')
   }
   if (!draft && alignDraft) {
+    if (alignDraft.references) return msg(alignDraft.pickSlot !== null ? 'stage.align.reference.pick' : 'stage.align.references')
+    if (alignDraft.frame) return msg('stage.align.frame')
     if (alignDraft.pickSlot !== null) {
       const need = ALIGN_PICK_COUNT[alignDraft.pickSlot]
       const have = alignSlotPicks(alignDraft, alignDraft.pickSlot).length
@@ -75,16 +77,10 @@ export function openSlotHintOf(s: {
     return msg('stage.construct.element', { slot: method.slots[empty].label })
   }
   if (draft || !dimDraft) return null
+  const value = evaluateDraft(dimDraft, dimensionRefsOf(elements, s.sections ?? []), surfaceSource)
+  if (value && !value.invalid) return msg('stage.dim.ready')
   const empty = dimDraft.refs.findIndex((r) => r === null)
-  if (empty < 0) {
-    const refs = dimensionRefsOf(elements, s.sections ?? [])
-    const fits = dimDraft.refs.map((id) => refs.find((e) => e.id === id)?.fit)
-    const ok =
-      fits.every((f): f is FitData => f !== undefined) &&
-      !evaluateDimension(dimDraft.type, fits, { anchor: dimDraft.anchor, basic: dimDraft.basic })
-        .invalid
-    return ok ? msg('stage.dim.ready') : null
-  }
+  if (empty < 0) return null
   return msg('stage.dim.element', { slot: dimensionTypeInfo(dimDraft.type).slots[empty].label })
 }
 
