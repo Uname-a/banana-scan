@@ -9,6 +9,7 @@ import {
   manualRigid,
   type AxisDir,
 } from '../core/alignment'
+import type { AppliedReferences } from '../core/alignment'
 import type { Rigid } from '../core/deviation/rigid'
 import { noTrueSize, type ScaleReference } from '../core/scanScale'
 import type { RefRole } from '../core/elements/refs'
@@ -25,6 +26,7 @@ import { useLength } from '../app/useUnits'
 import type { Words } from '../i18n'
 import { useT } from '../i18n/react'
 import { ScaleBox } from './ScaleBox'
+import { FrameFields, NumbersBox, ReferenceRows } from './ReferenceBoxes'
 
 /** What the levelled direction becomes, said the way a person holds a part:
  *  which side of it the picked face is. The face's outward direction maps onto
@@ -140,9 +142,10 @@ export function AlignmentSection({
   onAutoAlign: () => void
   /** Settle the pose being set up on the scan's own symmetry plane. */
   onAlignSymmetry: () => void
-  onStartAlignment: () => void
-  /** Bake the computed datum alignment into the part. */
-  onApplyAlignment: (m: Rigid) => void
+  onStartAlignment: (by?: 'datums' | 'references' | 'frame') => void
+  /** Bake the computed alignment into the part, with the references it
+   *  stands on where it does. */
+  onApplyAlignment: (m: Rigid, on?: AppliedReferences) => void
   /** Bake a typed-in move / rotate into the part. */
   onApplyManual: (m: Rigid) => void
   onResetAlignment: () => void
@@ -158,6 +161,7 @@ export function AlignmentSection({
   const modelSize = useStore((s) => s.modelSize)
   const alignDraft = useStore((s) => s.alignDraft)
   const appliedAlignment = useStore((s) => s.appliedAlignment)
+  const appliedReferences = useStore((s) => s.appliedReferences)
   const cancelAlignment = useStore((s) => s.cancelAlignment)
   const setAlignmentRef = useStore((s) => s.setAlignmentRef)
   const setAlignmentAxis = useStore((s) => s.setAlignmentAxis)
@@ -201,6 +205,7 @@ export function AlignmentSection({
           <p>{t.rich('align.info.auto')}</p>
           <p>{t.rich('align.info.steps')}</p>
           <p>{t.rich('align.info.symmetry')}</p>
+          <p>{t.rich('align.info.refs')}</p>
           <p>{t.rich('align.info.manual')}</p>
           <p>{t.rich('align.info.scale')}</p>
         </InfoDot>
@@ -271,9 +276,25 @@ export function AlignmentSection({
             className="block"
             data-test="start-alignment"
             disabled={!fileName || busy}
-            onClick={onStartAlignment}
+            onClick={() => onStartAlignment()}
           >
             {t('align.start')}
+          </button>
+          <button
+            className="block"
+            data-test="start-references"
+            disabled={!fileName || busy}
+            onClick={() => onStartAlignment('references')}
+          >
+            {t('align.refs.title')}
+          </button>
+          <button
+            className="block"
+            data-test="start-frame"
+            disabled={!fileName || busy}
+            onClick={() => onStartAlignment('frame')}
+          >
+            {t('align.frame.title')}
           </button>
           <button
             className="block"
@@ -311,6 +332,14 @@ export function AlignmentSection({
                 : t('scale.record', { factor: +scanScale.factor.toPrecision(6) })}
             </p>
           )}
+          {appliedReferences && (
+            <div className="hint" data-test="references-record">
+              {t('align.refs.record', { n: appliedReferences.references.length, rms: len.fmt(appliedReferences.rms, 3) })}
+              {appliedReferences.references.map((r, i) => (
+                <div key={i}>{t('align.refs.record.each', { name: r.name, held: len.fmt(r.held, 3) })}</div>
+              ))}
+            </div>
+          )}
           {appliedAlignment !== null && (
             <button
               className="block"
@@ -322,6 +351,14 @@ export function AlignmentSection({
             </button>
           )}
         </>
+      ) : alignDraft.references ? (
+        <NumbersBox by="refs" preview={alignReady} error={alignError} busy={busy} onApply={(p) => onApplyAlignment(p.rigid, p.references)}>
+          <ReferenceRows rows={alignDraft.references} pickRow={alignDraft.pickRow} elements={elements} came={alignReady?.references} />
+        </NumbersBox>
+      ) : alignDraft.frame ? (
+        <NumbersBox by="frame" preview={alignReady} error={alignError} busy={busy} onApply={(p) => onApplyAlignment(p.rigid)}>
+          <FrameFields frame={alignDraft.frame} elements={elements} />
+        </NumbersBox>
       ) : (
         <div className="draftbox">
           <div className="sec-head">

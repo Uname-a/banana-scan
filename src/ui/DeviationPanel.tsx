@@ -51,6 +51,64 @@ const SOURCES = [
   { id: 'element', label: 'deviation.source.element', title: 'deviation.source.element.title' },
 ] as const satisfies readonly { id: DeviationSource; label: string; title: string }[]
 
+/** The elements a fine fit can be made on, to tick: those with a surface of
+ *  their own on the scan. */
+function ElementFit({ busy, running, onFit }: { busy: boolean; running: boolean; onFit: (ids: number[]) => void }) {
+  const t = useT()
+  const len = useLength()
+  const elements = useStore((s) => s.elements)
+  const reach = useDeviation((s) => s.localMaxDistance)
+  const setReach = useDeviation((s) => s.setLocalMaxDistance)
+  const [chosen, setChosen] = useState<readonly number[] | null>(null)
+  const offered = elements.filter((e) => e.source.type === 'fitted' && (e.fit?.kind === 'plane' || e.fit?.kind === 'cylinder' || e.fit?.kind === 'cone' || e.fit?.kind === 'sphere' || e.fit?.kind === 'torus'))
+  if (chosen === null) {
+    return (
+      <button className="block" data-test="elements-start" disabled={busy || offered.length === 0} title={t(offered.length === 0 ? 'deviation.elements.none' : 'deviation.elements.title')} onClick={() => setChosen([])}>
+        {t('deviation.elements.start')}
+      </button>
+    )
+  }
+  const ids = chosen.filter((id) => offered.some((e) => e.id === id))
+  return (
+    <div data-test="elements-fit">
+      {offered.map((e) => (
+        <label className="checkrow" key={e.id}>
+          <input type="checkbox" data-test={`elements-fit-${e.id}`} checked={ids.includes(e.id)} onChange={(ev) => setChosen(ev.target.checked ? [...ids, e.id] : ids.filter((id) => id !== e.id))} />
+          {e.name}
+        </label>
+      ))}
+      <NumberField
+        label={t('deviation.maxDistance')}
+        testId="elements-max-distance"
+        value={reach}
+        step={0.1}
+        min={0.0001}
+        kind="length"
+        onCommit={setReach}
+        hint={
+          <>
+            <p>{t('deviation.local.maxDistance.what')}</p>
+            <p>{t('deviation.local.maxDistance.tight', { units: len.units })}</p>
+          </>
+        }
+      />
+      <button className="primary block" data-test="elements-run" disabled={busy || ids.length === 0} onClick={() => onFit(ids)}>
+        {running ? (
+          <>
+            <span className="spinner" />
+            {t('deviation.local.fitting')}
+          </>
+        ) : (
+          t('deviation.elements.fit')
+        )}
+      </button>
+      <button className="block" data-test="elements-done" onClick={() => setChosen(null)}>
+        {t('common.close')}
+      </button>
+    </div>
+  )
+}
+
 export function DeviationPanel({
   onOpenScan,
   onOpenNominal,
@@ -63,6 +121,8 @@ export function DeviationPanel({
   onStopMarking,
   onClearMarking,
   onLocalFit,
+  onElementFit,
+  onTakePlaced,
   onRevertLocal,
   onSelectTarget,
   onScopeChange,
@@ -94,6 +154,10 @@ export function DeviationPanel({
   onClearMarking: () => void
   /** Refine the fit on the marked surface only. */
   onLocalFit: () => void
+  /** Refine it on the surface of these elements only. */
+  onElementFit: (ids: number[]) => void
+  /** Measure where the part stands, with no best fit. */
+  onTakePlaced: () => void
   onRevertLocal: () => void
   /** Measure against this element — the material side is detected as it is
    *  chosen, so this cannot be a plain store setter. */
@@ -409,6 +473,17 @@ export function DeviationPanel({
             {t('deviation.fit.points')}
           </button>
         )}
+        {d.alignStatus !== 'running' && (
+          <button
+            className="block"
+            data-test="align-placed"
+            disabled={!ready || busy}
+            title={t('deviation.fit.placed.title')}
+            onClick={onTakePlaced}
+          >
+            {t('deviation.fit.placed')}
+          </button>
+        )}
 
         {d.alignMessage && <p className="alarmtext">{t.words(d.alignMessage)}</p>}
 
@@ -418,6 +493,11 @@ export function DeviationPanel({
         {aligned && d.align!.source === 'built' && (
           <p className="hint" data-test="align-built">
             {t.rich('deviation.fit.built')}
+          </p>
+        )}
+        {aligned && d.align!.source === 'placed' && (
+          <p className="hint" data-test="align-as-placed">
+            {t('deviation.fit.placed.note')}
           </p>
         )}
         {aligned && (
@@ -538,6 +618,19 @@ export function DeviationPanel({
                 {t('deviation.mark.putAway')}
               </button>
             </>
+          )}
+
+          {!d.marking && <ElementFit busy={busy} running={d.alignStatus === 'running'} onFit={onElementFit} />}
+          {d.align!.fittedOn && (
+            <div className="hint" data-test="fitted-on">
+              {d.align!.fittedOn.map((f, i) => (
+                <div key={i}>
+                  {f.points > 0
+                    ? t('deviation.elements.off', { name: f.name, mean: len.fmt(f.mean, 3, { signed: true }), rms: len.fmt(f.rms, 3) })
+                    : t('deviation.elements.off.none', { name: f.name })}
+                </div>
+              ))}
+            </div>
           )}
 
           {d.globalAlign && d.align!.source === 'local' && (

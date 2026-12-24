@@ -2,7 +2,7 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # `deviation.*` commands
 
-9 commands, from the app, Banana Scan 0.15.0. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
+9 commands, from the app, Banana Scan 0.15.11. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
 
 - [`deviation.align`](#deviation_align) — Best-fit the scan onto the reference
 - [`deviation.export`](#deviation_export) — Export the deviation as data
@@ -20,15 +20,16 @@
 **Best-fit the scan onto the reference** · change — one undo step  
 MCP tool `deviation_align` — adds `wait`, `timings`
 
-Rigid best fit (no scale) of the scan onto the reference part, then the deviation map under it. mode auto (the default) finds the pose on its own; points starts from three or more pairs of corresponding points (scan and reference, mm) then refines; local refines the fit in hand on a marked surface only (vertices), within searchDistance mm. Returns the alignment (RMS, points matched, transform) and the map’s statistics. One undo step.
+Rigid best fit (no scale) of the scan onto the reference part, then the deviation map under it. mode auto (the default) finds the pose on its own; points starts from three or more pairs of corresponding points (scan and reference, mm) then refines; local refines the fit in hand on part of the scan only — vertices, or elements: the surface the named planes, cylinders, cones, spheres and tori were fitted on — within searchDistance mm. placed runs no fit: the part is compared where its own alignment put it (align.references, align.frame, align.datum), for a reference drawn in those coordinates; local can refine from there. Elements that leave the part free are refused, naming the freedom. Returns the alignment (RMS, points matched, transform; after elements fittedOn: how far each stands off the reference, mean and rms) and the map’s statistics. One undo step.
 
 | Field | Type | Req. | Description |
 |---|---|:-:|---|
-| `mode` | "auto" \| "points" \| "local" |  | auto (the default), points or local. |
+| `mode` | "auto" \| "points" \| "local" \| "placed" |  | auto (the default), points, local or placed. |
 | `pairs` | object[] |  | points: the corresponding pairs. (*at least 3 items*) |
 | `pairs[].scan` | number[3] | ✓ | On the scan, mm. |
 | `pairs[].reference` | number[3] | ✓ | The same point on the reference, mm. |
 | `vertices` | integer[] |  | local: the surface to refine on, scan vertex numbers. (*at least 3 items*) |
+| `elements` | (integer \| string)[] |  | local: or the elements to refine on. (*at least 1 item*) |
 | `searchDistance` | number |  | local: how far a point may lie from the reference to count, mm. (*> 0*) |
 
 <a id="deviation_export"></a>

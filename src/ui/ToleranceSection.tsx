@@ -8,30 +8,28 @@
 import { useMemo } from 'react'
 import {
   dimensionTypeInfo,
-  evaluateDimension,
   evaluateDimensions,
-  judgeLimit,
+  evaluateDraft,
+  judgeValue,
   type DimensionGroup,
-  type DimensionValue,
   stemKey,
 } from '../core/dimensions'
 import { TOLERANCE_TYPES } from '../core/tolerances'
-import type { FitData } from '../core/types'
 import { useStore } from '../state/store'
 import { dimHolds } from '../state/historyStore'
 import { surfaceSource, useSurfaces } from '../app/surfaces'
 import { useUnits } from '../app/useUnits'
-import { msg } from '../i18n'
 import { useT } from '../i18n/react'
 import { ValueWindow } from './DroValue'
 import { InfoDot } from './InfoDot'
 import { NameField, providersFor, RefSelect } from './RefSelect'
 import { DimensionRow, VerdictNote, WarningNote } from './DimensionRow'
 import { LimitFields, OptionalNumber } from './LimitFields'
+import { PositionFields } from './PositionFields'
 import { ShowAllButton } from './ShowAllButton'
 
 /** The groups of the Type list, in its order. */
-const GROUPS = ['form', 'orientation', 'location'] as const satisfies readonly DimensionGroup[]
+const GROUPS = ['form', 'orientation', 'location', 'runout'] as const satisfies readonly DimensionGroup[]
 
 export function ToleranceSection({
   editorOpen,
@@ -54,6 +52,7 @@ export function ToleranceSection({
   const setDimensionRef = useStore((s) => s.setDimensionRef)
   const setDimensionLimit = useStore((s) => s.setDimensionLimit)
   const setDimensionBasic = useStore((s) => s.setDimensionBasic)
+  const setDimensionPosition = useStore((s) => s.setDimensionPosition)
   const cancelDimension = useStore((s) => s.cancelDimension)
   const commitDimension = useStore((s) => s.commitDimension)
   const removeDimension = useStore((s) => s.removeDimension)
@@ -79,21 +78,8 @@ export function ToleranceSection({
   const ownDraft = dimDraft !== null && info?.family === 'tolerance'
 
   // Live preview of the tolerance being built.
-  let preview: DimensionValue | null = null
-  if (ownDraft && dimDraft && info && dimDraft.refs.every((r) => r !== null)) {
-    const fits = dimDraft.refs.map((id) => elements.find((e) => e.id === id)?.fit)
-    preview = fits.every((f): f is FitData => f !== undefined)
-      ? evaluateDimension(dimDraft.type, fits, {
-          basic: dimDraft.basic,
-          surfaces: dimDraft.refs.map((id) => (id !== null ? surfaceSource(id) : null)),
-          units,
-        })
-      : { label: info.label, invalid: msg('dim.invalid.unavailable') }
-  }
-  const verdict =
-    preview?.raw !== undefined && !preview.invalid && dimDraft?.limit && info
-      ? judgeLimit(preview.raw, dimDraft.limit, info.unit, units)
-      : undefined
+  const preview = ownDraft && dimDraft ? evaluateDraft(dimDraft, elements, surfaceSource, units) : null
+  const verdict = preview && dimDraft?.limit && info ? judgeValue(preview, dimDraft.limit, info.unit, units) : undefined
   const anyFitted = elements.some((e) => e.fit)
   // i18n-ok: the type's word and a number, no sentence — the name a new one gets
   const nextName = info ? `${t.words(info.stem)} ${nextOfDimGroup[stemKey(info)] ?? 1}` : ''
@@ -106,6 +92,7 @@ export function ToleranceSection({
           <p>{t('tol.info.what')}</p>
           <p>{t('tol.info.reads')}</p>
           <p>{t('tol.info.limit')}</p>
+          <p>{t('tol.info.seen')}</p>
         </InfoDot>
         {own.length > 0 && <b>{own.length}</b>}
       </div>
@@ -164,6 +151,7 @@ export function ToleranceSection({
                 value={dimDraft.refs[i]}
                 testId={`tol-ref-${i}`}
                 picking={false}
+                placeholder={slot.optional && t('limit.none')}
                 onChange={(id) => setDimensionRef(i, id)}
               />
             ))}
@@ -186,6 +174,9 @@ export function ToleranceSection({
                 />
               </label>
             )}
+            {dimDraft.type === 'loc-position' && (
+              <PositionFields position={dimDraft.position} onChange={setDimensionPosition} />
+            )}
             <LimitFields
               family="tolerance"
               unit={info.unit}
@@ -198,9 +189,10 @@ export function ToleranceSection({
                 <div className="dro-label">
                   <span>{t.words(preview.label)}</span>
                 </div>
-                <ValueWindow value={preview} testId="tol-preview" over={verdict ? !verdict.pass : false} />
+                <ValueWindow value={preview} testId="tol-preview" over={verdict?.pass === false} />
                 {verdict && <VerdictNote verdict={verdict} />}
                 {preview.detail && !preview.invalid && <div className="dro-note">{t.words(preview.detail)}</div>}
+                {preview.atLeast && <WarningNote text={preview.atLeast} />}
                 {(preview.warning ?? preview.invalid) && (
                   <WarningNote text={(preview.warning ?? preview.invalid)!} />
                 )}
