@@ -89,6 +89,7 @@ export const whereIn: JsonSchema = {
       optional: bool('As a pick: it may name nothing (picked lists it as missed) where it would fail the change otherwise.'),
       sharp: bool('Edges only: those whose faces meet at more than 1°, not tangent — a round’s seams left out, and a fitted profile’s that meets its faces a few tenths off tangent.'),
       sharpDeg: num('With sharp: the angle the faces must meet at, degrees; 1 by default. Given alone it asks sharp too.', { exclusiveMinimum: 0, maximum: 90 }),
+      open: bool('Edges only: those with one face to them — a sheet’s rim, a hole’s in it; false: those with two.'),
       sides: { type: 'object', description: 'Edges between the faces of two features: { madeBy: ["Blade", "Dish"] }.' },
       where: { type: 'object', description: 'The same terms nested once more, taken as given here.' },
     },
@@ -990,6 +991,19 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
     ['kind', 'body', 'distance'],
     'Grow a body all round by a distance, or shrink it.',
   ),
+  extend: obj(
+    {
+      kind: kind('extend'),
+      name: nameIn,
+      body: { ...bodyRef, description: 'The sheet or fitted surface carried on, by id or name — what sheet, surface or network made, or a split’s or a boolean’s sheet. It stays the body it was.' },
+      edges: arr(edgePick, 'The edges it goes on past, each with one face to it: { open: true } for all of them, or with other terms for one side. A query is kept and run again at every rebuild.', { minItems: 1 }),
+      distance: num('mm along the surface, square to each edge.', { exclusiveMinimum: 0 }),
+      way: enumOf(['straight', 'curved'], 'straight (the default): along the slope the sheet has at the edge. curved: on as it bends there. A plane goes on as that plane either way; a cylinder along its axis too, and round its axis when curved.'),
+      exprs: exprsIn('distance'),
+    },
+    ['kind', 'body', 'edges', 'distance'],
+    'Carry a sheet on past its edges by a distance, straight or following its curvature — so that sheets made short of one another cross, to be split by each other and sewn (boolean join). Neighbouring edges carried on together meet at their corner. Refused, with the most that goes, where the sheet would fold over itself.',
+  ),
   deleteFace: obj(
     {
       kind: kind('deleteFace'),
@@ -1290,6 +1304,7 @@ export const FEATURE_EXAMPLES: Record<string, Record<string, unknown>> = {
   shell: { kind: 'shell', body: 'Solid 1', faces: [2], thickness: 1.2 },
   hole: { kind: 'hole', body: 'Solid 1', axis: { kind: 'point', face: 5 }, insert: 'M3' },
   gear: { kind: 'gear', name: 'Gear', teeth: 34, module: 2.25, pressureDeg: 20, helixDeg: 15, shift: 0, tipDiameter: 83.7, rootDiameter: 73.6, origin: [0, 0, 0], dir: [0, 0, 1], zeroDir: [1, 0, 0], from: 0, to: 12, phaseDeg: 0, bore: 20, op: 'new' },
+  extend: { kind: 'extend', name: 'Skin carried on', body: 'Flange skin', edges: [{ open: true }], distance: 3, way: 'curved' },
   thicken: { kind: 'thicken', name: 'Flange', sheet: 'Flange skin', thickness: 1.8, side: 'in' },
   wrap: { kind: 'wrap', name: 'Label', sketchId: 'Label text', regions: 'all', surface: 'Cylinder 1', depth: 0.6, op: 'join' },
   loft: {
@@ -1312,6 +1327,7 @@ export const EXAMPLE_NOTES: Record<string, string> = {
   chamfer: 'Edge 0 of Solid 1 bevelled 0.3 mm.',
   shell: 'Solid 1 hollowed to a 1.2 mm wall, open at its face 2.',
   wrap: 'Every closed region of the sketch “Label text” — drawn on a plane tangent to the measured “Cylinder 1”, its v along the axis — wrapped round it with their lengths kept and stood 0.6 mm out of it, joined to the body they meet: raised lettering. op "cut" sinks them in instead.',
+  extend: 'The fitted surface “Flange skin” carried on 3 mm past every open edge, bending on as it bends there — then split it by the sheets it now crosses and sew them (boolean join).',
   thicken: 'The fitted surface “Flange skin” made a 1.8 mm wall against its normal — inward, where the skin was fitted to the part’s outside — as a body of its own. Trim the skin first — a boolean intersect with the outline prism, or a split keeping what lies on the scan — so the wall’s ends stand square to it. With an outer and an inner skin both fitted, split a block by tools [outer, inner] with keep "between" instead.',
   loft: 'A moulded wing lofted smooth through four stations: “Wing 1”, its outer skin fitted on the plane z = 0 and closed by a line across the ends of its walls, and the scan’s outer skin at z = 20, 40 and 60 (the rim below v = −13 left out) fitted like it — the same lines and arcs in the same order, tangent where it is, its base line copied — into “Wing station 2” to “Wing station 4”. With inner, every station moved in by the 2 mm wall, its base line kept, into “Wing inner 1” to “Wing inner 4”, lofted into “Wing inner”, a body of its own to cut from the wing.',
   hole: 'A hole for an M3 heat-set insert — Ø4.0, 6.7 deep — drilled into Solid 1’s flat face 5 at its centre, as on a standoff’s top. For a plain hole along a round face: axis { kind: "face", face }, radius, depth (null: through).',

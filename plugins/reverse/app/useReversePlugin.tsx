@@ -360,7 +360,7 @@ export function useReversePlugin(host: PluginHost): PluginRuntime {
         for (const [id, n] of counts) if (best === null || n > (counts.get(best) ?? 0)) best = id
         return best
       }
-      if (d && (d.kind === 'fillet' || d.kind === 'chamfer')) {
+      if (d && (d.kind === 'fillet' || d.kind === 'chamfer' || d.kind === 'extend')) {
         const body = d.body ?? mostOn(hit.edges)
         if (body !== null) re.addDraftEdges(body, hit.edges.filter((e) => e.bodyId === body).map((e) => e.edge))
       } else if (d && (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace')) {

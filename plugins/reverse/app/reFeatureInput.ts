@@ -24,6 +24,7 @@ import { applySlots, type ExprMap, exprsFollowingEdges, exprsFromCommand, slotAt
 import { shadowSketch } from '../core/shadowPieces'
 import { DEFAULT_SURFACE_FIT, NET_MAX } from '../core/surfaceFit'
 import { timeKept } from '../core/timeLimit'
+import { isOpenEdge } from '../core/where'
 import { sizeOf, threadFaceReading, threadProblem, threadSizes, type ThreadStandard } from '../core/thread'
 import { gearProblem } from '../../../src/core/geometry/gear'
 import { bodiesOfFeature } from '../state/reFeatureHelpers'
@@ -359,6 +360,22 @@ function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json, box: 
         out.groups = groups.length > 0 ? groups : undefined
       }
       break
+    case 'extend':
+      if (has('body') || has('edges')) {
+        const sheet = bodyOf()
+        if (!sheet.surface) invalid(`body: ${sheet.name} is a solid — extend carries a sheet or a fitted surface on past its edges; a solid’s face is moved out with moveFace.`)
+      }
+      if (has('edges')) {
+        const asked = input.edges as EdgePickIn[]
+        const edges = edgesPicked(s, bodyOf(), asked)
+        if (edges.length === 0)
+          throw new CommandError('not_found', `None of the ${asked.length} edge picks names an edge of ${bodyOf().name} — every one is optional and missed; { open: true } takes every edge it can go on past.`)
+        const inside = edges.filter((e) => !isOpenEdge(e)).length
+        if (inside > 0) invalid(`edges: ${edges.length === 1 ? 'the edge picked has' : `${inside} of the ${edges.length} edges picked ${inside === 1 ? 'has' : 'have'}`} a face on both sides, and a sheet goes on only past an edge with one — { open: true }, alone or with other terms, takes those.`)
+        out.edges = edges
+      }
+      for (const k of ['distance', 'way']) if (has(k)) out[k] = input[k]
+      break
     case 'offsetBody':
       for (const k of ['distance', 'keep']) if (has(k)) out[k] = input[k]
       break
@@ -599,6 +616,7 @@ function setDraftExpr(path: string, expr: string | null): void {
 const KEPT_QUERIES: Partial<Record<FeatureDraftKind, { field: 'edges' | 'faces'; kept: 'edgesWhere' | 'facesWhere' }>> = {
   fillet: { field: 'edges', kept: 'edgesWhere' },
   chamfer: { field: 'edges', kept: 'edgesWhere' },
+  extend: { field: 'edges', kept: 'edgesWhere' },
   shell: { field: 'faces', kept: 'facesWhere' },
   draft: { field: 'faces', kept: 'facesWhere' },
   moveFace: { field: 'faces', kept: 'facesWhere' },

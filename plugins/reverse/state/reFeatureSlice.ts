@@ -11,7 +11,7 @@ import { exprsFollowingEdges } from '../core/parameters'
 import { findRegions } from '../core/regions'
 import { DEFAULT_SURFACE_FIT } from '../core/surfaceFit'
 import { emptyNetworkDraft, networkDraftOf } from './reNetworkDraft'
-import { DEFAULT_DRAFT_DEG, DEFAULT_FILLET_MM, DEFAULT_SPLIT_OVERLAP, DEFAULT_SPLIT_TOLERANCE_MM, DEFAULT_WALL_MM, featureDraftReady, featureOfDraft, historyEditOf, movePivot, roundFaceLength, trimToleranceFor, withMoveBodies } from './reDrafts'
+import { DEFAULT_DRAFT_DEG, DEFAULT_EXTEND_MM, DEFAULT_FILLET_MM, DEFAULT_SPLIT_OVERLAP, DEFAULT_SPLIT_TOLERANCE_MM, DEFAULT_WALL_MM, featureDraftReady, featureOfDraft, historyEditOf, movePivot, roundFaceLength, trimToleranceFor, withMoveBodies } from './reDrafts'
 import { CLOSE_OTHERS, hideElement, hideSection, hideSketches, KIND_LABELS, lastSolid, leanAfterSnap, nameFor, remember, sketchesTakenOn, sketchesUsedBy, withExprs } from './reFeatureHelpers'
 import { unplacedEdge } from './reSketchDraft'
 import type { ReState } from './reStore'
@@ -167,6 +167,12 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
           // A keep-out a millimetre round the body, the body left as it is.
           draft = { kind, body, distance: 1, keep: true }
           break
+        case 'extend': {
+          // The last sheet, not the last solid: only a sheet goes on.
+          const sheet = [...s.bodies].reverse().find((b) => b.surface)?.id ?? null
+          draft = { kind, body: sheet, edges: [], distance: DEFAULT_EXTEND_MM, way: 'straight' }
+          break
+        }
         case 'import':
           draft = { kind, file: null }
           break
@@ -290,6 +296,9 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
           break
         case 'offsetBody':
           draft = { kind: 'offsetBody', ...head, body: f.body, distance: f.distance, keep: f.keep }
+          break
+        case 'extend':
+          draft = { kind: 'extend', ...head, body: f.body, edges: f.edges.map((fp) => unplacedEdge(fp)), distance: f.distance, way: f.way }
           break
         case 'import':
           draft = { kind: 'import', ...head, file: { ...f.file } }
@@ -473,7 +482,7 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
   addDraftEdges: (bodyId, added) =>
     set((s) => {
       const d = s.featureDraft
-      if (!d || (d.kind !== 'fillet' && d.kind !== 'chamfer') || added.length === 0) return {}
+      if (!d || (d.kind !== 'fillet' && d.kind !== 'chamfer' && d.kind !== 'extend') || added.length === 0) return {}
       const edges = d.body === bodyId ? d.edges : []
       const varying = d.kind === 'fillet' && d.body === bodyId ? (d.variable ?? []) : []
       const fresh = added.filter((e) => !edges.some((x) => x.hash === e.hash) && !varying.some((v) => v.edge.hash === e.hash))
@@ -496,7 +505,7 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
   toggleDraftEdge: (bodyId, edge) =>
     set((s) => {
       const d = s.featureDraft
-      if (!d || (d.kind !== 'fillet' && d.kind !== 'chamfer')) return {}
+      if (!d || (d.kind !== 'fillet' && d.kind !== 'chamfer' && d.kind !== 'extend')) return {}
       const edges = d.body === bodyId ? d.edges : []
       const has = edges.some((e) => e.hash === edge.hash)
       if (d.kind === 'fillet') {
@@ -517,7 +526,7 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
       const d = s.featureDraft
       if (!d) return {}
       if (d.kind === 'fillet') return { featureDraft: d.mode === 'variable' ? withVaryingExprs(d, { ...d, variable: undefined }) : { ...d, edges: [], estimate: { status: 'idle' } } }
-      if (d.kind === 'chamfer') return { featureDraft: { ...d, edges: [] } }
+      if (d.kind === 'chamfer' || d.kind === 'extend') return { featureDraft: { ...d, edges: [] } }
       if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'deleteFace') return { featureDraft: { ...d, faces: [] } }
       if (d.kind === 'thread') return { featureDraft: { ...d, face: null, internal: null } }
       if (d.kind === 'moveFace') return { featureDraft: { ...d, faces: [], snap: false, reading: null, lean: false, error: null } }

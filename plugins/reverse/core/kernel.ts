@@ -23,7 +23,7 @@ import { computeVertexNormals } from '../../../src/core/geometry/normals'
 import type { Vec3 } from '../../../src/core/types'
 import { addScaled, cross, dot, len, normalize, scale, sub } from '../../../src/core/vec'
 import { canonicalDir } from './topo'
-import { patternPitch } from './features'
+import { type ExtendWay, patternPitch } from './features'
 import type { ThreadCut } from './thread'
 import { type FaceHistory, type KernelBounds, type KernelMesh, type LoopPiece, type Profile, type RawEdge, type RawFace, type Shape, type StepLabel, type StepPart, type Tracked, type WasmSource } from './kernelTypes'
 import { type OcctLike, type StepSchema, type XcafReader, type XYZ } from './occtTypes'
@@ -40,6 +40,7 @@ import { type CutPiece, cutPieces, type PointReading, probePoints, probeRay, typ
 import { faceLoops, type LoopSummary, loopSummary } from './stepLoops'
 import { threadTracked } from './kernelThread'
 import { type Thickened, thickenSheet, type ThickenWay } from './kernelThicken'
+import { type Extended, extendSheet } from './kernelExtend'
 import { type LoftFold, loftFold, type LoftFoldOptions } from './loftFold'
 export { arcPiece, loopMiddle, piecePoints, rectangleLoop } from './loops'
 export { composeHistory } from './kernelMath'
@@ -1446,6 +1447,16 @@ export class ReKernel {
    *  that first with faceOffsetLimits. */
   thickenTracked(sheet: Shape, thickness: number, way: ThickenWay): Thickened {
     return run('Thickening', () => thickenSheet(this.occt, this, sheet, thickness, way))
+  }
+
+  /** A sheet carried on past the open edges picked by `distance`: straight
+   *  on along its tangent there, or bending on with its curvature. What is
+   *  laid past an edge lies on the sheet's own surface where that is a
+   *  plane, a cylinder, a cone, a ball or a torus and it can, and is one
+   *  face with it; past any other edge it is a face of its own. The strips
+   *  are sewn to the sheet within `tolerance`; see kernelExtend.ts. */
+  extendTracked(sheet: Shape, edgeHashes: readonly number[], distance: number, way: ExtendWay, tolerance: number): Extended {
+    return run('Extending the sheet', () => extendSheet(this.occt, this, sheet, edgeHashes, distance, way, tolerance))
   }
 
   mirrorTracked(shape: Shape, origin: Vec3, normal: Vec3): Tracked {

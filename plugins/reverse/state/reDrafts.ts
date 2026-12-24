@@ -98,6 +98,8 @@ export function featureDraftReady(d: FeatureDraft): boolean {
       return d.body !== null && d.faces.length > 0
     case 'offsetBody':
       return d.body !== null && Math.abs(d.distance) > 1e-6
+    case 'extend':
+      return d.body !== null && d.edges.length > 0 && d.distance > 0
     case 'import':
       return d.file !== null
     // A copy is made where it stands as well — a body to work on beside
@@ -288,6 +290,8 @@ export function featureOfDraft(d: FeatureDraft, id: number, name: string): Featu
       return { id, kind: 'deleteFace', name, body: d.body!, faces: d.faces.map((f) => f.fingerprint), visible: true }
     case 'offsetBody':
       return { id, kind: 'offsetBody', name, body: d.body!, distance: d.distance, keep: d.keep, visible: true }
+    case 'extend':
+      return { id, kind: 'extend', name, body: d.body!, edges: d.edges.map((e) => e.fingerprint), distance: d.distance, way: d.way, visible: true }
     case 'import':
       return { id, kind: 'import', name, file: { ...d.file! }, visible: true }
     case 'moveBody':
@@ -311,6 +315,9 @@ export const DEFAULT_DRAFT_DEG = 2
 
 /** The fillet radius when the scan shows no round at the edge. */
 export const DEFAULT_FILLET_MM = 1
+/** How far a sheet is carried on to begin with: enough for skins fitted
+ *  to a scan, which end short of each other at a rounded edge, to cross. */
+export const DEFAULT_EXTEND_MM = 5
 
 /** How long a round face runs along its axis, read off its fingerprint as
  *  a full cylinder's — what a thread that does not run the whole face
@@ -421,6 +428,7 @@ export function keyParameterOf(f: Feature): { value: number; unit: KeyUnit } | n
     case 'fillet':
       return f.edges.length > 0 ? { value: f.radius, unit: LENGTH_UNIT } : null
     case 'chamfer':
+    case 'extend':
       return { value: f.distance, unit: LENGTH_UNIT }
     case 'hole':
       return { value: 2 * f.radius, unit: LENGTH_UNIT }
@@ -460,6 +468,7 @@ export function withKeyParameter(f: Feature, value: number): Feature {
     case 'fillet':
       return positive > 0 && f.edges.length > 0 ? { ...f, radius: positive } : f
     case 'chamfer':
+    case 'extend':
       return positive > 0 ? { ...f, distance: positive } : f
     case 'hole':
       return positive > 0 ? { ...f, radius: positive / 2 } : f

@@ -216,6 +216,23 @@ describe('the feature drafts', () => {
     expect(useReverse.getState().bodyStyles[id]).toBeUndefined()
   })
 
+  it('opens an Extend on the last sheet, takes and lets go of its edges, and reopens it', () => {
+    const sheet = { visible: true, volume: 0, faces: 1, closed: false, triangles: 2, surface: true }
+    useReverse.setState({ bodies: [{ ...sheet, id: 1, name: 'Shell 1' }, { id: 2, name: 'Solid 1', visible: true, volume: 100, faces: 6, closed: true, triangles: 12 }] })
+    const re = useReverse.getState()
+    re.startFeature('extend')
+    expect(useReverse.getState().featureDraft).toMatchObject({ kind: 'extend', body: 1, edges: [], way: 'straight' })
+    expect(featureDraftReady(useReverse.getState().featureDraft!)).toBe(false)
+    re.addDraftEdges(1, [edge(11), edge(12)])
+    re.toggleDraftEdge(1, edge(11))
+    expect(featureDraftReady(useReverse.getState().featureDraft!)).toBe(true)
+    re.setFeatureDraft({ distance: 4, way: 'curved' })
+    const id = re.commitFeature()!
+    expect(useReverse.getState().features.at(-1)).toMatchObject({ id, kind: 'extend', name: 'Extend 1', body: 1, edges: [edge(12).fingerprint], distance: 4, way: 'curved' })
+    re.editFeature(id)
+    expect(useReverse.getState().featureDraft).toMatchObject({ kind: 'extend', featureId: id, distance: 4, way: 'curved', edges: [{ hash: -1 }] })
+  })
+
   it('a Thicken that makes a new body names the body as typed; one joined to a body leaves that body its name', () => {
     const re = useReverse.getState()
     const sheet = { visible: true, volume: 0, faces: 1, closed: false, triangles: 2, surface: true }

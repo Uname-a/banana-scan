@@ -371,6 +371,12 @@ export function resolveFeatures(
       else steps.push({ kind: 'offsetBody', id: f.id, name: f.name, body: f.body, distance: f.distance, keep: f.keep })
       continue
     }
+    if (f.kind === 'extend') {
+      if (f.edges.length === 0) failed(f, 'Pick the edges of the sheet to carry on.')
+      else if (!(f.distance > 0)) failed(f, 'The sheet needs a distance to go on by.')
+      else steps.push({ kind: 'extend', id: f.id, name: f.name, body: f.body, edges: f.edges, ...queriesOf(f), distance: f.distance, way: f.way })
+      continue
+    }
     if (f.kind === 'boolean') {
       if (toolsOf(f).includes(f.body)) failed(f, 'A body cannot be combined with itself.')
       else steps.push({ kind: 'boolean', id: f.id, name: f.name, op: f.op, body: f.body, tool: f.tool, ...(f.keep ? { keep: true } : {}) })

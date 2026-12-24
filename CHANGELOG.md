@@ -10,6 +10,17 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **Extend: a sheet carried on past its edges** (Reverse engineer,
+  2026-12-24). A fitted surface, a sheet or a patch network's skin goes on
+  past the edges you click, or all of them, by a distance: **straight**, along
+  the slope it has there, or **curved**, on as it bends there. A plane stays
+  that plane and a cylinder that cylinder, still one face; edges next to each
+  other meet again at their corner, on a fold too. What would fold over itself
+  is refused with the most it takes. With it, sheets made short of one another
+  can be made to cross, split by each other and sewn, by hand. For an agent:
+  a feature of kind `extend`, and `open: true` in an edge query — the
+  edges with one face to them, a sheet's rim.
+
 - **A virtual caliper** (3D Measure, 2026-12-24). A dimension type that reads
   a width at one spot, as a hand caliper does, with no element fitted: two
   flat jaws of a width you set, closed onto the part from outside or opened in
