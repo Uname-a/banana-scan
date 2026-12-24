@@ -58,17 +58,20 @@ export interface ThicknessOptions {
 }
 
 /**
- * A BVH over the scan itself, for the ray casts and closest-point queries
- * above.
+ * A BVH over a mesh, for the ray casts and closest-point queries above — and
+ * the one the deviation searches by (see deviation/surface.ts), so that a scan
+ * needs a single tree for both (deviation/searchTrees.ts).
  *
- * `indices` is reordered in place and taken over by the returned tree — the
- * scan's index buffer has no other reader in the worker, and copying it would
- * cost another 12 MB on a million-triangle part.
+ * `indices` is reordered in place and taken over by the returned tree: copying
+ * the scan's would cost another 12 MB on a million-triangle part. A caller
+ * whose own order matters hands over a copy.
  */
 export function buildSolidIndex(positions: Float32Array, indices: Uint32Array): MeshBVH {
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
   geometry.setIndex(new THREE.BufferAttribute(indices, 1))
+  // SAH costs a little more to build than the median split and pays it back
+  // many times over: every scan vertex is one descent of this tree.
   return new MeshBVH(geometry, { strategy: SAH, targetLeafSize: 8 })
 }
 

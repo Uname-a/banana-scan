@@ -10,6 +10,16 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **One search tree of the scan for wall thickness and deviation**
+  (performance, 2026-12-24). The wall thickness built a search tree of the
+  scan of its own beside the one the deviation on the reference, the
+  deviation as volumes and the symmetry search had built already. They share
+  one now, whichever is asked for first, which saves the second build — several
+  seconds on a scan of millions of triangles — and its memory. The readings are
+  the same to the last digit. A map of the deviation on the scan alone searches
+  the reference and never needed a tree of the scan, so the first thickness
+  after one still builds it.
+
 - **STL to CAD: thread flanks, and the faces edited by hand** (beta,
   2026-12-24). The flanks of a thread are found as what they are — helical
   surfaces, with their lead, hand and angle — where a threaded rod came out as

@@ -9,7 +9,8 @@
 // nearest one faces back at it.
 
 import * as THREE from 'three'
-import { INTERSECTED, MeshBVH, NOT_INTERSECTED, SAH } from 'three-mesh-bvh'
+import { INTERSECTED, NOT_INTERSECTED, type MeshBVH } from 'three-mesh-bvh'
+import { buildSolidIndex } from '../thickness/thickness'
 
 /** Where on a triangle the closest point landed. Which normal is the correct
  *  one to sign a distance with depends on this: a point that projects into the
@@ -163,16 +164,15 @@ export class NominalSurface {
   /** Closest point on the triangle currently under test by closestFacing. */
   private facingNear = new THREE.Vector3()
 
-  constructor(positions: Float32Array, indices: Uint32Array) {
+  /** `tree`: the search tree of this same mesh where one is built already
+   *  (buildSolidIndex, for the wall thickness), taken over with its index
+   *  buffer in place of a second one. */
+  constructor(positions: Float32Array, indices: Uint32Array, tree?: MeshBVH) {
     this.positions = positions
     this.vertexCount = positions.length / 3
 
-    const geometry = new THREE.BufferGeometry()
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
-    geometry.setIndex(new THREE.BufferAttribute(indices.slice(), 1))
-    // SAH costs a little more to build than the median split and pays it back
-    // many times over: every scan vertex is one descent of this tree.
-    this.bvh = new MeshBVH(geometry, { strategy: SAH, targetLeafSize: 8 })
+    this.bvh = tree ?? buildSolidIndex(positions, indices.slice())
+    const geometry = this.bvh.geometry
     // MeshBVH reorders the index buffer in place, so the normals below — which
     // are looked up by the face index the BVH reports — must be built from the
     // buffer as it stands *after* the tree.
@@ -196,6 +196,12 @@ export class NominalSurface {
     this.edgeNormal = edges.normals
     normalizeTriples(this.vertexNormal)
     normalizeTriples(this.edgeNormal)
+  }
+
+  /** The search tree, for the rays of the wall thickness (see searchTrees.ts):
+   *  to be read, never refitted or built again. */
+  get tree(): MeshBVH {
+    return this.bvh
   }
 
   /** Id of the undirected edge (a, b), or -1 if no face uses it. */
