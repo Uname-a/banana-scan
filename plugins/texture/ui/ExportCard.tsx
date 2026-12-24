@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // The Apply half's export card: the guards a bake keeps — the bed flat, the
 // layers off sharp edges — and the button that bakes the visible layers into
 // the part and saves it as an STL, with what the checks found.

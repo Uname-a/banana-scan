@@ -47,7 +47,8 @@ const MAX_PASSES = 48
 /**
  * The mesh with every edge cut down to `maxEdge` or shorter. The vertices
  * stay where they are, numbered as they were (`vertexMap` the identity); the
- * new ones follow them. Throws when the result would pass
+ * new ones follow them, each halfway between its two `parents`, both of a
+ * lower number. Throws when the result would pass
  * DENSIFY_MAX_TRIANGLES — a maximum too small for the part.
  */
 export function densifyMesh(
@@ -56,7 +57,7 @@ export function densifyMesh(
   vertexCount: number,
   maxEdge: number,
   progress?: (pass: number, triangles: number) => void,
-): { positions: Float32Array; indices: Uint32Array; vertexMap: Int32Array; report: DensifyReport } {
+): { positions: Float32Array; indices: Uint32Array; vertexMap: Int32Array; parents: Uint32Array; report: DensifyReport } {
   if (!(maxEdge > 0)) throw new DensifyError('edge')
   const trianglesBefore = Math.floor(indices.length / 3)
   // Positions grow by the middles; a typed array doubled as needed.
@@ -69,6 +70,8 @@ export function densifyMesh(
     next.set(pos)
     pos = next
   }
+  // The two ends of the edge each added vertex is the middle of.
+  const ends: number[] = []
   let tris = Uint32Array.from(indices.subarray(0, trianglesBefore * 3))
   const max2 = maxEdge * maxEdge
   const len2 = (a: number, b: number) => {
@@ -92,6 +95,7 @@ export function densifyMesh(
       if (had !== undefined) return had
       grow((count + 1) * 3)
       for (let j = 0; j < 3; j++) pos[count * 3 + j] = (pos[a * 3 + j] + pos[b * 3 + j]) / 2
+      ends.push(a, b)
       middles.set(k, count)
       return count++
     }
@@ -166,6 +170,7 @@ export function densifyMesh(
     positions: Float32Array.from(pos.subarray(0, count * 3)),
     indices: tris,
     vertexMap,
+    parents: Uint32Array.from(ends),
     report: { maxEdge, trianglesBefore, triangles: tris.length / 3, added: count - vertexCount, longest: Math.sqrt(longest), passes },
   }
 }

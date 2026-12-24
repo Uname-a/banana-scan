@@ -10,7 +10,9 @@
 // components raised to a power and summed to one, as in GPU Gems 3, ch. 1).
 // Wrapped: as cylindrical, but the angle measured as arc length along each
 // section of the part, so a handle whose sections are not round carries the
-// pattern evenly round it. Each vertex is mapped from its own position — a
+// pattern evenly round it. Unrolled: a cylinder or cone rolled out flat, as
+// src/core/develop/unroll lays a pattern out, but about a point's own
+// place, so that it holds for any vertex. Each vertex is mapped from its own position — a
 // refined mesh's new vertices read the texture where they are, never a value
 // interpolated from coarser ones.
 
@@ -95,6 +97,11 @@ export interface PreparedMapping {
   /** Cylindrical: the mm of u one turn makes when it closes on whole
    *  repeats (0 for the arc at each point's own radius). */
   turn: number
+  /** Unrolled: the radius at the origin, and a cone's half-angle's sine and
+   *  cosine (0 and 1 for a cylinder). */
+  radius: number
+  sin: number
+  cos: number
   /** Wrapped and uv: (u, v) on the part per vertex, mm. */
   perVertex: Float32Array | null
 }
@@ -105,7 +112,7 @@ export function prepareMapping(mapping: Mapping, placement: Placement, tile: Til
   const pm = placementMath(placement)
   const base: PreparedMapping = {
     kind: mapping.kind, placement: pm, origin: [0, 0, 0], e1: [1, 0, 0], e2: [0, 1, 0], axis: [0, 0, 1],
-    sharpness: DEFAULT_SHARPNESS, turn: 0, perVertex: null,
+    sharpness: DEFAULT_SHARPNESS, turn: 0, radius: 0, sin: 0, cos: 1, perVertex: null,
   }
   switch (mapping.kind) {
     case 'triplanar':
@@ -130,6 +137,15 @@ export function prepareMapping(mapping: Mapping, placement: Placement, tile: Til
       if (mapping.kind === 'wrapped') prepared.perVertex = wrappedCoordinates(positions, prepared)
       return prepared
     }
+    case 'unrolled': {
+      const a = unit(mapping.axis)
+      const e1 = squareTo(a, mapping.front)
+      const half = (mapping.halfAngle * Math.PI) / 180
+      if (!(mapping.radius > 0) || !(half >= 0 && half < Math.PI / 2)) throw new Error('Unrolling needs a radius above zero and a half-angle under 90°.')
+      return { ...base, origin: mapping.origin, e1, e2: cross(a, e1), axis: a, radius: mapping.radius, sin: Math.sin(half), cos: Math.cos(half) }
+    }
+    case 'flattened':
+      throw new Error('A flattened patch has to be laid out before it is read (core/follow).')
     case 'uv':
       if (mapping.uv.length < (positions.length / 3) * 2) throw new Error('A uv mapping needs two numbers per vertex.')
       return { ...base, perVertex: mapping.uv }
@@ -298,7 +314,28 @@ export function mapPoint(
       weights[0] = 1
       return 1
     }
+    case 'unrolled': {
+      const dx = x - m.origin[0], dy = y - m.origin[1], dz = z - m.origin[2]
+      const h = dx * m.axis[0] + dy * m.axis[1] + dz * m.axis[2]
+      const a = dx * m.e1[0] + dy * m.e1[1] + dz * m.e1[2]
+      const b = dx * m.e2[0] + dy * m.e2[1] + dz * m.e2[2]
+      const angle = Math.atan2(b, a)
+      // A cone rolls out to a sector about its apex: a point's way from the
+      // apex along the cone is its radius there, its angle round the axis
+      // shrunk by the sine of the half-angle.
+      const apex = m.sin > 1e-6 ? m.radius / m.sin : 0
+      if (apex > 0) {
+        const far = apex + h * m.cos + (Math.hypot(a, b) - m.radius) * m.sin
+        const turned = angle * m.sin
+        // The arc and the drop of a shallow cone's vast sector, not as
+        // the difference of two of them.
+        toTile(p, far * Math.sin(turned), far - apex - 2 * far * Math.sin(turned / 2) ** 2, out, 0)
+      } else toTile(p, m.radius * angle, h, out, 0)
+      weights[0] = 1
+      return 1
+    }
     case 'wrapped':
+    case 'flattened':
     case 'uv': {
       const uv = m.perVertex!
       toTile(p, uv[v * 2], uv[v * 2 + 1], out, 0)

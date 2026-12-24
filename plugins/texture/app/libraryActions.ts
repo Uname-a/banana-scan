@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // What the library's buttons and the agent's texture.* library commands do:
 // open a .bananatex or a height-map image into the library, make one of the
 // generated starter set, save one as a file, rename and delete. Each keeps

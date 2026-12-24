@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // What is shape and what is texture. The surface under a texture is taken
 // to be one of a few simple bases, fitted to the region, and the texture is
 // the heights off it:
