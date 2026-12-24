@@ -37,6 +37,7 @@ import { CurvatureFitter, type CurvatureFit, defaultCurvatureRadius } from '../.
 import type { ScanPaths } from '../../../src/core/geometry/scanPath'
 import type { Vec3 } from '../../../src/core/types'
 import type { NetworkCurve } from './features'
+import { checkTime } from './timeLimit'
 
 /** What the closing needs of the layout's network (networkAuto's Work). */
 export interface ClosingWork {
@@ -215,6 +216,7 @@ export function march(scan: ScanPaths, bends: Bends, start: Vec3, heading: Vec3,
   let steered = 0
   let lastNormal: Vec3 | null = null
   for (let travelled = 0; travelled < maxLength; ) {
+    checkTime()
     const q: Vec3 = [p[0] + step * h[0], p[1] + step * h[1], p[2] + step * h[2]]
     const c = scan.closest(q)
     if (!c) return { points, hit: null, steered, why: 'the march left the scan' }
@@ -378,6 +380,7 @@ export function snapCrossings(w: ClosingWork, out: Pick<Closing, 'crossings'>, g
     // The nearest approach of each pair of curves, away from nodes they share.
     const best = new Map<string, { a: number; b: number; pa: Vec3; pb: Vec3; d: number }>()
     for (const c of w.curves) {
+      checkTime()
       const pts = w.traceOf(c).points
       for (let i = 0; i + 2 < pts.length; i += 3) {
         const p: Vec3 = [pts[i], pts[i + 1], pts[i + 2]]
@@ -423,6 +426,7 @@ function joinNear(w: ClosingWork, out: Closing): void {
   const pairs: { a: (typeof loose)[number]; b: (typeof loose)[number]; d: number }[] = []
   const cosMax = Math.cos(Math.PI / 3)
   for (let i = 0; i < loose.length; i++) {
+    checkTime()
     for (let j = i + 1; j < loose.length; j++) {
       const a = loose[i]
       const b = loose[j]

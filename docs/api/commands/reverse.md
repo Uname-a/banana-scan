@@ -612,7 +612,7 @@ Make a Patch network laid out by itself over the whole scan, one undo step: the 
 | `fit.tolerance` | number |  | mm, 0.01 by default: how far Auto lets a patch miss the scan before adding spans. (*≥ 0*) |
 | `fit.continuity` | "g1" \| "g2" |  | g1 (the default): tangent across each curve not a crease. g2: their curvature square to the curve held alike either side too (curvature-continuous, Class A) — as near as the scan lets; each curve’s curvature jump is read either way. |
 | `detail` | "none" \| "brief" |  | none: id, status, line, the curves’ ids, the bar, failed; brief (the default): the row, result, joined, offScan, openEnds, patches, refused, unfilled, bodies. |
-| `limit` | number |  | Seconds the network’s build may take, its fitting and meshing with it: past them the build is stopped, the network suppressed (its layout kept) and the part built without it, and the call fails saying so. Left out, only the engine’s own limit. (*> 0*) |
+| `limit` | number |  | Seconds for all of it: the layout, then the network’s build in what that leaves, its fitting and meshing with it. Past them while laying out, the call is refused (timeout) and nothing is changed; while building, the build is stopped, the network suppressed (its layout kept) and the part built without it, and the call fails saying so. Left out, the engine’s own limit on each (300 s). (*> 0*) |
 
 Names new things at `name`, unique among sketches and features.
 

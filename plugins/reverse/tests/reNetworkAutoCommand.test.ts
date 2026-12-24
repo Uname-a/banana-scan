@@ -14,6 +14,7 @@ import { refused, run, soupOf, startHeadless, stlBytes, undoLabels, type Headles
 import { createReverseSession, installReverseSession, type ReverseSession } from '../app/reSession'
 import { ReClient } from '../core/reClient'
 import plugin from '../plugin'
+import { useReverse } from '../state/reStore'
 import { gridScan, roundedBoxScan } from './networkMeshes'
 import { localKernel } from './reLocal'
 import { resetReverse } from './reReset'
@@ -101,6 +102,21 @@ describe('reverse.network.auto', () => {
     expect(read.status).toBe('ok')
     expect(read.closed).toBe(true)
     expect(read.counts).toMatchObject({ patches: 6, refused: 0 })
+  })
+
+  it('holds its limit over the layout too: refused before the build, nothing changed', async () => {
+    await open(can, 'can.stl')
+    const before = undoLabels().length
+    const r = await refused('reverse.network.auto', { name: 'Too slow', limit: 0.01 })
+    expect(r.code).toBe('timeout')
+    expect(r.message).toMatch(/^The network was still being laid out after 0\.01 s and the layout was stopped/)
+    expect(r.message).toMatch(/nothing was changed/)
+    expect(useReverse.getState().features).toEqual([])
+    expect(undoLabels().length).toBe(before)
+    // Time enough: laid out and built, as with no limit.
+    const made = await run<Auto>('reverse.network.auto', { limit: 100 })
+    expect(made.closed).toBe(true)
+    expect(made.layout).toMatchObject({ creases: 8, cells: 6 })
   })
 
   it('refuses an open sheet, saying why, and changes nothing', async () => {

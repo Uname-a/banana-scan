@@ -29,6 +29,7 @@
 import { biconjugateGradientStabilized, Triplets } from '../../../src/core/fit/sparse'
 import type { ScanPaths } from '../../../src/core/geometry/scanPath'
 import type { Vec3 } from '../../../src/core/types'
+import { checkTime } from './timeLimit'
 
 /** The most vertices round a crumb pinched off inside a cell that is
  *  closed as a hole; a larger inner boundary makes the cell a ring. */
@@ -190,6 +191,7 @@ export function polygonCorners(n: number): [number, number][] {
  *  apart triangle by triangle), a triangle folded by it is only a start for
  *  the fit a little off. */
 export function mapCell(mesh: CellMesh, start?: Float64Array, folds = false): CellMap | string {
+  checkTime()
   const nv = mesh.scanVertex.length
   const pos = mesh.positions
   const corners = polygonCorners(mesh.cornerAt.length)

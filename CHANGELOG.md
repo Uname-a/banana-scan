@@ -21,6 +21,13 @@ the same number as `appVersion`. How a release is cut is in
   a feature of kind `extend`, and `open: true` in an edge query — the
   edges with one face to them, a sheet's rim.
 
+- **The time limit holds for a patch network's layout too** (Reverse
+  engineer, 2026-12-24). `reverse.network.auto`'s `limit` counted only the
+  build: a layout over a whole machined part ran on for minutes past it. It
+  now counts both together, a layout past it stopped and refused with nothing
+  changed; without a limit, and for the **Auto layout** button, the layout
+  gets the 300 s a step of a build has.
+
 - **A virtual caliper** (3D Measure, 2026-12-24). A dimension type that reads
   a width at one spot, as a hand caliper does, with no element fitted: two
   flat jaws of a width you set, closed onto the part from outside or opened in

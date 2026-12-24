@@ -19,8 +19,9 @@ import { acceptCreases, addSeeds, redoNetwork, removeReportedPatch, removeSeed, 
 import { networkLayerIf } from '../viewer/networkLayer'
 import type { FaceInfo } from '../core/build'
 import type { EdgeRef } from '../core/features'
+import { TimeUp } from '../core/timeLimit'
 import { describeFaceIn, matchEdge, matchTolerance } from '../core/topo'
-import { reverseSession } from '../app/reSession'
+import { BUILD_LIMIT_MS, reverseSession } from '../app/reSession'
 import { useNetworkReport, useNetworkReportCurrent } from '../app/useNetworkLayer'
 import { type FeatureDraft, useReverse } from '../state/reStore'
 import { Num } from './featureFields'
@@ -87,13 +88,16 @@ export function NetworkFields({ d }: { d: NetworkDraftOpen }) {
     setLaying(true)
     setTimeout(() => {
       try {
-        const l = networkLayerIf(sceneOf())?.autoLayout()
+        const l = networkLayerIf(sceneOf())?.autoLayout(BUILD_LIMIT_MS)
         if (!l) setLaid(null)
         else if (l.cells.length === 0) setLaid(`Auto layout made no cell: ${l.left[0]?.why ?? 'no region of the scan came out one'}.`)
         else {
           const parts = [`${l.creases} crease${l.creases === 1 ? '' : 's'}`, `${l.cuts} curve${l.cuts === 1 ? '' : 's'} across`, `${l.made.length} cell${l.made.length === 1 ? '' : 's'}`, `${l.patches} patch${l.patches === 1 ? '' : 'es'}`]
           setLaid(`Laid out: ${parts.join(', ')}${l.left.length > 0 ? ` — ${l.left.length} region${l.left.length === 1 ? '' : 's'} left out: ${l.left[0].why}` : ''}.`)
         }
+      } catch (e) {
+        if (!(e instanceof TimeUp)) throw e
+        setLaid(`Auto layout did not finish in ${e.limitMs / 60_000} minutes and was stopped; the curves drawn are as they were. Reduce the scan, or lay the network out by hand.`)
       } finally {
         setLaying(false)
       }

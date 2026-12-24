@@ -22,9 +22,10 @@ import type { NetworkCurve, NetworkFeature } from '../core/features'
 import { traceNetwork } from '../core/network'
 import type { NetworkReport } from '../core/networkBody'
 import { readCells } from '../core/networkCells'
-import { type AutoLayout, autoLayout } from '../core/networkAuto'
+import { type AutoLayout, autoLayout, type AutoOptions } from '../core/networkAuto'
 import { G2_SHARE } from '../core/networkFit'
 import { suggestCreases } from '../core/networkCreases'
+import { TimeUp, withinTime } from '../core/timeLimit'
 import { type CurveTrace, SPANS_MAX, SPANS_MIN, traceCurve } from '../core/networkCurve'
 import { addCurve, addSeeds, cloneData, emptyNetworkDraft, insertGrip, moveGrip, moveNode, networkDraftOf, networkReady, removeCurve, removeGrip, removeNode, removeSeed, setNetworkFit, setStripSpans, splitCurve, toggleCrease } from '../state/reNetworkDraft'
 import type { NetworkDraft } from '../state/reTypes'
@@ -34,7 +35,7 @@ import { bodyNamed, change, edgePicked, type EdgePickIn, facePicked, type FacePi
 import { limitNow, requireFreeName } from './reFeatureCommands'
 import { featureBrief, resultOut } from './reReadout'
 import { bodyRef, featureRef } from './reSchemas'
-import type { ReverseSession } from './reSession'
+import { BUILD_LIMIT_MS, type ReverseSession } from './reSession'
 
 /** How near a curve's point has to come to a node, a grip or another
  *  curve's run to join it there, mm, unless told. */
@@ -903,6 +904,28 @@ function continuityOut(f: NetworkFeature | undefined, report: NetworkReport | un
   }
 }
 
+/** The least of its limit a layout leaves the build, s: past it the build
+ *  is stopped at once, and said, rather than never begun. */
+const BUILD_LEAST_S = 1
+
+/** The layout within `limit` seconds — the engine's own limit on a step
+ *  where none is given — and what that leaves the build; refused past it,
+ *  with nothing changed: a layout is worked out whole, before the feature
+ *  is made. */
+function layoutWithin(s: ReverseSession, limit: number | undefined, opts: AutoOptions): { layout: AutoLayout; left: number | undefined } {
+  const began = performance.now()
+  // The scan's own preparing counted: a large one's search tree is seconds.
+  const scan = scanPaths(s)
+  const ms = limit !== undefined ? limit * 1000 : BUILD_LIMIT_MS
+  try {
+    const layout = withinTime(ms - (performance.now() - began), () => autoLayout(scan, opts))
+    return { layout, left: limit === undefined ? undefined : Math.max(BUILD_LEAST_S, limit - (performance.now() - began) / 1000) }
+  } catch (e) {
+    if (!(e instanceof TimeUp)) throw e
+    throw new CommandError('timeout', `The network was still being laid out after ${ms / 1000} s${limit === undefined ? ', the engine’s own limit,' : ''} and the layout was stopped, before any patch was fitted; nothing was changed. The scan has ${scan.triangleCount} triangles: reduce it, lay out one region (reverse.freeform.body, or curves given to reverse.network.create)${limit === undefined ? '' : ', or give it longer (limit)'}.`)
+  }
+}
+
 export const networkAuto: Command<AutoIn> = {
   name: 'auto',
   title: 'Lay out a patch network by itself',
@@ -915,7 +938,7 @@ export const networkAuto: Command<AutoIn> = {
     weakDeg: num('The fold a crease is followed on along, degrees (12); under strongDeg.', { exclusiveMinimum: 0, maximum: 180 }),
     fit: fitIn,
     detail: detailIn,
-    limit: num('Seconds the network’s build may take, its fitting and meshing with it: past them the build is stopped, the network suppressed (its layout kept) and the part built without it, and the call fails saying so. Left out, only the engine’s own limit.', { exclusiveMinimum: 0 }),
+    limit: num(`Seconds for all of it: the layout, then the network’s build in what that leaves, its fitting and meshing with it. Past them while laying out, the call is refused (timeout) and nothing is changed; while building, the build is stopped, the network suppressed (its layout kept) and the part built without it, and the call fails saying so. Left out, the engine’s own limit on each (${BUILD_LIMIT_MS / 1000} s).`, { exclusiveMinimum: 0 }),
   }),
   label: ({ name }) => `lay out patch network${typeof name === 'string' ? ` “${name}”` : ''}`,
   run: async (input, ctx) => {
@@ -924,7 +947,7 @@ export const networkAuto: Command<AutoIn> = {
     limitNow(limit, ctx?.deferred)
     requireFreeName(name)
     const s = await ready()
-    const layout = autoLayout(scanPaths(s), { ...(creases !== undefined ? { creases } : {}), ...(strongDeg !== undefined ? { strongDeg } : {}), ...(weakDeg !== undefined ? { weakDeg } : {}) })
+    const { layout, left } = layoutWithin(s, limit, { ...(creases !== undefined ? { creases } : {}), ...(strongDeg !== undefined ? { strongDeg } : {}), ...(weakDeg !== undefined ? { weakDeg } : {}) })
     if (layout.cells.length === 0) {
       const why = layout.left.slice(0, 4).map((l) => `at (${l.at.join(', ')}) ${l.why}`)
       invalid(`No region of the scan came out a cell, so there is no network to make${why.length > 0 ? ` — ${why.join('; ')}` : ''}. Nothing was changed.`)
@@ -934,7 +957,7 @@ export const networkAuto: Command<AutoIn> = {
     const before = bodyRows(s)
     // What the limit holds: the network this call makes.
     const there = new Set(re().features.map((x) => x.id))
-    const id = await withLimit(limit, (x) => !there.has(x), () => commitNetwork(s, d, { ...(name !== undefined ? { name } : {}) }), { whole: true })
+    const id = await withLimit(left, (x) => !there.has(x), () => commitNetwork(s, d, { ...(name !== undefined ? { name } : {}) }), { whole: true })
     const f = re().features.find((x) => x.id === id) as NetworkFeature | undefined
     const report = reportOf(id)
     const answer = changedAnswer(s, id, {}, detail, before)

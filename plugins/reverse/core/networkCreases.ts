@@ -91,6 +91,7 @@
 import type { ScanPaths } from '../../../src/core/geometry/scanPath'
 import type { Vec3 } from '../../../src/core/types'
 import { autoSpans, type CurvePoints, fitCurve, sampleCurve } from './networkCurve'
+import { checkTime } from './timeLimit'
 
 /** The hysteresis thresholds, deg: an edge whose own angle is over
  *  WEAK_DEG is a candidate, and a piece of candidates is kept that holds
@@ -405,6 +406,7 @@ function filteredNormals(r: Region): Float64Array {
   const { vtOffsets, vtList } = r
   for (let round = 0; round < ROUNDS; round++) {
     for (let t = 0; t < n; t++) {
+      if ((t & 65535) === 0) checkTime()
       const nx = cur[t * 3], ny = cur[t * 3 + 1], nz = cur[t * 3 + 2]
       let sx = 0, sy = 0, sz = 0
       const mark = round * n + t
@@ -554,6 +556,7 @@ function scatterOf(r: Region, normals: Float64Array): number {
  *  ACROSS_REACH mean edges off it — past the triangles a crease crosses
  *  slantwise, which share its angle out between two edges. */
 function acrossAngle(r: Region, normals: Float64Array, e: number, edge: number, scratch: { stamp: Int32Array; mark: number; queue: number[] }): number {
+  checkTime()
   const { xyz, tri, ea, eb, t1, t2, triEdge } = r
   const a = ea[e] * 3, b = eb[e] * 3
   let dx = xyz[b] - xyz[a], dy = xyz[b + 1] - xyz[a + 1], dz = xyz[b + 2] - xyz[a + 2]
@@ -1266,6 +1269,7 @@ function curvesOf(scan: ScanPaths, linked: Linked, weak: number, minLength: numb
   for (const c of linked.chains) {
     const count = c.pts.length / 3
     if (count < 2) continue
+    checkTime()
     const points = Float32Array.from(c.pts)
     const at = new Float64Array(count)
     for (let i = 1; i < count; i++) at[i] = at[i - 1] + Math.hypot(points[i * 3] - points[i * 3 - 3], points[i * 3 + 1] - points[i * 3 - 2], points[i * 3 + 2] - points[i * 3 - 1])
