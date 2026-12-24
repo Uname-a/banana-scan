@@ -28,6 +28,11 @@ the same number as `appVersion`. How a release is cut is in
   changed; without a limit, and for the **Auto layout** button, the layout
   gets the 300 s a step of a build has.
 
+- **An extrude pulled from a face can be changed by an agent** (Reverse
+  engineer, 2026-12-24). `reverse.feature.update` on one made the change and
+  then refused with “There is no feature 0.”; it answers as for any extrude
+  now, and `regions` given to one, which has none, is refused.
+
 - **A virtual caliper** (3D Measure, 2026-12-24). A dimension type that reads
   a width at one spot, as a hand caliper does, with no element fitted: two
   flat jaws of a width you set, closed onto the part from outside or opened in

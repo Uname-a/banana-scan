@@ -538,7 +538,8 @@ function commitExtrude(s: ReverseSession, input: Json): number {
   if (input.sketchId !== undefined) {
     const sketch = sketchNamed(input.sketchId as Ref)
     Object.assign(patch, { sketchId: sketch.id, regions: regionKeys(s, sketch, input.regions) })
-  } else if (input.regions !== undefined && before.sketchId !== null) patch.regions = regionKeys(s, sketchNamed(before.sketchId), input.regions)
+  } else if (input.regions !== undefined && before.sketchId === null) invalid('This extrude is pulled from a body’s face, which has no regions to pick — give a sketch with them (sketchId) to extrude that instead.')
+  else if (input.regions !== undefined && before.sketchId !== null) patch.regions = regionKeys(s, sketchNamed(before.sketchId), input.regions)
   re().setExtrude(patch)
   const d = re().extrudeDraft!
   const next = withExpressions({ ...before, kind: 'extrude' }, { ...d, kind: 'extrude' }, input.exprs as Json | undefined, 'extrude', plainNumbers(input))
@@ -1011,8 +1012,10 @@ function putOnPlane(to: { plane: PlaneRef; frame: SectionFrame; own: SectionFram
 /** An extrude's or a revolve's regions given again as "largest" on an
  *  edit: the warning when that took a ring's hole (largestInside). */
 function holeTaken(s: ReverseSession, f: Feature, pick: unknown): { largestInside?: string } {
-  const sketchId = (featureNamed(f.id) as { sketchId?: number | null }).sketchId
-  const hole = sketchId != null ? largestInside(s, sketchNamed(sketchId), pick) : undefined
+  const now = featureNamed(f.id)
+  // An extrude pulled from a body's face has no sketch: its sketchId is 0.
+  const sketchId = (now.kind === 'extrude' && !now.face) || now.kind === 'revolve' ? now.sketchId : null
+  const hole = sketchId !== null ? largestInside(s, sketchNamed(sketchId), pick) : undefined
   return hole ? { largestInside: hole } : {}
 }
 
