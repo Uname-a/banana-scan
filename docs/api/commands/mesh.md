@@ -2,7 +2,7 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # `mesh.*` commands
 
-40 commands, from the [`mesh-tools`](../../../plugins/mesh-tools/) plugin, Banana Scan 0.15.0. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
+42 commands, from the [`mesh-tools`](../../../plugins/mesh-tools/) plugin, Banana Scan 0.15.11. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
 
 - [`mesh.apply_reduced`](#mesh_apply_reduced) — Apply the reduced mesh
 - [`mesh.apply_wrap`](#mesh_apply_wrap) — Apply the wrap
@@ -18,6 +18,7 @@
 - [`mesh.export_pattern`](#mesh_export_pattern) — Export the flat pattern
 - [`mesh.fill_holes`](#mesh_fill_holes) — Fill holes
 - [`mesh.fill_holes_preview`](#mesh_fill_holes_preview) — Preview a hole fill
+- [`mesh.find_bores`](#mesh_find_bores) — Find the round holes and bosses
 - [`mesh.find_patterns`](#mesh_find_patterns) — Find the repeating unit
 - [`mesh.flatten`](#mesh_flatten) — Flatten a curved sheet
 - [`mesh.flip_normals`](#mesh_flip_normals) — Flip normals
@@ -35,6 +36,7 @@
 - [`mesh.reduce`](#mesh_reduce) — Reduce the mesh
 - [`mesh.remove_islands`](#mesh_remove_islands) — Remove islands
 - [`mesh.repair`](#mesh_repair) — Repair the mesh
+- [`mesh.resize_bore`](#mesh_resize_bore) — Resize a hole or boss
 - [`mesh.shell`](#mesh_shell) — Hollow or thicken
 - [`mesh.show`](#mesh_show) — Show or hide parts
 - [`mesh.smart_scale`](#mesh_smart_scale) — Scale, walls kept printable
@@ -232,6 +234,16 @@ Every open rim of the mesh the workspace works on, without filling any: its numb
 | Field | Type | Req. | Description |
 |---|---|:-:|---|
 | `size` | number |  | A rim whose longest span is less than this is a hole to fill, mm. (*> 0*) |
+
+<a id="mesh_find_bores"></a>
+### `mesh.find_bores`
+
+**Find the round holes and bosses** · read-only  
+MCP tool `mesh_find_bores`
+
+List the round holes and bosses of the mesh the workspace works on: every cylinder wall that goes at least 250° round its axis — a fillet along an edge or a slot’s rounded end does not. Each: kind (hole or boss), at (the middle of its axis, mm — what mesh.resize_bore takes), axis, diameter and length (mm), sweep (degrees round), rms (how far its points scatter off the cylinder, mm) and its wall’s triangles; the largest wall first. Finds faceted CAD holes by the round their corners lie on, a heptagon as well as a 96-gon. Changes nothing. Feeds mesh.resize_bore.
+
+*No input.*
 
 <a id="mesh_find_patterns"></a>
 ### `mesh.find_patterns`
@@ -502,6 +514,21 @@ Mesh Doctor’s repair: mend every fault mesh.doctor finds, or only the kinds na
 | `holePerimeter` | number |  | An open rim shorter round than this is a small hole, mm. Left out: π times the panel’s hole size, read and not kept. (*> 0*) |
 | `pieceSize` | number |  | A connected piece smaller across (its bounding box’s diagonal) than this is a small piece, mm. Left out: the panel’s island size, read and not kept. (*> 0*) |
 | `patch` | "curved" \| "tangent" \| "flat" |  | The patch small holes are filled with: curved (to start), tangent or flat. |
+
+<a id="mesh_resize_bore"></a>
+### `mesh.resize_bore`
+
+**Resize a hole or boss** · change — one undo step  
+MCP tool `mesh_resize_bore` — adds `wait`, `timings`
+
+Make a round hole or boss another diameter: a hole printed too tight opened up, a pin made to fit. at names it — a point on its axis, its middle as mesh.find_bores gives it; current, its diameter now, tells two on one axis apart (a counterbore and its hole). Its wall moves straight out from the axis, or in, so a faceted hole stays the same polygon on the new circle and a scan keeps its scatter; the surface round it (the face it opens in, a chamfer, a counterbore’s floor) follows across a band that stops short of any other wall. No vertex is added or taken and the result is checked: no triangle turned over and none cut through another. A size that does not fit is refused, the error naming the largest or smallest that does. mode: "boolean" instead cuts a cylinder (or tube) of the new diameter out of the part, or adds one, the surface round it not moved — a chamfer cut back to the new wall, a blind hole not deepened, a boss not made taller; a CAD polygon keeps its sides. It needs the mesh closed. mode defaults to the panel’s, move to start. Edits the copy. One undo step. Returns the edit (the diameter before and after) and the mesh after it.
+
+| Field | Type | Req. | Description |
+|---|---|:-:|---|
+| `at` | number[3] | ✓ | A point on the bore’s axis — its middle from mesh.find_bores, mm. |
+| `diameter` | number | ✓ | The diameter it is to have, mm. (*> 0*) |
+| `current` | number |  | Its diameter now, mm, to tell two bores on one axis apart. (*> 0*) |
+| `mode` | "move" \| "boolean" |  | move moves the wall; boolean cuts or adds material. |
 
 <a id="mesh_shell"></a>
 ### `mesh.shell`

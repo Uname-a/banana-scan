@@ -2,21 +2,21 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # Command reference
 
-Every command of Banana Scan 0.15.0 with the plugins in this repository: 173 in all, 74 read-only. An MCP tool's name is the command's with dots as underscores (`element.fit` → `element_fit`). How commands are called, and what answers and refusals look like: [the API overview](../README.md).
+Every command of Banana Scan 0.15.11 with the plugins in this repository: 178 in all, 75 read-only. An MCP tool's name is the command's with dots as underscores (`element.fit` → `element_fit`). How commands are called, and what answers and refusals look like: [the API overview](../README.md).
 
 Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture, **F** returns a file, **L** long (an MCP server runs it as a job), **H** runs headless.
 
 | Namespace | From | Commands |
 |---|---|--:|
-| [`align`](align.md) | the app | 4 |
+| [`align`](align.md) | the app | 6 |
 | [`deviation`](deviation.md) | the app | 9 |
-| [`dimension`](dimension.md) | the app | 4 |
+| [`dimension`](dimension.md) | the app | 5 |
 | [`element`](element.md) | the app | 7 |
 | [`export`](export.md) | the app | 6 |
 | [`flat`](flat.md) | the app | 15 |
 | [`guide`](guide.md) | the app | 1 |
 | [`history`](history.md) | the app | 4 |
-| [`mesh`](mesh.md) | the [`mesh-tools`](../../../plugins/mesh-tools/) plugin | 40 |
+| [`mesh`](mesh.md) | the [`mesh-tools`](../../../plugins/mesh-tools/) plugin | 42 |
 | [`project`](project.md) | the app | 3 |
 | [`report`](report.md) | the app | 1 |
 | [`reverse`](reverse.md) | the [`reverse`](../../../plugins/reverse/) plugin | 55 |
@@ -34,6 +34,8 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`align.auto`](align.md#align_auto) | Auto-align the part | C |
 | [`align.clear`](align.md#align_clear) | Reset the alignment | C |
 | [`align.datum`](align.md#align_datum) | Align the part to datums | C |
+| [`align.frame`](align.md#align_frame) | Align the part to a coordinate system made by hand | C |
+| [`align.references`](align.md#align_references) | Align the part on reference points | C |
 | [`align.symmetry`](align.md#align_symmetry) | Align the part on its symmetry plane | C |
 
 ## [`deviation`](deviation.md)
@@ -58,6 +60,7 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`dimension.remove`](dimension.md#dimension_remove) | Delete a dimension | C |
 | [`dimension.set_basic`](dimension.md#dimension_set_basic) | Set an angularity’s basic angle | C |
 | [`dimension.set_limit`](dimension.md#dimension_set_limit) | Set a dimension’s limit | C |
+| [`dimension.set_position`](dimension.md#dimension_set_position) | Set a position’s basic dimensions | C |
 
 ## [`element`](element.md)
 
@@ -135,6 +138,7 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`mesh.export_pattern`](mesh.md#mesh_export_pattern) | Export the flat pattern | R F |
 | [`mesh.fill_holes`](mesh.md#mesh_fill_holes) | Fill holes | C |
 | [`mesh.fill_holes_preview`](mesh.md#mesh_fill_holes_preview) | Preview a hole fill | R L |
+| [`mesh.find_bores`](mesh.md#mesh_find_bores) | Find the round holes and bosses | R |
 | [`mesh.find_patterns`](mesh.md#mesh_find_patterns) | Find the repeating unit | R |
 | [`mesh.flatten`](mesh.md#mesh_flatten) | Flatten a curved sheet | C |
 | [`mesh.flip_normals`](mesh.md#mesh_flip_normals) | Flip normals | C |
@@ -152,6 +156,7 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`mesh.reduce`](mesh.md#mesh_reduce) | Reduce the mesh | C |
 | [`mesh.remove_islands`](mesh.md#mesh_remove_islands) | Remove islands | C |
 | [`mesh.repair`](mesh.md#mesh_repair) | Repair the mesh | C |
+| [`mesh.resize_bore`](mesh.md#mesh_resize_bore) | Resize a hole or boss | C |
 | [`mesh.shell`](mesh.md#mesh_shell) | Hollow or thicken | C |
 | [`mesh.show`](mesh.md#mesh_show) | Show or hide parts | R |
 | [`mesh.smart_scale`](mesh.md#mesh_smart_scale) | Scale, walls kept printable | C |

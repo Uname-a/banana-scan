@@ -8,6 +8,7 @@
 import { transformFit } from '../core/alignment'
 import type { Rigid } from '../core/deviation/rigid'
 import type { Limit, SphereAnchor } from '../core/dimensions'
+import type { TruePosition } from '../core/tolerances'
 import { ConstructionError, creationMethod, evaluateConstruction, scanFreeMethods, takesSurface } from '../core/elements/construct'
 import type { Extension } from '../core/elements/extend'
 import { moveGuide, type FitGuide } from '../core/fit/guide'
@@ -145,6 +146,8 @@ export interface DimensionDraft {
   limit?: Limit
   /** The basic angle of an angularity, in degrees. */
   basic?: number
+  /** The basic dimensions of a position. */
+  position?: TruePosition
 }
 
 /** The region is a large typed array only the scene needs, so it is stripped

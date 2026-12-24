@@ -20,6 +20,34 @@ the same number as `appVersion`. How a release is cut is in
   the reference and never needed a tree of the scan, so the first thickness
   after one still builds it.
 
+- **Alignment on reference points, on a coordinate system made by hand, and
+  on chosen elements** (3D Measure, Deviation, 2026-12-23). **Reference
+  points** lays the part on spheres, circles and points whose places the
+  drawing gives, each held along the axes or the direction you name and with
+  a weight of its own; how far each comes to stand off is shown, and kept in
+  the report and the project. **Coordinate system by hand** takes a zero
+  point, a Z and an X, from elements or as numbers. In Deviation, **Fit on
+  chosen elements** makes the local fine fit on the surface of the elements
+  you tick and says how far each stands off, and **Compare as placed**
+  measures the part where its own alignment put it, with no fit at all. A
+  set that leaves the part free to move is refused, with the freedom named.
+  For an agent, `align_references` and `align_frame` are new, and
+  `deviation_align` takes `mode: "placed"` and `elements`.
+
+- **Straightness, true position and run-out** (3D Measure, 2026-12-23). GD&T
+  gains the four characteristics it lacked. **Straightness** of a surface's
+  lines, and of a bore's or a pin's axis by the centres of its sections.
+  **Position** against up to three datums in order, the true position typed
+  in their frame, or in the part's own coordinates with none. **Circular and
+  total run-out** about a datum axis. They read the scan section by section,
+  and what it did not see is not passed: a value from surface seen in part
+  is written ≥ and gets no verdict within its limit, only over it, and with
+  no section seen whole there is no value. The summary counts these apart.
+  For an agent, `dimension_add` takes the new types and `position`, and
+  `dimension_set_position` is new; a verdict's `pass` can now be null.
+  Material conditions are not read. Projects with one of the new types do
+  not open in earlier builds.
+
 - **ScanRuler 0.15.11 taken in** (2026-12-23). The version number, and its
   entries under their own heading below. The one with code here, a build
   that is one workspace, came with 0.15.10. What the others say of threads,

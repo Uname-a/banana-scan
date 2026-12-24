@@ -15,8 +15,8 @@
 // making the draft first stand down would defeat that.
 import { useEffect } from 'react'
 import { creationMethod, takesSurface } from '../core/elements/construct'
-import { evaluateDimension } from '../core/dimensions'
-import type { FitData } from '../core/types'
+import { evaluateDraft } from '../core/dimensions'
+import { surfaceSource } from './surfaces'
 import { draftHolds, picksItsPoints, sectionDraftReady, useStore } from '../state/store'
 import { useDeviation } from '../state/deviationStore'
 import { useMark } from '../state/markStore'
@@ -89,10 +89,9 @@ export function useGlobalShortcuts({
     const dimensionReady = () => {
       const s = useStore.getState()
       const dd = s.dimDraft
-      if (!dd || s.draft || dd.refs.some((r) => r === null)) return false
-      const fits = dd.refs.map((id) => s.elements.find((el) => el.id === id)?.fit)
-      if (!fits.every((f): f is FitData => f !== undefined)) return false
-      return !evaluateDimension(dd.type, fits, { anchor: dd.anchor, basic: dd.basic }).invalid
+      if (!dd || s.draft) return false
+      const value = evaluateDraft(dd, s.elements, surfaceSource)
+      return value !== null && !value.invalid
     }
     // The 2D workspace knows its own pending things — see useFlat.confirmable
     // and useFlat.retreat.

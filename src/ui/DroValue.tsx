@@ -13,6 +13,8 @@ export interface ReadValue {
   label: Words
   value?: string
   invalid?: Words
+  /** The value is only the least it can be, and why. */
+  atLeast?: Words
   warning?: Words
   detail?: Words
 }

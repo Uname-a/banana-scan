@@ -136,6 +136,44 @@ describe('tolerances in the store', () => {
     expect(store().dimDraft).toMatchObject({ type: 'dist-plane-plane', refs: [top, base] })
   })
 
+  it('takes a position with as many datums as are named, and its basic dimensions', () => {
+    const base = fitted(planeFit([0, 0, 0], [0, 0, -1]))
+    const side = fitted(planeFit([-20, 0, 0], [-1, 0, 0]))
+    const bore = fitted(cylinderFit([5, 2, 10], [0, 0, 1]))
+    store().startDimension('loc-position')
+    expect(store().dimDraft!.refs).toEqual([null, null, null, null])
+    for (const id of [bore, base, side]) store().selectDimensionElement(id)
+    expect(store().dimDraft).toMatchObject({ type: 'loc-position', refs: [bore, base, side, null] })
+    // An empty datum between two others is closed up, not kept.
+    store().setDimensionRef(1, null)
+    store().setDimensionRef(2, base)
+    store().setDimensionPosition({ at: [0, 0, null] })
+    store().commitDimension()
+    const id = store().dimensions[0].id
+    expect(dimension(id)).toMatchObject({ name: 'Position 1', refs: [bore, base], position: { at: [0, 0, null] } })
+    // It opens again with the empty slots there to fill.
+    store().editDimension(id)
+    expect(store().dimDraft).toMatchObject({ refs: [bore, base, null, null], position: { at: [0, 0, null] } })
+    store().setDimensionPosition({ at: [25, 32, null] })
+    store().commitDimension()
+    expect(dimension(id).position).toEqual({ at: [25, 32, null] })
+  })
+
+  it('does not turn a third pick beside a parallelism’s two into a position', () => {
+    const [a, b, c] = [0, 20, 40].map((z) => fitted(planeFit([0, 0, z])))
+    store().startDimension('orient-parallelism')
+    for (const id of [a, b, c]) store().selectDimensionElement(id)
+    expect(store().dimDraft).toMatchObject({ type: 'orient-parallelism', refs: [a, c] })
+  })
+
+  it('needs the feature of a position before it can be added', () => {
+    const base = fitted(planeFit([0, 0, 0]))
+    store().startDimension('loc-position')
+    store().setDimensionRef(1, base)
+    store().commitDimension()
+    expect(store().dimensions).toHaveLength(0)
+  })
+
   it('shows and hides each family on its own', () => {
     const base = fitted(planeFit([0, 0, 0]))
     const top = fitted(planeFit([0, 0, 20]))
