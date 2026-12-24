@@ -119,6 +119,15 @@ describe('made in the app', () => {
     close(reevaluateConstructions(els, 40).find((e) => e.id === mean.id)!.fit!.center, [0, 0, 5])
     expect((await refused('element.construct', { kind: 'plane', method: 'plane-mean', refs: [a.name] })).message).toMatch(/2 or more/)
     expect((await refused('element.construct', { kind: 'plane', method: 'plane-mean', refs: [a.name, b.name, a.name] })).message).toMatch(/named twice/)
+    // A coordinate plane by its name is the element already made of it,
+    // whatever that is called.
+    const zero = await make('plane', 'plane-coords', { params: [0, 0, 1, 0, 0, 0], name: 'Origin' })
+    const count = useStore.getState().elements.length
+    for (const refs of [['XY', zero.name], [zero.name, a.name, 'XY'], ['XY', a.name, 'XY'], ['XZ', 'XZ']]) {
+      expect((await refused('element.construct', { kind: 'plane', method: 'plane-mean', refs })).message, refs.join()).toMatch(/(Origin|XZ plane) is named twice/)
+    }
+    expect(useStore.getState().elements.length).toBe(count)
+    expect((await make('plane', 'plane-mean', { refs: ['XY', a.name] })).source.refs).toEqual([zero.id, a.id])
   })
 
   it('finds the furthest place both ways, on a marked surface, and turns with its direction', async () => {
