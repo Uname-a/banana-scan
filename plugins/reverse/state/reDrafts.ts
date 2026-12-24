@@ -9,7 +9,7 @@ import { gearProblem } from '../../../src/core/geometry/gear'
 import type { DisplayUnits } from '../../../src/core/units'
 import { addScaled, cross, normalize } from '../../../src/core/vec'
 import { PALETTE } from '../../../src/state/palette'
-import type { FaceInfo, FeatureResult } from '../core/build'
+import type { EdgeInfo, FaceInfo, FeatureResult } from '../core/build'
 import { bodyMaker, type DraftFeature, extentEndsOnPart, type Feature, islandOf, pickedProfiles, profileSpan, type ResolveContext, revolveMaxDeg, type SketchFeature, SURFACE_MIN_REGION, type TrimTool } from '../core/features'
 import { resolveAxis } from '../core/resolve'
 import { movesNothing, pivotOf } from '../core/move'
@@ -18,6 +18,7 @@ import { type ExtrudeEnd, type FeatureGripSide, isMoveGripSide, moveGripSlot } f
 import { findRegions } from '../core/regions'
 import { planMoves, type SnapPlan } from '../core/snapEdit'
 import { threadProblem } from '../core/thread'
+import { isOpenEdge } from '../core/where'
 import { cloneData, networkReady } from './reNetworkDraft'
 import type { ReState } from './reStore'
 import { type BodyInfo, DEFAULT_FLOOD_DEG, type DraftFace, type ExtrudeDraft, type FeatureDraft, type RevolveDraft } from './reTypes'
@@ -25,6 +26,28 @@ import { type BodyInfo, DEFAULT_FLOOD_DEG, type DraftFace, type ExtrudeDraft, ty
 /** Whether the workspace has an editor open — the row keys stand down. */
 export function reEditorOpen(s: Pick<ReState, 'sketchDraft' | 'extrudeDraft' | 'revolveDraft' | 'featureDraft'>): boolean {
   return s.sketchDraft !== null || s.extrudeDraft !== null || s.revolveDraft !== null || s.featureDraft !== null
+}
+
+/** The body most of these lie on: the one a window over the bodies is about. */
+export function mostOn(items: readonly { bodyId: number }[]): number | null {
+  const counts = new Map<number, number>()
+  for (const i of items) counts.set(i.bodyId, (counts.get(i.bodyId) ?? 0) + 1)
+  let best: number | null = null
+  for (const [id, n] of counts) if (best === null || n > (counts.get(best) ?? 0)) best = id
+  return best
+}
+
+/** What a window over the bodies puts into an open fillet, chamfer or extend:
+ *  the edges in it of the body the box is on, or, on none yet, of the one
+ *  most of them lie on; null for nothing. An extend starts on a sheet, but
+ *  its first edges are any sheet's, as its first click is, and only those it
+ *  can go on past are taken. */
+export function windowEdges(d: FeatureDraft, hits: readonly { bodyId: number; edge: EdgeInfo }[]): { body: number; edges: EdgeInfo[] } | null {
+  if (d.kind !== 'fillet' && d.kind !== 'chamfer' && d.kind !== 'extend') return null
+  const within = d.kind === 'extend' ? hits.filter((e) => isOpenEdge(e.edge)) : hits
+  const body = d.kind === 'extend' && d.edges.length === 0 ? mostOn(within) : (d.body ?? mostOn(within))
+  const edges = within.filter((e) => e.bodyId === body).map((e) => e.edge)
+  return body !== null && edges.length > 0 ? { body, edges } : null
 }
 
 /** The feature reopened for editing, whichever box holds it — or null
