@@ -48,7 +48,7 @@ function slotPlate(step = 0.4) {
 const SCAN = join(mkdtempSync(join(tmpdir(), 'slot-')), 'plate.stl')
 writeFileSync(SCAN, slotPlate())
 
-const { browser, page, consoleErrors } = await launchApp({ width: 1600, height: 1000 })
+const { browser, page, consoleErrors } = await launchApp({ width: 1280, height: 900 })
 const run = (name, input) =>
   page.evaluate(
     async (n, i) => {
