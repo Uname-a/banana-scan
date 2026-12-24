@@ -1134,6 +1134,39 @@ Auto-align's — nothing applied, every choice still open. With no pose set up
 yet it starts from Auto-align's. A mirror image more than 0.5 mm off the scan
 is no symmetry, and the pose is left alone.
 
+**Reference points** (RPS) lays the part on points whose places the drawing
+gives, instead of on faces and edges. Each reference is a sphere, a circle, a
+torus or a point element, or one point picked on the scan, and carries:
+
+- its **nominal** X, Y and Z. All three are needed even where only one is
+  held: the fit starts from them, so that the part comes in right however the
+  scanner had it lying;
+- what it is **held along**: X, Y and Z, any one or two of them, or a
+  direction of its own (the normal of a sloping face);
+- a **weight**: how much its squared error counts. With 0 the reference holds
+  nothing and is only read, which is how to check a point the part was not
+  laid on.
+
+Six held directions placed as three, two and one (Z at three points, Y at two,
+X at one) are met exactly. With more, what does not fit is shared out by
+weighted least squares. The box shows, live, how far each reference comes to
+stand off its nominal, along what holds it and along X, Y and Z, and the RMS
+over all the held directions; the same goes into the report and the project.
+References that leave the part free to move are refused, and the box names the
+way it can still go: *moving along X*, *turning about Z*. So are measured
+points that stand on one line, which leave the turn about it open. Nothing
+says that a nominal was typed wrongly but the residuals: read them. A picked
+point is a single point of the scan with its noise, and one on a face says
+nothing about where along the face it lies: hold it across the face only.
+
+**Coordinate system by hand** makes the frame itself: a **zero point**, a **Z**
+and, if you like, an **X**, each taken from an element (a centre; a face's
+normal or an axis) or typed in the coordinates the part has now. The zero
+point becomes 0, 0, 0, Z is kept exactly, and X is squared to it. Without an X
+the part turns only as far as Z asks. An element gives its direction alone
+here: a face named for Z does not come to lie on the floor by it, as it does in
+**Align part**.
+
 **Move / rotate by numbers** does the same thing by hand: type how far to
 move (mm) and turn (°) along the global axes. The part turns about the zero
 point — about X, then Y, then Z — and moves after that. Useful for nudging a
@@ -1549,6 +1582,12 @@ is measured on everything else. `Esc` stands the gesture down and hands the
 clicks back to picking points; a second one closes the picker. The selection
 belongs to the fit being set up there and goes with the picker when it closes.
 
+**Compare as placed** runs no fit. The part is measured where its own alignment
+in 3D Measure put it (on datums, on reference points or by hand), against a
+reference drawn in those coordinates. A best fit hides how a part sits on its
+datums; this shows it. The report says that no fit was run, and a local fine
+fit can start from there.
+
 ### Local fine fit
 
 The global fit weighs every point of the scan alike, which is right until the
@@ -1655,6 +1694,17 @@ map that follows is still measured over the whole scan, so the supports and the
 spray are still coloured, just no longer voting on where the part sits.
 **Back to the global fit** puts the whole-scan alignment back, exactly as it
 was.
+
+**Fit on chosen elements** makes the same fine fit without marking anything:
+tick planes, cylinders, cones, spheres and tori fitted in 3D Measure, and the
+fit is made on the scan surface each of them was fitted on, the points its
+outlier cut-off dropped left out. Where two share a point it counts once, and
+a large face counts for more than a small bore, by its points. Before it runs,
+the shapes are asked what they hold: a face and one bore square to it leave
+the turn about the bore open, and the fit is refused with that freedom named
+rather than settling somewhere along it. Afterwards the panel and the report
+give, for each element, how far its surface stands off the reference on
+average and as an RMS. The mean is signed, outwards positive.
 
 ### The map
 

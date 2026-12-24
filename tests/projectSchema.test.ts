@@ -100,6 +100,24 @@ describe('project schema', () => {
     }
   })
 
+  it('holds the references an alignment was made on, and refuses ones it could not show', () => {
+    const appliedReferences = {
+      rms: 0.01,
+      references: [{ name: 'Ball 1', nominal: [1, 2, 3], hold: 'dir', dir: [0, 0, 1], weight: 2, held: 0.01, off: [0, 0, 0.01] }],
+    }
+    const manifest: any = project()
+    const align = { transform: { r: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] }, source: 'local', fittedOn: [{ name: 'Plane 1', points: 9, mean: 0, rms: 0.1 }] }
+    manifest.scan = { ...manifest.scan, appliedReferences }
+    manifest.deviation = { ...manifest.deviation, align }
+    expect(() => validateManifest(structuredClone(manifest))).not.toThrow()
+    const spoilt = structuredClone(manifest)
+    spoilt.scan.appliedReferences.references[0].nominal = [1, 2]
+    expect(() => validateManifest(spoilt)).toThrow(/appliedReferences/)
+    const other = structuredClone(manifest)
+    other.deviation.align.fittedOn[0].mean = 'none'
+    expect(() => validateManifest(other)).toThrow(/fittedOn/)
+  })
+
   it('opens a project made with every construction and dimension it knows', () => {
     const manifest = project()
     manifest.scan.elements = SCHEMA_2_NAMES.creationMethods

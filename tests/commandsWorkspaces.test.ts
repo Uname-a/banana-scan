@@ -5,10 +5,13 @@
 // in-process worker, with no viewport and no browser (see commandKit.ts):
 // what needs either says so.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { attachSurfaceScene } from '../src/app/surfaces'
 import { sessionBusy } from '../src/commands/host'
 import { useDeviation } from '../src/state/deviationStore'
 import { useFlat } from '../src/state/flatStore'
+import { useStore } from '../src/state/store'
 import { useThickness } from '../src/state/thicknessStore'
+import type { SceneManager } from '../src/viewer/SceneManager'
 import { useShell } from '../src/state/shellStore'
 import { boxMesh } from './helpers'
 import { refused, run, startHeadless, stlBytes, undoLabels, type Headless } from './commandKit'
@@ -70,6 +73,52 @@ describe('deviation', () => {
     const l = await run<A>('deviation.align', { mode: 'local', vertices: [...top], searchDistance: 1 })
     expect(l.deviation.align.source).toBe('local')
     expect(undoLabels()).toEqual(['Agent: best-fit alignment', 'Agent: local fine fit'])
+  })
+
+  // The same box a millimetre taller at its foot, and laid 0.3 along X.
+  const TALLER = stlBytes(boxMesh(40, 40).map((v, i) => (i % 3 === 0 ? v + 0.3 : i % 3 === 2 && v < -19.99 ? v - 1 : v)))
+  type Placed = { deviation: { align: { source: string; rms: number; fittedOn?: { name: string; points: number; mean: number; rms: number }[] }; stats: { min: number; max: number } } }
+
+  it('deviation.align placed compares the part where it stands', async () => {
+    await run('deviation.open_reference', { bytes: TALLER, name: 'nominal.stl' })
+    const p = await run<Placed>('deviation.align', { mode: 'placed' })
+    expect(p.deviation.align.source).toBe('placed')
+    expect(p.deviation.stats.min).toBeCloseTo(-1, 2)
+    expect(p.deviation.stats.max).toBeCloseTo(0.3, 2)
+    expect(undoLabels()).toEqual(['Agent: compare as placed'])
+    expect((await run<{ text: string }>('report.get', { format: 'text', workspace: 'deviation' })).text).toMatch(/no best fit — the part is compared where it stands/)
+    await undo()
+    expect(useDeviation.getState().align).toBeNull()
+  })
+
+  it('deviation.align local refines on elements alone, and refuses those that leave the part free', async () => {
+    const { vertices, positions: at } = await headless.session.clientRef.current!.query({ min: [-99, -99, -99], max: [99, 99, 99], limit: 1e6 })
+    const positions = new Float32Array(3 * useStore.getState().vertexCount)
+    vertices.forEach((v, i) => positions.set(at.subarray(3 * i, 3 * i + 3), 3 * v))
+    attachSurfaceScene(() => ({ scanGeometry: () => ({ getAttribute: () => ({ array: positions }) }) }) as unknown as SceneManager)
+    const face = async (point: number[]) => (await run<{ element: { id: number; name: string } }>('element.fit', { kind: 'plane', at: { point } })).element
+    const top = await face([0, 0, 20])
+    const right = await face([20, 0, 0])
+    const front = await face([0, -20, 0])
+    await run('deviation.open_reference', { bytes: TALLER, name: 'nominal.stl' })
+    await run('deviation.align', { mode: 'placed' })
+    const e = await refused('deviation.align', { mode: 'local', elements: [top.id, right.id] })
+    expect(e.code).toBe('invalid_input')
+    expect(e.message).toMatch(/leave the part free: moving along Y\./)
+    expect(useDeviation.getState().align?.source).toBe('placed')
+    expect((await refused('deviation.align', { mode: 'local', elements: [top.id], vertices: [1] })).code).toBe('invalid_input')
+    const r = await run<Placed>('deviation.align', { mode: 'local', elements: [top.id, right.id, front.id], searchDistance: 1 })
+    expect(r.deviation.align.source).toBe('local')
+    expect(r.deviation.align.fittedOn!.map((f) => f.name)).toEqual([top.name, right.name, front.name])
+    for (const f of r.deviation.align.fittedOn!) {
+      expect(f.points).toBeGreaterThan(500)
+      expect(Math.abs(f.mean)).toBeLessThan(2e-3)
+      expect(f.rms).toBeLessThan(5e-3)
+    }
+    // The foot, which was not fitted on, shows the whole millimetre.
+    expect(r.deviation.stats.min).toBeCloseTo(-1, 2)
+    expect((await run<{ text: string }>('report.get', { format: 'text', workspace: 'deviation' })).text).toMatch(/of 3 elements/)
+    attachSurfaceScene(() => null)
   })
 
   it('deviation.measure, deviation.settings and the text report', async () => {

@@ -9,7 +9,7 @@
 // vertex, live in refs like every big buffer.
 
 import { create } from 'zustand'
-import type { AlignResult, PointPair } from '../core/deviation/align'
+import type { AlignResult, FittedOn, PointPair } from '../core/deviation/align'
 import { MAX_DEFLECTION_SCALE, MIN_DEFLECTION_SCALE } from '../core/deviation/deflection'
 import { MAX_PREDEFORM_SCALE, MIN_PREDEFORM_SCALE } from '../core/deviation/preDeform'
 import { DEFAULT_MAP_FACING_DEG, MAX_AUTO_RANGE, type DeviationStats } from '../core/deviation/deviation'
@@ -265,6 +265,8 @@ interface DeviationState extends ProbeSlice {
   clearNominal: () => void
   beginAlign: () => void
   resolveAlign: (r: AlignResult, search?: DeviationSearch | null) => void
+  /** What the map says of each element the fit in hand was made on. */
+  setFittedOn: (fittedOn: FittedOn[]) => void
   /** A stop has been asked for; the fit itself is still unwinding. */
   stoppingAlign: () => void
   /** It has stopped. Nothing failed and nothing was measured — the alignment
@@ -572,6 +574,8 @@ export const useDeviation = create<DeviationState>()((set, get) => ({
       histogram: null,
       probes: [],
     })),
+
+  setFittedOn: (fittedOn) => set((s) => (s.align ? { align: { ...s.align, fittedOn } } : {})),
 
   failAlign: (alignMessage) => set({ alignStatus: 'failed', alignStopping: false, alignMessage }),
 

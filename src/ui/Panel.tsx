@@ -19,6 +19,7 @@ import { unlinkedSource, type Element } from '../state/elementModel'
 import { originPickOf } from '../state/originPick'
 import type { CloudFormat } from '../core/exportPointCloud'
 import type { ScaleReference } from '../core/scanScale'
+import type { AppliedReferences } from '../core/alignment'
 import type { Rigid } from '../core/deviation/rigid'
 import type { StepStyle } from '../core/exportStep'
 import type { ElementKind, SigmaPreset } from '../core/types'
@@ -118,9 +119,9 @@ export function Panel({
   onCopy: () => void
   onAutoAlign: () => void
   onAlignSymmetry: () => void
-  onStartAlignment: () => void
+  onStartAlignment: (by?: 'datums' | 'references' | 'frame') => void
   /** Bake the computed datum alignment into the part. */
-  onApplyAlignment: (m: Rigid) => void
+  onApplyAlignment: (m: Rigid, on?: AppliedReferences) => void
   /** Bake a typed-in move / rotate into the part. */
   onApplyManual: (m: Rigid) => void
   onResetAlignment: () => void

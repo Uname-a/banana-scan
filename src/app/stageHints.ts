@@ -54,6 +54,8 @@ export function openSlotHintOf(s: {
       : msg('stage.section.slide')
   }
   if (!draft && alignDraft) {
+    if (alignDraft.references) return msg(alignDraft.pickSlot !== null ? 'stage.align.reference.pick' : 'stage.align.references')
+    if (alignDraft.frame) return msg('stage.align.frame')
     if (alignDraft.pickSlot !== null) {
       const need = ALIGN_PICK_COUNT[alignDraft.pickSlot]
       const have = alignSlotPicks(alignDraft, alignDraft.pickSlot).length

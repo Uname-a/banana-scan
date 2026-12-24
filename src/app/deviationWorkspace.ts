@@ -24,6 +24,9 @@ import { detectMaterialSide } from '../core/deviation/elementField'
 import { targetFitOf } from './useElementField'
 import type { SourceFiles } from './project'
 import type { Vec3 } from '../core/types'
+import { standingAlignment } from '../core/deviation/align'
+import { freedomWords, openFreedoms, surfaceHolds, type Hold } from '../core/freedoms'
+import { surfaceOfElement } from './surfaces'
 import { usePrefs } from '../state/prefsStore'
 import { lengthInputText, type DisplayUnits } from '../core/units'
 import { boundLength } from './useUnits'
@@ -34,7 +37,7 @@ import { runExport, saveBuilt } from './exports'
 import { StaleScan } from '../core/workerClient'
 import { BufferAttribute, BufferGeometry } from 'three'
 import { usePreDeformPreview } from '../state/preDeformPreviewStore'
-import { MessageError, msg, sentences, wordsOf, type Message } from '../i18n'
+import { MessageError, msg, sentences, wordsOf, type Message, type Words } from '../i18n'
 
 /** What the status strip says the moment the marking tools come out — the
  *  same tools, and so the same instruction, whichever workspace offered them. */
@@ -48,6 +51,28 @@ export const PICK_MARK_TOOL_STATUS = msg('status.pickMarkTool')
  *  opened. A file the person opens starts the search distance over. */
 export interface ReferenceOptions {
   fromSession?: boolean
+}
+
+/** The share of the best-held freedom the least-held one must have, as a mean
+ *  square, for a fit on elements: a small bore beside a large face still
+ *  holds the slide along it. Their normals are the fits' own, so there is no
+ *  scatter to stand clear of. */
+const ELEMENTS_HOLD = 1e-3
+
+/** How far a surface stands off the reference by the map's readings of its
+ *  vertices, those past the map's reach left out. */
+function standingOff(values: Float32Array, vertices: Uint32Array, reach: number): { points: number; mean: number; rms: number } {
+  let points = 0
+  let sum = 0
+  let squares = 0
+  for (const v of vertices) {
+    const d = values[v]
+    if (!(Math.abs(d) <= reach)) continue
+    points++
+    sum += d
+    squares += d * d
+  }
+  return { points, mean: points ? sum / points : 0, rms: points ? Math.sqrt(squares / points) : 0 }
 }
 
 export function deviationWorkspace({
@@ -525,9 +550,56 @@ export function deviationWorkspace({
     useMark.getState().setCount(0)
   }
 
+  /** Measure where the part stands, with no best fit: for a part laid in the
+   *  reference's coordinate system by its own alignment. */
+  const takePlaced = async () => {
+    abortAlign()
+    useDeviation.getState().resolveAlign(standingAlignment('placed'))
+    stopPicking()
+    restoreAlignment()
+    deviation.current = null
+    dropReferenceMap()
+    sceneRef.current?.setFieldColors(null)
+    await runDeviation()
+  }
+
+  /** The surface of chosen elements as the scan's own points, or why no fit
+   *  can be made on it: an element without one, or freedoms it leaves open. */
+  const surfaceOfElements = (ids: readonly number[]): { parts: { name: string; vertices: Uint32Array }[]; refused?: Words } => {
+    const parts: { name: string; vertices: Uint32Array }[] = []
+    const holds: Hold[] = []
+    for (const id of ids) {
+      const el = useStore.getState().elements.find((e) => e.id === id)
+      const surface = surfaceOfElement(id)
+      // The fit as measured: one turned to a designed direction still rests
+      // on the points it was made from.
+      const fit = el?.measured ?? el?.fit
+      const held = surface && fit ? surfaceHolds(surface.points, fit) : null
+      if (!surface || !held) return { parts: [], refused: msg('deviation.elements.error.noSurface', { name: el?.name ?? `${id}` }) }
+      parts.push({ name: el!.name, vertices: surface.vertices })
+      for (const h of held) holds.push(h)
+    }
+    const open = openFreedoms(holds, ELEMENTS_HOLD)
+    return open ? { parts: [], refused: msg('deviation.elements.error.open', { open: freedomWords(open) }) } : { parts }
+  }
+
+  /** The fine fit on the surface of chosen elements only, and how far each
+   *  stands off the reference after it. */
+  const runElementAlign = async (ids: readonly number[]) => {
+    const chosen = surfaceOfElements(ids)
+    if (chosen.refused) {
+      useDeviation.getState().failLocal(chosen.refused)
+      return
+    }
+    // A point on the edge of two elements counts once.
+    const vertices = Uint32Array.from(new Set(chosen.parts.flatMap((p) => Array.from(p.vertices))))
+    await runLocalAlign(vertices, chosen.parts)
+  }
+
   /** Refine the alignment on the marked surface only — the one on the part,
-   *  or `marked` — starting from the fit already in hand. */
-  const runLocalAlign = async (marked?: Uint32Array) => {
+   *  or `marked` — starting from the fit already in hand. `parts` are the
+   *  elements that surface is of, to be read off the map one by one. */
+  const runLocalAlign = async (marked?: Uint32Array, parts?: { name: string; vertices: Uint32Array }[]) => {
     const { scanVersion, nominalVersion } = clientRef.current!
     const current = () => scanVersion === clientRef.current!.scanVersion && nominalVersion === clientRef.current!.nominalVersion
     const dev = useDeviation.getState()
@@ -558,6 +630,11 @@ export function deviationWorkspace({
         .getState()
         .setStatus(msg('deviation.status.fineFitted', { rms: boundLength(usePrefs.getState().units).fmt(result.rms, 4), n: result.matched }))
       await runDeviation()
+      const values = deviation.current as Float32Array | null
+      if (parts && values && current()) {
+        const reach = useDeviation.getState().maxDistance
+        useDeviation.getState().setFittedOn(parts.map((p) => ({ name: p.name, ...standingOff(values, p.vertices, reach) })))
+      }
     } catch (e) {
       if (!current()) return
       // The fit that was in hand is still the fit that is in hand: a refusal
@@ -663,6 +740,8 @@ export function deviationWorkspace({
     watch,
     setMapFacing,
     runLocalAlign,
+    runElementAlign,
+    takePlaced,
     selectTarget,
     handleStartMarking,
     handleStopMarking,

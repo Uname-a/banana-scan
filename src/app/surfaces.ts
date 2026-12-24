@@ -86,7 +86,11 @@ function residualOf(fit: FitData): ((p: Vec3) => number) | null {
  *  form error the element reports. A plane, a sphere and a cylinder are
  *  cut off; any other kind gets its whole region. Null for an element
  *  without a surface, or before the viewport is up. */
-export const surfaceSource: SurfaceSource = (elementId) => {
+export const surfaceSource: SurfaceSource = (elementId) => surfaceOfElement(elementId)?.points ?? null
+
+/** The same surface as scan vertex numbers beside their points, for a fit
+ *  that is to be made on it. */
+export function surfaceOfElement(elementId: number): { vertices: Uint32Array; points: Float32Array } | null {
   const region = regions.get(elementId)
   const positions = sceneOf()?.scanGeometry()?.getAttribute('position')?.array as
     | Float32Array
@@ -101,15 +105,17 @@ export const surfaceSource: SurfaceSource = (elementId) => {
   const residual = fit ? residualOf(fit) : null
   const cutoff = residual && fit && sigma > 0 && fit.sigma > 0 ? sigma * fit.sigma : null
   const out = new Float32Array(region.length * 3)
+  const vertices = new Uint32Array(region.length)
   let n = 0
   for (const v of region) {
     const x = positions[v * 3]
     const y = positions[v * 3 + 1]
     const z = positions[v * 3 + 2]
     if (cutoff !== null && residual && Math.abs(residual([x, y, z])) > cutoff) continue
+    vertices[n / 3] = v
     out[n++] = x
     out[n++] = y
     out[n++] = z
   }
-  return n === out.length ? out : out.subarray(0, n)
+  return { vertices: vertices.subarray(0, n / 3), points: n === out.length ? out : out.subarray(0, n) }
 }

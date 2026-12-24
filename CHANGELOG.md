@@ -10,6 +10,20 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **Alignment on reference points, on a coordinate system made by hand, and
+  on chosen elements** (3D Measure, Deviation, 2026-12-23). **Reference
+  points** lays the part on spheres, circles and points whose places the
+  drawing gives, each held along the axes or the direction you name and with
+  a weight of its own; how far each comes to stand off is shown, and kept in
+  the report and the project. **Coordinate system by hand** takes a zero
+  point, a Z and an X, from elements or as numbers. In Deviation, **Fit on
+  chosen elements** makes the local fine fit on the surface of the elements
+  you tick and says how far each stands off, and **Compare as placed**
+  measures the part where its own alignment put it, with no fit at all. A
+  set that leaves the part free to move is refused, with the freedom named.
+  For an agent, `align_references` and `align_frame` are new, and
+  `deviation_align` takes `mode: "placed"` and `elements`.
+
 - **Straightness, true position and run-out** (3D Measure, 2026-12-23). GD&T
   gains the four characteristics it lacked. **Straightness** of a surface's
   lines, and of a bore's or a pin's axis by the centres of its sections.

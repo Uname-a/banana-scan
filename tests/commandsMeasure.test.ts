@@ -60,7 +60,7 @@ describe('the command list', () => {
       'session.state', 'session.reset', 'workspace.set', 'scan.open', 'scan.nearest', 'scan.query', 'scan.fit_surface', 'scan.draft',
       'element.fit', 'element.fit_marked', 'element.construct', 'element.rename', 'element.unlink', 'element.remove', 'element.set_visible',
       'dimension.add', 'dimension.set_limit', 'dimension.set_basic', 'dimension.set_position', 'dimension.remove',
-      'align.datum', 'align.auto', 'align.symmetry', 'align.clear', 'section.cut', 'section.get',
+      'align.datum', 'align.auto', 'align.symmetry', 'align.references', 'align.frame', 'align.clear', 'section.cut', 'section.get',
       'deviation.open_reference', 'deviation.align', 'deviation.measure', 'deviation.set_target', 'deviation.settings', 'deviation.hotspots',
       'thickness.measure', 'thickness.settings',
       'flat.open_image', 'flat.calibrate', 'flat.set_alignment', 'flat.detect_edges', 'flat.fit', 'flat.dimension_add', 'flat.report',
@@ -435,6 +435,68 @@ describe('alignment', () => {
     expect(useStore.getState().appliedAlignment).toBeNull()
     expect((await refused('align.clear')).code).toBe('invalid_state')
     expect(undoLabels()).toEqual(['Agent: datum alignment', 'Agent: reset alignment'])
+  })
+
+  type Refs = { rms: number; references: { name: string; held: number; off: Vec3; weight: number; hold: string }[] }
+  it('align.references lays the part on points and centres, and says how each came out', async () => {
+    const ball = await run<{ element: El }>('element.construct', { kind: 'point', method: 'point-coords', params: [20, 20, 20] })
+    // The corner of the box to 100, 50, 0; its Z edge along the new X.
+    const refs = [
+      { element: ball.element.id, nominal: [100, 50, 0] },
+      { point: [20, 20, -20], nominal: [60, 50, 0], hold: 'yz' },
+      { point: [-20, 20, 20], nominal: [100, 90, 0], hold: 'z' },
+      { point: [-20, 20, -20], nominal: [60, 90, 0.5], weight: 0 },
+    ]
+    const r = await run<Refs & { applied: unknown; elements: number }>('align.references', { references: refs })
+    expect(r.rms).toBeLessThan(1e-3)
+    expect(r.elements).toBe(1)
+    expect(r.references.map((x) => [x.name, x.hold, x.weight])).toEqual([[ball.element.name, 'xyz', 1], ['Reference 2', 'yz', 1], ['Reference 3', 'z', 1], ['Reference 4', 'xyz', 0]])
+    expect(r.references[3].off[2]).toBeCloseTo(-0.5, 3)
+    const center = (elements()[0].fit as { center: Vec3 }).center
+    center.forEach((v, k) => expect(v).toBeCloseTo([100, 50, 0][k], 3))
+    expect(undoLabels().at(-1)).toBe('Agent: reference-point alignment')
+    // It is told by the state and the report, and kept with the project.
+    expect((await run<{ scan: { appliedReferences: Refs } }>('session.state')).scan.appliedReferences.references).toHaveLength(4)
+    expect(JSON.stringify(await run('report.get', { format: 'json' }))).toContain('"appliedReferences":{')
+    expect((await run<{ text: string }>('report.get', { format: 'text' })).text).toMatch(/Aligned on 4 reference points.*\n.*held in X, Y, Z.*\n.*held in Y, Z/)
+    // Another alignment is not one on those references any more, and undo
+    // brings them back.
+    await run('align.frame', { origin: { point: [1, 0, 0] } })
+    expect(useStore.getState().appliedReferences).toBeNull()
+    await undo()
+    expect(useStore.getState().appliedReferences?.references).toHaveLength(4)
+    await undo()
+    expect(useStore.getState().appliedReferences).toBeNull()
+    expect(useStore.getState().appliedAlignment).toBeNull()
+  })
+
+  it('align.references refuses what leaves the part free, by name, and moves nothing', async () => {
+    const at = (hold?: string) => [[20, 20, 20], [-20, 20, 20], [20, -20, 20]].map((p) => ({ point: p, nominal: p, ...(hold ? { hold } : {}) }))
+    const e = await refused('align.references', { references: at('z') })
+    expect(e.code).toBe('invalid_input')
+    expect(e.message).toMatch(/moving along X, moving along Y, turning about Z/)
+    expect(useStore.getState().alignDraft).toBeNull()
+    expect(useStore.getState().appliedAlignment).toBeNull()
+    const face = await fitFace([0, 0, 20])
+    expect((await refused('align.references', { references: [...at().slice(1), { element: face.id, nominal: [0, 0, 0] }] })).message).toMatch(/is a plane: a reference is/)
+    expect((await refused('align.references', { references: at().slice(1) })).code).toBe('invalid_input')
+    expect((await refused('align.references', { references: at('dir') })).message).toMatch(/needs a direction/)
+    expect((await refused('align.references', { references: [...at().slice(1), { nominal: [0, 0, 0] }] })).message).toMatch(/an element or a point/)
+  })
+
+  it('align.frame lays the part on a coordinate system made by hand', async () => {
+    const side = await fitFace([20, 0, 0])
+    await run('align.frame', { origin: { point: [20, 0, 0] }, z: { element: side.id }, x: { direction: [0, 0, 5] } })
+    const fit = elements()[0].fit as { normal: Vec3; center: Vec3 }
+    fit.normal.forEach((v, k) => expect(v).toBeCloseTo([0, 0, 1][k], 5))
+    fit.center.forEach((v) => expect(v).toBeCloseTo(0, 3))
+    // The box's own Z runs along X now.
+    const state = await run<{ scan: { bounds: { min: Vec3; max: Vec3 } } }>('session.state')
+    expect(state.scan.bounds.min[2]).toBeCloseTo(-40, 3)
+    expect(undoLabels().at(-1)).toBe('Agent: coordinate system alignment')
+    expect((await refused('align.frame', {})).code).toBe('invalid_input')
+    expect((await refused('align.frame', { z: { direction: [0, 0, 1] }, x: { direction: [0, 0, 2] } })).message).toMatch(/parallel/)
+    expect(useStore.getState().alignDraft).toBeNull()
   })
 
   it('align.auto and align.symmetry apply the pose read off the scan, a step each', async () => {

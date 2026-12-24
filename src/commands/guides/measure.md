@@ -36,6 +36,8 @@ This guide is the workflow and the judgement. **measure-reference** has every co
 
 - **Coarse first:** `align_auto` puts the part on its base, long side along X.
 - **Then datums from function**, with `align_datum`: the primary is the face that mates (the mounting face, a flange face, a turned part's axis) — not the largest plane. Secondary: an edge, a second face or a line through two hole axes. Origin: a hole axis, a corner, a sphere. Fit the datum elements first; each may be an element or points on the scan.
+- **Reference points (RPS):** `align_references` when the drawing gives places instead of datum faces: spheres, circles or points with nominal coordinates, each held along chosen axes with a weight. Read `held` and `off` at every reference; give one or two more with weight 0 as a check. Refused with the freedom named when they do not hold the part.
+- **A coordinate system by hand:** `align_frame` with a zero point, a Z and an X, from elements or as numbers.
 - **Symmetric parts:** `element_construct` with `plane-symmetry` finds the scan's own mirror plane without moving the part; its `symmetry.rms` is how asymmetric the part is. `align_symmetry` re-poses the part on it.
 - **Cross-check** the frame with another face or bore: the angle between a fitted face and the axis it should lie on is the alignment's residual. Report it.
 - Everything measured moves with the part; alignment is one undo step.
@@ -85,6 +87,8 @@ This guide is the workflow and the judgement. **measure-reference** has every co
   - `mode: "auto"` finds the pose on its own — a best fit over the whole part. It spreads a real error over everything: a shifted bore makes the whole part read slightly off.
   - `mode: "points"` starts from three or more pairs of the same point on scan and reference, then refines — for symmetric parts where auto may pick a wrong turn.
   - `mode: "local"` refines on a marked surface only (`vertices` from `scan_query`) — fitting on the datum faces, the way the part is held. Prefer it when the person cares how the part sits on its datums.
+  - With `elements` in place of `vertices`, local fits on the surface of chosen fitted elements only; `fittedOn` says how far each stands off afterwards.
+  - `mode: "placed"` runs no fit: the part is compared where `align_datum`, `align_references` or `align_frame` put it, for a reference drawn in the same coordinates.
   - Read the answer's RMS and points matched; report the mode.
 - **Set the reading:** `deviation_settings { tolerance, range, maxDistance }` — range about 3 × tolerance; `maxDistance` large enough to reach real errors but under the wall thickness, so a point is not measured against the far wall. `facingDeg` limits which surface a point is measured against. A change of facing measures again; `deviation_measure` measures again under the alignment in hand.
 - **Volume first: `deviation_volume`.** The scan and the reference compared as solids — how much material is wrong and where, which the surface map cannot say. `excess` is material the reference has and the part has not, `missing` the other way round; each region with its volume, depth, `shape` (`layer`: a face standing off, about `thickness` thick; `lump`: a boss, pocket or rib there or not) and box. A lump of more than a few mm³ is a feature missing or extra: name it before reading patches. `unsure` is where the scan does not say — never call it an error. It does not see anything thinner than `smallestSeen`; the patches stay the tool for fine offsets. Look at a region with `view_render { frame: region.box }`.
