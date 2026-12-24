@@ -117,21 +117,22 @@ export function extendSheet(occt: OcctLike, kernel: ReKernel, sheet: Shape, edge
   // two and then two it does.
   const joined = (parts: readonly number[]): Shape => {
     const sewn = kernel.sewSheet(parts as readonly Shape[], tolerance)
-    if (sewn.pieces > 1) {
-      occt.release(sewn.shape)
-      throw new KernelError('what was laid past the edges does not sew to the sheet.')
+    const steps: Shape[] = [sewn.shape]
+    let one: Shape | null = null
+    try {
+      if (sewn.pieces > 1) throw new KernelError('what was laid past the edges does not sew to the sheet.')
+      const unified = occt.unifySameDomain(sewn.shape) as Shape
+      steps.push(unified)
+      if (!kernel.isSurface(unified)) one = sewn.shape
+      else if (occt.subShapeCount(unified, 'face') > 1 || occt.getShapeType(unified) === 'face') one = unified
+      else one = occt.getSubShapes(unified, 'face')[0] as Shape
+      return one
+    } finally {
+      for (const s of steps) if (s !== one) occt.release(s)
     }
-    const unified = occt.unifySameDomain(sewn.shape) as Shape
-    if (!kernel.isSurface(unified)) {
-      occt.release(unified)
-      return sewn.shape
-    }
-    occt.release(sewn.shape)
-    if (occt.subShapeCount(unified, 'face') > 1 || occt.getShapeType(unified) === 'face') return unified
-    const only = occt.getSubShapes(unified, 'face')[0] as Shape
-    occt.release(unified)
-    return only
   }
+  // The sheet as far as it is carried on, let go where a later step fails.
+  let shape = sheet
   try {
     const faceOf = new Map(faces.map((f) => [occt.hashCode(f, HASH_BOUND), f]))
     const edgeOf = new Map(edges.map((e) => [occt.hashCode(e, HASH_BOUND), e]))
@@ -149,8 +150,7 @@ export function extendSheet(occt: OcctLike, kernel: ReKernel, sheet: Shape, edge
     for (const group of groups) {
       for (const rim of group) for (const r of [rim, ...(sides.get(rim) ?? [])]) refuseFolds(r, distance, way)
       for (const rim of group) {
-        const own = stripOf(occt, kernel, rim, distance, way)
-        held.push(...own)
+        const own = stripOf(occt, kernel, rim, distance, way, held)
         done.add(rim)
         for (const c of square.filter((q) => q.a === rim || q.b === rim)) {
           const next = c.a === rim ? c.b : c.a
@@ -159,8 +159,7 @@ export function extendSheet(occt: OcctLike, kernel: ReKernel, sheet: Shape, edge
           const side = sideOf(occt, own, l.p, lineAt(l, l.reach), held)
           if (side) sides.set(next, [...(sides.get(next) ?? []), side])
         }
-        const past = (sides.get(rim) ?? []).flatMap((side) => stripOf(occt, kernel, side, distance, way))
-        held.push(...past)
+        const past = (sides.get(rim) ?? []).flatMap((side) => stripOf(occt, kernel, side, distance, way, held))
         const parts = [...own, ...past]
         if (rim.on === 'other') freeform.push(...parts)
         else if (parts.length === 1) exact.push(parts[0])
@@ -171,7 +170,6 @@ export function extendSheet(occt: OcctLike, kernel: ReKernel, sheet: Shape, edge
         }
       }
     }
-    let shape = sheet
     const lay = (more: readonly number[]) => {
       if (more.length === 0) return
       const next = joined([shape, ...more])
@@ -180,11 +178,11 @@ export function extendSheet(occt: OcctLike, kernel: ReKernel, sheet: Shape, edge
     }
     for (const strip of exact) lay([strip])
     lay(freeform)
-    if (!kernel.isSurface(shape)) {
-      occt.release(shape)
-      throw new KernelError('the sheet carried on does not pass the kernel’s own check.')
-    }
+    if (!kernel.isSurface(shape)) throw new KernelError('the sheet carried on does not pass the kernel’s own check.')
     return { shape, history: unifyHistory(occt, sheet, shape), edges: picked.length }
+  } catch (e) {
+    if (shape !== sheet) occt.release(shape)
+    throw e
   } finally {
     for (const h of held) occt.release(h)
   }
@@ -404,8 +402,12 @@ function refuseFolds(rim: Rim, distance: number, way: ExtendWay): void {
 }
 
 /** What is laid past one edge: one face, or two past an edge that closes on
- *  itself where it is freeform. */
-function stripOf(occt: OcctLike, kernel: ReKernel, rim: Rim, distance: number, way: ExtendWay): number[] {
+ *  itself where it is freeform. Its handles join `held`. */
+function stripOf(occt: OcctLike, kernel: ReKernel, rim: Rim, distance: number, way: ExtendWay, held: number[]): number[] {
+  const keep = (strip: number): number => {
+    held.push(strip)
+    return strip
+  }
   const lines = READ_AT.map((s) => stripLine(rim, s, distance, way))
   const stations = READ_AT.map((s) => rim.station(s))
   const squareOn = lines.every((l, i) => len(sub(l.e, stations[i].out)) <= SAME_DIR)
@@ -417,7 +419,7 @@ function stripOf(occt: OcctLike, kernel: ReKernel, rim: Rim, distance: number, w
   // extrusion's, a cylinder's end.
   if (squareOn && straight && oneWay) {
     const by = scale(lines[0].e, distance)
-    return [made(occt, occt.extrude(rim.edge, by[0], by[1], by[2]))]
+    return [keep(made(occt, occt.extrude(rim.edge, by[0], by[1], by[2])))]
   }
   // A straight edge whose sheet bends evenly: the edge turned about the
   // line its arcs are about.
@@ -425,7 +427,7 @@ function stripOf(occt: OcctLike, kernel: ReKernel, rim: Rim, distance: number, w
     const l = lines[0]
     const r = scale(l.q, -1 / (bends[0] * bends[0]))
     const axis = normalize(cross(r, l.e))
-    if (axis) return [made(occt, occt.revolve(rim.edge, { point: xyz(sub(l.p, r)), direction: xyz(axis) }, bends[0] * distance))]
+    if (axis) return [keep(made(occt, occt.revolve(rim.edge, { point: xyz(sub(l.p, r)), direction: xyz(axis) }, bends[0] * distance)))]
   }
   // A round edge with the sheet alike all round it: the line across it
   // turned about its axis — a disc's, a cone's, a ball's, a torus's.
@@ -441,7 +443,7 @@ function stripOf(occt: OcctLike, kernel: ReKernel, rim: Rim, distance: number, w
         const far = lineAt(l, l.reach)
         const profile = straight ? occt.makeLineEdge(xyz(l.p), xyz(far)) : occt.makeArcEdge(xyz(l.p), xyz(lineAt(l, l.reach / 2)), xyz(far))
         try {
-          return [made(occt, occt.revolve(profile, { point: xyz(c.center), direction: xyz(axis) }, Math.min(2 * Math.PI, rim.length / c.radius)))]
+          return [keep(made(occt, occt.revolve(profile, { point: xyz(c.center), direction: xyz(axis) }, Math.min(2 * Math.PI, rim.length / c.radius))))]
         } finally {
           occt.release(profile)
         }
@@ -452,16 +454,17 @@ function stripOf(occt: OcctLike, kernel: ReKernel, rim: Rim, distance: number, w
   if (rim.kind === 'line' && rim.on === 'plane') {
     const [a, b] = [lines[0], lines[lines.length - 1]]
     const corners = [a.p, b.p, lineAt(b, b.reach), lineAt(a, a.reach)]
-    return [kernel.face({ outer: corners.map((p, i) => ({ kind: 'line', a: p, b: corners[(i + 1) % 4] })), holes: [] })]
+    return [keep(kernel.face({ outer: corners.map((p, i) => ({ kind: 'line', a: p, b: corners[(i + 1) % 4] })), holes: [] }))]
   }
   const closed = len(sub(stations[0].p, stations[stations.length - 1].p)) <= SAME_POINT
-  return (closed ? [[0, 0.5], [0.5, 1]] : [[0, 1]]).map(([from, to]) => freeformStrip(occt, rim, distance, way, straight, from, to))
+  return (closed ? [[0, 0.5], [0.5, 1]] : [[0, 1]]).map(([from, to]) => keep(freeformStrip(occt, rim, distance, way, straight, from, to)))
 }
 
 /** What the kernel swept, refused where it is nothing. */
 function made(occt: OcctLike, shape: number): number {
-  if (occt.isNull(shape) || occt.subShapeCount(shape, 'face') === 0) throw new KernelError('nothing could be laid past an edge.')
-  return shape
+  if (!occt.isNull(shape) && occt.subShapeCount(shape, 'face') > 0) return shape
+  occt.release(shape)
+  throw new KernelError('nothing could be laid past an edge.')
 }
 
 /** A B-spline strip from `from` to `to` along the edge: cubic along it
@@ -570,10 +573,12 @@ function interpolate(at: readonly number[], samples: readonly (readonly Vec3[])[
  *  with the strip's face it bounds. Its handles join `held`. */
 function sideOf(occt: OcctLike, strip: readonly number[], a: Vec3, b: Vec3, held: number[]): Rim | null {
   for (const s of strip) {
-    for (const face of occt.getSubShapes(s, 'face')) {
-      held.push(face)
-      for (const edge of occt.getSubShapes(face, 'edge')) {
-        held.push(edge)
+    const faces = occt.getSubShapes(s, 'face')
+    held.push(...faces)
+    for (const face of faces) {
+      const edges = occt.getSubShapes(face, 'edge')
+      held.push(...edges)
+      for (const edge of edges) {
         const { first, last } = occt.curveParameters(edge)
         const ends = [first, last].map((t) => vec(occt.curvePointAtParam(edge, t)))
         const is = (p: Vec3, q: Vec3) => len(sub(p, q)) <= SAME_POINT

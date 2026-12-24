@@ -12,6 +12,7 @@ import type { Vec3 } from '../../../src/core/types'
 import { len } from '../../../src/core/vec'
 import type { ExtendWay } from '../core/features'
 import { arcPiece, rectangleLoop, ReKernel, type LoopPiece, type Shape } from '../core/kernel'
+import type { OcctLike } from '../core/occtTypes'
 
 const kernelPromise = ReKernel.load()
 
@@ -26,6 +27,65 @@ const off = (k: ReKernel, s: Shape, fn: (p: Vec3) => number) => {
   for (let i = 0; i < positions.length; i += 3) most = Math.max(most, Math.abs(fn([positions[i], positions[i + 1], positions[i + 2]])))
   return most
 }
+
+/** The shapes a job leaves in the kernel, by what made them: the calls that
+ *  make one watched, and the `failing`th of them refused. */
+function left(k: ReKernel, job: () => void, failing = Infinity): { shapes: string[]; calls: number; threw: string | null } {
+  const { occt } = k as unknown as { occt: OcctLike }
+  const live = new Map<number, string>()
+  let calls = 0
+  const was: [string, unknown][] = []
+  const put = (name: string, f: (...a: never[]) => unknown) => {
+    was.push([name, (occt as unknown as Record<string, unknown>)[name]])
+    Object.assign(occt, { [name]: f })
+  }
+  for (const name of ['sew', 'unifySameDomain', 'getSubShapes', 'extrude', 'revolve', 'nurbsSurface', 'makeLineEdge', 'makeArcEdge'] as const) {
+    const real = (occt[name] as (...a: never[]) => number | number[]).bind(occt)
+    put(name, (...a) => {
+      // The steps a sheet is carried on by; what they are made of is watched.
+      if (name !== 'getSubShapes' && name !== 'makeLineEdge' && ++calls === failing) throw new Error(`${name} refused`)
+      const out = real(...a)
+      for (const h of Array.isArray(out) ? out : [out]) live.set(h, name)
+      return out
+    })
+  }
+  const release = occt.release.bind(occt)
+  put('release', (h: number) => {
+    live.delete(h)
+    release(h)
+  })
+  let threw: string | null = null
+  try {
+    job()
+  } catch (e) {
+    threw = (e as Error).message
+  } finally {
+    for (const [name, f] of was) Object.assign(occt, { [name]: f })
+  }
+  return { shapes: [...live.values()], calls, threw }
+}
+
+describe('wherever the kernel gives up', () => {
+  it('leaves nothing behind but the sheet it was given', async () => {
+    const k = await kernelPromise
+    const plate = k.face({ outer: rectangleLoop([0, 0, 0], [1, 0, 0], [0, 1, 0], 20, 10), holes: [] })
+    const tube = k.sheet([[arcPiece([0, 0, 0], [0, 0, 1], [10, 0, 0], [-5, 5 * Math.sqrt(3), 0], (2 * Math.PI) / 3)]], [0, 0, 1], 0, 20)
+    const points = new Float64Array(49 * 3)
+    for (let i = 0; i < 49; i++) points.set([i % 7, Math.floor(i / 7), -0.02 * ((i % 7) - 3) ** 2], i * 3)
+    const dome = k.surfaceThrough(points, 7, 7)
+    for (const [name, sheet, way] of [['a plate', plate, 'straight'], ['part of a tube', tube, 'curved'], ['a B-spline', dome, 'curved']] as const) {
+      const hashes = openEdges(k, sheet).map((e) => e.hash)
+      const whole = left(k, () => k.extendTracked(sheet, hashes, 2, way, 1e-3))
+      expect(whole.threw, name).toBeNull()
+      expect(whole.shapes, name).toHaveLength(1)
+      for (let i = 1; i <= whole.calls; i++) {
+        const { shapes, threw } = left(k, () => k.extendTracked(sheet, hashes, 2, way, 1e-3), i)
+        expect(shapes, `${name}, call ${i} of ${whole.calls}: ${threw}`).toEqual([])
+      }
+      expect(openEdges(k, sheet).map((e) => e.hash)).toEqual(hashes)
+    }
+  })
+})
 
 describe('a flat sheet', () => {
   it('goes on as one plane past one edge, two that meet, or all round', async () => {
