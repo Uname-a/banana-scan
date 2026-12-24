@@ -409,7 +409,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     }
     try {
       const result = getFitter(msg.elementType)(graph, msg.seeds, msg.settings, msg.window, msg.guide)
-      post({ type: 'fit-ok', requestId: msg.requestId, result }, [result.region.buffer])
+      post({ type: 'fit-ok', requestId: msg.requestId, result }, [result.region.buffer, ...(result.used ? [result.used.buffer] : [])])
     } catch (e) {
       post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
@@ -437,7 +437,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         msg.settings,
         msg.window,
       )
-      post({ type: 'fit-ok', requestId: msg.requestId, result }, [result.region.buffer])
+      post({ type: 'fit-ok', requestId: msg.requestId, result }, [result.region.buffer, ...(result.used ? [result.used.buffer] : [])])
     } catch (e) {
       post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }

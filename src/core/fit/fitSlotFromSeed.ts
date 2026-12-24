@@ -20,6 +20,7 @@ import { axisFromNormals } from './cylinder'
 import { FitError } from './errors'
 import { axisAgrees, guidedSeeds, guidePatch, hasGuide, inBox, judgeRound, unitAxis, type FitGuide } from './guide'
 import { normalizeOrZ, orthoBasis } from './linalg'
+import { usedOf } from './clip'
 import { growSlotRegion, seededFit } from './regionGrow'
 import { requireSelection } from './selection'
 import { fitSlotClipped, slotDepth, slotEndCoverage, slotNormalAlign, slotOnAxis, slotOutward, slotResidual } from './slot'
@@ -77,6 +78,7 @@ function output(g: MeshGraph, fin: { slot: Slot; sigma: number; span: number; mi
     residualMin: fin.min,
     residualMax: fin.max,
     region,
+    ...usedOf(fin, region),
   }
 }
 

@@ -47,6 +47,13 @@ the same number as `appVersion`. How a release is cut is in
   of the feature was seen — of a plane’s patch and of a ball as well — and,
   asked for, the points used with the normal and what is left over at each.
 
+- **A tolerance reads the very points its element was fitted on** (3D
+  Measure, 2026-12-24). A flatness or a surface profile, and the fit on chosen
+  elements, worked out anew which points an element’s cut-off had left out.
+  At a tight cut-off or on few points that came to fewer than the fit had
+  used, and for a cone or a torus to its outliers as well. The fit now hands
+  them on.
+
 - **An extrude pulled from a face can be changed by an agent** (Reverse
   engineer, 2026-12-24). `reverse.feature.update` on one made the change and
   then refused with “There is no feature 0.”; it answers as for any extrude

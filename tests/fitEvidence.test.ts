@@ -40,7 +40,6 @@ function tubeMesh(outer: number, inner: number, height: number, round = 96, rows
 }
 
 const stats = { sigma: 0, usedPoints: 0, regionSize: 0 }
-const ALL = { sigma: 0 as const }
 // A frame along no axis, off the origin.
 const w: Vec3 = [2 / 7, 3 / 7, 6 / 7]
 const u: Vec3 = [6 / 7, 2 / 7, -3 / 7]
@@ -70,7 +69,7 @@ function told(e: FitEvidence, by: Float64Array): Record<string, number> {
 }
 
 function check(fit: FitData, points: Float32Array, refit: (p: Float32Array, e: FitEvidence) => Record<string, number>) {
-  const e = fitEvidence(fit, points, ALL)!
+  const e = fitEvidence(fit, points)!
   expect(e.used.length).toBe(points.length / 3)
   for (const r of e.residuals) expect(Math.abs(r)).toBeLessThan(1e-5)
   const { points: moved, by } = pushed(points, e)
@@ -177,7 +176,7 @@ describe('how a fit moves with its points', () => {
 
   it('says less of a cylinder the less of its round was seen', () => {
     const fit: CylinderFit = { kind: 'cylinder', center: at, axis: w, radius: 6, length: 20, coverage: 360, ...stats }
-    const radius = (arc: number) => Math.sqrt(fitEvidence(fit, grid(41, 21, (s, t) => place(6 * Math.cos(arc * s), 6 * Math.sin(arc * s), 20 * t - 10)), ALL)!.covariance![0][0])
+    const radius = (arc: number) => Math.sqrt(fitEvidence(fit, grid(41, 21, (s, t) => place(6 * Math.cos(arc * s), 6 * Math.sin(arc * s), 20 * t - 10)))!.covariance![0][0])
     expect(radius(Math.PI / 2)).toBeGreaterThan(8 * radius(6.1))
   })
 })
@@ -242,7 +241,7 @@ describe('the rows of points that lie off the fit', () => {
     it(`a ${fit.kind}`, () => {
       // Three tenths off, in and out by turns: far more than a scan's noise, for the term to show.
       const points = grid(13, 7, (s, t) => point(0.99 * s + 0.004, t, 0.3 * Math.sin(31 * s + 17 * t)))
-      const e = fitEvidence(fit, points, ALL)!
+      const e = fitEvidence(fit, points)!
       const n = e.parameters.length
       const d = e.directions
       const all: typeof change = {
@@ -255,7 +254,7 @@ describe('the rows of points that lie off the fit', () => {
       }
       const H = 1e-3
       e.parameters.forEach(({ key }, j) => {
-        const over = (h: number) => fitEvidence({ ...fit, ...all[key](fit as never, h, e) } as FitData, points, ALL)!.residuals
+        const over = (h: number) => fitEvidence({ ...fit, ...all[key](fit as never, h, e) } as FitData, points)!.residuals
         const more = over(H), less = over(-H)
         for (let i = 0; i < e.used.length; i++) expect(Math.abs((less[i] - more[i]) / (2 * H) - e.rows[i * n + j]), `${key} at ${i}, ${e.residuals[i]} off`).toBeLessThan(0.004)
       })
@@ -269,29 +268,25 @@ describe('what the points hold', () => {
   it('leaves a held radius out, and has no covariance where a number is free to run', () => {
     // One ring round the ball: its middle can go along the ring's axis with the radius.
     const ring = grid(60, 2, (s, t) => { const a = 6.2 * s + t * 0.05; return place(8 * Math.cos(a), 8 * Math.sin(a), 0) })
-    const one = fitEvidence(ball(), ring, ALL)!
+    const one = fitEvidence(ball(), ring)!
     expect(one.covariance).toBeNull()
     const cap = grid(40, 16, (s, t) => { const lat = 0.05 + 1.1 * t, lon = 6.2 * s; return place(8 * Math.sin(lat) * Math.cos(lon), 8 * Math.sin(lat) * Math.sin(lon), 8 * Math.cos(lat)) })
-    const held = fitEvidence(ball({ freeDiameter: 16.01, shift: 0.01 }), cap, ALL)!
+    const held = fitEvidence(ball({ freeDiameter: 16.01, shift: 0.01 }), cap)!
     expect(held.parameters.map((p) => p.key)).toEqual(['moveU', 'moveV', 'moveW'])
     expect(held.covariance).toHaveLength(3)
   })
 
-  it('leaves out what the fit’s cut-off did, and reads a gap in a plane as not seen', () => {
+  it('reads a gap in a plane as not seen', () => {
     const fit: PlaneFit = { kind: 'plane', center: at, normal: w, basisU: u, basisV: v, extentU: 10, extentV: 10, sigma: 0.01, usedPoints: 0, regionSize: 0 }
-    const points = grid(60, 60, (s, t) => place(20 * s - 10, 20 * t - 10, s === 0 && t === 0 ? 0.5 : 0.005))
-    const e = fitEvidence(fit, points, { sigma: 3 })!
-    expect(e.used.length).toBe(3599)
-    expect(e.residuals[5]).toBeCloseTo(0.005, 4)
     // Its middle never scanned.
     const frame = pack(Array.from({ length: 3600 }, (_, i) => [((i % 60) / 59) * 20 - 10, (Math.floor(i / 60) / 59) * 20 - 10]).filter(([a, b]) => Math.max(Math.abs(a), Math.abs(b)) > 5).map(([a, b]) => place(a, b, 0)))
-    const share = (fitEvidence(fit, frame, { sigma: 3 })!.coverage as { share: number }).share
+    const share = (fitEvidence(fit, frame)!.coverage as { share: number }).share
     expect(share).toBeGreaterThan(0.68)
     expect(share).toBeLessThan(0.85)
   })
 
   it('is of fitted surfaces alone', () => {
-    expect(fitEvidence({ kind: 'point', center: at, ...stats }, new Float32Array(9), ALL)).toBeNull()
+    expect(fitEvidence({ kind: 'point', center: at, ...stats }, new Float32Array(9))).toBeNull()
   })
 })
 
@@ -318,7 +313,7 @@ describe('element.evidence', () => {
     expect(brief.points).toBeUndefined()
     expect(brief.parameters.map((p) => p.key)).toEqual(['offset', 'slopeU', 'slopeV'])
     expect(brief.coverage.share).toBeGreaterThan(0.95)
-    expect(Math.abs(brief.used - face.fit.usedPoints)).toBeLessThanOrEqual(0.01 * face.fit.usedPoints)
+    expect(brief.used).toBe(face.fit.usedPoints)
     // The offset is a mean of the points: 1 / n.
     expect(brief.covariance[0][0] * brief.used).toBeCloseTo(1, 1)
     expect(brief.side).toBeUndefined()
@@ -334,6 +329,21 @@ describe('element.evidence', () => {
     const made = (await run<{ element: { name: string } }>('element.construct', { kind: 'plane', method: 'plane-offset', refs: [face.name], params: [5] })).element
     expect((await refused('element.evidence', { element: made.name })).message).toMatch(/made from other elements/)
     expect((await refused('element.evidence', { element: face.name, points: 7000 })).code).toBe('invalid_input')
+  })
+
+  it('is of the very points the fit used, at every cut-off', async () => {
+    // A tight cut-off never comes to rest: the fit stops with some points
+    // still outside it, and those count.
+    for (const sigma of [1, 2, 3]) {
+      for (const half of [5, 15]) {
+        const box = { min: [-half, -half, 19.5], max: [half, half, 20.5] }
+        const { element } = await run<{ element: { name: string; fit: { usedPoints: number; regionSize: number } } }>('element.fit_marked', { kind: 'plane', box, sigma })
+        const e = await run<{ used: number; sigma: number; points: { residuals: number[] } }>('element.evidence', { element: element.name, points: 6000 })
+        expect(e.used, `${sigma} sigma over ${element.fit.regionSize} points`).toBe(element.fit.usedPoints)
+        const { residuals } = e.points
+        expect(Math.sqrt(residuals.reduce((s, r) => s + r * r, 0) / residuals.length)).toBeCloseTo(e.sigma, 6)
+      }
+    }
   })
 
   it('tells a bore from a shaft, on a tube that has both', async () => {

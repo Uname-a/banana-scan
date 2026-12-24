@@ -14,7 +14,7 @@
 // off, not a ± to put beside a value: that takes the points, which is why
 // they are given too.
 
-import type { FitData, FitSettings, Vec3 } from '../types'
+import type { FitData, Vec3 } from '../types'
 import { add, addScaled, cross, dot, len, scale, sub } from '../vec'
 import { axialExtents } from './extents'
 import { choleskySolve, orthoBasis } from './linalg'
@@ -50,8 +50,8 @@ export interface FitEvidence {
    *  not hold all of them. */
   covariance: number[][] | null
   coverage: Coverage
-  /** Which of the points handed in the fit rests on, by their places in the
-   *  list, with the outward normal of the fit at each and what is left over:
+  /** The points handed in that say something, by their places in the list —
+   *  all but one on an axis or at a centre, which has no way out — with the outward normal of the fit at each and what is left over:
    *  positive outward. `rows` is J: how far the surface moves along that
    *  normal for one of each parameter, in their order, point after point. */
   used: Uint32Array
@@ -249,16 +249,14 @@ function coverageOf(fit: FitData, points: Float32Array): Coverage {
 }
 
 /**
- * What `fit` rests on, of the `points` of its surface (packed x y z): those
- * within its own cut-off, as the clipping left them. Null for a kind that is
- * not fitted to a surface.
+ * What `fit` rests on: `points` (packed x y z) are those it used, its
+ * outliers already left out. Null for a kind that is not fitted to a surface.
  */
-export function fitEvidence(fit: FitData, points: Float32Array, settings: Pick<FitSettings, 'sigma'>): FitEvidence | null {
+export function fitEvidence(fit: FitData, points: Float32Array): FitEvidence | null {
   const held = (fit.kind === 'sphere' || fit.kind === 'cylinder') && fit.held !== undefined
   const r = readerOf(fit, !held)
   if (!r) return null
   const n = r.parameters.length
-  const cut = settings.sigma > 0 && fit.sigma > 0 ? settings.sigma * fit.sigma : Infinity
   const a = new Float64Array(n * n)
   const used: number[] = []
   const normals: number[] = []
@@ -268,7 +266,7 @@ export function fitEvidence(fit: FitData, points: Float32Array, settings: Pick<F
   for (let i = 0; i < points.length / 3; i++) {
     const p: Vec3 = [points[i * 3], points[i * 3 + 1], points[i * 3 + 2]]
     const read = r.read(p)
-    if (!read || Math.abs(read.off) > cut) continue
+    if (!read) continue
     used.push(i)
     normals.push(...read.out)
     residuals.push(read.off)

@@ -11,6 +11,7 @@ import { msg } from '../../i18n'
 import { FitError } from './errors'
 import { axisAgrees, axisOff, guidedEstimate, guidedSeeds, guideRefusal, hasGuide, judgeRound, type FitGuide, type GuideSeen } from './guide'
 import { axialExtents } from './extents'
+import { usedOf } from './clip'
 import { growConeRegion, seededFit } from './regionGrow'
 import { requireSelection } from './selection'
 
@@ -177,5 +178,6 @@ function coneOutput(
     residualMin: fin.min,
     residualMax: fin.max,
     region,
+    ...usedOf(fin, region),
   }
 }

@@ -389,7 +389,7 @@ const fit: Command<{ kind: FitKind; at?: Location | Location[]; rim?: number; ma
         told = await m.runDraftFit(input.kind, picks, guide)
       }
       // The region goes to the element as it is created; it is read first.
-      const region = input.kind === 'point' || input.kind === 'circle' ? null : m.draftRegion.current
+      const region = input.kind === 'point' || input.kind === 'circle' ? null : (m.draftRegion.current?.region ?? null)
       const id = finishAndCreate(input)
       if (!region) return { element: created(id), seeds: spots.map(spotJson) }
       const seeded = seedsAnswer(spots, input.kind, region, id)

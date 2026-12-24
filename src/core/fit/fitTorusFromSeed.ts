@@ -9,6 +9,7 @@
 import type { FitSettings, MeshGraph, Torus, TorusFitOutput } from '../types'
 import { msg, type Message } from '../../i18n'
 import { FitError } from './errors'
+import { usedOf } from './clip'
 import { growTorusRegion, seededFit } from './regionGrow'
 import { guidePatch, type FitGuide } from './guide'
 import type { AxialWindow } from '../types'
@@ -37,6 +38,7 @@ function output(g: MeshGraph, t: Torus, fin: { sigma: number; span: number; min:
     residualMin: fin.min,
     residualMax: fin.max,
     region,
+    ...usedOf(fin, region),
   }
 }
 
