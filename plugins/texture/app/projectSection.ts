@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // The Texture workspace's part of a project file, under the key `texture`:
 // which half was open and the Apply half's layers. Each layer's mask is a
 // member of its own, a byte per vertex of the part — kept only with the
 // scan, which it is about — and each texture a layer uses goes in as a
 // .bananatex member, so the project opens on another computer whose library
-// lacks it: it is put back into the library there. Absent in projects saved
+// lacks it: it is put back into the library there. Layers on a finer copy
+// of the part keep how it was cut (core/partCut) as two members more. Absent in projects saved
 // before the workspace existed, and in one saved with nothing of it to keep.
 
 import type { ProjectSection } from '../../../src/app/projectSections'
 import { array, fields, invalid, isMemberName, object, vector } from '../../../src/core/project/validation'
+import { cutVertices, soundCut, type PartCut } from '../core/partCut'
 import { readTextureFile, writeTextureFile } from '../core/textureFile'
 import { LAYER_COLORS, useApply, type LayerState } from '../state/applyStore'
 import type { Mapping } from '../core/types'
@@ -41,6 +44,30 @@ export interface TexturePart {
   active?: number | null
   /** The vertex count the masks are for. */
   vertexCount?: number
+  /** The finer copy of the part the layers are on; absent on the part
+   *  itself. */
+  cut?: { edge: number; base: number; print: number; parents: string; indices: string }
+}
+
+const CUT_PARENTS = 'texture-part-parents.u32'
+const CUT_INDICES = 'texture-part-indices.u32'
+
+const bytesOf = (a: Uint32Array) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength).slice()
+const wordsOfBytes = (b: Uint8Array) => new Uint32Array(b.slice().buffer)
+
+/** The copy as read from a file, checked. */
+function cutOf(value: unknown, members: ReadonlyMap<string, Uint8Array>): PartCut {
+  const c = object(value, 'texture.cut')
+  fields(c, 'edge base print', 'number', 'texture.cut')
+  const read = (name: 'parents' | 'indices') => {
+    const member = c[name]
+    const bytes = typeof member === 'string' && isMemberName(member) ? members.get(member) : undefined
+    if (!bytes || bytes.length % 4 !== 0) invalid(`texture.cut.${name}`)
+    return wordsOfBytes(bytes!)
+  }
+  const cut: PartCut = { edge: c.edge as number, base: c.base as number, print: c.print as number, parents: read('parents'), indices: read('indices') }
+  if (!(cut.edge > 0) || !soundCut(cut)) invalid('texture.cut')
+  return cut
 }
 
 const textureMember = (id: string) => `texture-${id.replace(/[^\w.-]+/g, '_')}.bananatex`
@@ -63,6 +90,12 @@ function mappingOf(value: unknown, path: string): void {
       vectors('origin axis', 'seam')
       if (m.repeats !== undefined) fields(m, 'repeats', 'number', path)
       return
+    case 'unrolled':
+      vectors('origin axis', 'front')
+      fields(m, 'radius halfAngle', 'number', path)
+      return
+    case 'flattened':
+      return vectors('origin normal u')
     case 'wrapped':
       vectors('origin axis', 'seam')
       fields(m, 'repeats', 'number', path)
@@ -113,10 +146,18 @@ export const textureSection: ProjectSection<TexturePart> = {
       })
       part.active = a.active
       part.vertexCount = a.vertexCount
+      if (a.cut) {
+        addMember(CUT_PARENTS, bytesOf(a.cut.parents))
+        addMember(CUT_INDICES, bytesOf(a.cut.indices))
+        part.cut = { edge: a.cut.edge, base: a.cut.base, print: a.cut.print, parents: CUT_PARENTS, indices: CUT_INDICES }
+      }
     }
     return part
   },
-  members: (value) => (value.layers ?? []).flatMap((l) => (l.texture ? [l.mask, l.texture] : [l.mask])),
+  members: (value) => [
+    ...(value.layers ?? []).flatMap((l) => (l.texture ? [l.mask, l.texture] : [l.mask])),
+    ...(value.cut ? [value.cut.parents, value.cut.indices] : []),
+  ],
   prepare(value, ctx) {
     if (value === undefined) {
       return () => {
@@ -158,6 +199,8 @@ export const textureSection: ProjectSection<TexturePart> = {
     }
     const active = typeof part.active === 'number' && layers.some((l) => l.id === part.active) ? (part.active as number) : (layers.at(-1)?.id ?? null)
     const vertexCount = (part.vertexCount as number | undefined) ?? 0
+    const cut = part.cut === undefined ? null : cutOf(part.cut, ctx.members)
+    if (cut && cutVertices(cut) !== vertexCount) invalid('texture.cut')
     return () => {
       useTexture.setState({ half })
       useApply.setState({
@@ -177,6 +220,8 @@ export const textureSection: ProjectSection<TexturePart> = {
         })),
         active,
         vertexCount,
+        cut,
+        asIs: false,
         nextId: layers.reduce((m, l) => Math.max(m, l.id), 0) + 1,
         tool: layers.length ? 'brush' : null,
       })
@@ -201,7 +246,7 @@ export const textureSection: ProjectSection<TexturePart> = {
       if (s.half !== prev.half) changed()
     })
     const b = useApply.subscribe((s, prev) => {
-      if (s.layers !== prev.layers || s.active !== prev.active) changed()
+      if (s.layers !== prev.layers || s.active !== prev.active || s.cut !== prev.cut) changed()
     })
     return () => {
       a()

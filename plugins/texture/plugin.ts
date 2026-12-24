@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (./words), to be moved there.
 // The Texture workspace, as the app finds it: see src/plugins/api.ts for what
 // each part of this is to the app, and docs/texture-plan.md for the plan it
 // is built to. In beta — switched on in Settings — until a texture can be
@@ -12,6 +13,9 @@ import { libraryError, openTextureFile } from './app/libraryActions'
 import { textureSection } from './app/projectSection'
 import { useLibrary } from './state/libraryStore'
 import { describeTexture } from './app/textureReadout'
+import { textureHistory } from './app/textureHistory'
+import { followMoves } from './app/smartActions'
+import { followScan } from './app/workingPart'
 import { useTexturePlugin } from './app/useTexturePlugin'
 import { TEXTURE_WORKSPACE, textureBusy, useTexture } from './state/textureStore'
 import { textureCommands } from './app/textureCommands'
@@ -40,9 +44,9 @@ const plugin: BananaScanPlugin = {
     registerTextureGuides()
     registerStateSection('texture', describeTexture)
     registerBusy('texture', textureBusy, [useTexture])
-    registerHistory({
-      blocked: () => useTexture.getState().running !== null,
-    })
+    registerHistory(textureHistory)
+    followScan()
+    followMoves()
     // A texture dropped anywhere opens the workspace; the library takes it
     // once there is one (T20).
     registerFileKind({

@@ -49,6 +49,12 @@ workspaces have references of their own, in
   - [The two methods](#the-two-methods)
   - [What counts as the far side](#what-counts-as-the-far-side)
   - [Reading the map](#reading-the-map)
+- [Texture: lifting one off a scan, putting it on a part](#texture-lifting-one-off-a-scan-putting-it-on-a-part)
+  - [Lifting a texture and making it tile](#lifting-a-texture-and-making-it-tile)
+  - [Where the texture goes: layers on the part](#where-the-texture-goes-layers-on-the-part)
+  - [How it is laid on](#how-it-is-laid-on)
+  - [Turning and sliding it by hand](#turning-and-sliding-it-by-hand)
+  - [Before exporting](#before-exporting)
 - [2D Measure: flatbed scans](#2d-measure-flatbed-scans)
   - [Scale, and the uncalibrated alarm](#scale-and-the-uncalibrated-alarm)
   - [Edges, and the three ways to fit](#edges-and-the-three-ways-to-fit)
@@ -2040,6 +2046,90 @@ The ramp is the deviation map's, in whichever [colour map](#settings) is
 chosen, but **reversed: its hot end is thin** — on jet, red is thin and blue is
 thick. Thickness has no signed zero to sit in the middle, and the end that
 needs to shout is the thin one.
+
+## Texture: lifting one off a scan, putting it on a part
+
+A workspace of its own, in beta: switch it on under **Settings**. A texture
+here is a tile of heights in real size — a knurl, a leather grain, the skin of
+a casting — not a picture. **Capture** lifts one off a scan, **Apply** puts one
+onto a part and exports the part with it pressed into its surface. The steps
+of both halves are in [the workspace's own page](../plugins/texture/README.md);
+what follows is what is worth knowing about them.
+
+### Lifting a texture and making it tile
+
+What the scanner saw is the texture on top of a shape. The shape — the
+**base** — is taken away first: a plane, a gentle curve, a cylinder or a cone
+unrolled flat, or on a freeform part everything wider than the texture is.
+**Auto** takes the simplest that holds; if a knurled grip does not come back as
+a cylinder, choose it by name.
+
+A texture no deeper than the scan's own scatter cannot be told from the
+scatter. The workspace measures both and says so; nothing done afterwards
+brings back what the scan does not hold.
+
+**Repeat** is for a texture made by a machine: it finds the lattice and stacks
+every repeat in the crop on top of each other, which averages the scatter away
+and leaves one clean repeat. **Quilt** is for one that never repeats: it closes
+the crop's edges on each other along the line where they differ least.
+
+### Where the texture goes: layers on the part
+
+A layer is one texture and the part of the surface it covers, marked point by
+point with the brush, the bucket or the smart tool. A part from CAD has points
+only at its corners, so there is nothing on its faces to mark: its first layer
+gives it a **finer copy** to paint on, with the same surface. The part itself
+is not changed, and what is measured on it does not move. Every change of a
+layer is one step of [undo](#undo-and-redo).
+
+### How it is laid on
+
+A flat tile has to be brought onto a surface that is not flat, and there is
+more than one way to do it:
+
+| Mapping | Suits | What to know |
+|---|---|---|
+| **Triplanar** | any shape, with no fitting | projected along the three axes and blended, which blurs it where the surface is square to none of them |
+| **Flat** | a flat face | square onto a plane fitted to what is painted |
+| **Round** | a shaft, a grip | round a fitted axis in a whole number of repeats: no seam, but the tile is drawn a little wider or narrower to come out even |
+| **Unrolled** | a cylinder or a cone | at its true size, as if wrapped on from a sheet; where it meets itself there is a seam, put on the side away from what is painted |
+| **Follow** | any other surface with an edge | the painted patch is laid out flat with as little stretch as its shape allows, and the texture read off that |
+
+**Follow** says how far lengths on the layout are off the same lengths on the
+part, on average and at most. A sheet bent any way, however often, lies flat
+with next to none; a dome cannot, and the more of a ball a patch takes in, the
+more it has to stretch. Where the figure is too high, paint the surface as
+several layers of smaller patches. A surface closed all round has no edge to
+open it at and is refused. The time taken grows faster than the patch: a few
+thousand points take a moment, a hundred thousand about ten seconds.
+
+A layer's first fill with the bucket chooses for it: a flat face is laid flat,
+a cylinder round.
+
+### Turning and sliding it by hand
+
+**Place**, beside the brush and the bucket, puts a handle on the layer. The
+outline is one tile at its size on the part, and the arrow the way the texture
+runs. Drag the ring and the texture turns about that place; with Shift held it
+turns in steps of 15°. Drag the middle and it slides along the surface with the
+pointer, round a curve as well. One drag is one step of undo, and
+**Put it back** undoes the turn and the slide but not the size.
+
+When the part is [aligned](#aligning-the-part), textures go with it, except
+triplanar ones, which are laid by the axes and shift over the surface.
+
+### Before exporting
+
+**Show the texture by height** colours the part by how far each point will
+move. The colours can show only what the points can carry: a texture finer
+than they lie apart shows as its average, and comes out true in the export,
+which refines the part where it is textured.
+
+**Export textured STL** then checks what it made: walls the texture leaves too
+thin, and rounds tighter than the texture is deep, where it would fold into
+itself. The remedy is the same for both: a shallower texture, one cut in less,
+or none there. The part's bed, its bores, threads, lettering and mating faces
+are kept clear once the smart tool has found them.
 
 ## 2D Measure: flatbed scans
 

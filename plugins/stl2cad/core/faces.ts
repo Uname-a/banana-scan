@@ -30,7 +30,9 @@
 // takes them as one.
 
 import { dihedralAngles, triangleAdjacency, triangleNormals } from '../../../src/core/geometry/triangleAdjacency'
-import { fitAxial, fitPlane, fitSphere, fitTorusPatch, maxDistance, sameSurface, type Surface, type SurfaceKind } from './surfaces'
+import type { Helicoid } from './helicoid'
+import { covering, fitHelicoid, refitHelicoid } from './helicoid'
+import { SURFACE_KINDS, surfaceNormal, fitAxial, fitPlane, fitSphere, fitTorusPatch, maxDistance, sameSurface, type Surface, type SurfaceKind } from './surfaces'
 
 export interface FindFacesOptions {
   /** How far a vertex may lie off its face's surface, in mm. By default a
@@ -70,7 +72,7 @@ export interface FaceFinding {
 /** How many faces, and triangles, of each kind. */
 export function faceCounts(f: FaceFinding): Record<SurfaceKind, { faces: number; triangles: number }> {
   const out = {} as Record<SurfaceKind, { faces: number; triangles: number }>
-  for (const k of ['plane', 'cylinder', 'cone', 'sphere', 'torus', 'freeform'] as SurfaceKind[]) out[k] = { faces: 0, triangles: 0 }
+  for (const k of SURFACE_KINDS) out[k] = { faces: 0, triangles: 0 }
   for (const face of f.faces) {
     out[face.surface.kind].faces++
     out[face.surface.kind].triangles += face.triangles.length
@@ -106,6 +108,24 @@ const MIN_SAMPLE_VERTICES = 14
  *  surface's facets face, as a sine: about a degree, which a cut of the
  *  surface keeps well inside and a flat face off it does not. */
 const FACET_SLACK = 0.02
+/** The same for a group of a triangle or two. A strip that winds round a
+ *  cylinder — a thread's crest, its root — is cut between two helices, not
+ *  along straight lines, and its facets lean by a chord's bulge over the
+ *  strip's width. A group so small carries no flat face's rim. */
+const LEAN_SLACK = 0.5
+/** How far a facet of a thread's flank may turn from the flank's own normal
+ *  at its middle, as a cosine: a strip's facets turn with it. */
+const FLANK_COS = 0.95
+/** How much closer to a small round than to the larger face that has it a
+ *  group must lie to go over to the small one: a cylinder's exact vertices
+ *  against a torus that only passes near enough. */
+const MUCH_CLOSER = 20
+/** The least of a turn a thread's flank runs, radians, to be found by itself:
+ *  shorter stretches of a freeform face fit one here and there. */
+const LEAST_FLANK = 1.5 * Math.PI
+/** The steepest a flank stands to the plane square to its axis, as a
+ *  tangent: 60°, where a thread's are seldom over 45°. */
+const STEEPEST_FLANK = 1.74
 /** The most vertices a torus is sought on. */
 const MAX_TORUS_VERTICES = 200
 
@@ -233,12 +253,20 @@ export function findFaces(positions: Float32Array, indices: Uint32Array, opts: F
     if (s.kind === 'cylinder' || s.kind === 'cone') {
       const [ax, ay, az] = s.kind === 'cylinder' ? [s.cylinder.ax, s.cylinder.ay, s.cylinder.az] : s.cone.axis
       const want = s.kind === 'cylinder' ? 0 : Math.sin(s.cone.half)
+      const slack = groups[g].length <= 2 ? LEAN_SLACK : FACET_SLACK
       for (const t of groups[g]) {
         const along = Math.abs(normals[3 * t] * ax + normals[3 * t + 1] * ay + normals[3 * t + 2] * az)
-        if (Math.abs(along - want) > FACET_SLACK) return false
+        if (Math.abs(along - want) > slack) return false
       }
     }
-    return maxDistance(s, positions, verticesOf([g])) <= tol
+    if (maxDistance(s, positions, verticesOf([g])) > tol) return false
+    if (s.kind !== 'helix') return true
+    for (const t of groups[g]) {
+      const mid = [0, 1, 2].map((k) => (positions[3 * indices[3 * t] + k] + positions[3 * indices[3 * t + 1] + k] + positions[3 * indices[3 * t + 2] + k]) / 3)
+      const n = surfaceNormal(s, mid[0], mid[1], mid[2])!
+      if (Math.abs(n[0] * normals[3 * t] + n[1] * normals[3 * t + 1] + n[2] * normals[3 * t + 2]) < FLANK_COS) return false
+    }
+    return true
   }
 
   const assigned = new Int32Array(groupCount).fill(-1)
@@ -285,8 +313,19 @@ export function findFaces(positions: Float32Array, indices: Uint32Array, opts: F
     // its spine. A torus fatter than that, nearly flat underneath, passes a
     // flat face's few rim vertices as well as it passes the fillet's.
     if (torus && torus.kind === 'torus' && torus.torus.r < torus.torus.R && torus.torus.r < diag && holds(torus)) out.push(torus)
+    // A thread's flank, on its narrow strip of facets: seven figures, so
+    // sought last, and kept only where it runs on (LEAST_FLANK).
+    // Its strip has an edge of its own, which spares every sample inside a
+    // freeform face the search.
+    const helix = n >= MIN_SAMPLE_VERTICES && gs.some((g) => roughEdge[g]) ? fitHelicoid(positions, indices, normals, tris, verts) : null
+    if (helix && isFlank(helix) && holds({ kind: 'helix', helix })) out.push({ kind: 'helix', helix })
     return out
   }
+
+  /** Whether a fitted flank is one: some way off the axis, of some width —
+   *  a narrow strip of a cylinder fits one at any angle — and rising by more
+   *  a turn than it is high, or its turns would run into each other. */
+  const isFlank = (h: Helicoid) => Math.abs(h.slope) < STEEPEST_FLANK && h.r0 > 0.05 * h.r1 && h.r1 < diag && h.r1 - h.r0 > Math.max(20 * tol, 0.01 * h.r1) && Math.abs(h.lead) < diag && Math.abs(h.lead) > 0.005 * h.r1 && Math.abs(h.slope) * (h.r1 - h.r0) < Math.abs(h.lead)
 
   /** Refit a surface of the same kind on more vertices, keeping it only while
    *  it still holds all of them. */
@@ -299,7 +338,7 @@ export function findFaces(positions: Float32Array, indices: Uint32Array, opts: F
     } else if (s.kind === 'sphere') {
       const sp = fitSphere(positions, verts)
       next = sp ? { kind: 'sphere', sphere: sp } : null
-    }
+    } else if (s.kind === 'helix') next = { kind: 'helix', helix: refitHelicoid(positions, verts, s.helix) }
     return next && maxDistance(next, positions, verts) <= tol ? next : s
   }
 
@@ -335,9 +374,18 @@ export function findFaces(positions: Float32Array, indices: Uint32Array, opts: F
           let s = surface
           const members = [...sample]
           const inside = new Set(members)
-          const queue = [...members]
+          let queue = [...members]
           let nextRefit = members.length * 2
-          while (queue.length > 0) {
+          let grownTo = members.length
+          for (;;) {
+            if (queue.length === 0) {
+              // A flank fitted on a few facets drifts off along the turns:
+              // it is fitted again on what it took and goes on from there.
+              if (s.kind !== 'helix' || members.length === grownTo) break
+              grownTo = members.length
+              s = refit(s, members)
+              queue = [...members]
+            }
             const h = queue.shift()!
             for (const k of smoothNbrs[h]) {
               if (inside.has(k) || !free(k)) continue
@@ -350,6 +398,11 @@ export function findFaces(positions: Float32Array, indices: Uint32Array, opts: F
                 nextRefit = members.length * 2
               }
             }
+          }
+          if (s.kind === 'helix') {
+            const helix = covering(s.helix, positions, verticesOf(members))
+            if (helix.t1 - helix.t0 < LEAST_FLANK || !isFlank(helix)) continue
+            s = { kind: 'helix', helix }
           }
           let a = 0
           for (const h of members) a += groupArea[h]
@@ -370,9 +423,88 @@ export function findFaces(positions: Float32Array, indices: Uint32Array, opts: F
     }
   }
 
+  // A few facets of a narrow strip — a thread's flank, its root — lie on a
+  // cone or a torus too, and one seeded there first took them: each round,
+  // the largest first, takes back what lies closer to it from the smaller
+  // faces beside it, and from a larger one what lies much closer. A facet
+  // left flat by itself goes over as it would have while it was free.
+  const sizeOf = (f: number) => faceGroups[f].reduce((a, g) => a + groupArea[g], 0)
+  const size = faceSurfaces.map((_, f) => sizeOf(f))
+  const rounds = faceSurfaces.flatMap((s, f) => (s.kind === 'plane' || s.kind === 'freeform' ? [] : [f])).sort((a, b) => size[b] - size[a])
+  for (const f of rounds) {
+    if (faceGroups[f].length === 0) continue
+    let s = faceSurfaces[f]
+    let queue = [...faceGroups[f]]
+    let grownTo = queue.length, nextRefit = 2 * queue.length
+    let own = maxDistance(s, positions, verticesOf(queue))
+    const again = () => {
+      s = refit(s, faceGroups[f])
+      own = maxDistance(s, positions, verticesOf(faceGroups[f]))
+    }
+    const goesOver = (h: number, from: number) => {
+      const smaller = size[from] <= size[f]
+      if (faceSurfaces[from].kind === 'plane') return smaller && faceGroups[from].length === 1
+      const verts = verticesOf([h])
+      return (smaller ? 2 : MUCH_CLOSER) * Math.max(own, maxDistance(s, positions, verts)) < maxDistance(faceSurfaces[from], positions, verts)
+    }
+    for (let i = 0; ; i++) {
+      if (i === queue.length) {
+        // Fitted again on all it took, it may reach further.
+        if (faceGroups[f].length === grownTo) break
+        grownTo = faceGroups[f].length
+        again()
+        queue = [...faceGroups[f]]
+        i = 0
+      }
+      for (const h of smoothNbrs[queue[i]]) {
+        const from = assigned[h]
+        if (from === f || !groupOn(s, h) || !goesOver(h, from)) continue
+        faceGroups[from].splice(faceGroups[from].indexOf(h), 1)
+        size[from] -= groupArea[h]
+        size[f] += groupArea[h]
+        assigned[h] = f
+        faceGroups[f].push(h)
+        queue.push(h)
+        if (faceGroups[f].length >= nextRefit) {
+          again()
+          nextRefit = 2 * faceGroups[f].length
+        }
+      }
+    }
+    faceSurfaces[f] = s
+  }
+
+  // What is left beside a round of a facet or two, every corner on it, is a
+  // sliver of it whose own normal says nothing — over a sharp edge too,
+  // where it is next to nothing beside the round.
+  for (let f = 0; f < faceSurfaces.length; f++) {
+    if (faceGroups[f].length !== 1 || groups[faceGroups[f][0]].length > 2) continue
+    const g = faceGroups[f][0]
+    const verts = verticesOf([g])
+    const beside = new Set<number>()
+    for (const t of groups[g]) for (let k = 0; k < 3; k++) if (across[3 * t + k] >= 0) beside.add(group[Math.floor(across[3 * t + k] / 3)])
+    for (const h of beside) {
+      if (h < 0 || h === g) continue
+      const to = assigned[h]
+      const least = smoothNbrs[g].has(h) ? 20 : 500
+      if (faceSurfaces[to].kind === 'plane' || faceSurfaces[to].kind === 'freeform' || size[to] < least * size[f] || maxDistance(faceSurfaces[to], positions, verts) > tol) continue
+      faceGroups[to].push(g)
+      faceGroups[f] = []
+      assigned[g] = to
+      break
+    }
+  }
+
+  for (let f = 0; f < faceSurfaces.length; f++) {
+    const s = faceSurfaces[f]
+    if (s.kind !== 'helix' || faceGroups[f].length === 0) continue
+    const helix = covering(s.helix, positions, verticesOf(faceGroups[f]))
+    if (helix.t1 - helix.t0 < LEAST_FLANK || !isFlank(helix)) faceSurfaces[f] = { kind: 'freeform' }
+  }
+
   // 3. Freeform: single-group flats with no sharp edge, joined smoothly to
   //    others like them.
-  const facet = (f: number) => faceSurfaces[f].kind === 'plane' && faceGroups[f].length === 1 && !roughEdge[faceGroups[f][0]]
+  const facet = (f: number) => faceGroups[f].length === 1 && faceSurfaces[f].kind === 'plane' && !roughEdge[faceGroups[f][0]]
   const merged = new Int32Array(faceSurfaces.length).fill(-1)
   for (let f = 0; f < faceSurfaces.length; f++) {
     if (!facet(f) || merged[f] >= 0) continue
@@ -434,8 +566,10 @@ export function findFaces(positions: Float32Array, indices: Uint32Array, opts: F
   const faces: FoundFace[] = drafts.map((d, id) => {
     const tris = Uint32Array.from(trianglesOf(d.gs)).sort()
     for (const t of tris) faceOf[t] = id
-    const error = d.surface.kind === 'freeform' ? 0 : maxDistance(d.surface, positions, verticesOf(d.gs))
-    return { id, surface: d.surface, triangles: tris, area: d.area, error }
+    const verts = verticesOf(d.gs)
+    const surface: Surface = d.surface.kind === 'helix' ? { kind: 'helix', helix: covering(d.surface.helix, positions, verts) } : d.surface
+    const error = surface.kind === 'freeform' ? 0 : maxDistance(surface, positions, verts)
+    return { id, surface, triangles: tris, area: d.area, error }
   })
 
   // A degenerate triangle goes to the face of a neighbour, where it has one.

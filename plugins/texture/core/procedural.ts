@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // The starter set (T22): textures made by formula at any size and depth, so
 // the app ships no image with a licence of its own. Each is a height
 // function periodic over a rectangle of whole repeats, sampled at cell

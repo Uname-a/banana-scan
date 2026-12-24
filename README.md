@@ -134,6 +134,16 @@ stage it works like a small parametric CAD tool.
 
 ![The Mesh Tools workspace: the bracket scan with its holes filled, the edited copy coloured by its distance from the scan and the new patches shown grey](docs/images/mesh.png)
 
+### Texture (beta)
+
+**Texture**, switched on in **⚙ Settings**, moves surface textures from scans
+to parts. **Capture** lifts a knurl, a leather grain or a cast finish off a
+scan, makes it tile and keeps it in a library. **Apply** paints textures onto
+an STL or a scan with a brush, a bucket or a tool that finds the part's
+handles and faces, lays them flat, round, unrolled or following the surface,
+and exports the part with them pressed in. More in
+[its page](plugins/texture/README.md).
+
 ## Getting started
 
 1. **Open a scan**: drag it anywhere into the window, or press **Load**.

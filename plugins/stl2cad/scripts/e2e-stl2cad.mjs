@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// End-to-end test for STL to CAD: a threaded rod made in the CAD kernel and
+// written as an STL is opened, its faces found — the thread's flanks among
+// them — one is selected by a click, triangles are taken out and given back,
+// undone and redone, and the solid is built and written as STEP.
+//
+// Prereqs: dev server running (npm run dev), Chrome installed.
+//   node plugins/stl2cad/scripts/e2e-stl2cad.mjs
+// Env: CHROME (chrome.exe path), APP_URL, SHOT_DIR.
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { writeBinarySTL } from 'meshstep'
+import { OcctKernel } from 'occt-wasm'
+import { check, click, finish, launchApp, loadScan, MOD, OUT_DIR, shotPath, sleep } from '../../../scripts/e2e-lib.mjs'
+
+mkdirSync(OUT_DIR, { recursive: true })
+const k = await OcctKernel.init()
+const groove = k.threadGroove({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, { pitch: 1.5, length: 10, coverRadius: 5, rootRadius: 4.08, coverHalfWidth: 0.656, rootHalfWidth: 0.125 })
+const rod = k.cut(k.makeCylinder(5, 10), groove)
+const volume = k.getVolume(rod)
+const STL = join(mkdtempSync(join(tmpdir(), 'stl2cad-')), 'rod.stl')
+const mesh = k.meshShape(rod, { linearDeflection: 0.02, angularDeflection: 0.35 })
+writeFileSync(STL, writeBinarySTL({ positions: mesh.positions, indices: mesh.indices }))
+
+const { browser, page, consoleErrors } = await launchApp({ width: 1600, height: 1000, protocolTimeout: 300_000 })
+const run = (name, input = {}) =>
+  page.evaluate(
+    async (n, i) => {
+      const { runCommand } = await import('/src/commands/registry.ts')
+      ;(await import('/src/commands/core.ts')).registerCoreCommands()
+      try {
+        const r = await runCommand(n, i)
+        return { ok: true, result: r?.file ? { name: r.file.name, text: new TextDecoder().decode(r.file.bytes) } : r }
+      } catch (e) {
+        return { ok: false, error: e.message }
+      }
+    },
+    name,
+    input,
+  )
+const text = (sel) => page.$eval(sel, (el) => el.textContent.replace(/\s+/g, ' ').trim()).catch(() => null)
+const shot = (name) => page.screenshot({ path: shotPath(name) })
+const idle = async () => {
+  await sleep(200)
+  await page.waitForFunction(() => !document.querySelector('.busyoverlay') && !document.querySelector('[data-test=stl2cad-find]')?.disabled, { timeout: 300_000 })
+  await sleep(300)
+}
+const screenOf = (p) =>
+  page.evaluate((p) => {
+    const cam = window.__bananascan.scene().viewport.camera
+    cam.updateMatrixWorld()
+    const v = cam.position.clone().set(...p).project(cam)
+    const b = document.querySelector('.viewslot canvas').getBoundingClientRect()
+    return [b.x + ((v.x + 1) / 2) * b.width, b.y + ((1 - v.y) / 2) * b.height]
+  }, p)
+const keys = async (key) => {
+  await page.keyboard.down(MOD)
+  await page.keyboard.press(key)
+  await page.keyboard.up(MOD)
+  await idle()
+}
+
+await loadScan(page, STL)
+const opened = await run('workspace.set', { workspace: 'stl2cad' })
+check(opened.ok, `the workspace opens ${opened.error ?? ''}`)
+await sleep(500)
+
+await click(page, '[data-test=stl2cad-find]')
+await page.waitForSelector('[data-test=stl2cad-found]', { timeout: 120_000 })
+await idle()
+let faces = (await run('stl2cad.faces')).result
+const kinds = (f) => f.faces.map((x) => x.surface.kind).sort().join(' ')
+check(kinds(faces) === 'cylinder cylinder helix helix plane plane', `the rod is two flanks, crest, root and two ends (${kinds(faces)})`)
+const flank = faces.faces.find((f) => f.surface.kind === 'helix')
+check(flank && Math.abs(flank.surface.lead - 1.5) < 1e-4 && flank.surface.hand === 'right' && Math.abs(flank.surface.flankAngle - 30) < 0.1, `a flank says its lead, hand and angle (${JSON.stringify(flank?.surface)})`)
+check((await text('[data-test=stl2cad-scan-warning]')) === null, 'and is no longer taken for a scan')
+await shot('stl2cad-faces.png')
+
+// The rod's top end, clicked.
+await run('view.set', { view: 'top' })
+await sleep(1200)
+const end = await screenOf([0, 0, 10])
+await page.mouse.click(...end)
+await sleep(600)
+check(/a plane/.test((await text('[data-test=stl2cad-picked]')) ?? ''), `a click says what the face lies on (${await text('[data-test=stl2cad-picked]')})`)
+await shot('stl2cad-picked.png')
+
+// Taken out, undone, redone, given back to its neighbours one by one: here
+// made a face again, by the panel's own button.
+await click(page, '[data-test=stl2cad-remove]')
+await idle()
+check((await text('[data-test=stl2cad-loose]')) !== null, `what was taken out is said to be on no face (${await text('[data-test=stl2cad-loose]')})`)
+await shot('stl2cad-loose.png')
+await click(page, '[data-test=stl2cad-build]')
+await idle()
+const refused = (await text('[data-test=stl2cad-solid-refused]')) ?? (await text('[data-test=stl2cad-error]'))
+check(/on no face/.test(refused ?? ''), `and no solid is built meanwhile (${refused})`)
+await page.mouse.move(5, 5)
+await keys('z')
+check((await text('[data-test=stl2cad-loose]')) === null, 'undo puts it back')
+await keys('y')
+check((await text('[data-test=stl2cad-loose]')) !== null, 'redo takes it out again')
+await page.mouse.click(...end)
+await sleep(800)
+check(/on no face/.test((await text('[data-test=stl2cad-selected]')) ?? ''), `the loose patch is selected whole (${await text('[data-test=stl2cad-selected]')})`)
+await click(page, '[data-test=stl2cad-make]')
+await idle()
+faces = (await run('stl2cad.faces')).result
+check(kinds(faces) === 'cylinder cylinder helix helix plane plane' && faces.loose === 0, `made a face again, it is the plane it was (${await text('[data-test=stl2cad-edit-note]')})`)
+
+await click(page, '[data-test=stl2cad-build]')
+await idle()
+await page.waitForSelector('[data-test=stl2cad-solid], [data-test=stl2cad-solid-refused], [data-test=stl2cad-error]', { timeout: 60_000 })
+if (!(await page.$('[data-test=stl2cad-solid]'))) {
+  check(false, `the solid is built (${(await text('[data-test=stl2cad-solid-refused]')) ?? (await text('[data-test=stl2cad-error]'))})`)
+  await finish(browser, consoleErrors)
+  process.exit()
+}
+const state = (await run('session.state')).result
+const solid = state.plugins?.stl2cad?.solid ?? null
+check(solid?.valid === true && Math.abs(solid.volume / volume - 1) < 1e-4, `the solid is valid and has the rod's volume (${solid?.volume} of ${volume.toFixed(3)})`)
+check(/Thread flanks/.test((await text('[data-test=stl2cad-solid]')) ?? ''), 'its flanks are listed as such')
+await run('view.set', { view: 'iso' })
+await sleep(1200)
+await shot('stl2cad-solid.png')
+
+const step = await run('stl2cad.export_step')
+check(step.ok && /B_SPLINE_SURFACE/.test(step.result.text) && /CYLINDRICAL_SURFACE/.test(step.result.text), `the STEP file has them as spline surfaces ${step.error ?? ''}`)
+const back = k.importStep(step.result.text)
+check(k.isValid(back) && Math.abs(k.getVolume(back) / volume - 1) < 1e-4, `and reads back as the same solid (${k.getVolume(back).toFixed(3)} mm³)`)
+
+await finish(browser, consoleErrors)

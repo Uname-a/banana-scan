@@ -74,7 +74,7 @@ Make a coordinate system by hand and lay it on X, Y, Z: origin its zero point (a
 | Field | Type | Req. | Description |
 |---|---|:-:|---|
 | `origin` | { element } \| { point } |  | The zero point; 0, 0, 0 by default. |
-| `origin.element` | integer \| string | ✓ | A sphere, circle, torus or point. (form 1: { element }) |
+| `origin.element` | integer \| string | ✓ | A sphere, circle, torus, slot or point. (form 1: { element }) |
 | `origin.point` | number[3] | ✓ | A point, mm. (form 2: { point }) |
 | `z` | { element } \| { direction } |  | The Z direction; the part’s own by default. |
 | `z.element` | integer \| string | ✓ | A plane (its normal) or an axis. (form 1: { element }) |
@@ -95,7 +95,7 @@ Lay the part on reference points (RPS): each a sphere, a circle or a point — a
 | Field | Type | Req. | Description |
 |---|---|:-:|---|
 | `references` | object[] | ✓ | The references, three or more that do not stand on one line. (*at least 3 items*) |
-| `references[].element` | integer \| string |  | A sphere, circle, torus or point. |
+| `references[].element` | integer \| string |  | A sphere, circle, torus, slot or point. |
 | `references[].point` | number[3] |  | Or a point on the scan, mm. |
 | `references[].nominal` | number[3] | ✓ | Where it belongs, mm, in the new coordinates. |
 | `references[].hold` | "xyz" \| "x" \| "y" \| "z" \| "xy" \| "xz" \| "yz" \| "dir" |  | The axes it is held along; xyz by default, dir when a direction is given. |

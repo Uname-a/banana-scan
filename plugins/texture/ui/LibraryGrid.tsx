@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // The texture library as a grid of thumbnails: "My textures", kept in this
 // browser, with their size and depth in the display units. A click picks
 // one; the card under the grid names, saves as a file or deletes it.

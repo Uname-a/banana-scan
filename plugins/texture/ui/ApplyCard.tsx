@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // The Apply half's cards: the layers put on the part, each a texture of the
 // library, and the tool that paints the active one — the brush (the app's
 // marking tools), the bucket (by angle, or the whole fitted surface under
@@ -14,7 +15,9 @@ import { maskCount, useApply, type ApplyTool, type BucketMode } from '../state/a
 import { useTexture } from '../state/textureStore'
 import { usePreview } from '../app/applyPreview'
 import type { FittedKind } from '../core/fitMapping'
+import { useT } from '../useT'
 import { LayerSettings } from './LayerSettings'
+import { PlaceCard } from './PlaceCard'
 
 const TOOLS: { id: ApplyTool; label: string; title: string }[] = [
   { id: 'brush', label: 'Brush', title: 'Paint where the layer goes with the marking tools: brush, window or lasso' },
@@ -32,7 +35,8 @@ const count = (n: number) => n.toLocaleString('en-US')
 /** One empty list for a selector to answer, so the store sees no change. */
 const NONE: readonly string[] = []
 
-export function ApplyCard({ onClearMask, onFit, smart }: { onClearMask: () => void; onFit: (kind: FittedKind) => void; smart?: ReactNode }) {
+export function ApplyCard({ onClearMask, onAdd, onFit, part, smart }: { onClearMask: () => void; onAdd: (textureId: string, name: string) => void; onFit: (kind: FittedKind) => void; part?: ReactNode; smart?: ReactNode }) {
+  const words = useT()
   const a = useApply()
   const vertexCount = useStore((s) => s.vertexCount)
   const scanBusy = useStore((s) => s.busy)
@@ -94,7 +98,7 @@ export function ApplyCard({ onClearMask, onFit, smart }: { onClearMask: () => vo
             <input type="checkbox" checked={previewOn} data-test="texture-preview" onChange={(e) => setPreview(e.target.checked)} /> Show the texture by height
           </label>
         )}
-        {a.layers.length > 0 && previewOn && <div className="hint">Painting waits while the texture shows by height.</div>}
+        {a.layers.length > 0 && previewOn && a.tool !== 'place' && <div className="hint">Painting waits while the texture shows by height.</div>}
         {a.layers.length > 0 && previewOn && tooFine.length > 0 && (
           <div className="hint warn" data-test="texture-preview-fine">
             {tooFine.join(', ')} {tooFine.length > 1 ? 'are' : 'is'} finer than the part's points lie apart: the colours show only its average there. The export refines the part first, so it comes out true.
@@ -106,7 +110,7 @@ export function ApplyCard({ onClearMask, onFit, smart }: { onClearMask: () => vo
             disabled={busy || !hasPart || !pickedEntry}
             title={pickedEntry ? `A layer of ${pickedEntry.name}` : 'Pick a texture in the library first'}
             data-test="texture-add-layer"
-            onClick={() => pickedEntry && a.addLayer(pickedEntry.id, pickedEntry.name, vertexCount)}
+            onClick={() => pickedEntry && onAdd(pickedEntry.id, pickedEntry.name)}
           >
             Add layer
           </button>
@@ -115,6 +119,8 @@ export function ApplyCard({ onClearMask, onFit, smart }: { onClearMask: () => vo
           </button>
         </div>
       </div>
+
+      {hasPart && part}
 
       {active && (
         <div className="group" data-test="texture-paint">
@@ -137,7 +143,11 @@ export function ApplyCard({ onClearMask, onFit, smart }: { onClearMask: () => vo
                 {t.label}
               </button>
             ))}
+            <button role="radio" aria-checked={a.tool === 'place'} className={a.tool === 'place' ? 'on' : undefined} title={words('texture.place.title')} disabled={busy} onClick={() => a.setTool('place')} data-test="texture-tool-place">
+              {words('texture.place.tool')}
+            </button>
           </div>
+          {a.tool === 'place' && <PlaceCard layer={active} />}
           {a.tool === 'brush' && <MarkTools escapeNote="Esc puts the brush away" showCount={false} onClear={onClearMask} />}
           {a.tool === 'bucket' && (
             <>

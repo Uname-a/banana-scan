@@ -74,7 +74,7 @@ export default {
   // ---- Ausrichten an Referenzpunkten, von Hand, auf Elementen -------------------
   'align.info.refs': '<b>Referenzpunkte</b> legt es auf Kugeln, Kreise und Punkte, deren Lage die Zeichnung angibt, jeden nur in den Richtungen gehalten, die du nennst; <b>Koordinatensystem von Hand</b> nimmt einen Nullpunkt, ein Z und ein X nach deiner Wahl.',
   'align.refs.title': 'Referenzpunkte',
-  'align.refs.info.what': 'Legt das Bauteil auf Punkte, deren Lage bekannt ist: die Mittelpunkte von Kugeln und Kreisen oder auf dem Scan gewählte Punkte. Gib für jeden ein, wohin er gehört — alle drei Koordinaten, auch wenn er nur in einer gehalten ist.',
+  'align.refs.info.what': 'Legt das Bauteil auf Punkte, deren Lage bekannt ist: die Mittelpunkte von Kugeln, Kreisen und Langlöchern oder auf dem Scan gewählte Punkte. Gib für jeden ein, wohin er gehört — alle drei Koordinaten, auch wenn er nur in einer gehalten ist.',
   'align.refs.info.how': 'Jeder hält das Bauteil nur in den gewählten Richtungen. Sechs davon, als drei, zwei und eine gesetzt, werden genau getroffen; bei mehr verteilt sich der Fehler nach Gewicht, und was bleibt, steht bei jeder Referenz. Mit Gewicht 0 wird ein Punkt nur abgelesen und hält nichts.',
   'align.refs.info.more': 'Das Feld sagt, was die Referenzen noch offen lassen. Ein gewählter Punkt ist ein einzelner Punkt des Scans mit seinem Rauschen: Halte ihn nur quer zur Fläche, oder miss stattdessen eine Kugel oder einen Kreis.',
   'align.refs.point': 'Referenz {no}',

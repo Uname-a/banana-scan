@@ -75,7 +75,7 @@ export default {
   // ---- Alignment on reference points, on a hand-made system, on elements --------
   'align.info.refs': '<b>Reference points</b> lays it on spheres, circles and points whose places the drawing gives, each held only along the directions you name; <b>Coordinate system by hand</b> takes a zero point, a Z and an X of your own.',
   'align.refs.title': 'Reference points',
-  'align.refs.info.what': 'Lays the part on points whose places are known: the centres of spheres and circles, or points picked on the scan. Type where each belongs — all three coordinates, even where only one is held.',
+  'align.refs.info.what': 'Lays the part on points whose places are known: the centres of spheres, circles and slots, or points picked on the scan. Type where each belongs — all three coordinates, even where only one is held.',
   'align.refs.info.how': 'Each holds the part only along the directions you choose. Six of them placed as three, two and one are met exactly; with more, the error is shared out by weight and what is left is shown at each reference. Weight 0 reads a point without holding anything by it.',
   'align.refs.info.more': 'The box says what the references still leave open. A picked point is one point of the scan with its noise: hold it across the surface only, or measure a sphere or a circle instead.',
   'align.refs.point': 'Reference {no}',

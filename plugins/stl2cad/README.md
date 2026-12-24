@@ -12,15 +12,26 @@ on that edge. The **STL to CAD** workspace reads the model back from them.
 
 - **Mesh.** The STL to convert. A mesh that looks like a scan — next to none
   of its neighbouring triangles in one plane — is said to be one: its faces
-  will not be found exactly.
+  will not be found exactly. The note goes once the faces found are few and
+  none is freeform, as on a threaded rod.
 - **Faces.** **Find faces** splits the mesh into the part's faces, each named
-  by its surface — plane, cylinder, cone, sphere, torus — or freeform where
+  by its surface — plane, cylinder, cone, sphere, torus, the flank of a
+  thread — or freeform where
   none holds every vertex, and counts them per kind. Each kind has its
   colour in the viewport, with the borders between faces in black; a click
   on a face says what it lies on. **Smooth up to** is the sharpest edge
   still read as one facet of a round running into the next; **Tolerance** is
   how far a vertex may lie off its face's surface (0: a fifty-thousandth of
   the part's size).
+- **Edit faces.** What was found, changed by hand. A click selects the whole
+  face, the flat patch or the one triangle under it, Ctrl and a click adds or
+  takes away, and **Grow** takes in all that is reached over edges no sharper
+  than Smooth up to. **Make a face** puts the selection on one new face —
+  whole faces are merged — on the simplest surface that holds it, or on a
+  kind chosen, however far off its vertices then lie, which is said. **Add to
+  a face** gives it to the face clicked next, **Take out** leaves it on none,
+  and **Give to neighbours** puts every such triangle on the face beside it
+  that holds it best. Each is one step of undo and redo.
 - **Solid.** **Build solid** makes the faces into one closed solid, every
   face on its exact surface, and says what it built: the faces per kind as
   the CAD kernel reads them, whether it is valid, its volume beside the
@@ -38,30 +49,50 @@ on that edge. The **STL to CAD** workspace reads the model back from them.
    about its own size first. Each surface that holds the sample is grown
    over smooth edges to every group whose vertices lie on it and whose
    facets face the way the surface's own do; the one that grows furthest
-   is the face. A group no round takes is a flat face.
+   is the face. A group no round takes is a flat face. Each round then takes
+   back, the largest first, what lies closer to it from the smaller faces
+   beside it: a few facets of a narrow strip lie on a torus as well.
 3. **Freeform.** Flat faces that are only facets of a surface none of those
    holds are gathered into freeform faces.
 4. **The solid.** Each face is put on its surface and trimmed by its edges
    from the mesh, and the faces are sewn together. Where they will not sew
    shut, the space round the part is cut up by the surfaces instead and the
-   pieces inside the mesh, by its winding number, put together.
+   pieces inside the mesh, by its winding number, put together. A strip that
+   winds round a cylinder for more than a turn, as a thread's crest does, is
+   trimmed in pieces of under a turn.
 
 The fits are the workspace's own (`core/surfaces.ts`): an algebraic circle
 fit for a cylinder seen down its axis; the point nearest every facet's plane
 for a cone's apex; for a torus, the axis every normal line meets, then the
-tube's circle in the plane through it.
+tube's circle in the plane through it. For a thread's flank
+(`core/helicoid.ts`), a surface a screw motion carries along itself, the
+motion every normal is square to gives the axis and the way along it per turn
+in one step, and the seven figures are polished on the vertices. It is looked
+for only on strips with an edge, and kept where it runs three quarters of a
+turn. In the solid it is a B-spline surface, 64 cubic spans to a turn, within
+a four-millionth of its distance from the axis: STEP has no helical surface.
+
+Editing (`core/edit.ts`) never leaves a face in pieces that do not touch —
+the solid's faces have one outline each — so one that falls apart becomes
+several on the same surface.
 
 ### Not built yet
 
 <!-- rebrand:off: ScanRuler's own site, named as theirs -->
 ScanRuler's own STL to CAD (on scanruler.com, not in its open-source
-repository) does more, which this does not have yet: editing the faces by
-hand (select, add, remove, merge, a new face), thread flanks, freeform faces
-built as B-splines or kept as triangles, closing holes, the deviation views
-between mesh and solid, and reading the STEP file back.
+repository) does more, which this does not have yet: freeform faces built as
+B-splines or kept as triangles, closing holes, the deviation views between
+mesh and solid, and reading the STEP file back.
 <!-- rebrand:on -->
+
+Of its own: the faces, found or edited, are not saved in a project — save the
+STEP file; a thread's run-out, where its groove fades out, is found as
+whatever its small facets lie on; and a thread whose flanks are curved is
+freeform.
 
 ### For an agent
 
-`stl2cad.find_faces`, `stl2cad.build_solid` and `stl2cad.export_step`, and
-the guide `stl-to-cad`.
+`stl2cad.find_faces`, `stl2cad.faces`, `stl2cad.make_face`,
+`stl2cad.add_to_face`, `stl2cad.remove_from_face`, `stl2cad.absorb_loose`,
+`stl2cad.build_solid` and `stl2cad.export_step`, and the guide
+`stl-to-cad`.

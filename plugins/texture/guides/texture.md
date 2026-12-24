@@ -22,13 +22,21 @@ The Texture workspace has two halves. **Capture** lifts a texture off a scan of 
 ## 2. Apply: layers, painting, export
 
 1. Open the part. `texture_library` lists the textures; `texture_make_starter` makes a knurl, ribs, hexagons, dots, pyramids, stipple or leather to a size and depth.
-2. `texture_layer_add { texture }` makes a layer of it — it covers nothing yet. A later layer covers an earlier one where both are painted (`blend: "add"` adds instead).
+2. `texture_layer_add { texture }` makes a layer of it — it covers nothing yet. A later layer covers an earlier one where both are painted (`blend: "add"` adds instead). `texture_layer_move` changes the order, `texture_layer_remove` takes one away.
+   - A layer is painted point by point, and a part from CAD has points only at its corners. Its first layer gives it a finer copy to paint on, in the same step; `part.copy` in the answer says so. `texture_part { edge }` makes the copy finer or coarser, `texture_part { asItIs: true }` goes back to the part's own points. The part itself is never changed.
 3. Say where it goes:
    - `texture_smart_find` reads the part for handles, knobs, levers and faces, and for what to keep clear (bores, threads, lettering, mating faces, the bed). `texture_smart_apply { part }` puts the active layer on one, a handle wrapped round its own axis in whole repeats so the seam closes. Check each part's `score` and `note`; a low score is a guess.
    - `texture_fill { at }` is the bucket: `surface` (to start) fills the whole plane, cylinder, cone or sphere under the place, or a flat CAD face; `angle` spreads while the surface turns less than the angle.
+   - Every one of these is a step of the undo history: `history_undo` takes back a fill that went too far.
    - The brush is the person's: ask them to paint where the scores miss.
-4. `texture_layer_set` sets `direction` (`out` raised, `in` cut in), `depth`, and the tile's `scale`, `rotation` and `offset`.
-5. `texture_export_stl` bakes and answers the STL. The part is refined only where textured, the texture pressed in, and the flat areas reduced again. Read `findings`:
+4. Say how it is laid on. A layer's first fill lays it flat onto a plane or round a cylinder by itself; `texture_layer_lay { layer, as }` changes it once something is painted:
+   - `planar` for a flat face; `cylindrical` for a shaft or grip, in whole repeats with no seam; `unrolled` for a cylinder or cone where the texture's size must be true, with a seam.
+   - `flattened` for any other patch with an edge: read `stretch.max`, the most a length is off, in per cent. Above about 10, paint smaller patches as layers of their own.
+   - `triplanar` needs no fit and blurs on slopes.
+   - `offBy` says how far the painted surface lies off the cylinder or cone; much more than the scan's scatter means the wrong shape.
+   - `texture_layer_place { layer, at, along }` turns the texture so its width runs along a direction on the part — ribs along an axis, say — and `by` slides it. The answer's `along` and `across` are the directions it runs in now.
+5. `texture_layer_set` sets `direction` (`out` raised, `in` cut in), `depth`, and the tile's `scale`, `rotation` and `offset`.
+6. `texture_export_stl` bakes and answers the STL. The part is refined only where textured, the texture pressed in, and the flat areas reduced again. Read `findings`:
    - `thin-wall` — a wall the texture leaves too thin: make it shallower, cut it in less, or keep it off there.
    - `tight-round` — a round tighter than the texture is deep: it folds there.
    - `flipped`, `opened` — triangles backed off, or a closed part left open: say so.

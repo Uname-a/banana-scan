@@ -14,7 +14,8 @@ import { useThickness } from '../src/state/thicknessStore'
 import type { SceneManager } from '../src/viewer/SceneManager'
 import { useShell } from '../src/state/shellStore'
 import { boxMesh } from './helpers'
-import { refused, run, startHeadless, stlBytes, undoLabels, type Headless } from './commandKit'
+import { slotPart, type SlotPart } from './slotKit'
+import { refused, run, soupOf, startHeadless, stlBytes, undoLabels, type Headless } from './commandKit'
 
 // Kernel builds and real-scan fits run long, and longer on a slow machine.
 vi.setConfig({ testTimeout: 180_000 })
@@ -118,6 +119,30 @@ describe('deviation', () => {
     // The foot, which was not fitted on, shows the whole millimetre.
     expect(r.deviation.stats.min).toBeCloseTo(-1, 2)
     expect((await run<{ text: string }>('report.get', { format: 'text', workspace: 'deviation' })).text).toMatch(/of 3 elements/)
+    attachSurfaceScene(() => null)
+  })
+
+  it('deviation.align local refines on a slot and the face round it, and not on the slot alone', async () => {
+    const part: SlotPart = { length: 24, width: 8, depth: 6, mouth: [5, 4, 10], out: [0, 0, 1], along: [1, 0, 0] }
+    const bytes = (p: SlotPart) => stlBytes(soupOf(slotPart(p) as { positions: Float32Array; indices: Uint32Array }))
+    await run('scan.open', { bytes: bytes(part), name: 'slot.stl', discard: true })
+    const { vertices, positions: at } = await headless.session.clientRef.current!.query({ min: [-99, -99, -99], max: [99, 99, 99], limit: 1e6 })
+    const positions = new Float32Array(3 * useStore.getState().vertexCount)
+    vertices.forEach((v, i) => positions.set(at.subarray(3 * i, 3 * i + 3), 3 * v))
+    attachSurfaceScene(() => ({ scanGeometry: () => ({ getAttribute: () => ({ array: positions }) }) }) as unknown as SceneManager)
+    const fit = async (kind: string, point: number[]) => (await run<{ element: { id: number; name: string } }>('element.fit', { kind, at: { point } })).element
+    const slot = await fit('slot', [5, 8, 7])
+    const face = await fit('plane', [5, 10, 10])
+    // The nominal lies 0.2 further along the slot and 0.1 across it.
+    await run('deviation.open_reference', { bytes: bytes({ ...part, mouth: [5.2, 4.1, 10] }), name: 'nominal.stl' })
+    await run('deviation.align', { mode: 'placed' })
+    const e = await refused('deviation.align', { mode: 'local', elements: [slot.id] })
+    expect(e.message).toMatch(/leave the part free: moving along Z\./)
+    const r = await run<Placed>('deviation.align', { mode: 'local', elements: [slot.id, face.id], searchDistance: 1 })
+    expect(r.deviation.align.fittedOn!.map((f) => f.name)).toEqual([slot.name, face.name])
+    for (const f of r.deviation.align.fittedOn!) expect(f.rms).toBeLessThan(5e-3)
+    const moved = useDeviation.getState().align!.transform.t
+    ;[0.2, 0.1, 0].forEach((v, k) => expect(moved[k]).toBeCloseTo(v, 2))
     attachSurfaceScene(() => null)
   })
 

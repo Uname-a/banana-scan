@@ -1,6 +1,6 @@
 {
   "app": "0.15.11",
-  "saved": "2026-12-24T07:46:12.725Z",
+  "saved": "2026-12-24T17:08:33.324Z",
   "commands": [
     {
       "name": "align.auto",
@@ -320,7 +320,7 @@
                         "minLength": 1
                       }
                     ],
-                    "description": "A sphere, circle, torus or point."
+                    "description": "A sphere, circle, torus, slot or point."
                   }
                 },
                 "required": [
@@ -487,7 +487,7 @@
                       "minLength": 1
                     }
                   ],
-                  "description": "A sphere, circle, torus or point."
+                  "description": "A sphere, circle, torus, slot or point."
                 },
                 "point": {
                   "type": "array",

@@ -301,6 +301,17 @@ describe('elements', () => {
     expect(again.element.fit.length).toBeCloseTo(s.element.fit.length, 4)
     expect((await refused('element.fit', { kind: 'slot', at, side: 'outside' })).code).toBe('failed')
     expect((await refused('element.fit', { kind: 'slot', at, knownDiameter: 8 })).code).toBe('invalid_input')
+    // Its center is a reference point like a sphere's or a circle's.
+    await run('align.references', { references: [
+      { element: s.element.id, nominal: [0, 0, 0] },
+      { point: [30, 4, 10], nominal: [25, 0, 3], hold: 'yz' },
+      { point: [5, 30, 10], nominal: [0, 26, 3], hold: 'z' },
+    ] })
+    const laid = useStore.getState().elements[0].fit as SlotFit
+    for (const c of laid.center) expect(Math.abs(c)).toBeLessThan(0.05)
+    const place = (await run<{ dimension: { value: number; verdict: { pass: boolean | null } } }>('dimension.add', { refs: [s.element.id], type: 'loc-position', position: { x: 0, y: 0 }, limit: { kind: 'max', max: 0.2 } })).dimension
+    expect(place.value).toBeLessThan(0.2)
+    expect(place.verdict.pass).toBe(true)
     const report = await run<{ report: string }>('report.get', { format: 'text' })
     expect(JSON.stringify(report)).toMatch(/length: 2\d\.\d+.*width: 8?7?\.\d+/)
   })

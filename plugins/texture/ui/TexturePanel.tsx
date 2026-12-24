@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // The Texture workspace's panel: the model it works on, the switch between
 // its two halves — Capture, which lifts a texture off a scan, and Apply,
 // which puts textures onto a part — and the half's own cards under it.
