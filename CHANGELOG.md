@@ -40,6 +40,13 @@ the same number as `appVersion`. How a release is cut is in
   and `plane-furthest` of `element.construct`. A project that holds one does
   not open in an earlier version.
 
+- **What a fit rests on, for an agent** (3D Measure, 2026-12-24).
+  `element.evidence` reads, for a fitted plane, sphere, cylinder, cone, torus
+  or slot, what a ± is worked out from: how each number of the fit moves when
+  its points do (their covariance for an error of one of a point), how much
+  of the feature was seen — of a plane’s patch and of a ball as well — and,
+  asked for, the points used with the normal and what is left over at each.
+
 - **An extrude pulled from a face can be changed by an agent** (Reverse
   engineer, 2026-12-24). `reverse.feature.update` on one made the change and
   then refused with “There is no feature 0.”; it answers as for any extrude

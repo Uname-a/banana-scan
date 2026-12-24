@@ -2,7 +2,7 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # Command reference
 
-Every command of Banana Scan 0.15.11 with the plugins in this repository: 179 in all, 75 read-only. An MCP tool's name is the command's with dots as underscores (`element.fit` → `element_fit`). How commands are called, and what answers and refusals look like: [the API overview](../README.md).
+Every command of Banana Scan 0.15.11 with the plugins in this repository: 180 in all, 76 read-only. An MCP tool's name is the command's with dots as underscores (`element.fit` → `element_fit`). How commands are called, and what answers and refusals look like: [the API overview](../README.md).
 
 Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture, **F** returns a file, **L** long (an MCP server runs it as a job), **H** runs headless.
 
@@ -11,7 +11,7 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`align`](align.md) | the app | 6 |
 | [`deviation`](deviation.md) | the app | 9 |
 | [`dimension`](dimension.md) | the app | 6 |
-| [`element`](element.md) | the app | 7 |
+| [`element`](element.md) | the app | 8 |
 | [`export`](export.md) | the app | 6 |
 | [`flat`](flat.md) | the app | 15 |
 | [`guide`](guide.md) | the app | 1 |
@@ -68,6 +68,7 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | Command | Title | Kind |
 |---|---|---|
 | [`element.construct`](element.md#element_construct) | Construct an element | C |
+| [`element.evidence`](element.md#element_evidence) | What a fit rests on | R |
 | [`element.fit`](element.md#element_fit) | Fit an element | C |
 | [`element.fit_marked`](element.md#element_fit_marked) | Fit an element to a marked surface | C |
 | [`element.remove`](element.md#element_remove) | Delete an element | C |

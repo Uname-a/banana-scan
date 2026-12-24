@@ -38,6 +38,7 @@ import { roundTo } from '../../core/round'
 import { CommandError, type Command } from '../types'
 import { requireMeasureFree, showWorkspace, waitFor } from './common'
 import { measureRef } from './dimension'
+import { evidence } from './evidence'
 import { english } from '../../i18n'
 
 /** The kinds a fit on the scan makes: the six fitted ones, a point picked
@@ -780,4 +781,4 @@ const setVisible: Command<{ element?: ElementRef; all?: boolean; visible: boolea
   },
 }
 
-export const elementCommands = [fit, fitMarked, construct, renameCommand, unlink, remove, setVisible]
+export const elementCommands = [fit, fitMarked, evidence, construct, renameCommand, unlink, remove, setVisible]
