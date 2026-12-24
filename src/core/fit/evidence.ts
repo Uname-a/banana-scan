@@ -125,10 +125,16 @@ function readerOf(fit: FitData, free: boolean): Reader | null {
         const rho = len(across)
         if (!(rho > 1e-12)) return null
         const out = addScaled(scale(across, cos / rho), w, -sin)
+        const off = cos * (rho - fit.radius) - sin * t
         return {
-          off: cos * (rho - fit.radius) - sin * t,
+          off,
           out,
-          row: [...(free ? [cos] : []), dot(out, u), dot(out, v), tilting(out, d, w, u), tilting(out, d, w, v), ...(fit.kind === 'cone' ? [cos * t] : [])],
+          row: [
+            ...(free ? [cos] : []), dot(out, u), dot(out, v), tilting(out, d, w, u), tilting(out, d, w, v),
+            // The wall turns with its slope, so a point off it comes nearer
+            // or further by that too.
+            ...(fit.kind === 'cone' ? [cos * (t + sin * off)] : []),
+          ],
         }
       },
     }

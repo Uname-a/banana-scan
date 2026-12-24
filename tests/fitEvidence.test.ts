@@ -182,6 +182,87 @@ describe('how a fit moves with its points', () => {
   })
 })
 
+describe('the rows of points that lie off the fit', () => {
+  // The shapes as they are written down, one number of each changed at a time.
+  const lean = (a: Vec3, to: Vec3, h: number): Vec3 => { const x = addScaled(a, to, h); return scale(x, 1 / Math.hypot(...x)) }
+  const degrees = (slope: number) => (Math.atan(slope) * 180) / Math.PI
+  const slope = 0.4
+  const kinds: { fit: FitData; at: (s: number, t: number, off: number) => Vec3; change: Record<string, (f: never, h: number, e: FitEvidence) => object> }[] = [
+    {
+      fit: { kind: 'plane', center: at, normal: w, basisU: u, basisV: v, extentU: 10, extentV: 5, ...stats },
+      at: (s, t, off) => place(20 * s - 10, 10 * t - 5, off),
+      change: {
+        offset: (f: PlaneFit, h) => ({ center: addScaled(f.center, w, h) }),
+        slopeU: (f: PlaneFit, h) => ({ normal: lean(f.normal, u, -h) }),
+        slopeV: (f: PlaneFit, h) => ({ normal: lean(f.normal, v, -h) }),
+      },
+    },
+    {
+      fit: { kind: 'sphere', center: at, radius: 8, ...stats },
+      at: (s, t, off) => { const lat = 0.2 + 1.5 * t, lon = 5 * s, r = 8 + off; return place(r * Math.sin(lat) * Math.cos(lon), r * Math.sin(lat) * Math.sin(lon), r * Math.cos(lat)) },
+      change: { radius: (f: SphereFit, h) => ({ radius: f.radius + h }) },
+    },
+    {
+      fit: { kind: 'cylinder', center: at, axis: w, radius: 6, length: 20, coverage: 300, ...stats },
+      at: (s, t, off) => place((6 + off) * Math.cos(5 * s), (6 + off) * Math.sin(5 * s), 20 * t - 10),
+      change: { radius: (f: CylinderFit, h) => ({ radius: f.radius + h }) },
+    },
+    {
+      fit: { kind: 'cone', center: at, axis: w, halfAngle: degrees(slope), radius: 8, radius1: 4, radius2: 12, length: 20, coverage: 300, ...stats },
+      at: (s, t, off) => { const z = 20 * t - 10, r = 8 + slope * z + off; return place(r * Math.cos(5 * s), r * Math.sin(5 * s), z) },
+      change: {
+        radius: (f: ConeFit, h) => ({ radius: f.radius + h }),
+        slope: (_: ConeFit, h) => ({ halfAngle: degrees(slope + h) }),
+      },
+    },
+    {
+      fit: { kind: 'torus', center: at, axis: w, majorRadius: 15, minorRadius: 4, tubeCoverage: 300, spineCoverage: 300, ...stats },
+      at: (s, t, off) => { const b = 5.5 * t, r = 15 + (4 + off) * Math.cos(b); return place(r * Math.cos(5 * s), r * Math.sin(5 * s), (4 + off) * Math.sin(b)) },
+      change: {
+        tubeRadius: (f: TorusFit, h) => ({ minorRadius: f.minorRadius + h }),
+        ringRadius: (f: TorusFit, h) => ({ majorRadius: f.majorRadius + h }),
+      },
+    },
+    {
+      fit: { kind: 'slot', center: at, axis: w, dir: u, length: 24, width: 8, depth: 6, endCoverage: [180, 180], ...stats },
+      // Its two round ends and, between them, its walls.
+      at: (s, t, off) => {
+        const a = 2 * Math.PI * s, r = 4 + off, x = Math.cos(a)
+        return Math.abs(x) < 0.5 ? place(14 * x, Math.sign(Math.sin(a)) * r, 6 * t - 3) : place(Math.sign(x) * 8 + r * x, r * Math.sin(a), 6 * t - 3)
+      },
+      change: {
+        endRadius: (f: SlotFit, h) => ({ width: f.width + 2 * h, length: f.length + 2 * h }),
+        halfSpine: (f: SlotFit, h) => ({ length: f.length + 2 * h }),
+        turn: (f: SlotFit, h) => ({ dir: lean(f.dir, v, h) }),
+        tiltU: (f: SlotFit, h) => ({ axis: lean(f.axis, u, h), dir: lean(f.dir, w, -h) }),
+      },
+    },
+  ]
+  for (const { fit, at: point, change } of kinds) {
+    it(`a ${fit.kind}`, () => {
+      // Three tenths off, in and out by turns: far more than a scan's noise, for the term to show.
+      const points = grid(13, 7, (s, t) => point(0.99 * s + 0.004, t, 0.3 * Math.sin(31 * s + 17 * t)))
+      const e = fitEvidence(fit, points, ALL)!
+      const n = e.parameters.length
+      const d = e.directions
+      const all: typeof change = {
+        moveU: (f: SphereFit, h) => ({ center: addScaled(f.center, d.u, h) }),
+        moveV: (f: SphereFit, h) => ({ center: addScaled(f.center, d.v, h) }),
+        moveW: (f: SphereFit, h) => ({ center: addScaled(f.center, d.w, h) }),
+        tiltU: (f: CylinderFit, h) => ({ axis: lean(f.axis, d.u, h) }),
+        tiltV: (f: CylinderFit, h) => ({ axis: lean(f.axis, d.v, h) }),
+        ...change,
+      }
+      const H = 1e-3
+      e.parameters.forEach(({ key }, j) => {
+        const over = (h: number) => fitEvidence({ ...fit, ...all[key](fit as never, h, e) } as FitData, points, ALL)!.residuals
+        const more = over(H), less = over(-H)
+        for (let i = 0; i < e.used.length; i++) expect(Math.abs((less[i] - more[i]) / (2 * H) - e.rows[i * n + j]), `${key} at ${i}, ${e.residuals[i]} off`).toBeLessThan(0.004)
+      })
+    })
+  }
+})
+
 describe('what the points hold', () => {
   const ball = (held?: SphereFit['held']): SphereFit => ({ kind: 'sphere', center: at, radius: 8, ...(held ? { held } : {}), ...stats })
 
