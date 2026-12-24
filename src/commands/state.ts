@@ -10,6 +10,7 @@
 import { evaluateDimensions, dimensionTypeInfo, type EvaluatedDimension } from '../core/dimensions'
 import { deviationStats, type DeviationStats } from '../core/deviation/deviation'
 import { MAX_SAMPLE_SPACING, MAX_SAMPLE_TRIANGLES, MIN_SAMPLE_SPACING, referenceCoverage } from '../core/deviation/onReference'
+import type { TruePosition } from '../core/tolerances'
 import { thicknessStats, type ThicknessStats } from '../core/thickness/thickness'
 import { describeRigid } from '../core/alignment'
 import type { Rigid } from '../core/deviation/rigid'
@@ -126,6 +127,14 @@ export function describeElement(el: Element) {
   }
 }
 
+/** A position's basic dimensions, as dimension.add takes them. */
+const positionOut = ({ at: [x, y, z], dir }: TruePosition) => ({
+  ...(x !== null ? { x } : {}),
+  ...(y !== null ? { y } : {}),
+  ...(z !== null ? { z } : {}),
+  ...(dir ? { dir } : {}),
+})
+
 /** A dimension with its value, as the row and the report read it. */
 export function describeDimension({ dim, title, value, verdict }: EvaluatedDimension) {
   const info = dimensionTypeInfo(dim.type)
@@ -144,6 +153,7 @@ export function describeDimension({ dim, title, value, verdict }: EvaluatedDimen
     ...(dim.anchor && dim.anchor !== 'center' ? { anchor: dim.anchor } : {}),
     ...(dim.limit ? { limit: dim.limit } : {}),
     ...(dim.basic !== undefined ? { basic: dim.basic } : {}),
+    ...(dim.position ? { position: positionOut(dim.position) } : {}),
     ...(verdict
       ? {
           verdict: {
@@ -152,11 +162,13 @@ export function describeDimension({ dim, title, value, verdict }: EvaluatedDimen
             over: verdict.over,
             allowance: english(verdict.allowance),
             ...(verdict.alarm ? { alarm: english(verdict.alarm) } : {}),
+            ...(verdict.open ? { untold: english(verdict.open) } : {}),
           },
         }
       : {}),
     ...(value.range ? { range: value.range } : {}),
     ...(value.detail ? { detail: english(value.detail) } : {}),
+    ...(value.atLeast ? { atLeast: english(value.atLeast) } : {}),
     ...(value.warning ? { warning: english(value.warning) } : {}),
     ...(value.invalid ? { invalid: english(value.invalid) } : {}),
   }

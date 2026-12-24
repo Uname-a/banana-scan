@@ -10,6 +10,20 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **Straightness, true position and run-out** (3D Measure, 2026-12-23). GD&T
+  gains the four characteristics it lacked. **Straightness** of a surface's
+  lines, and of a bore's or a pin's axis by the centres of its sections.
+  **Position** against up to three datums in order, the true position typed
+  in their frame, or in the part's own coordinates with none. **Circular and
+  total run-out** about a datum axis. They read the scan section by section,
+  and what it did not see is not passed: a value from surface seen in part
+  is written ≥ and gets no verdict within its limit, only over it, and with
+  no section seen whole there is no value. The summary counts these apart.
+  For an agent, `dimension_add` takes the new types and `position`, and
+  `dimension_set_position` is new; a verdict's `pass` can now be null.
+  Material conditions are not read. Projects with one of the new types do
+  not open in earlier builds.
+
 - **ScanRuler 0.15.11 taken in** (2026-12-23). The version number, and its
   entries under their own heading below. The one with code here, a build
   that is one workspace, came with 0.15.10. What the others say of threads,

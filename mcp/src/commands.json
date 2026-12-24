@@ -1,6 +1,6 @@
 {
   "app": "0.15.11",
-  "saved": "2026-12-22T15:42:04.081Z",
+  "saved": "2026-12-24T04:05:14.754Z",
   "commands": [
     {
       "name": "align.auto",
@@ -760,7 +760,7 @@
     {
       "name": "dimension.add",
       "title": "Add a dimension",
-      "description": "Measure between elements, or a size or tolerance of one, as the panel’s dimension box does. refs are the elements by id or name, in slot order (a section counts as the plane it was cut on). Without type, the type follows the elements as clicking them does — two planes their distance, a plane and an axis theirs, and so on; with type, one of dist-point-point, dist-point-axis, dist-point-plane, dist-axis-axis, dist-axis-plane, dist-plane-plane, angle-axis-axis, angle-axis-plane, angle-plane-plane, size-diameter, form-flatness, form-cylindricity, form-circularity, form-sphericity, orient-parallelism, orient-perpendicularity, orient-angularity, loc-coaxiality (the measure-reference guide lists each one’s slots). anchor, for two spheres: center (default), gap or span; limit holds the value to a ceiling or a nominal ± band. Returns the dimension with its value (mm or degrees, finer than the panel shows), the formatted value and the verdict. One undo step.",
+      "description": "Measure between elements, or a size or tolerance of one, as the panel’s dimension box does. refs are the elements by id or name, in slot order (a section counts as the plane it was cut on). Without type, the type follows the elements as clicking them does — two planes their distance, a plane and an axis theirs, and so on; with type, one of dist-point-point, dist-point-axis, dist-point-plane, dist-axis-axis, dist-axis-plane, dist-plane-plane, angle-axis-axis, angle-axis-plane, angle-plane-plane, size-diameter, form-flatness, form-cylindricity, form-circularity, form-sphericity, form-straightness, form-straightness-axis, orient-parallelism, orient-perpendicularity, orient-angularity, loc-coaxiality, loc-position, runout-circular, runout-total (the measure-reference guide lists each one’s slots). anchor, for two spheres: center (default), gap or span; limit holds the value to a ceiling or a nominal ± band. A loc-position takes the feature, then up to three datums in order (none: the part’s coordinate system), and position. Returns the dimension with its value (mm or degrees, finer than the panel shows), the formatted value and the verdict. Trap: straightness and run-out read whole sections of the scan — atLeast says some were not seen, the value is then the least it can be, and a verdict within its limit answers pass null (untold), not true; with none seen whole the tolerance is refused. One undo step.",
       "input": {
         "type": "object",
         "properties": {
@@ -783,7 +783,7 @@
             },
             "description": "The elements, in slot order.",
             "minItems": 1,
-            "maxItems": 3
+            "maxItems": 4
           },
           "type": {
             "type": "string",
@@ -861,6 +861,34 @@
           "basic": {
             "type": "number",
             "description": "An angularity’s basic angle, degrees."
+          },
+          "position": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number",
+                "description": "Basic X, mm."
+              },
+              "y": {
+                "type": "number",
+                "description": "Basic Y, mm."
+              },
+              "z": {
+                "type": "number",
+                "description": "Basic Z, mm."
+              },
+              "dir": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "description": "The basic direction of an axis or of a face’s normal, for one that runs along no axis of the frame; the nearest axis by default.",
+                "minItems": 3,
+                "maxItems": 3
+              }
+            },
+            "additionalProperties": false,
+            "description": "Where a loc-position’s feature should be, in the frame its datums make — in the part’s coordinates without datums. Give what the zone is held by: the two coordinates across an axis, the one along a face’s normal, up to three for a point."
           },
           "name": {
             "type": "string",
@@ -1049,6 +1077,67 @@
         "required": [
           "dimension",
           "limit"
+        ],
+        "additionalProperties": false
+      },
+      "readOnly": false,
+      "returnsFile": false,
+      "returnsImage": false
+    },
+    {
+      "name": "dimension.set_position",
+      "title": "Set a position’s basic dimensions",
+      "description": "Where a loc-position tolerance’s feature should be, in the frame its datums make (the part’s coordinates without datums); replaces the whole of what was given before. Refused where the coordinates the zone is held by are not all given — the refusal says which, and where the feature stands. Returns the dimension with its value and verdict. One undo step.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "dimension": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "Its id.",
+                "minimum": 1
+              },
+              {
+                "type": "string",
+                "description": "Its name — \"Distance 1\".",
+                "minLength": 1
+              }
+            ],
+            "description": "The position tolerance."
+          },
+          "position": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number",
+                "description": "Basic X, mm."
+              },
+              "y": {
+                "type": "number",
+                "description": "Basic Y, mm."
+              },
+              "z": {
+                "type": "number",
+                "description": "Basic Z, mm."
+              },
+              "dir": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "description": "The basic direction of an axis or of a face’s normal, for one that runs along no axis of the frame; the nearest axis by default.",
+                "minItems": 3,
+                "maxItems": 3
+              }
+            },
+            "additionalProperties": false,
+            "description": "Where a loc-position’s feature should be, in the frame its datums make — in the part’s coordinates without datums. Give what the zone is held by: the two coordinates across an axis, the one along a face’s normal, up to three for a point."
+          }
+        },
+        "required": [
+          "dimension",
+          "position"
         ],
         "additionalProperties": false
       },

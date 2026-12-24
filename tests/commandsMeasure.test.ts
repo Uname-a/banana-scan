@@ -5,6 +5,7 @@
 // change nothing). On a 40 mm box and a pair of balls, in the in-process
 // worker — see commandKit.ts.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { attachSurfaceScene } from '../src/app/surfaces'
 import { sheetPlaneOf, sheetThrough } from '../src/commands/core/section'
 import { listCommands } from '../src/commands/registry'
 import { parsePlaneName } from '../src/commands/refs'
@@ -14,6 +15,7 @@ import { registerStateSection } from '../src/commands/stateSections'
 import { registerHistory, useHistory } from '../src/state/historyStore'
 import { useShell } from '../src/state/shellStore'
 import { useStore } from '../src/state/store'
+import type { SceneManager } from '../src/viewer/SceneManager'
 import { boxMesh, cylinderMesh, icosphere } from './helpers'
 import { refused, run, soupOf, startHeadless, stlBytes, undoLabels, type Headless } from './commandKit'
 
@@ -39,6 +41,15 @@ afterAll(() => headless.stop())
 
 const openBox = () => run('scan.open', { bytes: BOX, name: 'box.stl', discard: true })
 const elements = () => useStore.getState().elements
+/** Open the box with the scan buffer the viewport would hold, which the
+ *  readings off an element's own surface are taken from. */
+async function openBoxInView(): Promise<void> {
+  await openBox()
+  const { vertices, positions: at } = await headless.session.clientRef.current!.query({ min: [-99, -99, -99], max: [99, 99, 99], limit: 1e6 })
+  const positions = new Float32Array(3 * useStore.getState().vertexCount)
+  vertices.forEach((v, i) => positions.set(at.subarray(3 * i, 3 * i + 3), 3 * v))
+  attachSurfaceScene(() => ({ scanGeometry: () => ({ getAttribute: () => ({ array: positions }) }) }) as unknown as SceneManager)
+}
 const fitFace = async (point: Vec3) => (await run<{ element: El }>('element.fit', { kind: 'plane', at: { point } })).element
 const undo = () => run('history.undo')
 
@@ -48,7 +59,7 @@ describe('the command list', () => {
     for (const name of [
       'session.state', 'session.reset', 'workspace.set', 'scan.open', 'scan.nearest', 'scan.query', 'scan.fit_surface', 'scan.draft',
       'element.fit', 'element.fit_marked', 'element.construct', 'element.rename', 'element.unlink', 'element.remove', 'element.set_visible',
-      'dimension.add', 'dimension.set_limit', 'dimension.set_basic', 'dimension.remove',
+      'dimension.add', 'dimension.set_limit', 'dimension.set_basic', 'dimension.set_position', 'dimension.remove',
       'align.datum', 'align.auto', 'align.symmetry', 'align.clear', 'section.cut', 'section.get',
       'deviation.open_reference', 'deviation.align', 'deviation.measure', 'deviation.set_target', 'deviation.settings', 'deviation.hotspots',
       'thickness.measure', 'thickness.settings',
@@ -315,6 +326,50 @@ describe('dimensions', () => {
     await undo()
     await undo()
     expect(useStore.getState().dimensions).toHaveLength(0)
+  })
+
+  it('dimension.add and dimension.set_position hold a face to its true position', async () => {
+    type D = { dimension: { id: number; type: string; refs: number[]; value: number; position?: unknown; detail?: string; verdict?: { pass: boolean | null } } }
+    // Off the bottom face, Z running into the box: the top stands at 40.
+    const p = (await run<D>('dimension.add', { refs: [top.id, bottom.id], type: 'loc-position', position: { z: 39.9 }, limit: { kind: 'max', max: 0.1 } })).dimension
+    expect(p).toMatchObject({ type: 'loc-position', refs: [top.id, bottom.id], position: { z: 39.9 }, verdict: { pass: false } })
+    expect(p.value).toBeCloseTo(0.2, 3)
+    const moved = (await run<D>('dimension.set_position', { dimension: p.id, position: { z: 40 } })).dimension
+    expect(moved).toMatchObject({ position: { z: 40 }, verdict: { pass: true } })
+    // Without datums it is read in the part's own coordinates.
+    const own = (await run<D>('dimension.add', { refs: [side.id], type: 'loc-position', position: { x: 20 } })).dimension
+    expect(own.value).toBeCloseTo(0, 3)
+    expect(undoLabels().slice(-3)).toEqual(['Agent: add dimension', 'Agent: set position', 'Agent: add dimension'])
+
+    const missing = await refused('dimension.add', { refs: [top.id, bottom.id], type: 'loc-position' })
+    expect(missing.code).toBe('invalid_input')
+    expect(missing.message).toMatch(/Type the true position: Z\. The feature stands at Z 40\.000 mm/)
+    const open = await refused('dimension.add', { refs: [side.id, bottom.id], type: 'loc-position', position: { x: 20, y: 20 } })
+    expect(open.message).toMatch(/hangs on: /)
+    expect((await refused('dimension.set_position', { dimension: p.id, position: { x: 1 } })).code).toBe('invalid_input')
+    expect((await refused('dimension.set_position', { dimension: p.id, position: { z: 40, dir: [0, 0, 0] } })).code).toBe('invalid_input')
+    const height = (await run<D>('dimension.add', { refs: [top.id, bottom.id] })).dimension
+    expect((await refused('dimension.set_position', { dimension: height.id, position: { z: 1 } })).code).toBe('invalid_input')
+  })
+
+  it('dimension.add reads straightness and run-out off the scan, and refuses what it did not see', async () => {
+    type D = { dimension: { type: string; value: number; unit: string; atLeast?: string } }
+    const unseen = await refused('dimension.add', { refs: [top.id], type: 'form-straightness' })
+    expect(unseen.message).toMatch(/no measured surface/)
+    await openBoxInView()
+    top = await fitFace([0, 0, 20])
+    side = await fitFace([20, 0, 0])
+    const s = await run<D>('dimension.add', { refs: [top.id], type: 'form-straightness' })
+    expect(s.dimension).toMatchObject({ type: 'form-straightness', unit: 'mm' })
+    expect(s.dimension.value).toBeLessThan(1e-3)
+    // A box's side does not turn about its other side.
+    const z = await run<{ element: El }>('element.construct', { kind: 'line', method: 'line-coords', params: [0, 0, 1, 0, 0, 0, 40] })
+    const r = await run<D>('dimension.add', { refs: [top.id, z.element.id], type: 'runout-circular' })
+    expect(r.dimension.value).toBeLessThan(1e-3)
+    const e = await refused('dimension.add', { refs: [side.id, z.element.id], type: 'runout-circular' })
+    expect(e.code).toBe('invalid_input')
+    expect(e.message).toMatch(/does not turn/)
+    attachSurfaceScene(() => null)
   })
 
   it('dimension.set_limit, dimension.set_basic and dimension.remove are a step each', async () => {

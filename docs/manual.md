@@ -21,7 +21,7 @@ workspaces have references of their own, in
   - [Elements: fitted, picked and constructed](#elements-fitted-picked-and-constructed)
   - [Dimensions](#dimensions)
   - [Comparing with a 2D slice](#comparing-with-a-2d-slice)
-  - [GD&T: form, orientation and location](#gdt-form-orientation-and-location)
+  - [GD&T: form, orientation, location and run-out](#gdt-form-orientation-location-and-run-out)
   - [Extending a plane or a cylinder past what was measured](#extending-a-plane-or-a-cylinder-past-what-was-measured)
   - [Sections: cutting the scan to measure the cut](#sections-cutting-the-scan-to-measure-the-cut)
   - [A known diameter — gauge balls and pins](#a-known-diameter--gauge-balls-and-pins)
@@ -708,21 +708,26 @@ them is an error on either side.
   perpendicular to the fitted face, and Plane – Plane averages both faces;
   the surface-to-surface range says how far the faces themselves spread it.
 
-### GD&T: form, orientation and location
+### GD&T: form, orientation, location and run-out
 
 Below the dimensions, **GD&T** checks what a drawing's feature control frames
 ask for, and works the way a dimension does: **New tolerance**, the
-characteristic, the element it is about and — for orientation and location —
-the datum, then **Add tolerance**. Clicking elements in the viewport fills the
+characteristic, the element it is about and — for orientation, location and
+run-out — the datum, then **Add tolerance**. Clicking elements in the viewport fills the
 slots here too, and the type follows what you pick: a second plane after a
 flatness makes a parallelism. The datum is any element you have measured,
 named as it is in the list; rename it and the pin renames with it.
 
 | Characteristic | Of | Value |
 | --- | --- | --- |
-| Flatness · Cylindricity · Sphericity · Circularity | a plane, a cylinder, a sphere, a circle | the peak-to-peak form error the fit already reports |
+| Flatness · Cylindricity · Sphericity · Circularity | a plane, a cylinder, a sphere, a circle | the width of the narrowest zone that holds the surface, which the fit already reports |
+| Straightness of lines | a cylinder, a cone or a plane | the width of the narrowest pair of lines that holds the worst single line of the surface |
+| Straightness of an axis | a cylinder or a cone | the diameter of the narrowest cylinder that holds the centres of its sections |
 | Parallelism · Perpendicularity · Angularity | a plane or an axis, to a plane or an axis; angularity at a typed **basic angle** | the width of the narrowest zone at that angle to the datum that still holds the feature |
 | Coaxiality · Concentricity | an axis, a sphere or a circle, to a datum axis | the diameter of the zone about the datum axis that holds the feature axis or centre — twice the furthest it strays |
+| Position | an axis, a point, a sphere, a circle or a plane, to up to three datums | the size of the zone about the **true position** that holds the feature — twice the furthest it strays: a diameter for an axis or a centre, a width for a face |
+| Circular run-out | a cylinder, a cone or a plane, about a datum axis | what a dial reads over one turn, in the worst single section |
+| Total run-out | a cylinder or a plane, about a datum axis | what the dial reads over the whole surface together |
 
 What the feature *is* follows ISO 1101. A plane is its **measured surface**:
 the zone is fitted around the scan points the plane's fit rests on — the same
@@ -730,14 +735,81 @@ points its sigma and form error come from — so a face's parallelism includes
 its own flatness, the way a CMM reports it. A cylinder, a cone or a line is
 its **axis** over the fitted length, a sphere or a circle its **centre**. A
 constructed plane has no surface and is read off the corners of its drawn
-patch, with a warning saying so. The form values are peak to peak about the
-Gaussian best fit; ISO's minimum-zone value is never larger, so these are the
-conservative numbers.
+patch, with a warning saying so. The form values are ISO's minimum zone,
+found by moving the fitted surface until the zone is narrowest.
 
 An optional **limit** — the tolerance value off the frame — is judged the way
 a dimension's nominal is: the row and the pin read how far inside or over it
 the value stands, red when over, and the summary says PASS or FAIL and counts
 them up at the end.
+
+#### Position
+
+Position asks where a feature should be, in a frame made of the datums in
+the order of the control frame:
+
+- **Datum A** sets Z. A face's Z runs from it into the part; a bore's or a
+  shaft's axis is Z itself.
+- **B and C** set what is still open, in that order. A face square to Z
+  gives X, running from it into the part; a second bore gives the point X
+  runs out to, or, after a face, the zero of X and Y.
+- **With no datum** the frame is the part's own coordinate system, the one
+  the alignment gave it.
+
+Type the **true position** in that frame and leave empty what the drawing
+does not hold: the two coordinates across an axis, the one square to a face,
+up to three for a point. The preview says where the feature stands now, so a
+wrong sign or a datum the wrong way round shows at once. The true direction
+is the frame's axis nearest the feature's own; for a bore drilled at an
+angle, type it. An axis is judged over its whole fitted length, by its end
+that strays most.
+
+A datum is the fitted element, not a gauge laid against its high points. The
+frame is refused where a datum adds nothing the ones before it have not set,
+and the position where the datums leave open what it hangs on: a hole held
+in X and Y off a face and one edge needs a third datum, a hole centred on a
+datum bore does not. **Material conditions are not read**: every position is
+regardless of feature size (RFS), with no bonus from Ⓜ or Ⓛ.
+
+#### Run-out and straightness
+
+These are read off the scan's own points, cut into sections as thin as the
+points allow — at most 50 along the feature, or 72 lines of a wall.
+
+- **Circular run-out** takes each section by itself: a wall read square to
+  the datum axis, a face along it, a cone square to its own wall. The value
+  is the worst section's, and the pin stands on it.
+- **Total run-out** takes all of them together, so a taper, a barrel or a
+  dished face counts too. It is given for a cylinder and a face, the two
+  both standards define it for.
+- **A datum of two seats, A–B,** is a line constructed through the centre of
+  one and the centre of the other.
+- **Straightness of lines** reads a wall's lines along its axis, each in the
+  plane through the axis; a plane's along and across its patch, the worse of
+  the two directions standing, both given in the detail.
+- **Straightness of an axis** reads the centres of the best-fit circles of
+  its sections. It does not see lobes, an even taper or a lean.
+
+**What a scan cannot tell is not a pass.** A dial needs the whole turn. A
+section with a stretch of more than 45° without points, or fewer than twelve
+of them, has not been seen whole; for a section's centre half a turn is
+enough. While fewer than nine in ten sections are whole, the value is written
+**≥**, the least it can be: over the limit it is a FAIL, within it the row
+and the summary say that it cannot be told, and the summary counts it apart
+from the passes. With no section whole there is no value at all. The parts of
+a flat face that were never scanned are not counted: straightness there is of
+the surface seen. The scan's own noise is in all these numbers, so a run-out
+of a few times the scan's σ is the scanner's, not the part's.
+
+#### Where ISO 1101 and ASME Y14.5 differ
+
+| Characteristic | Read here |
+| --- | --- |
+| Straightness of an axis | ISO: the centres of best-fit circles (the extracted median line). ASME's derived median line takes the centres of the actual mating size of each section; on a round section they agree. |
+| Position of a face | ISO: the surface within two planes about its true one. ASME gives a face a profile and keeps position for features of size: read the number as the ISO one, and for a slot take the position of its midplane. |
+| Position of an axis | the axis of the best-fit cylinder. ASME takes the largest inscribed or smallest circumscribed cylinder's: the two part by a share of the form error. |
+| Concentricity | the centre or the axis against the datum axis, as ISO has it. ASME dropped it in 2018 in favour of position and run-out. |
+| Run-out | the same in both. A cone's total run-out, which only ISO has, is not given. |
 
 ### Extending a plane or a cylinder past what was measured
 

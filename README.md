@@ -55,7 +55,7 @@ the surface by hand with a brush, a window or a lasso. Build **points, lines
 and planes** from the fits, then add the **distance and angle dimensions** you
 need between them, the way GOM Inspect or PC-DMIS does it. Each dimension
 can be held to a nominal ± tolerance, and **GD&T** checks flatness,
-parallelism, perpendicularity, coaxiality and the rest.
+straightness, parallelism, true position, run-out and the rest.
 
 - **Align the part** with a guided 3-2-1 datum alignment, an **Auto-align**
   read off the scan's own faces, or its **symmetry plane**.
@@ -453,7 +453,6 @@ or running without Compose, are in [docs/docker.md](docs/docker.md).
 
 - Minimum-zone, minimum-circumscribed and maximum-inscribed fits
 - Slots as elements, in 3D and on the 2D sheet; rectangles in 2D
-- GD&T position and runout
 - Point clouds (PLY with no faces) as scans
 - The coloured deviation map exported, and carried onto sections
 

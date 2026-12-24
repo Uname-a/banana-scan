@@ -308,6 +308,7 @@ export function buildSummary(
   // tally at the end is what a build log wants first.
   let checked = 0
   let passed = 0
+  let untold = 0
   for (const { dim, title, value, verdict } of dimensions) {
     if (value.invalid) {
       lines.push(`${dim.name} (${title}) — ${english(value.label)}: no value — ${english(value.invalid)}`)
@@ -317,14 +318,16 @@ export function buildSummary(
     if (verdict) {
       checked++
       if (verdict.pass) passed++
-      lines.push(`  ${verdictLines(verdict).map(english).join(' · ')} · ${verdict.pass ? 'PASS' : 'FAIL'}`)
+      if (verdict.pass === null) untold++
+      lines.push(`  ${verdictLines(verdict).map(english).join(' · ')} · ${verdict.pass === null ? 'CANNOT BE TOLD' : verdict.pass ? 'PASS' : 'FAIL'}`)
     }
     if (value.detail) lines.push(`  ${english(value.detail)}`)
+    if (value.atLeast) lines.push(`  ⚠ ${english(value.atLeast)}`)
     if (value.warning) lines.push(`  ⚠ ${english(value.warning)}`)
   }
   if (checked > 0) {
     lines.push('')
-    lines.push(`Checked against limits: ${checked} — ${passed} pass, ${checked - passed} fail`)
+    lines.push(`Checked against limits: ${checked} — ${passed} pass, ${checked - passed - untold} fail${untold ? `, ${untold} cannot be told` : ''}`)
   }
   return lines.join('\n')
 }

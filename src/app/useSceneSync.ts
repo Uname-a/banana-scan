@@ -424,7 +424,7 @@ export function useSceneSync({
       : []
     const verdictOf = (r: EvaluatedDimension) => ({
       notes: pinNotes(r)?.map((note) => t.words(note)),
-      over: r.verdict ? !r.verdict.pass : false,
+      over: r.verdict?.pass === false,
     })
     const pairs: OverlayPair[] = rows
       .filter((r) => r.value.segment)

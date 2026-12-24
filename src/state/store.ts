@@ -14,9 +14,11 @@ import {
   takesSurface,
 } from '../core/elements/construct'
 import type { Dimension, DimensionFamily, Limit, SphereAnchor } from '../core/dimensions'
+import type { TruePosition } from '../core/tolerances'
 import {
   assignDimensionRefs,
   dimensionTypeInfo,
+  draftRefs,
   resolveDimensionType,
   selectionFits,
   stemKey,
@@ -403,6 +405,8 @@ interface AppState {
   setDimensionLimit: (limit: Limit | undefined) => void
   /** The basic angle of an angularity. */
   setDimensionBasic: (basic: number | undefined) => void
+  /** The basic dimensions of a position. */
+  setDimensionPosition: (position: TruePosition | undefined) => void
   beginDimensionPick: (slot: number) => void
   cancelDimension: () => void
   commitDimension: () => void
@@ -1670,13 +1674,15 @@ export const useStore = create<AppState>()((set, get) => ({
       return {
         dimDraft: {
           type: d.type,
-          refs: [...d.refs],
+          // An optional slot left empty is not kept, but is there to fill.
+          refs: dimensionTypeInfo(d.type).slots.map((_, i) => d.refs[i] ?? null),
           anchor: d.anchor ?? 'center',
           pickSlot: null,
           editId: d.id,
           name: d.name,
           limit: d.limit,
           basic: d.basic,
+          position: d.position,
         },
         draft: null,
         discarded: keptOf(s.draft),
@@ -1748,6 +1754,7 @@ export const useStore = create<AppState>()((set, get) => ({
       const selected = selectionFits(
         family,
         grown.map((sel) => sel.kind),
+        dd.type,
       )
         ? grown
         : [...held.slice(0, -1), pick]
@@ -1766,6 +1773,9 @@ export const useStore = create<AppState>()((set, get) => ({
   setDimensionBasic: (basic) =>
     set((s) => (s.dimDraft ? { dimDraft: { ...s.dimDraft, basic } } : {})),
 
+  setDimensionPosition: (position) =>
+    set((s) => (s.dimDraft ? { dimDraft: { ...s.dimDraft, position } } : {})),
+
   beginDimensionPick: (slot) =>
     set((s) =>
       s.dimDraft
@@ -1783,7 +1793,8 @@ export const useStore = create<AppState>()((set, get) => ({
   commitDimension: () =>
     set((s) => {
       const dd = s.dimDraft
-      if (!dd || dd.refs.some((r) => r === null)) return {}
+      const refs = dd && draftRefs(dd.type, dd.refs)
+      if (!dd || !refs) return {}
       const info = dimensionTypeInfo(dd.type)
       const key = stemKey(info)
       const n = s.nextOfDimGroup[key] ?? 1
@@ -1805,11 +1816,12 @@ export const useStore = create<AppState>()((set, get) => ({
               ? {
                   ...d,
                   type: dd.type,
-                  refs: dd.refs as number[],
+                  refs,
                   anchor: dd.anchor,
                   name,
                   limit: dd.limit,
                   basic: dd.basic,
+                  position: dd.position,
                 }
               : d,
           ),
@@ -1825,11 +1837,12 @@ export const useStore = create<AppState>()((set, get) => ({
             type: dd.type,
             // i18n-ok: the type's word and a number, as above
             name: dd.name?.trim() || `${inLanguage.words(info.stem)} ${n}`,
-            refs: dd.refs as number[],
+            refs,
             anchor: dd.anchor,
             visible: true,
             limit: dd.limit,
             basic: dd.basic,
+            ...(dd.position ? { position: dd.position } : {}),
           },
         ],
         nextDimensionId: s.nextDimensionId + 1,

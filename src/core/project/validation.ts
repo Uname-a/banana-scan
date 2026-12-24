@@ -260,6 +260,12 @@ export function validateProjectParts(raw: unknown): void {
       fields(e, 'type name', 'string', 'dimension')
       known(e.type, PROJECT_NAMES.dimensionTypes, 'dimension type')
       indices(e.refs, 'dimension.refs')
+      if (e.position !== undefined) {
+        const position = object(e.position, 'dimension.position')
+        const at = array(position.at, 'dimension.position.at')
+        if (at.length !== 3 || at.some((v) => v !== null && !(typeof v === 'number' && Number.isFinite(v)))) invalid('dimension.position.at')
+        if (position.dir !== undefined) vector(position.dir, 3, 'dimension.position.dir')
+      }
     })
     if (s.sections !== undefined) entries(s.sections, 'scan.sections', (e) => object(e.frame, 'section.frame'))
   }

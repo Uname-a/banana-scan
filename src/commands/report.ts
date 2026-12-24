@@ -66,6 +66,7 @@ export function reportJson() {
   const dimensions = evaluatedDimensions().map(describeDimension)
   const checked = dimensions.filter((d) => d.verdict)
   const passed = checked.filter((d) => d.verdict!.pass).length
+  const untold = checked.filter((d) => d.verdict!.pass === null).length
   const dev = describeDeviation()
   const thickness = describeThickness()
   const f = useFlat.getState()
@@ -92,7 +93,7 @@ export function reportJson() {
       ...(el.source.type === 'fitted' ? { cutoff: cutoffLabel(el.source.settings.sigma) } : {}),
     })),
     dimensions,
-    checks: { checked: checked.length, passed, failed: checked.length - passed },
+    checks: { checked: checked.length, passed, failed: checked.length - passed - untold, ...(untold ? { untold } : {}) },
     sections: s.sections.map(describeSection),
     deviation:
       dev.stats || dev.align
