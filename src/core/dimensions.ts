@@ -24,7 +24,7 @@ import {
   type SlotRoles,
 } from './elements/refs'
 import { hasDiameter } from './elements/assumed'
-import { TOLERANCE_TYPES, evaluateTolerance, sentences, type ToleranceOptions } from './tolerances'
+import { TOLERANCE_TYPES, evaluateTolerance, sentences, type ToleranceOptions, type TruePosition } from './tolerances'
 import { english, msg, type Message, type Words } from '../i18n'
 import { fmtLen, fromDisplay, lengthDecimals, unitWord, type DisplayUnits } from './units'
 import {
@@ -53,6 +53,7 @@ export type DimensionGroup =
   | 'form'
   | 'orientation'
   | 'location'
+  | 'runout'
 
 /** How a point–point distance between two spheres is anchored. */
 export type SphereAnchor = 'center' | 'gap' | 'span'
@@ -72,7 +73,19 @@ export interface DimensionTypeInfo {
   unit: DimensionUnit
   /** What the value means, for the creation UI. */
   hint: Message
-  slots: (SlotRoles & { label: Message })[]
+  /** An optional slot may stay empty; those come last. */
+  slots: (SlotRoles & { label: Message; optional?: true })[]
+}
+
+/** How many slots a type cannot do without. */
+const neededSlots = (info: DimensionTypeInfo): number => info.slots.filter((s) => !s.optional).length
+
+/** A draft's references as a dimension keeps them, in slot order with the
+ *  optional ones left empty closed up — or null while a needed one is. */
+export function draftRefs(type: string, refs: readonly (number | null)[]): number[] | null {
+  const { slots } = dimensionTypeInfo(type)
+  if (refs.some((r, i) => r === null && !slots[i].optional)) return null
+  return refs.filter((r) => r !== null)
 }
 
 /** The name-counter key of a type: one counter per stem, so a renamed type
@@ -271,22 +284,30 @@ function seatSelection(info: DimensionTypeInfo, kinds: readonly ElementKind[]): 
 export function resolveDimensionType(currentType: string, kinds: readonly ElementKind[]): string {
   const current = dimensionTypeInfo(currentType)
   if (seatSelection(current, kinds)) return currentType
-  const candidates = dimensionTypes().filter(
-    (t) => t.family === current.family && seatSelection(t, kinds) !== null,
-  )
+  const candidates = dimensionTypes().filter((t) => t.family === current.family && takesPicks(t, kinds))
   if (candidates.length === 0) return currentType
   const pool = candidates.some((t) => t.group === current.group)
     ? candidates.filter((t) => t.group === current.group)
     : candidates
   const homogeneous =
-    kinds.length === 1 && pool.find((t) => t.slots.every((s) => slotTakes(s, kinds[0])))
+    kinds.length === 1 && pool.find((t) => t.slots.every((s) => s.optional || slotTakes(s, kinds[0])))
   return (homogeneous || pool[0]).id
 }
 
-/** Whether some type of the family could seat the whole selection — what
- *  decides if one more pick joins the selection or replaces the last. */
-export function selectionFits(family: DimensionFamily, kinds: readonly ElementKind[]): boolean {
-  return dimensionTypes().some((t) => t.family === family && seatSelection(t, kinds) !== null)
+/** Whether a selection may turn a draft into this type: into one whose
+ *  optional slots it would need, never — a third pick beside a parallelism's
+ *  two is a change of mind about the datum, not a position. */
+const takesPicks = (info: DimensionTypeInfo, kinds: readonly ElementKind[]): boolean =>
+  kinds.length <= neededSlots(info) && seatSelection(info, kinds) !== null
+
+/** Whether some type of the family — or the one the draft is on, its
+ *  optional slots with it — could seat the whole selection: what decides if
+ *  one more pick joins the selection or replaces the last. */
+export function selectionFits(family: DimensionFamily, kinds: readonly ElementKind[], currentType?: string): boolean {
+  return (
+    dimensionTypes().some((t) => t.family === family && takesPicks(t, kinds)) ||
+    (currentType !== undefined && seatSelection(dimensionTypeInfo(currentType), kinds) !== null)
+  )
 }
 
 /** Place the selected elements (in pick order) into the type's slots — the
@@ -368,13 +389,17 @@ export interface Verdict {
   deviation: number
   /** How far outside the allowed range, signed; zero while within. */
   over: number
-  pass: boolean
+  /** Null when it cannot be told: the value is only the least it can be, and
+   *  that much is within the limit. */
+  pass: boolean | null
   /** The allowance restated: "limit 0.050 mm", "nominal 12.000 mm +0.020 / −0.020". */
   allowance: Message
   /** The deviation, signed: "Δ −0.019 mm". */
   delta: string
   /** Why it fails: "0.012 mm over the limit". Absent while it passes. */
   alarm?: Message
+  /** Why it cannot be told, with `pass` null. */
+  open?: Message
 }
 
 const inUnit = (v: number, unit: DimensionUnit, units: DisplayUnits): string =>
@@ -425,6 +450,14 @@ export function judgeLimit(raw: number, limit: Limit, unit: DimensionUnit, units
   }
 }
 
+/** A verdict on a value that is only the least it can be: over its limit it
+ *  is over whatever was not seen, within it nothing is known. */
+export function judgeValue(value: DimensionValue, limit: Limit, unit: DimensionUnit, units: DisplayUnits = 'mm'): Verdict | undefined { // units-ok: the default units, an id
+  if (value.raw === undefined || value.invalid) return undefined
+  const verdict = judgeLimit(value.raw, limit, unit, units)
+  return value.atLeast && verdict.pass ? { ...verdict, pass: null, open: msg('limit.open') } : verdict
+}
+
 /** A stored dimension: references elements by id, values are recomputed. */
 export interface Dimension {
   id: number
@@ -439,6 +472,8 @@ export interface Dimension {
   limit?: Limit
   /** The basic angle of an angularity, in degrees. */
   basic?: number
+  /** The basic dimensions of a position. */
+  position?: TruePosition
 }
 
 export interface DimensionValue {
@@ -455,6 +490,9 @@ export interface DimensionValue {
   /** Where a pin goes when there is no line or arc to hang it on: the feature
    *  the value is about. */
   anchor?: Vec3
+  /** The value is only the least it can be — some of what it is about was
+   *  not seen — and this says what was not. */
+  atLeast?: Message
   /** The value is shown but deserves a caveat. */
   warning?: Message
   /** No value can be given, and this is why. */
@@ -863,7 +901,8 @@ export function evaluateDimension(
 export function verdictLines(v: Verdict): Message[] {
   if (v.alarm && v.deviation === v.over) return [msg('dim.join.dot', { a: v.allowance, b: v.alarm })]
   const first = msg('dim.join.dot', { a: v.allowance, b: v.delta })
-  return v.alarm ? [first, v.alarm] : [first]
+  const second = v.alarm ?? v.open
+  return second ? [first, second] : [first]
 }
 
 /** The small lines a measurement's pin carries under its value. A tolerance
@@ -900,6 +939,28 @@ export interface EvaluatedDimension {
  *  across an orientation zone. */
 export type SurfaceSource = (elementId: number) => Float32Array | null
 
+/** What a draft reads as it stands — the preview, and what the Add button is
+ *  held to. Null while a slot it needs is empty. */
+export function evaluateDraft(
+  draft: { type: string; refs: readonly (number | null)[] } & Pick<EvaluateOptions, 'anchor' | 'basic' | 'position'>,
+  elements: readonly NamedGeometry[],
+  surfaces?: SurfaceSource,
+  units: DisplayUnits = 'mm', // units-ok: the default units, an id
+): DimensionValue | null {
+  const refs = draftRefs(draft.type, draft.refs)
+  if (!refs) return null
+  const info = dimensionTypeInfo(draft.type)
+  const fits = refs.map((id) => elements.find((e) => e.id === id)?.fit)
+  if (!fits.every((f): f is FitData => f !== undefined)) return { label: info.label, invalid: msg('dim.invalid.unavailable') }
+  return evaluateDimension(draft.type, fits, {
+    anchor: draft.anchor,
+    basic: draft.basic,
+    position: draft.position,
+    units,
+    surfaces: info.family === 'tolerance' && surfaces ? refs.map((id) => surfaces(id)) : undefined,
+  })
+}
+
 /** Resolve every dimension against the current elements. A dimension whose
  *  reference lost its geometry (a construction gone degenerate) reads as
  *  invalid rather than disappearing. */
@@ -920,6 +981,7 @@ export function evaluateDimensions(
       ? evaluateDimension(dim.type, fits, {
           anchor: dim.anchor,
           basic: dim.basic,
+          position: dim.position,
           units,
           surfaces:
             info.family === 'tolerance' && surfaces ? dim.refs.map((id) => surfaces(id)) : undefined,
@@ -928,10 +990,7 @@ export function evaluateDimensions(
           label: info.label,
           invalid: msg('dim.invalid.unavailable'),
         }
-    const verdict =
-      dim.limit && value.raw !== undefined && !value.invalid
-        ? judgeLimit(value.raw, dim.limit, info.unit, units)
-        : undefined
+    const verdict = dim.limit ? judgeValue(value, dim.limit, info.unit, units) : undefined
     return { dim, title, value, verdict }
   })
 }

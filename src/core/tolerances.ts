@@ -18,12 +18,30 @@
 // carries the zone it took when it was made; one with neither (a fit whose
 // surface is not on the scan yet) falls back on the peak to peak and says
 // so.
+//
+// Straightness and run-out are read off the scan's points in sections and
+// lines (fit/turned), and a scan does not always see the whole of one. A
+// value is then the least it can be — a wall over its limit is over it
+// whatever the unseen part does, but one under it is not known to pass — and
+// says so (DimensionValue.atLeast). With no section seen whole there is no
+// value at all. A position is read in the frame its datums make
+// (datumFrame).
 
 import type { DimensionTypeInfo, DimensionValue } from './dimensions'
 import type { ElementKind, FitData, PlaneFit, Vec3 } from './types'
 import { EXTENT_MARGIN, refAxis, refPoint, type AxisRef } from './elements/refs'
 import { orthoBasis } from './fit/linalg'
 import { minimumZone, type ZoneShape } from './fit/minZone'
+import {
+  axisStraightness,
+  faceStraightness,
+  runout,
+  seenEnough,
+  wallStraightness,
+  type Runout,
+  type Straightness,
+} from './fit/turned'
+import { datumFrame, dirInFrame, inFrame, type DatumFrame, type Freedom } from './datumFrame'
 import { fmtLen, type DisplayUnits } from './units'
 import { msg, type Message } from '../i18n'
 import {
@@ -81,6 +99,30 @@ export const TOLERANCE_TYPES: readonly DimensionTypeInfo[] = [
     slots: [{ roles: ['point'], kinds: ['sphere'], label: msg('kind.sphere') }],
   },
   {
+    id: 'form-straightness',
+    family: 'tolerance',
+    group: 'form',
+    label: msg('tol.type.form-straightness'),
+    stem: msg('tol.type.form-straightness'),
+    unit: 'mm', // units-ok: the value's kind, an id — printed through unitWord
+    hint: msg('tol.type.form-straightness.hint'),
+    slots: [
+      { roles: ['plane', 'axis'], kinds: ['cylinder', 'cone', 'plane'], label: msg('dim.slot.feature') },
+    ],
+  },
+  {
+    id: 'form-straightness-axis',
+    family: 'tolerance',
+    group: 'form',
+    label: msg('tol.type.form-straightness-axis'),
+    stem: msg('tol.type.form-straightness-axis'),
+    unit: 'mm', // units-ok: the value's kind, an id — printed through unitWord
+    hint: msg('tol.type.form-straightness-axis.hint'),
+    slots: [
+      { roles: ['axis'], kinds: ['cylinder', 'cone'], label: msg('dim.slot.feature') },
+    ],
+  },
+  {
     id: 'orient-parallelism',
     family: 'tolerance',
     group: 'orientation',
@@ -136,11 +178,64 @@ export const TOLERANCE_TYPES: readonly DimensionTypeInfo[] = [
       { roles: ['axis'], label: msg('dim.slot.datumAxis') },
     ],
   },
+  {
+    id: 'loc-position',
+    family: 'tolerance',
+    group: 'location',
+    label: msg('tol.type.loc-position'),
+    stem: msg('tol.type.loc-position'),
+    unit: 'mm', // units-ok: the value's kind, an id — printed through unitWord
+    hint: msg('tol.type.loc-position.hint'),
+    slots: [
+      { roles: ['axis', 'point', 'plane'], label: msg('dim.slot.feature') },
+      { roles: ['plane', 'axis'], label: msg('tol.slot.datumA'), optional: true },
+      { roles: ['plane', 'axis', 'point'], label: msg('tol.slot.datumB'), optional: true },
+      { roles: ['plane', 'axis', 'point'], label: msg('tol.slot.datumC'), optional: true },
+    ],
+  },
+  {
+    id: 'runout-circular',
+    family: 'tolerance',
+    group: 'runout',
+    label: msg('tol.type.runout-circular'),
+    stem: msg('tol.type.runout-circular'),
+    unit: 'mm', // units-ok: the value's kind, an id — printed through unitWord
+    hint: msg('tol.type.runout-circular.hint'),
+    slots: [
+      { roles: ['axis', 'plane'], kinds: ['cylinder', 'cone', 'plane'], label: msg('dim.slot.feature') },
+      { roles: ['axis'], label: msg('dim.slot.datumAxis') },
+    ],
+  },
+  {
+    id: 'runout-total',
+    family: 'tolerance',
+    group: 'runout',
+    label: msg('tol.type.runout-total'),
+    stem: msg('tol.type.runout-total'),
+    unit: 'mm', // units-ok: the value's kind, an id — printed through unitWord
+    hint: msg('tol.type.runout-total.hint'),
+    slots: [
+      { roles: ['axis', 'plane'], kinds: ['cylinder', 'plane'], label: msg('dim.slot.feature') },
+      { roles: ['axis'], label: msg('dim.slot.datumAxis') },
+    ],
+  },
 ]
+
+/** Where a position tolerance's feature should be, in its datums' frame. */
+export interface TruePosition {
+  /** The basic X, Y and Z, mm; null for one the drawing does not hold. */
+  at: [number | null, number | null, number | null]
+  /** The basic direction of an axis, or of a face's normal, in the frame —
+   *  the frame's own axis nearest the feature's where there is none. Its
+   *  length says nothing. */
+  dir?: Vec3
+}
 
 export interface ToleranceOptions {
   /** The basic angle of an angularity, in degrees. */
   basic?: number
+  /** The basic dimensions of a position. */
+  position?: TruePosition
   /** Per slot: the scan points the element's fit rests on, packed x y z in
    *  the frame the elements are in — or null where there are none. A form
    *  tolerance reads them for its minimum zone, an orientation tolerance on a
@@ -413,6 +508,256 @@ function coaxiality(fits: readonly FitData[], units: DisplayUnits): DimensionVal
   }
 }
 
+/** The surface a feature was fitted on, mm² — what its points' spacing is
+ *  worked out from. */
+function surfaceArea(fit: FitData): number {
+  if (fit.kind === 'plane') return 4 * fit.extentU * fit.extentV
+  if (fit.kind === 'cylinder' || fit.kind === 'cone')
+    return ((2 * Math.PI * fit.radius * fit.length) / Math.cos(coneAngle(fit))) * (Math.max(fit.coverage, 1) / 360)
+  return 0
+}
+
+const coneAngle = (fit: FitData): number => (fit.kind === 'cone' ? fit.halfAngle * DEG : 0)
+
+/** What a reading off a feature's surface came to, kept per fit as the zones
+ *  above are, and per what it was read about. */
+const readings = new WeakMap<FitData, Map<string, { points: number; about: FitData | null; got: unknown }>>()
+
+function kept<T>(fit: FitData, what: string, about: FitData | null, surface: Float32Array, read: () => T): T {
+  const mine = readings.get(fit) ?? new Map<string, { points: number; about: FitData | null; got: unknown }>()
+  readings.set(fit, mine)
+  const old = mine.get(what)
+  if (old && old.points === surface.length && old.about === about) return old.got as T
+  const got = read()
+  mine.set(what, { points: surface.length, about, got })
+  return got
+}
+
+/** A value that may only be the least the feature strays: said so, and why,
+ *  where too little of it was seen for the worst place to be known. */
+function seenValue(raw: number, seen: { sections: number; whole: number } | null, diameter: boolean, units: DisplayUnits, why: (n: { n: number; of: number }) => Message) {
+  const part = seen && !seenEnough(seen) ? why({ n: seen.sections - seen.whole, of: seen.sections }) : undefined
+  const text = `${diameter ? 'Ø ' : ''}${fmtLen(raw, units, 3)}`
+  return { value: part ? `≥ ${text}` : text, raw, ...(part ? { atLeast: part } : {}) }
+}
+
+/** The straightness of a surface's lines: a wall's along its axis, a face's
+ *  along and across its patch, the worse of the two standing. */
+function lineStraightness(fit: FitData | undefined, units: DisplayUnits, surface: Float32Array | null | undefined): DimensionValue {
+  const label = msg('tol.type.form-straightness')
+  const mm = lengthIn(units)
+  if (!fit) return invalid(label, msg('dim.invalid.missing'))
+  if (fit.kind !== 'cylinder' && fit.kind !== 'cone' && fit.kind !== 'plane') return invalid(label, msg('tol.invalid.kind.form-straightness'))
+  if (!surface?.length) return invalid(label, msg('tol.invalid.noSurface'))
+  if (fit.kind === 'plane') {
+    const [u, v] = kept(fit, 'lines', null, surface, () =>
+      [fit.basisU, fit.basisV].map((along) => faceStraightness(surface, fit.center, fit.normal, along, surfaceArea(fit))),
+    )
+    if (!u || !v) return invalid(label, msg('tol.invalid.fewPoints'))
+    const [long, short] = fit.extentU >= fit.extentV ? [u, v] : [v, u]
+    return {
+      label,
+      ...seenValue(Math.max(u.width, v.width), null, false, units, () => label),
+      anchor: fit.center,
+      detail: msg('tol.detail.lines.face', { long: mm(long.width), short: mm(short.width) }),
+    }
+  }
+  const got: Straightness | null = kept(fit, 'lines', null, surface, () =>
+    wallStraightness(surface, fit.center, fit.axis, fit.radius, Math.tan(coneAngle(fit)), surfaceArea(fit)),
+  )
+  if (!got) return invalid(label, msg('tol.invalid.noLine'))
+  return {
+    label,
+    ...seenValue(got.width, got, false, units, (n) => msg('tol.warn.unseen.lines', n)),
+    anchor: fit.center,
+    detail: msg('tol.detail.lines.wall', { n: got.sections }),
+  }
+}
+
+/** The straightness of a bore's or a pin's axis: the diameter that holds the
+ *  centres of its sections. */
+function medianStraightness(fit: FitData | undefined, units: DisplayUnits, surface: Float32Array | null | undefined): DimensionValue {
+  const label = msg('tol.type.form-straightness-axis')
+  if (!fit) return invalid(label, msg('dim.invalid.missing'))
+  if (fit.kind !== 'cylinder' && fit.kind !== 'cone') return invalid(label, msg('tol.invalid.kind.form-straightness-axis'))
+  if (!surface?.length) return invalid(label, msg('tol.invalid.noSurface'))
+  const got = kept(fit, 'axis', null, surface, () =>
+    axisStraightness(surface, fit.center, fit.axis, Math.tan(coneAngle(fit)), surfaceArea(fit)),
+  )
+  if (!got) return invalid(label, msg('tol.invalid.noCentres'))
+  return {
+    label,
+    ...seenValue(got.width, got, true, units, (n) => msg('tol.warn.unseen.centres', n)),
+    anchor: fit.center,
+    detail: msg('tol.detail.centres', { n: got.whole }),
+  }
+}
+
+/** A feature leaning further than this off its datum axis does not turn
+ *  about it, degrees: its run-out would be the lean and nothing else. */
+const TURNED_MAX_DEG = 10
+
+/** Circular and total run-out: the feature's surface as a dial reads it with
+ *  the part turned about the datum axis. */
+function runoutValue(type: 'runout-circular' | 'runout-total', fits: readonly FitData[], surfaces: ToleranceOptions['surfaces'], units: DisplayUnits): DimensionValue {
+  const label = msg(`tol.type.${type}`)
+  const fit = fits[0]
+  const datum = fits[1] ? refAxis(fits[1]) : null
+  const surface = surfaces?.[0]
+  const mm = lengthIn(units)
+  const total = type === 'runout-total'
+  if (!fit || !datum) return invalid(label, msg('dim.invalid.missing'))
+  if (fit.kind !== 'plane' && fit.kind !== 'cylinder' && (total || fit.kind !== 'cone')) return invalid(label, msg(`tol.invalid.kind.${type}`))
+  const dir = fit.kind === 'plane' ? fit.normal : fit.axis
+  const off = acuteAngle(dir, datum.dir)
+  const aside = fit.kind === 'plane' ? 0 : len(sub(fit.center, footOnLine(fit.center, datum.origin, datum.dir)))
+  if (off > TURNED_MAX_DEG || (fit.kind !== 'plane' && aside >= fit.radius)) return invalid(label, msg('tol.invalid.notTurned'))
+  if (!surface?.length) return invalid(label, msg('tol.invalid.noSurface'))
+  const got: Runout | null = kept(fit, 'runout', fits[1], surface, () =>
+    runout(
+      surface,
+      fit.kind === 'cone'
+        ? { kind: 'cone', slope: Math.tan(coneAngle(fit)) * (dot(fit.axis, datum.dir) < 0 ? -1 : 1) }
+        : { kind: fit.kind },
+      datum.origin,
+      datum.dir,
+      surfaceArea(fit),
+    ),
+  )
+  if (!got) return invalid(label, msg('tol.invalid.noTurn'))
+  const warnings: Message[] = []
+  const reach = fit.kind === 'plane' ? [fit.center] : axisEnds(refAxis(fit)!)
+  if (reach.some((p) => Math.abs(paramOnLine(p, datum.origin, datum.dir)) > datum.halfLength * EXTENT_MARGIN)) warnings.push(msg('tol.warn.beyondDatum'))
+  const weakDatum = weakArc(fits[1], 'datum')
+  if (weakDatum) warnings.push(weakDatum)
+  return {
+    label,
+    ...seenValue(total ? got.total : got.circular, got, false, units, (n) => msg('tol.warn.unseen.turns', n)),
+    anchor: got.at,
+    detail: total
+      ? msg('tol.detail.runout.total', { n: got.points, worst: mm(got.circular) })
+      : fit.kind === 'plane'
+        ? msg('tol.detail.runout.face', { n: got.sections, at: mm(2 * got.place) })
+        : msg('tol.detail.runout.wall', { n: got.sections, at: mm(got.place) }),
+    warning: sentences(warnings),
+  }
+}
+
+const COORDS = ['X', 'Y', 'Z'] as const
+
+/** What a frame leaves open, written out: X, Y, the turn about Z. */
+const freedomWords = (open: readonly Freedom[]): Message =>
+  open.map((f) => msg(`tol.freedom.${f}`)).reduce((a, b) => msg('tol.join.list', { a, b }))
+
+/** True position: twice the furthest the feature strays from where the
+ *  drawing puts it in its datums' frame — the diameter of the zone about a
+ *  true point or axis, the width of the one about a true face. */
+function positionValue(fits: readonly FitData[], at: TruePosition | undefined, surfaces: ToleranceOptions['surfaces'], units: DisplayUnits): DimensionValue {
+  const label = msg('tol.type.loc-position')
+  const mm = lengthIn(units)
+  const fit = fits[0]
+  if (!fit) return invalid(label, msg('dim.invalid.missing'))
+  const frame = datumFrame(fits.slice(1))
+  if ('problem' in frame) return invalid(label, msg(`tol.invalid.datum.${frame.problem}`, { datum: 'ABC'[frame.datum] }))
+
+  const plane = fit.kind === 'plane' ? fit : null
+  const centre = refPoint(fit)
+  const measured = plane?.normal ?? refAxis(fit)?.dir ?? null
+  const place = inFrame(frame, plane?.center ?? centre ?? refAxis(fit)!.origin)
+  const true0 = at?.at ?? [null, null, null]
+
+  // The direction the drawing gives an axis or a face: its own, or the
+  // frame's axis nearest to it.
+  let dir: Vec3 | null = null
+  if (measured) {
+    const d = dirInFrame(frame, measured)
+    if (at?.dir) dir = normalize(at.dir)
+    else {
+      const k = [0, 1, 2].reduce((a, b) => (Math.abs(d[b]) > Math.abs(d[a]) ? b : a))
+      const e: Vec3 = [0, 0, 0]
+      e[k] = 1
+      const off = acuteAngle(d, e)
+      if (off > TURNED_MAX_DEG) return invalid(label, msg('tol.invalid.oblique', { angle: deg(off) }))
+      dir = e
+    }
+    if (!dir) return invalid(label, msg('tol.invalid.noDirection'))
+  }
+  // The coordinates the zone hangs on: of a face the one along its normal,
+  // of an axis the two across it, of a point those the drawing gives.
+  const matters = [0, 1, 2].filter((k) => {
+    if (!dir) return true0[k] !== null
+    const along = Math.abs(dir[k])
+    return plane ? along > 1e-6 : along < 1 - 1e-6
+  })
+  const stands = matters.length || dir ? matters : [0, 1, 2]
+  const where = stands.map((k) => `${COORDS[k]} ${mm(place[k])}`).join(' · ')
+  if (matters.length === 0 || matters.some((k) => true0[k] === null))
+    return invalid(label, msg('tol.invalid.position', { coords: stands.map((k) => COORDS[k]).join(', '), at: where }))
+  const open = openFor(frame, matters, true0, dir)
+  if (open.length) return invalid(label, msg('tol.invalid.datumsOpen', { open: freedomWords(open) }))
+
+  const nominal: Vec3 = [true0[0] ?? 0, true0[1] ?? 0, true0[2] ?? 0]
+  /** How far a centre or an axis's end lies off its true place. */
+  const stray = (p: Vec3): number => {
+    const d = sub(inFrame(frame, p), nominal)
+    if (dir) return len(sub(d, scale(dir, dot(d, dir))))
+    return Math.hypot(...matters.map((k) => d[k]))
+  }
+
+  const warnings: Message[] = []
+  let worst = 0
+  let anchor: Vec3 = fit.center
+  const probe = (p: Vec3) => {
+    const s = stray(p)
+    if (s > worst) {
+      worst = s
+      anchor = p
+    }
+  }
+  if (plane) {
+    // The furthest of the face's points either side of its true plane.
+    const surface = surfaces?.[0]
+    const square = frame.axes.reduce<Vec3>((n, a, k) => addScaled(n, a, dir![k]), [0, 0, 0])
+    const height = dot(frame.origin, square) + dot(nominal, dir!)
+    if (surface && surface.length >= 3) {
+      for (let i = 0; i + 2 < surface.length; i += 3)
+        worst = Math.max(worst, Math.abs(surface[i] * square[0] + surface[i + 1] * square[1] + surface[i + 2] * square[2] - height))
+    } else {
+      warnings.push(msg('tol.warn.patchCorners'))
+      worst = Math.abs(dot(plane.center, square) - height) + extentOfPatch(plane, square) / 2
+    }
+  } else if (centre) probe(centre)
+  else axisEnds(refAxis(fit)!).forEach(probe)
+
+  const weakFeature = weakArc(fit, 'feature')
+  if (weakFeature) warnings.push(weakFeature)
+  const weakDatum = fits.slice(1).map((d) => weakArc(d, 'datum')).find(Boolean)
+  if (weakDatum) warnings.push(weakDatum)
+  const raw = 2 * worst
+  return {
+    label,
+    // Between two planes, for a face or for a point held one way; else a
+    // cylinder or a ball.
+    value: plane || (!dir && matters.length === 1) ? mm(raw) : `Ø ${mm(raw)}`,
+    raw,
+    anchor,
+    detail: msg(fits.length > 1 ? 'tol.detail.position' : 'tol.detail.position.part', { at: where, off: mm(worst) }),
+    warning: sentences(warnings),
+  }
+}
+
+/** The freedoms a frame leaves open that the zone hangs on: the zero of a
+ *  coordinate it is held by, and the turn about Z — but not for a true place
+ *  on Z itself, which a turn leaves where it is. */
+function openFor(frame: DatumFrame, matters: readonly number[], at: TruePosition['at'], dir: Vec3 | null): Freedom[] {
+  const names = ['x', 'y', 'z'] as const
+  const open: Freedom[] = matters.filter((k) => frame.open.includes(names[k])).map((k) => names[k])
+  const across = matters.some((k) => k < 2)
+  const onAxis = [0, 1].every((k) => (matters.includes(k) ? at[k] === 0 : !across)) && (!dir || Math.abs(dir[2]) > 1 - 1e-9)
+  if (frame.open.includes('turn') && !onAxis) open.push('turn')
+  return open
+}
+
 /** Evaluate a tolerance from the resolved geometries of its references, in
  *  slot order. Pure, like evaluateDimension: invalid rather than thrown. */
 export function evaluateTolerance(
@@ -437,6 +782,15 @@ export function evaluateTolerance(
       return orientation(type, opts.basic, fits, opts.surfaces, units)
     case 'loc-coaxiality':
       return coaxiality(fits, units)
+    case 'loc-position':
+      return positionValue(fits, opts.position, opts.surfaces, units)
+    case 'form-straightness':
+      return lineStraightness(fits[0], units, opts.surfaces?.[0])
+    case 'form-straightness-axis':
+      return medianStraightness(fits[0], units, opts.surfaces?.[0])
+    case 'runout-circular':
+    case 'runout-total':
+      return runoutValue(type, fits, opts.surfaces, units)
     default:
       return invalid(msg('tol.label.tolerance'), msg('tol.invalid.unknownType', { type }))
   }

@@ -612,12 +612,11 @@ function Workbench() {
 
   const { applyAlignment: handleApplyAlignment, applyManual: handleApplyManual, resetAlignment: handleResetAlignment } = session.alignment
 
-  const handleStartAlignment = () => {
+  const handleStartAlignment = (by: 'datums' | 'references' | 'frame' = 'datums') => {
     clearPreview()
-    useStore.getState().startAlignment()
-    useStore
-      .getState()
-      .setStatus(msg('status.align.step1'))
+    useStore.getState().startAlignment(by)
+    // The other two say what they want in the box.
+    if (by === 'datums') useStore.getState().setStatus(msg('status.align.step1'))
   }
 
   // The exports live in src/app/exports.ts — they read the stores directly,
@@ -644,6 +643,8 @@ function Workbench() {
     togglePreDeformPreview,
     setMapFacing,
     runLocalAlign,
+    runElementAlign,
+    takePlaced,
     handleStartMarking,
     handleStopMarking,
     handleClearMarking,
@@ -1523,6 +1524,7 @@ function Workbench() {
       evaluateDimensions(store.dimensions, dimensionRefsOf(store.elements, store.sections), surfaceSource, units),
       store.sections,
       units,
+      store.appliedReferences,
     )
     void navigator.clipboard?.writeText(text)
   }
@@ -1735,6 +1737,8 @@ function Workbench() {
             onStopMarking={handleStopMarking}
             onClearMarking={handleClearMarking}
             onLocalFit={() => void runLocalAlign()}
+            onElementFit={(ids) => void runElementAlign(ids)}
+            onTakePlaced={() => void takePlaced()}
             onRevertLocal={handleRevertLocal}
             onSelectTarget={handleSelectTarget}
             onScopeChange={handleScopeChange}
@@ -1790,7 +1794,7 @@ function Workbench() {
             onAutoAlign={() => void session.alignment.proposeAutoAlign()}
             onAlignSymmetry={() => void session.alignment.proposeSymmetry()}
             onStartAlignment={handleStartAlignment}
-            onApplyAlignment={(m) => void handleApplyAlignment(m)}
+            onApplyAlignment={(m, on) => void handleApplyAlignment(m, on)}
             onApplyManual={(m) => void handleApplyManual(m)}
             onResetAlignment={() => void handleResetAlignment()}
             scaleRefusal={() => session.scale.refusal()}

@@ -55,10 +55,11 @@ the surface by hand with a brush, a window or a lasso. Build **points, lines
 and planes** from the fits, then add the **distance and angle dimensions** you
 need between them, the way GOM Inspect or PC-DMIS does it. Each dimension
 can be held to a nominal ± tolerance, and **GD&T** checks flatness,
-parallelism, perpendicularity, coaxiality and the rest.
+straightness, parallelism, true position, run-out and the rest.
 
 - **Align the part** with a guided 3-2-1 datum alignment, an **Auto-align**
-  read off the scan's own faces, or its **symmetry plane**.
+  read off the scan's own faces, its **symmetry plane**, **reference points**
+  with nominal places and weights (RPS), or a coordinate system made by hand.
 - **Cut a section** across any element and measure the cut on the 2D
   sheet. A **shadow** section gives the part's widest outline instead, as
   lines and arcs with clearance all round, for drawing a bin, a foam cutout
@@ -76,7 +77,7 @@ press **Align automatically**, and the scan is best-fitted onto it and
 painted with the signed deviation. Hover for a reading, click to pin one.
 If the scan carries a fixture, spray or supports that pull the fit off,
 **align by picking points** or run a **local fine fit** on the surface you
-mark. **Find volume errors** lists whole regions of extra or missing
+mark or on the elements you choose. **Find volume errors** lists whole regions of extra or missing
 material, such as a boss that was never modelled or a pocket that was never
 cut. **Animate the deformation** plays the map as exaggerated motion, like
 an FE deformed-shape plot. Instead of a reference model, the map can also be
@@ -463,7 +464,6 @@ or running without Compose, are in [docs/docker.md](docs/docker.md).
 
 - Minimum-zone, minimum-circumscribed and maximum-inscribed fits
 - Slots as elements, in 3D and on the 2D sheet; rectangles in 2D
-- GD&T position and runout
 - Point clouds (PLY with no faces) as scans
 - The coloured deviation map exported, and carried onto sections
 

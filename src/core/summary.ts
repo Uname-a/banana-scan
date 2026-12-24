@@ -7,6 +7,7 @@
 // assumed diameter, turned to a reference plane — the summary says so on a
 // line of its own.
 
+import type { AppliedReferences } from './alignment'
 import type { ElementKind, ElementSource, FitData, SigmaPreset, Vec3 } from './types'
 import { diameterRange, verdictLines, type EvaluatedDimension } from './dimensions'
 import { hasDiameter } from './elements/assumed'
@@ -189,6 +190,8 @@ export function buildSummary(
   /** What the lengths are written in. The dimensions come evaluated, so
    *  their values are in whatever they were evaluated in. */
   units: DisplayUnits = 'mm',
+  /** The reference points the part was laid on. */
+  laidOn: AppliedReferences | null = null,
 ): string {
   const nameOf = (id: number): string =>
     (basePlaneOf(id) ?? elements.find((e) => e.id === id) ?? sections.find((sec) => sec.id === id))?.name ?? '?'
@@ -201,6 +204,13 @@ export function buildSummary(
   // position's coordinates are written bare.
   const lines = [`Banana Scan — ${fileName}`, 'Method: Gaussian best-fit']
   if (units === 'in') lines.push('Lengths and positions in inches')
+  if (laidOn) {
+    lines.push(`Aligned on ${laidOn.references.length} reference points, RMS ${len(laidOn.rms)} over the held directions`)
+    for (const r of laidOn.references) {
+      const held = r.dir ? `along (${r.dir.map((v) => v.toFixed(3)).join(', ')})` : [...r.hold.toUpperCase()].join(', ')
+      lines.push(`  ${r.name}: nominal ${pos(r.nominal)}, ${r.weight > 0 ? `held in ${held}${r.weight !== 1 ? `, weight ${r.weight}` : ''}` : 'read only'}: ${len(r.held)} off (${r.off.map((v) => bare(v)).join(', ')})`)
+    }
+  }
   lines.push('')
   for (const el of elements) {
     lines.push(`${el.name}`)
@@ -308,6 +318,7 @@ export function buildSummary(
   // tally at the end is what a build log wants first.
   let checked = 0
   let passed = 0
+  let untold = 0
   for (const { dim, title, value, verdict } of dimensions) {
     if (value.invalid) {
       lines.push(`${dim.name} (${title}) — ${english(value.label)}: no value — ${english(value.invalid)}`)
@@ -317,14 +328,16 @@ export function buildSummary(
     if (verdict) {
       checked++
       if (verdict.pass) passed++
-      lines.push(`  ${verdictLines(verdict).map(english).join(' · ')} · ${verdict.pass ? 'PASS' : 'FAIL'}`)
+      if (verdict.pass === null) untold++
+      lines.push(`  ${verdictLines(verdict).map(english).join(' · ')} · ${verdict.pass === null ? 'CANNOT BE TOLD' : verdict.pass ? 'PASS' : 'FAIL'}`)
     }
     if (value.detail) lines.push(`  ${english(value.detail)}`)
+    if (value.atLeast) lines.push(`  ⚠ ${english(value.atLeast)}`)
     if (value.warning) lines.push(`  ⚠ ${english(value.warning)}`)
   }
   if (checked > 0) {
     lines.push('')
-    lines.push(`Checked against limits: ${checked} — ${passed} pass, ${checked - passed} fail`)
+    lines.push(`Checked against limits: ${checked} — ${passed} pass, ${checked - passed - untold} fail${untold ? `, ${untold} cannot be told` : ''}`)
   }
   return lines.join('\n')
 }
