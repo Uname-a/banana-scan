@@ -15,6 +15,8 @@ export interface ReadValue {
   invalid?: Words
   /** The value is only the least it can be, and why. */
   atLeast?: Words
+  /** Or the most, and why. */
+  atMost?: Words
   warning?: Words
   detail?: Words
 }

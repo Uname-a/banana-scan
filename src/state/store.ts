@@ -17,6 +17,7 @@ import type { Dimension, DimensionFamily, Limit, SphereAnchor } from '../core/di
 import type { TruePosition } from '../core/tolerances'
 import {
   assignDimensionRefs,
+  dimensionElements,
   dimensionTypeInfo,
   draftRefs,
   resolveDimensionType,
@@ -50,6 +51,7 @@ import {
   type AppliedReferences,
   type AxisDir,
 } from '../core/alignment'
+import { moveCaliper, scaleCaliper, type CaliperJaw } from '../core/caliper'
 import { rigidApply, rigidCompose, rigidRotate, type Rigid } from '../core/deviation/rigid'
 import type { FitGuide } from '../core/fit/guide'
 import {
@@ -84,7 +86,8 @@ import type {
   SigmaPreset,
   Vec3,
 } from '../core/types'
-import { blockedRefs, defaultMethod, dependentsOf, type DimensionDraft, type Draft, draftFromElement, type Element, elementColor, evalConstructDraft, freshCounters, freshDraft, keptOf, nextPointPick, reevaluateConstructions, type SelectMode, transformSource, unlinkedSource, withoutRegion } from './elementModel'
+import { usePrefs } from './prefsStore'
+import { blockedRefs, type CaliperDraft, caliperOf, defaultMethod, dependentsOf, type DimensionDraft, type Draft, draftFromElement, type Element, elementColor, evalConstructDraft, freshCounters, freshCaliper, freshDraft, keptOf, nextPointPick, reevaluateConstructions, type SelectMode, transformSource, unlinkedSource, withJaw, withoutRegion } from './elementModel'
 import {
   type AlignDraft,
   type AlignmentProposal,
@@ -428,6 +431,11 @@ interface AppState {
   setDimensionLimit: (limit: Limit | undefined) => void
   /** The basic angle of an angularity. */
   setDimensionBasic: (basic: number | undefined) => void
+  /** Change the caliper being set up: its mode, its direction, how wide its
+   *  jaws are, or which jaw the next click puts. */
+  setCaliper: (patch: Partial<CaliperDraft>) => void
+  /** Put a jaw of the caliper being set up — which one, see withJaw. */
+  putCaliperJaw: (jaw: CaliperJaw) => void
   /** The basic dimensions of a position. */
   setDimensionPosition: (position: TruePosition | undefined) => void
   beginDimensionPick: (slot: number) => void
@@ -585,7 +593,7 @@ function withoutRefs(s: AppState, doomed: ReadonlySet<number>): Partial<AppState
   }
   const sections = s.sections.filter((sec) => !doomed.has(sec.id))
   const elements = rebuilt(s.elements.filter((e) => !doomed.has(e.id)).map(dropOrient), { ...s, sections })
-  const dimensions = s.dimensions.filter((d) => !d.refs.some((r) => doomed.has(r)))
+  const dimensions = s.dimensions.filter((d) => !dimensionElements(d).some((r) => doomed.has(r)))
   const dd = s.dimDraft
   return {
     elements,
@@ -608,7 +616,14 @@ function withoutRefs(s: AppState, doomed: ReadonlySet<number>): Partial<AppState
     dimDraft:
       !dd || (dd.editId !== undefined && !dimensions.some((d) => d.id === dd.editId))
         ? null
-        : { ...dd, refs: dd.refs.map((r) => (r !== null && doomed.has(r) ? null : r)) },
+        : {
+            ...dd,
+            refs: dd.refs.map((r) => (r !== null && doomed.has(r) ? null : r)),
+            // A caliper along an element that went is held to the surface.
+            ...(dd.caliper?.direction.kind === 'element' && doomed.has(dd.caliper.direction.id)
+              ? { caliper: { ...dd.caliper, direction: { kind: 'normal' as const } } }
+              : {}),
+          },
     // Deleting the element that is open for editing closes the editor —
     // there is nothing left to write back to.
     draft:
@@ -1560,6 +1575,11 @@ export const useStore = create<AppState>()((set, get) => ({
         rigidRotate(m, v[0], v[1], v[2], out)
         return [out[0], out[1], out[2]]
       }
+      const point = (p: Vec3): Vec3 => {
+        const out = new Float64Array(3)
+        rigidApply(m, p[0], p[1], p[2], out)
+        return [out[0], out[1], out[2]]
+      }
       const moveSection = (sec: Section): Section => {
         const frame = transformFrame(sec.frame, m)
         return {
@@ -1608,6 +1628,9 @@ export const useStore = create<AppState>()((set, get) => ({
           { ...s, sections },
         ),
         sections,
+        // A caliper's spots are on the scan, and go with it.
+        dimensions: s.dimensions.map((d) => (d.caliper ? { ...d, caliper: moveCaliper(d.caliper, point, (v) => turn(v)!) } : d)),
+        dimDraft: s.dimDraft?.caliper ? { ...s.dimDraft, caliper: moveCaliper(s.dimDraft.caliper, point, (v) => turn(v)!) } : s.dimDraft,
         sectionDraft: s.sectionDraft ? moveDraft(s.sectionDraft) : null,
       }
     }),
@@ -1673,6 +1696,7 @@ export const useStore = create<AppState>()((set, get) => ({
           { ...s, sections },
         ),
         sections,
+        dimensions: s.dimensions.map((d) => (d.caliper ? { ...d, caliper: scaleCaliper(d.caliper, k) } : d)),
       }
     }),
 
@@ -1686,6 +1710,7 @@ export const useStore = create<AppState>()((set, get) => ({
         refs: dimensionTypeInfo(type).slots.map(() => null),
         anchor: 'center',
         pickSlot: null,
+        ...(type === 'caliper' ? { caliper: freshCaliper(s.modelSize, { width: usePrefs.getState().caliperWidth }) } : {}),
       },
       draft: null,
       discarded: keptOf(s.draft),
@@ -1709,6 +1734,7 @@ export const useStore = create<AppState>()((set, get) => ({
           name: d.name,
           limit: d.limit,
           basic: d.basic,
+          ...(d.caliper ? { caliper: { ...d.caliper, pick: null } } : {}),
           position: d.position,
         },
         draft: null,
@@ -1742,6 +1768,7 @@ export const useStore = create<AppState>()((set, get) => ({
           // way round.
           limit: sameUnit ? s.dimDraft.limit : undefined,
           pickSlot: null,
+          caliper: type === 'caliper' ? (s.dimDraft.caliper ?? freshCaliper(s.modelSize, { width: usePrefs.getState().caliperWidth })) : undefined,
         },
       }
     }),
@@ -1800,6 +1827,16 @@ export const useStore = create<AppState>()((set, get) => ({
   setDimensionBasic: (basic) =>
     set((s) => (s.dimDraft ? { dimDraft: { ...s.dimDraft, basic } } : {})),
 
+  setCaliper: (patch) =>
+    set((s) => {
+      if (!s.dimDraft?.caliper) return {}
+      const caliper = { ...s.dimDraft.caliper, ...patch }
+      return { dimDraft: { ...s.dimDraft, caliper } }
+    }),
+
+  putCaliperJaw: (jaw) =>
+    set((s) => (s.dimDraft?.caliper ? { dimDraft: { ...s.dimDraft, caliper: withJaw(s.dimDraft.caliper, jaw) } } : {})),
+
   setDimensionPosition: (position) =>
     set((s) => (s.dimDraft ? { dimDraft: { ...s.dimDraft, position } } : {})),
 
@@ -1822,6 +1859,8 @@ export const useStore = create<AppState>()((set, get) => ({
       const dd = s.dimDraft
       const refs = dd && draftRefs(dd.type, dd.refs)
       if (!dd || !refs) return {}
+      const caliper = caliperOf(dd) ?? undefined
+      if (dd.type === 'caliper' && !caliper) return {}
       const info = dimensionTypeInfo(dd.type)
       const key = stemKey(info)
       const n = s.nextOfDimGroup[key] ?? 1
@@ -1848,6 +1887,7 @@ export const useStore = create<AppState>()((set, get) => ({
                   name,
                   limit: dd.limit,
                   basic: dd.basic,
+                  caliper,
                   position: dd.position,
                 }
               : d,
@@ -1869,6 +1909,7 @@ export const useStore = create<AppState>()((set, get) => ({
             visible: true,
             limit: dd.limit,
             basic: dd.basic,
+            ...(caliper ? { caliper } : {}),
             ...(dd.position ? { position: dd.position } : {}),
           },
         ],
@@ -1877,7 +1918,13 @@ export const useStore = create<AppState>()((set, get) => ({
         // The box stays open for the next one of the same type, its slots
         // empty — the way the sketch's Dimension tool stays in hand — until
         // Cancel or Escape closes it.
-        dimDraft: { type: dd.type, refs: info.slots.map(() => null), anchor: 'center', pickSlot: null },
+        dimDraft: {
+          type: dd.type,
+          refs: info.slots.map(() => null),
+          anchor: 'center',
+          pickSlot: null,
+          ...(caliper ? { caliper: freshCaliper(s.modelSize, caliper) } : {}),
+        },
       }
     }),
 

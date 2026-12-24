@@ -3,6 +3,7 @@
 // removed. Each goes through the panel's dimension box — opened, filled,
 // added and closed again.
 
+import { CALIPER_MODES, isAxisLike, jawWidthFor, type CaliperDirection, type CaliperJaw, type CaliperMode } from '../../core/caliper'
 import {
   assignDimensionRefs,
   dimensionTypeInfo,
@@ -18,7 +19,9 @@ import type { Vec3 } from '../../core/types'
 import { normalize } from '../../core/vec'
 import { useStore, type Section } from '../../state/store'
 import { dimensionRefsOf, sectionMeasureRefs, type MeasureRef } from '../../state/sectionModel'
-import { elementRefSchema, measuredElement, refOf, type ElementRef } from '../refs'
+import { caliperReader } from '../../app/surfaces'
+import { caliperOf } from '../../state/elementModel'
+import { elementRefSchema, locationSchema, measuredElement, refOf, resolveLocation, type ElementRef, type Location } from '../refs'
 import { arr, enumOf, int, num, obj, oneOf, str, vec3, type JsonSchema } from '../schema'
 import { describeDimension, evaluatedDimensions } from '../state'
 import { CommandError, type Command } from '../types'
@@ -27,7 +30,9 @@ import { requireMeasureFree, showWorkspace } from './common'
 import { findSection } from './section'
 import { english } from '../../i18n'
 
-const typeIds = () => dimensionTypes().map((t) => t.id)
+/** The types measured between elements: a caliper is read at a spot, and has
+ *  a command of its own. */
+const typeIds = () => dimensionTypes().map((t) => t.id).filter((id) => id !== 'caliper')
 
 /** A reference of a dimension or of a construction: an element, or — where
  *  no element answers to it — a section, standing in as the plane it was cut
@@ -137,10 +142,8 @@ const add: Command<{
   title: 'Add a dimension',
   description:
     'Measure between elements, or a size or tolerance of one, as the panel’s dimension box does. refs are the elements by id or name, in slot order (a section counts as the plane it was cut on). Without type, the type follows the elements as clicking them does — two planes their distance, a plane and an axis theirs, and so on; with type, one of ' +
-    dimensionTypes()
-      .map((t) => t.id)
-      .join(', ') +
-    ' (the measure-reference guide lists each one’s slots). anchor, for two spheres: center (default), gap or span; limit holds the value to a ceiling or a nominal ± band. A loc-position takes the feature, then up to three datums in order (none: the part’s coordinate system), and position. Returns the dimension with its value (mm or degrees, finer than the panel shows), the formatted value and the verdict. Trap: straightness and run-out read whole sections of the scan — atLeast says some were not seen, the value is then the least it can be, and a verdict within its limit answers pass null (untold), not true; with none seen whole the tolerance is refused. One undo step.',
+    typeIds().join(', ') +
+    ' (the measure-reference guide lists each one’s slots). A width read at one spot, with no element, is dimension.caliper’s. anchor, for two spheres: center (default), gap or span; limit holds the value to a ceiling or a nominal ± band. A loc-position takes the feature, then up to three datums in order (none: the part’s coordinate system), and position. Returns the dimension with its value (mm or degrees, finer than the panel shows), the formatted value and the verdict. Trap: straightness and run-out read whole sections of the scan — atLeast says some were not seen, the value is then the least it can be, and a verdict within its limit answers pass null (untold), not true; with none seen whole the tolerance is refused. One undo step.',
   input: obj(
     {
       refs: arr(elementRefSchema('An element.'), 'The elements, in slot order.', { minItems: 1, maxItems: 4 }),
@@ -207,6 +210,78 @@ const add: Command<{
     if (!useStore.getState().dimensions.some((d) => d.id === id)) throw new CommandError('failed', 'The dimension could not be added.')
     if (input.name) editDimension(id, () => useStore.getState().setDimensionName(input.name!))
     return { dimension: described(id) }
+  },
+}
+
+const caliper: Command<{
+  at: Location
+  opposite?: Location
+  mode?: CaliperMode
+  direction?: 'normal' | 'x' | 'y' | 'z' | 'chord' | { along: ElementRef } | { across: ElementRef }
+  width?: number
+  limit?: Limit
+  name?: string
+}> = {
+  name: 'caliper',
+  title: 'Put a caliper on the scan',
+  description:
+    'Read a width at one spot the way a hand caliper does: two flat jaws, width across, square to a direction, closed onto the part (mode outside, the default) or opened against the two walls of a gap (inside), each resting on the highest points under it. No element is needed. at is where the first jaw goes; the second finds the far side straight across by itself, through the wall or across the gap, unless opposite puts it. direction: normal (the default, square to the surface at the two spots), x, y or z, chord (the line between the spots), { along } a plane’s normal or an axis, or { across } an axis, from it through at — how a bore’s two-point diameter is taken, with narrow jaws. It reads the scan’s peaks, so a noisy scan reads a little large outside and a little small inside: the answer carries mean (between the averages under the jaws) beside the reading, and for each jaw its contact, the number of points under it, their spread and how far the surface is off square. With too few points under a jaw the reading is only a bound — atLeast outside, atMost inside — and a verdict it does not settle answers pass null (untold). Returns the dimension, listed, limited and removed like every other. One undo step.',
+  input: obj(
+    {
+      at: locationSchema('Where the first jaw goes: a spot on one side of the wall, or on one wall of the gap.'),
+      opposite: locationSchema('Where the second jaw goes; found by itself when left out.'),
+      mode: enumOf([...CALIPER_MODES], 'outside closes the jaws onto the part, inside opens them in a gap.'),
+      direction: oneOf(
+        [
+          enumOf(['normal', 'x', 'y', 'z', 'chord'], 'Square to the surface, along a coordinate axis, or between the two spots.'),
+          obj({ along: elementRefSchema('A plane, for its normal, or an element with an axis, for that.') }, ['along']),
+          obj({ across: elementRefSchema('An element with an axis: the jaws close square to it.') }, ['across']),
+        ],
+        'What the jaws are square to.',
+      ),
+      width: num('How wide the jaws are across, mm; sized to the part when left out.', { minimum: 1e-4 }),
+      limit: limitSchema,
+      name: str('A name; otherwise numbered — "Caliper 2".', { minLength: 1 }),
+    },
+    ['at'],
+  ),
+  label: () => 'add caliper',
+  run: async (input) => {
+    requireMeasureFree()
+    const jaw = async (at: Location): Promise<CaliperJaw> => {
+      const { point, normal } = await resolveLocation(at)
+      return { point, normal }
+    }
+    const a = await jaw(input.at)
+    const b = input.opposite ? await jaw(input.opposite) : null
+    const given = input.direction ?? 'normal'
+    let direction: CaliperDirection
+    if (typeof given === 'object') {
+      const square = 'across' in given
+      const el = measureRef(square ? given.across : (given as { along: ElementRef }).along)
+      const fits = el.fit && (isAxisLike(el.fit) || (!square && el.fit.kind === 'plane'))
+      if (!fits) throw new CommandError('invalid_input', `${el.name} has no ${square ? 'axis to stand across' : 'direction to stand along'}.`)
+      direction = { kind: 'element', id: el.id, ...(square ? { square: true } : {}) }
+    } else if (given === 'normal' || given === 'chord') direction = { kind: given }
+    else direction = { kind: 'world', axis: given }
+    showWorkspace('elements')
+    const before = useStore.getState().nextDimensionId
+    try {
+      const store = useStore.getState()
+      store.startDimension('caliper')
+      const width = input.width ?? jawWidthFor(store.modelSize)
+      store.setCaliper({ mode: input.mode ?? 'outside', direction, width, a, b })
+      const { elements, sections } = useStore.getState()
+      const read = caliperReader(caliperOf(useStore.getState().dimDraft)!, dimensionRefsOf(elements, sections), 'mm') // units-ok: the answer's units, an id
+      if (read.invalid) throw new CommandError('invalid_input', english(read.invalid))
+      if (input.limit) store.setDimensionLimit(input.limit)
+      if (input.name) store.setDimensionName(input.name)
+      store.commitDimension()
+    } finally {
+      closeBox()
+    }
+    if (!useStore.getState().dimensions.some((d) => d.id === before)) throw new CommandError('failed', 'The caliper could not be added.')
+    return { dimension: described(before) }
   },
 }
 
@@ -283,4 +358,4 @@ const remove: Command<{ dimension: number | string }> = {
   },
 }
 
-export const dimensionCommands = [add, setLimit, setBasic, setPosition, remove]
+export const dimensionCommands = [add, caliper, setLimit, setBasic, setPosition, remove]

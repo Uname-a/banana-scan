@@ -1,11 +1,40 @@
 # Virtual caliper — research and implementation plan
 
-Status: not built (2026-10-11).
+Status: built, phases 1 to 4 (2026-12-24); the grips of phase 5 are not. What
+was built differs from the plan below in these points:
+
+- What lies under a jaw is read off the triangles and not only the vertices
+  (`trianglesNear` in place of `pointsNear`): a part of large flat triangles,
+  with no vertex under the jaw, reads as it stands. The spread, the mean and
+  the point count are the vertices' own.
+- The second jaw is kept as *found by itself* rather than as the spot it was
+  found at, so it is found again when the mode, the direction or the width
+  changes.
+- A jaw reaches no further than the middle of the wall or the gap, nor past
+  half the way to the next wall over its spot: without that a wide jaw took the
+  neighbouring rib's face.
+- An element with an axis gives two directions, along it and **across** it.
+  A bore's two-point diameter is the second, which the plan names but along
+  the axis cannot give.
+- The surface's normal is averaged over the jaw's own footprint, as a caliper
+  squares itself on what it rests on: at one point of a printed wall the
+  normal follows the layer line under the cursor.
+- A wall that curves in under a flat jaw is warned of, since the jaw reads it
+  small.
+- Off square is warned of from 2°. `PARALLEL_WARN_DEG`, 0.5°, is what a
+  dozen noisy points under a narrow jaw reach on a square face.
+- The line drawn runs between the jaws' faces, square to both; the contacts
+  are dots.
+- A click on jaw A's own side moves the caliper; only a click on a face that
+  looks the other way puts jaw B.
+
+The open points of section 8 were taken as proposed: no percentile, no
+two-point diameter row on the element, and the line between the picks where
+their normals disagree by more than 20°.
 
 Written 2026-09-23. Research into what other scan-inspection tools call a
 virtual caliper, whether Banana Scan's Elements (3D measure) workspace wants
-one, and how it would be built on what is already there. Nothing here is
-built yet.
+one, and how it would be built on what is already there.
 
 ## 1. What the other tools have
 

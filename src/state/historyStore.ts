@@ -248,8 +248,8 @@ export async function historyAsync(label: Words, job: () => Promise<void>): Prom
 /** A dimension box with something in it — a slot filled, or an edit. The
  *  empty one Add dimension leaves open for the next is not in the way —
  *  not of undo, and not of the leave-page warning (see useRecovery). */
-export const dimHolds = (d: { refs: readonly (number | null)[]; editId?: number } | null) =>
-  d !== null && (d.editId !== undefined || d.refs.some((r) => r !== null))
+export const dimHolds = (d: { refs: readonly (number | null)[]; editId?: number; caliper?: { a: unknown } } | null) =>
+  d !== null && (d.editId !== undefined || d.refs.some((r) => r !== null) || Boolean(d.caliper?.a))
 
 export function historyBlocked(): boolean {
   const s = useStore.getState(), f = useFlat.getState(), d = useDeviation.getState(), t = useThickness.getState()

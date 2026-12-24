@@ -16,7 +16,9 @@
 import { useEffect } from 'react'
 import { creationMethod, takesSurface } from '../core/elements/construct'
 import { evaluateDraft } from '../core/dimensions'
-import { surfaceSource } from './surfaces'
+import { caliperReader, surfaceSource } from './surfaces'
+import { caliperOf } from '../state/elementModel'
+import { dimensionRefsOf } from '../state/sectionModel'
 import { draftHolds, picksItsPoints, sectionDraftReady, useStore } from '../state/store'
 import { useDeviation } from '../state/deviationStore'
 import { useMark } from '../state/markStore'
@@ -90,7 +92,12 @@ export function useGlobalShortcuts({
       const s = useStore.getState()
       const dd = s.dimDraft
       if (!dd || s.draft) return false
-      const value = evaluateDraft(dd, s.elements, surfaceSource)
+      const refs = dimensionRefsOf(s.elements, s.sections)
+      if (dd.type === 'caliper') {
+        const def = caliperOf(dd)
+        return def !== null && !caliperReader(def, refs, 'mm').invalid // units-ok: an id; only whether it reads
+      }
+      const value = evaluateDraft(dd, refs, surfaceSource)
       return value !== null && !value.invalid
     }
     // The 2D workspace knows its own pending things — see useFlat.confirmable

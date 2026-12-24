@@ -6,6 +6,7 @@
 import { dimensionTypeInfo, evaluateDimensions } from '../../core/dimensions'
 import { roundTo } from '../../core/round'
 import { combineReferences, factorProblem, type CombinedScale, type ScaleReference } from '../../core/scanScale'
+import { caliperReader } from '../../app/surfaces'
 import { english } from '../../i18n'
 import type { Vec3 } from '../../core/types'
 import { useStore } from '../../state/store'
@@ -40,7 +41,7 @@ function referenceOf(r: ReferenceIn): ScaleReference {
   const info = dimensionTypeInfo(dim.type)
   if (info.family !== 'dimension' || info.unit === '°') throw new CommandError('invalid_input', `${dim.name} is not a length — give a distance or a diameter.`)
   const s = useStore.getState()
-  const [row] = evaluateDimensions([dim], dimensionRefsOf(s.elements, s.sections))
+  const [row] = evaluateDimensions([dim], dimensionRefsOf(s.elements, s.sections), undefined, undefined, caliperReader)
   const measured = row.value.raw
   if (measured === undefined || !(measured > 0)) throw new CommandError('invalid_state', `${dim.name} has no value to scale from${row.value.invalid ? ` — ${english(row.value.invalid)}` : ''}.`)
   return { label: dim.name, measured, true: r.true }

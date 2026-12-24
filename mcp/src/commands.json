@@ -1,6 +1,6 @@
 {
   "app": "0.15.11",
-  "saved": "2026-12-24T17:08:33.324Z",
+  "saved": "2026-12-24T17:18:57.905Z",
   "commands": [
     {
       "name": "align.auto",
@@ -1048,7 +1048,7 @@
     {
       "name": "dimension.add",
       "title": "Add a dimension",
-      "description": "Measure between elements, or a size or tolerance of one, as the panel’s dimension box does. refs are the elements by id or name, in slot order (a section counts as the plane it was cut on). Without type, the type follows the elements as clicking them does — two planes their distance, a plane and an axis theirs, and so on; with type, one of dist-point-point, dist-point-axis, dist-point-plane, dist-axis-axis, dist-axis-plane, dist-plane-plane, angle-axis-axis, angle-axis-plane, angle-plane-plane, size-diameter, size-slot-length, size-slot-width, form-flatness, form-cylindricity, form-circularity, form-sphericity, form-straightness, form-straightness-axis, orient-parallelism, orient-perpendicularity, orient-angularity, loc-coaxiality, loc-position, runout-circular, runout-total (the measure-reference guide lists each one’s slots). anchor, for two spheres: center (default), gap or span; limit holds the value to a ceiling or a nominal ± band. A loc-position takes the feature, then up to three datums in order (none: the part’s coordinate system), and position. Returns the dimension with its value (mm or degrees, finer than the panel shows), the formatted value and the verdict. Trap: straightness and run-out read whole sections of the scan — atLeast says some were not seen, the value is then the least it can be, and a verdict within its limit answers pass null (untold), not true; with none seen whole the tolerance is refused. One undo step.",
+      "description": "Measure between elements, or a size or tolerance of one, as the panel’s dimension box does. refs are the elements by id or name, in slot order (a section counts as the plane it was cut on). Without type, the type follows the elements as clicking them does — two planes their distance, a plane and an axis theirs, and so on; with type, one of dist-point-point, dist-point-axis, dist-point-plane, dist-axis-axis, dist-axis-plane, dist-plane-plane, angle-axis-axis, angle-axis-plane, angle-plane-plane, size-diameter, size-slot-length, size-slot-width, form-flatness, form-cylindricity, form-circularity, form-sphericity, form-straightness, form-straightness-axis, orient-parallelism, orient-perpendicularity, orient-angularity, loc-coaxiality, loc-position, runout-circular, runout-total (the measure-reference guide lists each one’s slots). A width read at one spot, with no element, is dimension.caliper’s. anchor, for two spheres: center (default), gap or span; limit holds the value to a ceiling or a nominal ± band. A loc-position takes the feature, then up to three datums in order (none: the part’s coordinate system), and position. Returns the dimension with its value (mm or degrees, finer than the panel shows), the formatted value and the verdict. Trap: straightness and run-out read whole sections of the scan — atLeast says some were not seen, the value is then the least it can be, and a verdict within its limit answers pass null (untold), not true; with none seen whole the tolerance is refused. One undo step.",
       "input": {
         "type": "object",
         "properties": {
@@ -1186,6 +1186,302 @@
         },
         "required": [
           "refs"
+        ],
+        "additionalProperties": false
+      },
+      "readOnly": false,
+      "returnsFile": false,
+      "returnsImage": false
+    },
+    {
+      "name": "dimension.caliper",
+      "title": "Put a caliper on the scan",
+      "description": "Read a width at one spot the way a hand caliper does: two flat jaws, width across, square to a direction, closed onto the part (mode outside, the default) or opened against the two walls of a gap (inside), each resting on the highest points under it. No element is needed. at is where the first jaw goes; the second finds the far side straight across by itself, through the wall or across the gap, unless opposite puts it. direction: normal (the default, square to the surface at the two spots), x, y or z, chord (the line between the spots), { along } a plane’s normal or an axis, or { across } an axis, from it through at — how a bore’s two-point diameter is taken, with narrow jaws. It reads the scan’s peaks, so a noisy scan reads a little large outside and a little small inside: the answer carries mean (between the averages under the jaws) beside the reading, and for each jaw its contact, the number of points under it, their spread and how far the surface is off square. With too few points under a jaw the reading is only a bound — atLeast outside, atMost inside — and a verdict it does not settle answers pass null (untold). Returns the dimension, listed, limited and removed like every other. One undo step.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "vertex": {
+                    "type": "integer",
+                    "description": "A scan vertex number.",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "vertex"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "point": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "[x, y, z] mm in the current frame; the nearest scan vertex is taken.",
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                },
+                "required": [
+                  "point"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "screen": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "A viewport pixel [x, y] (not available yet).",
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                },
+                "required": [
+                  "screen"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "candidate": {
+                    "type": "integer",
+                    "description": "A feature from scan.candidates (not available yet).",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "candidate"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "Where the first jaw goes: a spot on one side of the wall, or on one wall of the gap."
+          },
+          "opposite": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "vertex": {
+                    "type": "integer",
+                    "description": "A scan vertex number.",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "vertex"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "point": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "[x, y, z] mm in the current frame; the nearest scan vertex is taken.",
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                },
+                "required": [
+                  "point"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "screen": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "A viewport pixel [x, y] (not available yet).",
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                },
+                "required": [
+                  "screen"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "candidate": {
+                    "type": "integer",
+                    "description": "A feature from scan.candidates (not available yet).",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "candidate"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "Where the second jaw goes; found by itself when left out."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "outside",
+              "inside"
+            ],
+            "description": "outside closes the jaws onto the part, inside opens them in a gap."
+          },
+          "direction": {
+            "oneOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "normal",
+                  "x",
+                  "y",
+                  "z",
+                  "chord"
+                ],
+                "description": "Square to the surface, along a coordinate axis, or between the two spots."
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "along": {
+                    "oneOf": [
+                      {
+                        "type": "integer",
+                        "description": "Its id.",
+                        "minimum": 1
+                      },
+                      {
+                        "type": "string",
+                        "description": "Its name — \"Sphere 1\".",
+                        "minLength": 1
+                      }
+                    ],
+                    "description": "A plane, for its normal, or an element with an axis, for that."
+                  }
+                },
+                "required": [
+                  "along"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "across": {
+                    "oneOf": [
+                      {
+                        "type": "integer",
+                        "description": "Its id.",
+                        "minimum": 1
+                      },
+                      {
+                        "type": "string",
+                        "description": "Its name — \"Sphere 1\".",
+                        "minLength": 1
+                      }
+                    ],
+                    "description": "An element with an axis: the jaws close square to it."
+                  }
+                },
+                "required": [
+                  "across"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "What the jaws are square to."
+          },
+          "width": {
+            "type": "number",
+            "description": "How wide the jaws are across, mm; sized to the part when left out.",
+            "minimum": 0.0001
+          },
+          "limit": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "max"
+                    ],
+                    "description": "A ceiling."
+                  },
+                  "max": {
+                    "type": "number",
+                    "description": "The most the value may be, mm or degrees."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "max"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "band"
+                    ],
+                    "description": "A nominal with an allowance either side."
+                  },
+                  "nominal": {
+                    "type": "number",
+                    "description": "The nominal value, mm or degrees."
+                  },
+                  "plus": {
+                    "type": "number",
+                    "description": "Allowed above it.",
+                    "minimum": 0
+                  },
+                  "minus": {
+                    "type": "number",
+                    "description": "Allowed below it (positive).",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "kind",
+                  "nominal",
+                  "plus",
+                  "minus"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "What the value is checked against, for a pass or fail verdict."
+          },
+          "name": {
+            "type": "string",
+            "description": "A name; otherwise numbered — \"Caliper 2\".",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "at"
         ],
         "additionalProperties": false
       },

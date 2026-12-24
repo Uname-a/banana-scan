@@ -43,6 +43,7 @@ export const UI_THEMES: { id: UiTheme; label: Words }[] = [
 
 const UI_THEME_KEY = 'bananascan.uitheme'
 const COLORMAP_KEY = 'bananascan.colormap'
+const CALIPER_WIDTH_KEY = 'bananascan.caliperwidth'
 const SECTION_LINES_KEY = 'bananascan.sectionlines'
 const SHEET_LINES_KEY = 'bananascan.sheetlines'
 const EDGE_LINES_KEY = 'bananascan.edgelines'
@@ -148,6 +149,9 @@ interface PrefsState {
   /** The ramp every map on the part is painted in, and every legend beside
    *  one drawn in. Jet until another is chosen. */
   colormap: ColormapId
+  /** How wide the last caliper's jaws were, mm — the next one starts with
+   *  them (elementModel's freshCaliper). Undefined until one was typed. */
+  caliperWidth: number | undefined
   /** Section cuts on the part in 3D, in pixels. */
   sectionLines: number
   /** Fitted curves over a flatbed scan in 2D Measure, in pixels. */
@@ -220,6 +224,7 @@ interface PrefsState {
   settingsOpen: boolean
   setUiTheme: (theme: UiTheme) => void
   setColormap: (id: ColormapId) => void
+  setCaliperWidth: (mm: number) => void
   setSectionLines: (px: number) => void
   setSheetLines: (px: number) => void
   setEdgeLines: (px: number) => void
@@ -251,6 +256,7 @@ export const usePrefs = create<PrefsState>()((set) => {
     uiTheme,
     dark: resolveDark(uiTheme),
     colormap: colormapById(read(COLORMAP_KEY)).id,
+    caliperWidth: Number(read(CALIPER_WIDTH_KEY)) > 0 ? Number(read(CALIPER_WIDTH_KEY)) : undefined,
     sectionLines: clampLineWidth(read(SECTION_LINES_KEY), SECTION_LINE_DEFAULT),
     sheetLines: clampLineWidth(read(SHEET_LINES_KEY), SHEET_LINE_DEFAULT),
     edgeLines: clampLineWidth(read(EDGE_LINES_KEY), EDGE_LINE_DEFAULT),
@@ -282,6 +288,11 @@ export const usePrefs = create<PrefsState>()((set) => {
       const colormap = colormapById(id).id
       write(COLORMAP_KEY, colormap)
       set({ colormap })
+    },
+    setCaliperWidth: (caliperWidth) => {
+      if (!(caliperWidth > 0)) return
+      write(CALIPER_WIDTH_KEY, String(caliperWidth))
+      set({ caliperWidth })
     },
     setMarkSize: (factor) => {
       const markSize = clampMarkSize(factor)

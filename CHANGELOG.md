@@ -10,6 +10,20 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **A virtual caliper** (3D Measure, 2026-12-24). A dimension type that reads
+  a width at one spot, as a hand caliper does, with no element fitted: two
+  flat jaws of a width you set, closed onto the part from outside or opened in
+  a slot or a bore, each resting on the highest points under it. The reading
+  follows the cursor; a click puts the first jaw and the second finds the far
+  side by itself. The jaws stand square to the surface, along or across an
+  element, along X, Y or Z, or between two spots. Beside the reading: the
+  distance between the averages under the jaws, the spread and the number of
+  points under each, and a warning — at the cursor too — where a jaw is not
+  square or rests on too little; on too few points the reading is a bound, and
+  a limit it does not settle cannot be told. It takes a nominal and a
+  tolerance, goes into the summary and the project, and follows the part when
+  that is aligned or scaled. For agents: `dimension.caliper`.
+
 - **Slots, fitted as one feature** (3D Measure, 2026-12-24). **Slot** joins
   the element kinds: one click on the wall of a slot with round ends, or of a
   key of that shape, fits its two flats and its two half rounds at once and

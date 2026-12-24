@@ -13,7 +13,7 @@ import { isExtendable } from '../core/elements/extend'
 import { drawnFit } from '../core/elements/assumed'
 import { dimensionTypeInfo, evaluateDimensions, pinNotes, type EvaluatedDimension } from '../core/dimensions'
 import { liftFlatFit } from '../core/section/lift'
-import { surfaceSource, useSurfaces } from './surfaces'
+import { caliperReader, surfaceSource, useSurfaces } from './surfaces'
 import {
   alignCenterOf,
   alignDraftRefs,
@@ -24,6 +24,7 @@ import {
   useStore,
   orientedDraft,
 } from '../state/store'
+import { caliperOf } from '../state/elementModel'
 import { dimensionRefsOf, isExtruded, isShadow } from '../state/sectionModel'
 import type {
   SceneManager,
@@ -371,6 +372,7 @@ export function useSceneSync({
   // itself, so the old geometry does not sit inside the new one.
   const editingElementId = draft?.editId
   const editingDimensionId = dimDraft?.editId
+  const caliperDraft = dimDraft?.caliper
   // The pins' figures are written in the units shown, their notes in the
   // language on screen.
   const units = useUnits()
@@ -415,18 +417,33 @@ export function useSceneSync({
     // lines would cross the reading — so nowhere else are they worked out:
     // everything below that reads a dimension (the panels, the agent's
     // commands) evaluates its own.
+    // The caliper being set up is drawn with them from its first jaw on, so
+    // that what it rests on is seen before it is added.
+    const making = caliperOf({ caliper: caliperDraft })
     const rows = elementsWorkspace
       ? evaluateDimensions(
-          dimensions.filter((d) => d.visible !== false && d.id !== editingDimensionId),
+          [
+            ...dimensions.filter((d) => d.visible !== false && d.id !== editingDimensionId),
+            ...(making ? [{ id: 0, type: 'caliper', name: t('dim.stem.caliper'), refs: [], caliper: making }] : []),
+          ],
           dimensionRefsOf(elements, sections),
           surfaceSource,
           units,
+          caliperReader,
         ).filter((r) => !r.value.invalid)
       : []
     const verdictOf = (r: EvaluatedDimension) => ({
       notes: pinNotes(r)?.map((note) => t.words(note)),
       over: r.verdict?.pass === false,
     })
+    // A caliper is drawn with its jaws at the ends of its line.
+    const jawsOf = (r: EvaluatedDimension): Pick<OverlayPair, 'jaws'> => {
+      const c = r.value.caliper
+      const width = r.dim.caliper?.width
+      return c?.jaws && c.direction && width
+        ? { jaws: { normal: c.direction, width, centres: [c.jaws[0].centre, c.jaws[1].centre], contacts: [c.jaws[0].contact, c.jaws[1].contact] } }
+        : {}
+    }
     const pairs: OverlayPair[] = rows
       .filter((r) => r.value.segment)
       .map((r) => ({
@@ -435,6 +452,7 @@ export function useSceneSync({
         title: r.dim.name,
         value: r.value.value!,
         ...verdictOf(r),
+        ...jawsOf(r),
       }))
     const angles: OverlayAngle[] = rows
       .filter((r) => r.value.arc)
@@ -495,6 +513,7 @@ export function useSceneSync({
   }, [
     elements,
     dimensions,
+    caliperDraft,
     sections,
     surfaceVersion,
     elementsWorkspace,
@@ -767,7 +786,7 @@ export function useSceneSync({
   const wantsElementPicks =
     candidates ||
     (elementsWorkspace &&
-      (((dimDraft !== null ||
+      ((((dimDraft !== null && dimDraft.type !== 'caliper') ||
         sectionDraft !== null ||
         (alignDraft !== null && alignDraft.pickSlot === null)) &&
         draft === null) ||
@@ -787,7 +806,7 @@ export function useSceneSync({
   const wantsSectionPicks =
     elementsWorkspace &&
     (draft === null
-      ? dimDraft !== null && dimensionTypeInfo(dimDraft.type).family === 'dimension'
+      ? dimDraft !== null && dimDraft.type !== 'caliper' && dimensionTypeInfo(dimDraft.type).family === 'dimension'
       : draft.pickSlot == null &&
         creationMethod(draft.kind, draft.method).slots.some((sl) => sl.role === 'plane'))
   useEffect(() => {
@@ -1165,7 +1184,10 @@ export function useSceneSync({
   // Hover testing only earns its frame when there is a map to read.
   const hasDeviationMap = useDeviation(mapHeld)
   const hasThicknessMap = useThickness((s) => s.status === 'ready')
+  // A caliper with no jaw put yet reads under the cursor.
+  const caliperHovers = workspace === 'elements' && draft === null && dimDraft?.caliper !== undefined && dimDraft.caliper.a === null
   const hasMap =
+    caliperHovers ||
     (workspace === 'deviation' && hasDeviationMap) ||
     (workspace === 'thickness' && hasThicknessMap) ||
     (workspace === 'elements' && curvatureValues !== null) ||

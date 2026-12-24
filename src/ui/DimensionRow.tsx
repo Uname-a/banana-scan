@@ -107,7 +107,7 @@ export function DimensionRow({
       <ValueWindow value={value} testId={`${testPrefix}-value`} over={verdict?.pass === false} />
       {verdict && <VerdictNote verdict={verdict} />}
       {value.detail && !value.invalid && <div className="dro-note">{t.words(value.detail)}</div>}
-      {value.atLeast && <WarningNote text={value.atLeast} />}
+      {(value.atLeast ?? value.atMost) && <WarningNote text={(value.atLeast ?? value.atMost)!} />}
       {(value.warning ?? value.invalid) && (
         <WarningNote text={(value.warning ?? value.invalid)!} />
       )}

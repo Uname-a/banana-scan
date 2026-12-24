@@ -77,6 +77,11 @@ export function openSlotHintOf(s: {
     return msg('stage.construct.element', { slot: method.slots[empty].label })
   }
   if (draft || !dimDraft) return null
+  if (dimDraft.caliper) {
+    const { a, pick } = dimDraft.caliper
+    if (!a || pick === 'a') return msg('stage.caliper.first')
+    return msg(pick === 'b' ? 'stage.caliper.second' : dimDraft.editId !== undefined ? 'stage.caliper.save' : 'stage.caliper.ready')
+  }
   const value = evaluateDraft(dimDraft, dimensionRefsOf(elements, s.sections ?? []), surfaceSource)
   if (value && !value.invalid) return msg('stage.dim.ready')
   const empty = dimDraft.refs.findIndex((r) => r === null)

@@ -8,6 +8,7 @@ import { factorProblem, sizeLooksOff, type ScaleReference } from '../core/scanSc
 import { useLength } from '../app/useUnits'
 import { wordsOf, type Words } from '../i18n'
 import { useT } from '../i18n/react'
+import { caliperReader } from '../app/surfaces'
 import { useStore } from '../state/store'
 import {
   diameterElements,
@@ -47,11 +48,11 @@ export function ScaleBox({
 
   const dims = lengthDimensions(dimensions)
   const diameters = diameterElements(elements)
-  const state = { elements, sections, dimensions }
+  const state = { elements, sections, dimensions, caliper: caliperReader }
   const read = useMemo(
     () => {
       try {
-        return scaleFromDraft(draft, { elements, sections, dimensions }, len.fromDisplay)
+        return scaleFromDraft(draft, { elements, sections, dimensions, caliper: caliperReader }, len.fromDisplay)
       } catch (e) {
         return { combined: null, references: [], problem: wordsOf(e) }
       }

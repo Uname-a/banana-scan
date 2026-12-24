@@ -5,7 +5,7 @@
 // it, or a factor typed outright. Nothing moves until the box is applied
 // (app/partScale); see core/scanScale for what a scale does.
 
-import { dimensionTypeInfo, evaluateDimensions, type Dimension } from '../core/dimensions'
+import { dimensionTypeInfo, evaluateDimensions, type CaliperReader, type Dimension } from '../core/dimensions'
 import { combineReferences, type CombinedScale, type ScaleReference } from '../core/scanScale'
 import type { Vec3 } from '../core/types'
 import type { Element } from './elementModel'
@@ -57,13 +57,22 @@ const diameterOf = (e: Element | undefined): number =>
 
 const distance = (a: Vec3, b: Vec3): number => Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
 
+/** What the lengths are read from — with what reads a caliper off the scan,
+ *  where one of them is one. */
+export interface ScaleSources {
+  elements: readonly Element[]
+  sections: readonly Section[]
+  dimensions: readonly Dimension[]
+  caliper?: CaliperReader
+}
+
 /** What a row measures on the scan now, mm, and what it is called — NaN when
  *  it measures nothing yet. A row with no name of its own is called in the
  *  language on screen: the label goes into the scale's record as it is, the
  *  way an element's name does. */
 export function measuredOf(
   ref: ScaleRefDraft,
-  s: { elements: readonly Element[]; sections: readonly Section[]; dimensions: readonly Dimension[] },
+  s: ScaleSources,
 ): { label: string; measured: number } {
   if (ref.kind === 'points') {
     return { label: t('scale.label.points'), measured: ref.points.length === 2 ? distance(ref.points[0], ref.points[1]) : NaN }
@@ -74,7 +83,7 @@ export function measuredOf(
   }
   const dim = s.dimensions.find((d) => d.id === ref.id)
   if (!dim) return { label: t('scale.label.dimension'), measured: NaN }
-  const [row] = evaluateDimensions([dim], dimensionRefsOf(s.elements, s.sections))
+  const [row] = evaluateDimensions([dim], dimensionRefsOf(s.elements, s.sections), undefined, undefined, s.caliper)
   return { label: dim.name, measured: row.value.raw ?? NaN }
 }
 
@@ -85,7 +94,7 @@ export function measuredOf(
  */
 export function scaleFromDraft(
   draft: ScaleDraft,
-  s: { elements: readonly Element[]; sections: readonly Section[]; dimensions: readonly Dimension[] },
+  s: ScaleSources,
   fromDisplay: (v: number) => number,
 ): { combined: CombinedScale | null; references: ScaleReference[]; problem: Words | null } {
   const references: ScaleReference[] = []

@@ -22,6 +22,7 @@
 
 import * as THREE from 'three'
 import { MeshBVH, SAH } from 'three-mesh-bvh'
+import { facingHit } from '../mesh/facingHit'
 import { fieldPercentiles, fieldStats, niceCeil, niceFloor, type FieldStats } from '../field/stats'
 import type { FieldScale } from '../field/colormap'
 
@@ -193,36 +194,9 @@ export function computeThickness(
   return out
 }
 
-/** How many surfaces a ray may pass through before giving up on finding one
- *  that faces it. A couple is plenty: past that the ray is travelling through
- *  the part rather than across a wall. */
-const FACING_ATTEMPTS = 4
-
-/**
- * Distance to the first surface ahead that faces the ray.
- *
- * A surface nearly edge-on to the ray is not the other side of a wall — it is
- * a rib the ray is running alongside, or the rim of an open scan — so it is
- * stepped over and the search goes on behind it.
- */
-function shoot(
-  bvh: MeshBVH,
-  ray: THREE.Ray,
-  near: number,
-  far: number,
-  facing: number,
-): number {
-  let start = near
-  for (let attempt = 0; attempt < FACING_ATTEMPTS; attempt++) {
-    const hit = bvh.raycastFirst(ray, THREE.DoubleSide, start, far)
-    if (!hit) return Infinity
-    if (facing < 0) return hit.distance
-    const n = hit.face!.normal
-    const square = Math.abs(n.x * ray.direction.x + n.y * ray.direction.y + n.z * ray.direction.z)
-    if (square >= facing) return hit.distance
-    start = hit.distance + near
-  }
-  return Infinity
+/** Distance to the first surface ahead that faces the ray (see facingHit). */
+function shoot(bvh: MeshBVH, ray: THREE.Ray, near: number, far: number, facing: number): number {
+  return facingHit(bvh, ray, near, far, facing)?.distance ?? Infinity
 }
 
 /**
