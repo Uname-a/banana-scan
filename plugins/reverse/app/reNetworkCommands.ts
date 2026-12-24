@@ -904,25 +904,26 @@ function continuityOut(f: NetworkFeature | undefined, report: NetworkReport | un
   }
 }
 
-/** The least of its limit a layout leaves the build, s: past it the build
- *  is stopped at once, and said, rather than never begun. */
-const BUILD_LEAST_S = 1
-
 /** The layout within `limit` seconds — the engine's own limit on a step
- *  where none is given — and what that leaves the build; refused past it,
- *  with nothing changed: a layout is worked out whole, before the feature
- *  is made. */
-function layoutWithin(s: ReverseSession, limit: number | undefined, opts: AutoOptions): { layout: AutoLayout; left: number | undefined } {
+ *  where none is given — and what is left of them for the build when it is
+ *  asked, none without a limit; refused past it, with nothing changed: a
+ *  layout is worked out whole, before the feature is made. */
+function layoutWithin(s: ReverseSession, limit: number | undefined, opts: AutoOptions): { layout: AutoLayout; left: () => number | undefined } {
   const began = performance.now()
   // The scan's own preparing counted: a large one's search tree is seconds.
   const scan = scanPaths(s)
   const ms = limit !== undefined ? limit * 1000 : BUILD_LIMIT_MS
+  const over = () => new CommandError('timeout', `The network was still being laid out after ${ms / 1000} s${limit === undefined ? ', the engine’s own limit,' : ''} and the layout was stopped, before any patch was fitted; nothing was changed. The scan has ${scan.triangleCount} triangles: reduce it, lay out one region (reverse.freeform.body, or curves given to reverse.network.create)${limit === undefined ? '' : ', or give it longer (limit)'}.`)
+  const left = () => {
+    if (limit === undefined) return undefined
+    const rest = limit - (performance.now() - began) / 1000
+    if (!(rest > 0)) throw over()
+    return rest
+  }
   try {
-    const layout = withinTime(ms - (performance.now() - began), () => autoLayout(scan, opts))
-    return { layout, left: limit === undefined ? undefined : Math.max(BUILD_LEAST_S, limit - (performance.now() - began) / 1000) }
+    return { layout: withinTime(ms - (performance.now() - began), () => autoLayout(scan, opts)), left }
   } catch (e) {
-    if (!(e instanceof TimeUp)) throw e
-    throw new CommandError('timeout', `The network was still being laid out after ${ms / 1000} s${limit === undefined ? ', the engine’s own limit,' : ''} and the layout was stopped, before any patch was fitted; nothing was changed. The scan has ${scan.triangleCount} triangles: reduce it, lay out one region (reverse.freeform.body, or curves given to reverse.network.create)${limit === undefined ? '' : ', or give it longer (limit)'}.`)
+    throw e instanceof TimeUp ? over() : e
   }
 }
 
@@ -957,7 +958,7 @@ export const networkAuto: Command<AutoIn> = {
     const before = bodyRows(s)
     // What the limit holds: the network this call makes.
     const there = new Set(re().features.map((x) => x.id))
-    const id = await withLimit(left, (x) => !there.has(x), () => commitNetwork(s, d, { ...(name !== undefined ? { name } : {}) }), { whole: true })
+    const id = await withLimit(left(), (x) => !there.has(x), () => commitNetwork(s, d, { ...(name !== undefined ? { name } : {}) }), { whole: true })
     const f = re().features.find((x) => x.id === id) as NetworkFeature | undefined
     const report = reportOf(id)
     const answer = changedAnswer(s, id, {}, detail, before)

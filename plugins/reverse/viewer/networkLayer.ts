@@ -334,9 +334,13 @@ export class NetworkLayer {
    *  as Suggest creases is; past `limitMs`, TimeUp thrown and the draft as
    *  it was. */
   autoLayout(limitMs: number): AutoLayout | null {
-    const paths = this.ensurePaths()
-    if (!paths || !this.draft) return null
-    const layout = withinTime(limitMs, () => autoLayout(paths))
+    if (!this.draft) return null
+    // The scan's own preparing counted.
+    const layout = withinTime(limitMs, () => {
+      const paths = this.ensurePaths()
+      return paths && autoLayout(paths)
+    })
+    if (!layout) return null
     if (layout.cells.length > 0) this.edit((x) => withLayout(x, layout))
     return layout
   }

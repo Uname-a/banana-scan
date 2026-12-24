@@ -720,6 +720,9 @@ export function autoLayout(scan: ScanPaths, opts: AutoOptions = {}): AutoLayout 
     out.splice(0, out.length, ...out.filter(keep))
     made.splice(0, made.length, ...made.filter(keep))
   }
+  // What the last step came to is late too, where that ran past the time.
+  const ms = performance.now() - t0
+  checkTime()
   return {
     nodes,
     curves,
@@ -741,7 +744,7 @@ export function autoLayout(scan: ScanPaths, opts: AutoOptions = {}): AutoLayout 
     left,
     patches: made.reduce((s, c) => s + (c.sides === 4 ? 1 : c.sides), 0),
     rounds: rounds + 1,
-    ms: performance.now() - t0,
+    ms,
   }
 }
 
