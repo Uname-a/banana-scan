@@ -15,7 +15,7 @@ export default {
   'dim.stem.caliper': 'Messschieber',
   'dim.label.caliper.outside': 'Messschieber außen',
   'dim.label.caliper.inside': 'Messschieber innen',
-  'dim.detail.caliper': 'Unter Schenkel A: {spreadA} zwischen tief und hoch über {a} · unter Schenkel B: {spreadB} über {b}',
+  'dim.detail.caliper': 'Schenkel A: {spreadA} zwischen tief und hoch über {a} · Schenkel B: {spreadB} über {b}',
   'dim.detail.caliper.mean': 'Mittel zu Mittel {mean} · {rest}',
   'stage.caliper.first': 'Klicken Sie auf dem Scan an, wo der erste Schenkel anliegt — der zweite findet die Gegenseite selbst',
   'stage.caliper.second': 'Klicken Sie auf dem Scan an, wo der zweite Schenkel anliegt',

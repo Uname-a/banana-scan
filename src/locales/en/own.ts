@@ -17,7 +17,7 @@ export default {
   'dim.label.caliper.outside': 'Outside caliper',
   'dim.label.caliper.inside': 'Inside caliper',
   // Of the vertices under each jaw: how far the lowest is from the highest.
-  'dim.detail.caliper': 'Under jaw A: {spreadA} high and low over {a} · under jaw B: {spreadB} over {b}',
+  'dim.detail.caliper': 'Jaw A: {spreadA} from low to high over {a} · jaw B: {spreadB} over {b}',
   'dim.detail.caliper.mean': 'Mean to mean {mean} · {rest}',
   // The line over the stage while one is set up.
   'stage.caliper.first': 'Click the scan where the first jaw goes — the second finds the far side by itself',

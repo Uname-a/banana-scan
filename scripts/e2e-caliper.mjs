@@ -105,7 +105,11 @@ check(Math.abs(figure(values[0]) - WIDTH) < 0.01 && Math.abs(figure(values[1]) -
 await page.screenshot({ path: shotPath('caliper-both.png') })
 
 const read = (name, input) =>
-  page.evaluate(async (n, i) => (await import('/src/commands/registry.ts')).runCommand(n, i), name, input)
+  page.evaluate(async (n, i) => {
+    const { runCommand } = await import('/src/commands/registry.ts')
+    ;(await import('/src/commands/core.ts')).registerCoreCommands()
+    return runCommand(n, i)
+  }, name, input)
 const report = await read('report.get', { format: 'text' }).catch((e) => ({ error: String(e) }))
 const summary = typeof report === 'string' ? report : (report.text ?? JSON.stringify(report))
 console.log(summary.split('\n').filter((l) => /aliper|jaw|mean/.test(l)).join('\n'))
