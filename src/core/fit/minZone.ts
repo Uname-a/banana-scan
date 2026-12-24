@@ -110,7 +110,7 @@ export function minimumZone(points: Float32Array | Float64Array, shape: ZoneShap
 
 /**
  * The diameter of the narrowest cylinder that holds a handful of points
- * strung along `axis` — the zone an axis's straightness is judged by. Found
+ * strung along `axis` â€” the zone an axis's straightness is judged by. Found
  * as the zones above are, by moving a line through `center` until its
  * furthest point is as near as it goes.
  */
