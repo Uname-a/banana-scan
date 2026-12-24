@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // What the Capture half's buttons do: lift the marked region's relief off
 // the scan in the worker, find its repeat, make the tile and clean it, and
 // keep the texture in the library. The core's warnings are worded here.

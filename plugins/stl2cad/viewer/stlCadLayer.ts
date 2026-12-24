@@ -3,7 +3,7 @@
 // in its kind's colour with the borders between faces in black, or the solid
 // built from them with its edges. Either stands in the scan's place — the
 // layer rides the part group, so an alignment moves it with the scan — and a
-// click on a face picks it.
+// click on a triangle is handed on, to select by.
 
 import * as THREE from 'three'
 import type { SceneLayer, SceneLayerHost } from '../../../src/viewer/sceneLayers'
@@ -17,14 +17,19 @@ export const KIND_COLORS: Record<SurfaceKind, string> = {
   cone: '#9a6fd0',
   sphere: '#5fb48a',
   torus: '#d7a24a',
+  helix: '#4fb3bf',
   freeform: '#d06b6b',
 }
 
+/** A triangle on no face. */
+export const LOOSE_COLOR = '#6b6b6b'
 const PICKED = '#ffd34d'
 const BORDER = 0x101010
 
-/** The kernel's surface names, as the legend's kinds. */
-function kernelKind(name: string): SurfaceKind {
+/** The kernel's surface names, as the legend's kinds. The spline surfaces of
+ *  a solid built here are its threads' flanks: no other face is made of one. */
+export function kernelKind(name: string): SurfaceKind {
+  if (name === 'bspline') return 'helix'
   return name === 'plane' || name === 'cylinder' || name === 'cone' || name === 'sphere' || name === 'torus' ? name : 'freeform'
 }
 
@@ -40,8 +45,11 @@ export class StlCadLayer implements SceneLayer {
   private group = new THREE.Group()
   private faces: { mesh: THREE.Mesh; lines: THREE.LineSegments; picture: FacesPicture } | null = null
   private solid: THREE.Group | null = null
-  private picked: number | null = null
-  onPick: ((face: number | null) => void) | null = null
+  private selected = new Uint32Array(0)
+  /** A click on a triangle of the faces. */
+  onPick: ((triangle: number, additive: boolean) => void) | null = null
+  /** A click beside the part. */
+  onAway: (() => void) | null = null
 
   constructor(private host: SceneLayerHost) {
     this.group.name = 'stl2cad'
@@ -127,9 +135,8 @@ export class StlCadLayer implements SceneLayer {
     this.host.invalidate()
   }
 
-  setPicked(face: number | null): void {
-    if (face === this.picked) return
-    this.picked = face
+  setSelected(triangles: Uint32Array): void {
+    this.selected = triangles as Uint32Array<ArrayBuffer>
     this.paint()
     this.host.invalidate()
   }
@@ -145,10 +152,19 @@ export class StlCadLayer implements SceneLayer {
       const f = picture.faceOf[t]
       let col = cache.get(f)
       if (!col) {
-        col = new THREE.Color(f === this.picked ? PICKED : f < 0 ? '#888888' : KIND_COLORS[picture.kindOf(f)])
+        col = new THREE.Color(f < 0 ? LOOSE_COLOR : KIND_COLORS[picture.kindOf(f)])
         cache.set(f, col)
       }
       c.copy(col)
+      for (let k = 0; k < 3; k++) {
+        colors[9 * t + 3 * k] = c.r
+        colors[9 * t + 3 * k + 1] = c.g
+        colors[9 * t + 3 * k + 2] = c.b
+      }
+    }
+    c.set(PICKED)
+    for (const t of this.selected) {
+      if (t >= picture.faceOf.length) continue
       for (let k = 0; k < 3; k++) {
         colors[9 * t + 3 * k] = c.r
         colors[9 * t + 3 * k + 1] = c.g
@@ -159,18 +175,17 @@ export class StlCadLayer implements SceneLayer {
   }
 
   // An arrow, not a method: the viewport calls it detached from the layer.
-  click = (clientX: number, clientY: number): boolean => {
+  click = (clientX: number, clientY: number, additive: boolean): boolean => {
     if (!this.faces || !this.faces.mesh.visible) return false
     this.host.setPickRay(clientX, clientY)
     const hit = this.host.raycaster.intersectObject(this.faces.mesh, false)[0]
     if (!hit || hit.faceIndex === undefined || hit.faceIndex === null) return false
-    const face = this.faces.picture.faceOf[hit.faceIndex]
-    this.onPick?.(face >= 0 ? face : null)
+    this.onPick?.(hit.faceIndex, additive)
     return true
   }
 
   clickedAway(): void {
-    if (this.picked !== null) this.onPick?.(null)
+    if (this.faces?.mesh.visible) this.onAway?.()
   }
 
   clippingChanged(planes: THREE.Plane[] | null): void {

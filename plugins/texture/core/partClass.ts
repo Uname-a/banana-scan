@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // T40: what each part is. A limb (core/parts) is read along its long axis —
 // its principal axis, the direction its surface spreads most along — and
 // about the axis its normals scatter least along, the axis a turned part is

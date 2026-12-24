@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // Helpers on the height field every part of the Texture workspace hands
 // round: making one, reading it between its cells, its statistics, a copy at
 // another cell size, and a turned rectangle cut out of it. A field's empty

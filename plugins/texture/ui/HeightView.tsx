@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // The texture seen flat, beside the 3D view (the `split` slot): the height
 // field shaded or coloured by height, panned with a drag and zoomed with the
 // wheel, the height under the pointer read in the display units, a crop

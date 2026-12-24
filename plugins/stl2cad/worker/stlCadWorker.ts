@@ -6,6 +6,9 @@
 // only by someone who builds a solid.
 
 import { reply } from '../../../src/core/workerRpc'
+import { MessageError, type Message } from '../../../src/i18n'
+import { msg as words } from '../words'
+import { editFaces, editMesh, grownOverSmooth, reachOf, type EditFault, type EditMesh, type EditNote, type FaceEdit, type PickUnit } from '../core/edit'
 import { findFaces, type FaceFinding, type FindFacesOptions } from '../core/faces'
 import { buildSolid, solidStep, type SolidKernel, type SolidReport } from '../core/solid'
 import type { Surface } from '../core/surfaces'
@@ -21,6 +24,11 @@ export interface FaceSummary {
 
 export type StlCadRequest =
   | { requestId: number; type: 'find'; positions: Float32Array; indices: Uint32Array; options: FindFacesOptions }
+  /** The faces as the app has them, after an undo or a fresh start. */
+  | { requestId: number; type: 'hold'; positions: Float32Array; indices: Uint32Array; faceOf: Int32Array; faces: FaceSummary[]; tolerance: number; smoothDeg: number }
+  | { requestId: number; type: 'edit'; edit: FaceEdit }
+  /** What a click on a triangle selects, or what a selection grows to. */
+  | { requestId: number; type: 'reach'; from: { triangle: number; unit: PickUnit } | { triangles: Uint32Array; smoothDeg: number } }
   | { requestId: number; type: 'build' }
   | { requestId: number; type: 'step' }
   | { requestId: number; type: 'forget' }
@@ -37,10 +45,14 @@ export interface SolidMesh {
 
 export type StlCadResponse =
   | { type: 'found'; requestId: number; faceOf: Int32Array; faces: FaceSummary[]; tolerance: number; smoothDeg: number; seconds: number }
+  | { type: 'held'; requestId: number }
+  | { type: 'edited'; requestId: number; fault: EditFault }
+  | { type: 'edited'; requestId: number; fault: null; faceOf: Int32Array; faces: FaceSummary[]; note: EditNote }
+  | { type: 'reached'; requestId: number; triangles: Uint32Array }
   | { type: 'built'; requestId: number; report: SolidReport; mesh: SolidMesh | null }
   | { type: 'step'; requestId: number; text: string | null }
   | { type: 'forgot'; requestId: number }
-  | { type: 'error'; requestId: number; message: string }
+  | { type: 'error'; requestId: number; message: string; words?: Message }
 
 interface MeshParts {
   positions: Float32Array
@@ -53,6 +65,10 @@ type Kernel = SolidKernel & {
 
 let mesh: MeshParts | null = null
 let finding: FaceFinding | null = null
+/** The mesh's normals and neighbours, made with the first edit. */
+let edges: EditMesh | null = null
+const editable = (m: MeshParts): EditMesh => (edges ??= editMesh(m.positions, m.indices))
+const summaries = (f: FaceFinding): FaceSummary[] => f.faces.map((x) => ({ id: x.id, surface: x.surface, triangles: x.triangles.length, area: x.area, error: x.error }))
 let solid: number | null = null
 let kernel: Promise<Kernel> | null = null
 
@@ -110,25 +126,61 @@ function sizeOf(m: MeshParts): number {
 
 self.onmessage = async (ev: MessageEvent<StlCadRequest>) => {
   const msg = ev.data
-  const progress = (text: string) => reply({ type: 'progress', requestId: msg.requestId, text })
+  const progress = (text: Message) => reply({ type: 'progress', requestId: msg.requestId, text })
   try {
     switch (msg.type) {
       case 'find': {
         await dropSolid()
         const started = performance.now()
         mesh = { positions: msg.positions, indices: msg.indices }
-        progress('Finding the faces')
+        edges = null
+        progress(words('stl2cad.progress.find'))
         finding = findFaces(mesh.positions, mesh.indices, msg.options)
-        const faces: FaceSummary[] = finding.faces.map((f) => ({ id: f.id, surface: f.surface, triangles: f.triangles.length, area: f.area, error: f.error }))
+        const faces = summaries(finding)
         const faceOf = finding.faceOf.slice()
         const out: StlCadResponse = { type: 'found', requestId: msg.requestId, faceOf, faces, tolerance: finding.tolerance, smoothDeg: finding.smoothDeg, seconds: (performance.now() - started) / 1000 }
         reply(out, [faceOf.buffer])
         return
       }
-      case 'build': {
-        if (!mesh || !finding) throw new Error('Find the faces first.')
+      case 'hold': {
         await dropSolid()
-        progress('Loading the CAD kernel')
+        mesh = { positions: msg.positions, indices: msg.indices }
+        edges = null
+        const lists: number[][] = msg.faces.map(() => [])
+        for (let t = 0; t < msg.faceOf.length; t++) if (msg.faceOf[t] >= 0) lists[msg.faceOf[t]].push(t)
+        finding = {
+          faceOf: msg.faceOf,
+          faces: msg.faces.map((f, id) => ({ ...f, triangles: Uint32Array.from(lists[id]) })),
+          tolerance: msg.tolerance,
+          smoothDeg: msg.smoothDeg,
+          triangleCount: msg.faceOf.length,
+        }
+        reply({ type: 'held', requestId: msg.requestId } satisfies StlCadResponse)
+        return
+      }
+      case 'edit': {
+        if (!mesh || !finding) throw new Error('No faces to edit.')
+        const got = editFaces(editable(mesh), finding, msg.edit)
+        if (!got.ok) {
+          reply({ type: 'edited', requestId: msg.requestId, fault: got.fault } satisfies StlCadResponse)
+          return
+        }
+        await dropSolid()
+        finding = got.finding
+        const faceOf = finding.faceOf.slice()
+        reply({ type: 'edited', requestId: msg.requestId, fault: null, faceOf, faces: summaries(finding), note: got.note } satisfies StlCadResponse, [faceOf.buffer])
+        return
+      }
+      case 'reach': {
+        if (!mesh || !finding) throw new Error('No faces to select on.')
+        const triangles = ('triangle' in msg.from ? reachOf(editable(mesh), finding, msg.from.triangle, msg.from.unit) : grownOverSmooth(editable(mesh), msg.from.triangles, msg.from.smoothDeg)).slice()
+        reply({ type: 'reached', requestId: msg.requestId, triangles } satisfies StlCadResponse, [triangles.buffer])
+        return
+      }
+      case 'build': {
+        if (!mesh || !finding) throw new MessageError(words('stl2cad.error.noFaces'))
+        await dropSolid()
+        progress(words('stl2cad.progress.kernel'))
         const k = await loadKernel()
         const built = buildSolid(k, mesh.positions, mesh.indices, finding, { maxCells: 20000, onStep: progress })
         solid = built.shape
@@ -142,7 +194,7 @@ self.onmessage = async (ev: MessageEvent<StlCadRequest>) => {
           reply({ type: 'step', requestId: msg.requestId, text: null } satisfies StlCadResponse)
           return
         }
-        progress('Writing the STEP file')
+        progress(words('stl2cad.progress.step'))
         reply({ type: 'step', requestId: msg.requestId, text: solidStep(await kernel, solid) } satisfies StlCadResponse)
         return
       }
@@ -150,11 +202,12 @@ self.onmessage = async (ev: MessageEvent<StlCadRequest>) => {
         await dropSolid()
         mesh = null
         finding = null
+        edges = null
         reply({ type: 'forgot', requestId: msg.requestId } satisfies StlCadResponse)
         return
       }
     }
   } catch (e) {
-    reply({ type: 'error', requestId: msg.requestId, message: e instanceof Error ? e.message : String(e) } satisfies StlCadResponse)
+    reply({ type: 'error', requestId: msg.requestId, message: e instanceof Error ? e.message : String(e), words: e instanceof MessageError ? e.words : undefined } satisfies StlCadResponse)
   }
 }

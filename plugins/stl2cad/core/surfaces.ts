@@ -20,6 +20,7 @@
 import { refineCylinderGeometric } from '../../../src/core/fit/cylinder'
 import { solveLinear, symmetricEigen3 } from '../../../src/core/fit/linalg'
 import { refineTorusGeometric, torusResidual } from '../../../src/core/fit/torus'
+import { helicoidDistance, helicoidNormal, onHelicoid, sameHelicoid, type Helicoid } from './helicoid'
 import type { Cylinder, Plane, Sphere, Torus, Vec3 } from '../../../src/core/types'
 
 /** A cone by its apex: the axis points from the apex into the face, and the
@@ -31,7 +32,8 @@ export interface ApexCone {
   half: number
 }
 
-export type SurfaceKind = 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'freeform'
+/** `helix`: the flank of a thread — see ./helicoid.ts. */
+export type SurfaceKind = 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'helix' | 'freeform'
 
 export type Surface =
   | { kind: 'plane'; plane: Plane }
@@ -39,10 +41,11 @@ export type Surface =
   | { kind: 'cone'; cone: ApexCone }
   | { kind: 'sphere'; sphere: Sphere }
   | { kind: 'torus'; torus: Torus }
+  | { kind: 'helix'; helix: Helicoid }
   | { kind: 'freeform' }
 
 /** The kinds in the order the panel lists them. */
-export const SURFACE_KINDS: readonly SurfaceKind[] = ['plane', 'cylinder', 'cone', 'sphere', 'torus', 'freeform']
+export const SURFACE_KINDS: readonly SurfaceKind[] = ['plane', 'cylinder', 'cone', 'sphere', 'torus', 'helix', 'freeform']
 
 /** The distance from a point to the surface, unsigned. Infinity for freeform,
  *  which no point is on by formula. */
@@ -67,6 +70,8 @@ export function surfaceDistance(s: Surface, x: number, y: number, z: number): nu
     }
     case 'torus':
       return Math.abs(torusResidual(s.torus, x, y, z))
+    case 'helix':
+      return Math.abs(helicoidDistance(s.helix, x, y, z))
     case 'freeform':
       return Infinity
   }
@@ -82,6 +87,47 @@ export function coneDistance(c: ApexCone, x: number, y: number, z: number): numb
   const s = Math.sin(c.half), co = Math.cos(c.half)
   if (t * co + rho * s < 0) return Math.sqrt(vx * vx + vy * vy + vz * vz)
   return rho * co - t * s
+}
+
+/** The way the surface faces at the point of it nearest a place, either way
+ *  round; null where it has none (freeform, an axis, a centre). */
+export function surfaceNormal(s: Surface, x: number, y: number, z: number): Vec3 | null {
+  const unit = (a: number, b: number, c: number): Vec3 | null => {
+    const l = Math.hypot(a, b, c)
+    return l > 1e-12 ? [a / l, b / l, c / l] : null
+  }
+  /** The way out from an axis, square to it, with the height along it. */
+  const out = (px: number, py: number, pz: number, ax: number, ay: number, az: number) => {
+    const dx = x - px, dy = y - py, dz = z - pz
+    const h = dx * ax + dy * ay + dz * az
+    return { h, dir: unit(dx - h * ax, dy - h * ay, dz - h * az) }
+  }
+  switch (s.kind) {
+    case 'plane':
+      return [s.plane.nx, s.plane.ny, s.plane.nz]
+    case 'cylinder': {
+      const c = s.cylinder
+      return out(c.px, c.py, c.pz, c.ax, c.ay, c.az).dir
+    }
+    case 'cone': {
+      const { apex, axis, half } = s.cone
+      const { dir } = out(...apex, ...axis)
+      return dir && unit(...(dir.map((d, i) => d * Math.cos(half) - axis[i] * Math.sin(half)) as Vec3))
+    }
+    case 'sphere':
+      return unit(x - s.sphere.cx, y - s.sphere.cy, z - s.sphere.cz)
+    case 'torus': {
+      const t = s.torus
+      const { dir } = out(t.cx, t.cy, t.cz, t.ax, t.ay, t.az)
+      return dir && unit(x - t.cx - t.R * dir[0], y - t.cy - t.R * dir[1], z - t.cz - t.R * dir[2])
+    }
+    case 'helix': {
+      const { rho, theta } = onHelicoid(s.helix, x, y, z)
+      return helicoidNormal(s.helix, theta, rho)
+    }
+    case 'freeform':
+      return null
+  }
 }
 
 /** The largest distance from the vertices to the surface. */
@@ -162,6 +208,56 @@ export function fitAxial(
   vertices: ArrayLike<number>,
   tol = 0,
 ): Surface | null {
+  const about = scatterAxes(positions, normals, triangles, vertices)
+  if (!about) return null
+  const { g } = about
+  const { axis, lean } = about.axes[0]
+  // A cylinder is tried wherever the lean is small, and kept when it holds
+  // the vertices: a cone of a hair's angle fits a cylinder's few vertices
+  // as well, and the simpler surface is the one the part was made with.
+  if (Math.abs(lean) < 0.05) {
+    const cyl = cylinderOnAxis(positions, vertices, axis, g[0], g[1], g[2])
+    if (cyl && (Math.abs(lean) < 2e-3 || maxDistance(cyl, positions, vertices) <= tol)) return cyl
+  }
+  if (Math.abs(lean) < 2e-3) return null
+  return coneOnAxis(positions, indices, normals, triangles, vertices, axis, g)
+}
+
+/** A cylinder or a cone through the patch whichever it is asked for, however
+ *  far off its vertices then lie: for a face named by hand. */
+export function fitAxialAs(
+  kind: 'cylinder' | 'cone',
+  positions: Float32Array,
+  indices: Uint32Array,
+  normals: Float64Array,
+  triangles: ArrayLike<number>,
+  vertices: ArrayLike<number>,
+): Surface | null {
+  const about = scatterAxes(positions, normals, triangles, vertices)
+  if (!about) return null
+  const { g } = about
+  let best: Surface | null = null, off = Infinity
+  // On a narrow strip the two least scatters are near each other.
+  for (const { axis } of about.axes) {
+    const s = kind === 'cylinder' ? cylinderOnAxis(positions, vertices, axis, g[0], g[1], g[2]) : coneOnAxis(positions, indices, normals, triangles, vertices, axis, g)
+    const d = s ? maxDistance(s, positions, vertices) : Infinity
+    if (d < off) {
+      best = s
+      off = d
+    }
+  }
+  return best
+}
+
+/** The two directions a patch's normals scatter least along, with how far
+ *  they lean along each, and the middle of its vertices; null for a patch
+ *  too small or flat. */
+function scatterAxes(
+  positions: Float32Array,
+  normals: Float64Array,
+  triangles: ArrayLike<number>,
+  vertices: ArrayLike<number>,
+): { axes: { axis: Vec3; lean: number }[]; g: Vec3 } | null {
   const n = triangles.length
   if (n < 3 || vertices.length < 6) return null
   // The normals' scatter about their mean: for a cylinder the normals lie in
@@ -183,31 +279,30 @@ export function fitAxial(
   const eig = symmetricEigen3(m)
   // Normals all one way are a plane's, not a round's.
   if (!(eig.values[1] > 1e-10)) return null
-  let axis = eig.vectors[0]
   // How far the normals lean along the axis: none for a cylinder.
-  let lean = 0
-  for (let i = 0; i < n; i++) {
-    const t = 3 * triangles[i]
-    lean += normals[t] * axis[0] + normals[t + 1] * axis[1] + normals[t + 2] * axis[2]
-  }
-  lean /= n
+  const axes = [eig.vectors[0], eig.vectors[1]].map(([x, y, z]) => ({ axis: [x, y, z] as Vec3, lean: mx * x + my * y + mz * z }))
   let gx = 0, gy = 0, gz = 0
   for (let i = 0; i < vertices.length; i++) {
     const v = 3 * vertices[i]
     gx += positions[v]; gy += positions[v + 1]; gz += positions[v + 2]
   }
   gx /= vertices.length; gy /= vertices.length; gz /= vertices.length
-  // A cylinder is tried wherever the lean is small, and kept when it holds
-  // the vertices: a cone of a hair's angle fits a cylinder's few vertices
-  // as well, and the simpler surface is the one the part was made with.
-  if (Math.abs(lean) < 0.05) {
-    const cyl = cylinderOnAxis(positions, vertices, axis, gx, gy, gz)
-    if (cyl && (Math.abs(lean) < 2e-3 || maxDistance(cyl, positions, vertices) <= tol)) return cyl
-  }
-  if (Math.abs(lean) < 2e-3) return null
-  // Cone: each triangle runs between two straight lines of the surface,
-  // both through the apex, so the apex is the point nearest every
-  // triangle's plane, n·x = n·p.
+  return { axes, g: [gx, gy, gz] }
+}
+
+/** The cone about an axis through the vertices: each triangle runs between
+ *  two straight lines of the surface, both through the apex, so the apex is
+ *  the point nearest every triangle's plane, n·x = n·p. */
+function coneOnAxis(
+  positions: Float32Array,
+  indices: Uint32Array,
+  normals: Float64Array,
+  triangles: ArrayLike<number>,
+  vertices: ArrayLike<number>,
+  axis: Vec3,
+  [gx, gy, gz]: Vec3,
+): Surface | null {
+  const n = triangles.length
   const a = new Float64Array(9)
   const b = new Float64Array(3)
   for (let i = 0; i < n; i++) {
@@ -477,6 +572,8 @@ export function sameSurface(a: Surface, b: Surface, tol: number, size: number): 
       const dot = Math.abs(p.ax * q.ax + p.ay * q.ay + p.az * q.az)
       return 1 - dot < angTol * angTol && Math.hypot(p.cx - q.cx, p.cy - q.cy, p.cz - q.cz) < tol && Math.abs(p.R - q.R) < tol && Math.abs(p.r - q.r) < tol
     }
+    case 'helix':
+      return sameHelicoid(a.helix, (b as typeof a).helix, tol)
     case 'freeform':
       return false
   }

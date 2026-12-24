@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // The library's card in the panel: the textures kept in this browser, a way
 // to bring one in — a .bananatex, a height-map image, or one of the
 // generated starter set — and, for the one picked, saving it as a file,

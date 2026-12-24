@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // The Capture half's cards, in the order the work goes: mark the textured
 // surface and lift its relief off the base surface; keep the part of it
 // wanted (the crop, on the flat view beside the part); find its repeat;
