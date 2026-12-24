@@ -16,6 +16,11 @@ import { cutVertices } from '../core/partCut'
 import { activeLayer, maskCount, useApply } from '../state/applyStore'
 import { useCapture } from '../state/captureStore'
 import { useTexture } from '../state/textureStore'
+import { makeProcedural } from '../core/procedural'
+import { rigidFromAxisAngle } from '../../../src/core/deviation/rigid'
+import { scanMoved } from '../../../src/app/scanEvents'
+import '../../../src/commands/core'
+import { textureCommands } from '../app/textureCommands'
 import { box, plate } from './applyShapes'
 import { sceneNoting, workerOn } from './workerKit'
 
@@ -23,6 +28,11 @@ const part = box(0, 0, 0, 40, 20, 5)
 let worker: ReturnType<typeof workerOn>
 let scene: ReturnType<typeof sceneNoting>
 vi.mock('../../../src/commands/host', () => ({ commandHost: () => ({ session: { clientRef: worker.ref, sceneRef: scene.ref } }) }))
+
+vi.mock('../app/libraryActions', async (real) => ({
+  ...(await real<typeof import('../app/libraryActions')>()),
+  textureOf: async () => makeProcedural({ kind: 'ribs', params: { width: 4, height: 4, depth: 0.5 } }),
+}))
 
 let stops: (() => void)[] = []
 beforeEach(() => {
@@ -43,6 +53,48 @@ afterEach(() => stops.reverse().forEach((stop) => stop()))
 
 const steps = () => useHistory.getState().past.map((e) => english(e.label))
 const cut = () => useApply.getState().cut
+
+describe('laying a texture on, by command', () => {
+  const command = (name: string) => textureCommands.find((c) => c.name === name)!.run as (input: unknown) => Promise<Record<string, any>>
+
+  it('lays, turns and slides it, each one step, and goes with the part', async () => {
+    const id = (await addTextureLayer(worker.ref, 'tex', 'Knurl'))!
+    await showPart(worker.ref, scene.ref, true)
+    await bucketFill([20, 10, 5], worker.ref, scene.ref)
+    clearHistory()
+    const mapping = () => useApply.getState().layers[0].mapping
+    const laid = await command('layer_lay')({ layer: id, as: 'flattened' })
+    expect(laid.stretch.max).toBeLessThan(0.01)
+    expect(laid.pieces).toBe(1)
+    expect(english(useStore.getState().statusText)).toMatch(/^Knurl: Laid over the surface.* 0\.0 % at most/)
+
+    const placed = await command('layer_place')({ layer: id, at: [10, 5, 5], along: [0, 1, 0], by: [0, 2, 0] })
+    expect(placed.along[1]).toBeCloseTo(1, 6)
+    expect(placed.at).toEqual([10, 5, 5])
+    const now = useApply.getState().layers[0].placement
+    await command('layer_place')({ layer: id, at: [10, 5, 5] })
+    expect(steps()).toEqual(['Texture: change a layer', 'Texture: change a layer'])
+
+    // The part turned a quarter about z: the hold of the layout goes along.
+    const was = mapping()
+    scanMoved(rigidFromAxisAngle([0, 0, 1], Math.PI / 2))
+    const m = mapping()
+    if (m.kind !== 'flattened' || was.kind !== 'flattened') throw new Error('not flattened')
+    expect(m.origin[0]).toBeCloseTo(-was.origin[1], 6)
+    expect(m.origin[1]).toBeCloseTo(was.origin[0], 6)
+    scanMoved(rigidFromAxisAngle([0, 0, 1], -Math.PI / 2))
+    await undo()
+    expect(useApply.getState().layers[0].placement).not.toEqual(now)
+    await expect(command('layer_place')({ layer: id, along: [0, 0, 1] })).rejects.toThrow(/off the surface/)
+  })
+
+  it('says why a closed surface is not laid out', async () => {
+    const id = (await addTextureLayer(worker.ref, 'tex', 'Knurl'))!
+    useApply.getState().setMask(id, Uint32Array.from({ length: useApply.getState().vertexCount }, (_, v) => v), useApply.getState().vertexCount)
+    await expect(command('layer_lay')({ layer: id, as: 'flattened' })).rejects.toThrow(/closes on itself/)
+    expect(useApply.getState().layers[0].mapping.kind).toBe('triplanar')
+  })
+})
 
 describe('a layer on a coarse part', () => {
   it('makes the finer copy in the one step of adding it, and undo takes both back', async () => {

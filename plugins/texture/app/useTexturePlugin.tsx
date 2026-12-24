@@ -29,6 +29,7 @@ import { applySmartPart, findSmartParts, showSmartPart } from './smartActions'
 import { brushChanged, bucketClick, showActiveMask } from './applyPaint'
 import { previewScale, readPreview, usePreview } from './applyPreview'
 import { fitLayerMapping } from './applyMapping'
+import { drawHandle, holdLayer, letGo, usePlace } from './placeTexture'
 import { addTextureLayer, finer, partAsItIs, recreasePart, showPart, usePartView } from './workingPart'
 
 /** The colour the textured surface is marked in, in Capture. */
@@ -104,6 +105,19 @@ export function useTexturePlugin(host: PluginHost): PluginRuntime {
     if (applying && !showPreview) showActiveMask(scene)
     else scene.clearPaint()
   }, [applying, showPreview, activeId, vertexCount, inView, revision, host.sceneRef])
+
+  // The Place tool's handle: the layer taken hold of whenever the tool, the
+  // layer, what it covers or its mapping changes, and drawn as it lies.
+  const placing = onScreen && tool === 'place' && inView && vertexCount > 0
+  const placed = useApply((s) => s.layers.find((l) => l.id === s.active) ?? null)
+  const held = usePlace((s) => s.held)
+  const { mask, mapping, textureId } = placed ?? {}
+  useEffect(() => {
+    if (!placing) return letGo()
+    const { held: was } = usePlace.getState()
+    void holdLayer(host.clientRef, was?.layer === activeId ? was?.frame.at : undefined).catch(letGo)
+  }, [placing, activeId, mask, mapping, textureId, scans, host.clientRef])
+  useEffect(() => drawHandle(host.clientRef, host.sceneRef.current, placing), [placing, placed, held, host.clientRef, host.sceneRef])
 
   const failed = (e: unknown) => useStore.getState().setStatus(wordsOf(e))
   const clearMask = () => {

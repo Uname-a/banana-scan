@@ -111,6 +111,54 @@ now = await layers()
 check(now.layers[0]?.covers === covered && now.part.copy !== null, 'redo brings both back')
 check(await page.evaluate(() => window.__bananascan.scene().paintedVertices().length) === covered, 'and the marking shows them')
 
+// Laid to follow the surface, then turned and slid by its handle.
+await click(page, '[data-test=texture-lay-flattened]')
+await sleep(300)
+await idle()
+now = await layers()
+check(now.layers[0].mapping === 'flattened', `the texture is laid over the surface (${await text('[data-test=texture-laid]')})`)
+await click(page, '[data-test=texture-tool-place]')
+await sleep(1500)
+await page.evaluate(() => window.__bananascan.scene().viewAlong('z'))
+await sleep(1200)
+await shot('texture-place.png')
+// Asked for nothing, the command says where the texture is held.
+const layerId = now.layers[0].id
+const held = (await run('texture.layer_place', { layer: layerId })).result
+check(!!held && Math.abs(held.at[2] - Z) < 1e-3, 'the texture is held on the face')
+const place = async () => (await layers()).layers[0].placement
+const drag = async (from, to) => {
+  await page.mouse.move(...from)
+  await sleep(200)
+  await page.mouse.down()
+  for (let i = 1; i <= 8; i++) {
+    await page.mouse.move(from[0] + ((to[0] - from[0]) * i) / 8, from[1] + ((to[1] - from[1]) * i) / 8)
+    await sleep(40)
+  }
+  await page.mouse.up()
+  await sleep(600)
+}
+const middle = await screenOf(held.at)
+const ahead = await screenOf([0, 1, 2].map((k) => held.at[k] + held.along[k]))
+const len = Math.hypot(ahead[0] - middle[0], ahead[1] - middle[1])
+const arm = [0, 1].map((k) => ((ahead[k] - middle[k]) / len) * 52)
+await drag([middle[0] + arm[0], middle[1] + arm[1]], [middle[0] + arm[1], middle[1] - arm[0]])
+const turned = await place()
+check(Math.abs(Math.abs(turned.rotationDeg) - 90) < 4, `dragging the knob a quarter round turns the texture (${turned.rotationDeg}°)`)
+await drag(middle, [middle[0] + 60, middle[1]])
+const slid = await place()
+check(slid.rotationDeg === turned.rotationDeg && Math.hypot(...slid.offset.map((o, i) => o - turned.offset[i])) > 1, 'dragging the middle slides it')
+await shot('texture-placed.png')
+await drag([middle[0] + 60, middle[1]], [middle[0] + 60, middle[1] + 40])
+check(JSON.stringify(await place()) !== JSON.stringify(slid), 'and the handle went with it: it is taken hold of again there')
+await page.mouse.move(5, 5)
+await key('z')
+check(JSON.stringify(await place()) === JSON.stringify(slid), 'one undo takes that back')
+await key('z')
+check(JSON.stringify(await place()) === JSON.stringify(turned), 'another the slide')
+await key('z')
+check((await place()).rotationDeg === 0, 'and one more the turn')
+
 // The brush on the copy, inside a face that has no point of the part.
 await click(page, '[data-test=texture-tool-brush]')
 await sleep(200)

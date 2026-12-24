@@ -8,9 +8,9 @@ the export caught in the page); not yet on `dev`.
 
 | State | Items |
 |---|---|
-| Built | T1, T2, T3–T8, T10, T13–T20, T22–T25, T27, T29, T31–T35, T37–T40, T42 |
+| Built | T1, T2, T3–T8, T10, T13–T20, T22–T25, T27, T29, T31–T35, T37–T40, T42, T44–T46 |
 | Built, a first form | T9 (marked region or a box; no whole-scan choice), T11 (no colour ramp legend), T12 (no `picture`), T21 (PNG and JPEG in, PNG out; no ideaMaker `.texture`), T26 (no hardness), T28 (core whole; in the panel only keep-clear, the bed and the edge guard), T30 (the part coloured by height; no displaced preview mesh), T36 (STL only; no "use as the scan" or "compare with the original"), T41 (one part at a time), T43 (guide; no `texture.fill { part }`, smart_apply instead) |
-| Not built | T44, T45 (wait for unroll and flatten on `dev`), T46 (this table, the README, the changelog: done; the user guide chapter not), T47 |
+| Not built | T47 |
 
 Open problems noted while building and in the browser check:
 
@@ -539,8 +539,25 @@ it is textured, wrapped the right way round, clear of the ends.
   a fitted cylinder or cone (no distortion at all), *flattened* for any
   painted patch (conformal, then as rigid as possible), with the stretch
   reported as Mesh Tools reports it.
+  *As built:* both stand in `src/core/develop/`, where flatten already was,
+  Mesh Tools' files handing them on. *Unrolled* is worked out per point
+  (`core/mapping.ts`), the same layout as `unroll.ts` makes. *Flattened*
+  (`core/follow.ts`) keeps in the layer only where it is held — a place, the
+  normal and the texture's direction there — and is laid out again from
+  what is painted, for the preview, the bake and the handle, the last eight
+  kept in the worker. Only triangles painted at all three corners are laid
+  out, the rim beyond them unfolded: a face filled up to its sharp edge
+  would otherwise be stretched by the wall below it. A patch of 26,000
+  points takes 1.3 s, of 102,000 10 s; over 200,000 it is refused.
 - **T45 Texture direction.** A handle on the part to turn and slide the
   pattern in place.
+  *As built:* the Place tool (`viewer/placeHandle.ts`,
+  `app/placeTexture.ts`): the tile's outline true to size, a ring to turn by,
+  a dot to slide by. `core/place.ts` reads which way the texture runs at a
+  place, whatever the mapping, from the triangles round it. A drag is one
+  step of undo. An agent has `texture.layer_lay` and `texture.layer_place`.
+  Mappings are now moved with the part when it is aligned; before, they
+  stayed behind. Triplanar still does: the axes lay it.
 - **T46 Documentation.** `plugins/texture/README.md`, a chapter in
   `docs/manual.md`, a feature paragraph in `README.md`, `CHANGELOG.md`
   entries per phase under Unreleased.

@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { textureSection } from '../app/projectSection'
 import { cutVertices, makeCut } from '../core/partCut'
+import type { Mapping } from '../core/types'
 import { box } from './applyShapes'
 import { useApply } from '../state/applyStore'
 import { useTexture } from '../state/textureStore'
@@ -56,6 +57,24 @@ describe('the Texture workspace in a project', () => {
     expect(useApply.getState().layers[0].mask.at(-1)).toBe(1)
 
     members.set(part.cut.indices, members.get(part.cut.indices)!.slice(0, 7))
+    expect(() => textureSection.prepare(part, { manifest: {} as never, members })).toThrow(/Malformed project/)
+  })
+
+  it('keeps a texture that follows the surface, and refuses half of one', () => {
+    useApply.getState().reset()
+    useTexture.setState({ half: 'apply' })
+    const id = useApply.getState().addLayer('tex-1', 'Knurl', 10)
+    const members = new Map<string, Uint8Array>()
+    const through = (mapping: Mapping) => {
+      useApply.getState().updateLayer(id, { mapping })
+      const part = JSON.parse(JSON.stringify(textureSection.collect({ sources: {} as never, scanSaved: true, addMember: (n, b) => members.set(n, b) })))
+      textureSection.prepare(part, { manifest: {} as never, members })()
+      expect(useApply.getState().layers[0].mapping).toEqual(mapping)
+      return part
+    }
+    through({ kind: 'unrolled', origin: [1, 2, 3], axis: [0, 0, 1], radius: 8, halfAngle: 12, front: [1, 0, 0] })
+    const part = through({ kind: 'flattened', origin: [1, 2, 3], normal: [0, 0, 1], u: [1, 0, 0] })
+    delete part.layers[0].mapping.u
     expect(() => textureSection.prepare(part, { manifest: {} as never, members })).toThrow(/Malformed project/)
   })
 

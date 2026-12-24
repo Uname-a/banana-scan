@@ -20,6 +20,7 @@ import { useThickness } from '../state/thicknessStore'
 import type { ScanMaps } from '../plugins/api'
 import type { SceneManager } from '../viewer/SceneManager'
 import type { ImportQueue } from './importQueue'
+import { scanMoved } from './scanEvents'
 import { surfacesMoved } from './surfaces'
 import { usePrefs } from '../state/prefsStore'
 import { boundLength, type BoundLength } from './useUnits'
@@ -80,6 +81,7 @@ export function partAlignment({ clientRef, sceneRef, imports, maps, clearPreview
         return { ...probe, point: [moved[0], moved[1], moved[2]] as Vec3 }
       }) }))
       surfacesMoved()
+      scanMoved(m)
       maps.deviation.current = null
       maps.deviationRgb.current = null
       maps.referenceMap.current = null

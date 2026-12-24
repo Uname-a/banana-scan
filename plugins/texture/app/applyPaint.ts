@@ -14,6 +14,7 @@ import { TEXTURE, type Seed, type TextureOps } from '../core/protocol'
 import { activeLayer, maskCount, maskVertices, useApply } from '../state/applyStore'
 import { useTexture } from '../state/textureStore'
 import type { Mapping } from '../core/types'
+import { sentences } from '../../../src/i18n'
 import { msg } from '../words'
 import { mappingWords, withRepeats } from './applyMapping'
 import { holdPart, partInView } from './workingPart'
@@ -101,8 +102,8 @@ export async function bucketFill(seed: Seed, client: RefObject<MeshWorkerClient 
     showActiveMask(scene.current)
     const after = activeLayer()
     const covers = maskCount(after?.mask ?? new Uint8Array())
-    const laid = first && mapping ? `, laid ${mappingWords(mapping)}` : ''
-    store.setStatus(`${erase ? 'Took' : 'Filled'} ${said} — ${vertices.length.toLocaleString('en-US')} vertices; ${after?.name ?? 'the layer'} covers ${covers.toLocaleString('en-US')}${laid}.`)
+    const filled = `${erase ? 'Took' : 'Filled'} ${said} — ${vertices.length.toLocaleString('en-US')} vertices; ${after?.name ?? 'the layer'} covers ${covers.toLocaleString('en-US')}.`
+    store.setStatus(first && mapping ? sentences([filled, mappingWords(mapping)]) : filled)
     return { vertices: vertices.length, kind: said, covers }
   } catch (e) {
     store.setStatus(e instanceof Error ? e.message : String(e))

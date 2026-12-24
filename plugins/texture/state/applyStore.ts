@@ -10,7 +10,7 @@ import { create } from 'zustand'
 import { cutVertices, type PartCut } from '../core/partCut'
 import type { FalloffCurve, Layer, Mapping, Placement } from '../core/types'
 
-export type ApplyTool = 'brush' | 'bucket' | 'smart'
+export type ApplyTool = 'brush' | 'bucket' | 'smart' | 'place'
 export type BucketMode = 'angle' | 'surface'
 
 /** A layer as the panel keeps it: the core's Layer but for the texture

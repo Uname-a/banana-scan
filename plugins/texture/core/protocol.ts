@@ -7,7 +7,11 @@
 
 import type { BakeOptions, BakeReport } from './bake'
 import type { BucketFound } from './bucket'
+import type { Words } from '../../../src/i18n'
 import type { FittedKind } from './fitMapping'
+import type { FollowReport } from './follow'
+import type { TileSize } from './mapping'
+import type { PlaceFrame } from './place'
 import type { BaseChoice, BaseSurface } from './baseSurface'
 import type { FinishOptions, Finished } from './finish'
 import type { PeriodFound } from './period'
@@ -56,13 +60,19 @@ export interface TextureOps {
   /** The bucket by surface: the whole fitted plane, cylinder, cone or
    *  sphere under a vertex, however it is faceted. */
   fillSurface: { payload: { part: PartKey; seed: Seed }; result: BucketFound | null }
-  /** A plane or a cylinder fitted to a layer's painted vertices, as the
-   *  mapping that lays a texture square onto it; `error` in the fit's own
-   *  words when the area is not that shape. */
+  /** A plane, a cylinder or a cone fitted to a layer's painted vertices, as
+   *  the mapping that lays a texture square onto it or unrolls it, with how
+   *  far they lie off it; or the area laid out flat, whatever its shape,
+   *  with how far that stretched it. `error` in the fit's own words when it
+   *  cannot be. */
   fitMapping: {
     payload: { part: PartKey; vertices: Uint32Array; kind: FittedKind }
-    result: { mapping: Mapping; radius?: number } | { error: string }
+    result: { mapping: Mapping; radius?: number; sigma?: number; follow?: FollowReport } | { error: Words }
   }
+  /** Where a layer is taken hold of to be turned or slid: how its texture
+   *  runs at the painted place nearest `near`, or in the middle of what is
+   *  painted. Null with nothing painted. */
+  place: { payload: { part: PartKey; mapping: Mapping; mask: Uint8Array; tile: TileSize; near?: Vec3 }; result: PlaceFrame | null }
   /** The layers baked into the part the worker holds: each with its
    *  weight per vertex (0 out, 1 in). Answers the baked part as a binary
    *  STL, or no bytes when the run stopped short of its budget. */

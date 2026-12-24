@@ -7,6 +7,7 @@
 // answers what it made; one that changes the session is one step of the
 // undo history, one that changes only the library is none.
 
+import { english } from '../../../src/i18n'
 import { fileResult, invalid } from '../../../src/commands/core/common'
 import { commandHost } from '../../../src/commands/host'
 import { locationSchema, requireScan, resolveLocation, type Location } from '../../../src/commands/refs'
@@ -23,18 +24,19 @@ import { recipeOf, useCapture, type Cleanup } from '../state/captureStore'
 import { useLibrary } from '../state/libraryStore'
 import { TEXTURE_WORKSPACE, useTexture } from '../state/textureStore'
 import { bakeFile } from './applyExport'
+import type { Vec3 } from '../../../src/core/types'
+import { slidBy, textureAxes, turnAlong, turnedAbout, unit as unit3 } from '../core/place'
+import { fitLayerMapping } from './applyMapping'
 import { bucketFill, showActiveMask } from './applyPaint'
+import { readFrame } from './placeTexture'
 import { applySmartPart, findSmartParts, useSmart } from './smartActions'
 import { addTextureLayer, describePart, partAsItIs, refinePart } from './workingPart'
 import { describeWarnings, findRepeat, keepTexture, liftTexture, makeTexture } from './captureActions'
 import { deleteFromLibrary, makeStarter, refreshLibrary, renameInLibrary } from './libraryActions'
 
 const session = () => commandHost().session
-/** What the status line says, when it is a plain sentence. */
-const said = () => {
-  const t = useStore.getState().statusText
-  return typeof t === 'string' ? t : ''
-}
+/** What the status line says, in English. */
+const said = () => english(useStore.getState().statusText ?? '')
 const mm = (x: number) => `${Math.round(x * 1e4) / 1e4} mm`
 
 /** The workspace shown, on the half asked for. */
@@ -289,7 +291,7 @@ const layerSet: Command<{ layer: number; visible?: boolean; direction?: 'out' | 
   name: 'layer_set',
   title: 'Change a layer',
   description:
-    'Apply: changes a layer (id from texture.layer_add or texture.layers) and makes it active. direction: out (raised), in (cut in), both (about its mean). blend: cover (covers earlier layers) or add. depth: peak to valley on the part, mm. scale [u, v], rotation (degrees) and offset [u, v] mm place the tile. The tile goes on as the layer’s mapping says: triplanar, or what texture.smart_apply set. Returns the layer.',
+    'Apply: changes a layer (id from texture.layer_add or texture.layers) and makes it active. direction: out (raised), in (cut in), both (about its mean). blend: cover (covers earlier layers) or add. depth: peak to valley on the part, mm. scale [u, v], rotation (degrees) and offset [u, v] mm place the tile. How the texture is laid onto the surface is texture.layer_lay; turned and slid from a place on the part, texture.layer_place. Returns the layer.',
   input: obj(
     {
       layer: int('The layer’s id.'),
@@ -316,6 +318,71 @@ const layerSet: Command<{ layer: number; visible?: boolean; direction?: 'out' | 
     a.setActive(layer)
     showActiveMask(session().sceneRef.current)
     return { layer: layerOut(layer) }
+  },
+}
+
+/** The mappings by the panel's names, for an agent. */
+const LAY = ['triplanar', 'planar', 'cylindrical', 'unrolled', 'flattened'] as const
+
+const layerLay: Command<{ layer: number; as: (typeof LAY)[number] }> = {
+  name: 'layer_lay',
+  title: 'Lay a layer on',
+  description:
+    'Apply: how a painted layer’s texture is laid onto the part (id from texture.layers). triplanar: projected along the three axes and blended, any shape, blurred on a slope. Fitted to what the layer covers: planar, square onto a plane; cylindrical, round an axis in whole repeats, no seam; unrolled, true to size on a cylinder or cone, with a seam; flattened, over any other surface, laid out flat with the least stretch (a patch with an edge, not a closed surface; a patch of 100,000 points takes about ten seconds). Returns the layer, and what was fitted: radius and offBy (mm, one sigma) for a round one; stretch {mean, max} (per cent a length is off) and pieces for flattened.',
+  input: obj({ layer: int('The layer’s id.'), as: enumOf(LAY) }, ['layer', 'as']),
+  long: true,
+  run: async ({ layer, as }) => {
+    requireIdle()
+    requireLayer(layer)
+    open('apply')
+    const a = useApply.getState()
+    a.setActive(layer)
+    showActiveMask(session().sceneRef.current)
+    if (as === 'triplanar') {
+      a.updateLayer(layer, { mapping: { kind: 'triplanar' } })
+      return { layer: layerOut(layer) }
+    }
+    const fitted = await fitLayerMapping(as, session().clientRef)
+    if (!fitted) throw new CommandError('failed', said() || 'The texture was not laid.')
+    return { layer: layerOut(layer), radius: fitted.radius, offBy: fitted.sigma, stretch: fitted.follow?.stretch, pieces: fitted.follow?.pieces }
+  },
+}
+
+const layerPlace: Command<{ layer: number; at?: Vec3; along?: Vec3; turn?: number; by?: Vec3 }> = {
+  name: 'layer_place',
+  title: 'Turn and slide a texture on the part',
+  description:
+    'Apply: turns a layer’s texture about a place on the part, then slides it from there, as the panel’s Place tool does by hand. at: the place (mm, the nearest painted point is taken; left out, the middle of what is painted). along: a direction on the part the texture’s width is to run along. turn: degrees further. by: how far to slide it, mm on the part, as a vector. Returns the layer; at, the place held; along and across, the directions its width and height now run there. With none of along, turn and by it only answers those.',
+  input: obj(
+    {
+      layer: int('The layer’s id.'),
+      at: vec3('The place, mm.'),
+      along: vec3('A direction in the part’s coordinates.'),
+      turn: num('Degrees.'),
+      by: vec3('mm.'),
+    },
+    ['layer'],
+  ),
+  run: async ({ layer, at, along, turn = 0, by }) => {
+    requireIdle()
+    const l = requireLayer(layer)
+    const worker = session().clientRef.current
+    const got = worker && (await readFrame(worker, l, at))
+    if (!got) throw new CommandError('invalid_state', 'The layer covers nothing yet — texture.fill first.')
+    const { frame } = got
+    let { placement } = l
+    if (along) {
+      const to = turnAlong(frame, along)
+      if (to === null) throw new CommandError('invalid_input', 'along points off the surface there: give a direction that runs along it.')
+      placement = turnedAbout(placement, frame.uv, to)
+    }
+    if (turn) placement = turnedAbout(placement, frame.uv, placement.rotationDeg + turn)
+    if (by) placement = slidBy(placement, frame, by)
+    if (placement !== l.placement) useApply.getState().updateLayer(layer, { placement })
+    useApply.getState().setActive(layer)
+    showActiveMask(session().sceneRef.current)
+    const { u, v } = textureAxes(frame, placement.rotationDeg)
+    return { layer: layerOut(layer), at: frame.at, along: unit3(u), across: unit3(v) }
   },
 }
 
@@ -451,4 +518,4 @@ const smartKeepClear: Command<{ on: boolean }> = {
   },
 }
 
-export const textureCommands = [library, makeStarterCommand, renameCommand, deleteCommand, captureLift, captureTile, captureKeep, layers, partCommand, layerAdd, layerSet, layerMove, layerRemove, fill, smartFind, smartApply, smartKeepClear, exportStl] as Command<never>[]
+export const textureCommands = [library, makeStarterCommand, renameCommand, deleteCommand, captureLift, captureTile, captureKeep, layers, partCommand, layerAdd, layerSet, layerLay, layerPlace, layerMove, layerRemove, fill, smartFind, smartApply, smartKeepClear, exportStl] as Command<never>[]

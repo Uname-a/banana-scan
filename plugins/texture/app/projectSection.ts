@@ -90,6 +90,12 @@ function mappingOf(value: unknown, path: string): void {
       vectors('origin axis', 'seam')
       if (m.repeats !== undefined) fields(m, 'repeats', 'number', path)
       return
+    case 'unrolled':
+      vectors('origin axis', 'front')
+      fields(m, 'radius halfAngle', 'number', path)
+      return
+    case 'flattened':
+      return vectors('origin normal u')
     case 'wrapped':
       vectors('origin axis', 'seam')
       fields(m, 'repeats', 'number', path)

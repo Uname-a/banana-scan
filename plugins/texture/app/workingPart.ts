@@ -17,6 +17,7 @@ import { usePrefs } from '../../../src/state/prefsStore'
 import { useStore } from '../../../src/state/store'
 import type { SceneManager } from '../../../src/viewer/SceneManager'
 import { COARSE_SHARE, cutTriangles, cutVertices, type PartCut } from '../core/partCut'
+import { movedMapping } from '../core/place'
 import { TEXTURE, type PartKey, type TextureOps } from '../core/protocol'
 import { useApply } from '../state/applyStore'
 import { useTexture } from '../state/textureStore'
@@ -194,6 +195,11 @@ export function followScan(): () => void {
   const gone = () => usePartView.setState((s) => ({ shown: null, scans: s.scans + 1 }))
   return onScan({
     loaded: gone,
+    // The textures stay where they lie on the part.
+    moved: (by) => {
+      const s = useApply.getState()
+      if (s.layers.some((l) => l.mapping.kind !== 'triplanar')) useApply.setState({ layers: s.layers.map((l) => ({ ...l, mapping: movedMapping(l.mapping, by) })) })
+    },
     swapping: () => {
       const { layers, cut } = useApply.getState()
       const n = cut?.base ?? useStore.getState().vertexCount

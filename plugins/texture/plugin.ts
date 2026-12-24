@@ -14,6 +14,7 @@ import { textureSection } from './app/projectSection'
 import { useLibrary } from './state/libraryStore'
 import { describeTexture } from './app/textureReadout'
 import { textureHistory } from './app/textureHistory'
+import { followMoves } from './app/smartActions'
 import { followScan } from './app/workingPart'
 import { useTexturePlugin } from './app/useTexturePlugin'
 import { TEXTURE_WORKSPACE, textureBusy, useTexture } from './state/textureStore'
@@ -45,6 +46,7 @@ const plugin: BananaScanPlugin = {
     registerBusy('texture', textureBusy, [useTexture])
     registerHistory(textureHistory)
     followScan()
+    followMoves()
     // A texture dropped anywhere opens the workspace; the library takes it
     // once there is one (T20).
     registerFileKind({

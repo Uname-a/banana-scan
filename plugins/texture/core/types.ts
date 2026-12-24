@@ -99,8 +99,17 @@ export type Mapping =
   /** Round a part's own axis by arc length along its sections — a handle
    *  whose girth changes — with a whole number of repeats round each. */
   | { kind: 'wrapped'; origin: Vec3; axis: Vec3; repeats: number; seam?: Vec3 }
-  /** Per vertex (u, v) in mm, worked out beforehand: an unrolled or
-   *  flattened region. */
+  /** Laid on a cylinder or cone by unrolling it, true to size all over: v
+   *  runs up the axis, u to the right of it seen from outside. `radius` is
+   *  at `origin`, growing along the axis by `halfAngle` degrees — nought a
+   *  cylinder. `front` is the way the middle of the texture faces; the seam
+   *  runs up the other side. */
+  | { kind: 'unrolled'; origin: Vec3; axis: Vec3; radius: number; halfAngle: number; front?: Vec3 }
+  /** Over any painted patch, laid out flat with the least stretch and held
+   *  at a place on it, `u` the texture's direction there. */
+  | { kind: 'flattened'; origin: Vec3; normal: Vec3; u: Vec3 }
+  /** Per vertex (u, v) in mm, worked out beforehand: a flattened patch
+   *  once it is laid out (core/follow). */
   | { kind: 'uv'; uv: Float32Array }
 
 /** Scale, turn and shift of a texture on the part, applied in its (u, v)

@@ -8,12 +8,16 @@ import { rigidApplyToPoints, rigidRotateVectors } from '../../src/core/deviation
 import { buildMeshGraph } from '../../src/core/geometry/buildGraph'
 import { looksTessellated, scanRender } from '../../src/core/geometry/crease'
 import type { MeshGraph } from '../../src/core/types'
+import { MessageError, wordsOf } from '../../src/i18n'
 import { msg } from './words'
 import { TEXTURE, type PartKey, type Seed, type TextureOps } from './core/protocol'
 import { cutPositions, makeCut, maskOntoCut, meshPrint, nearestOf, planCut, type PartCut } from './core/partCut'
 import { floodByNormal } from '../../src/core/fit/regionGrow'
 import { bucketSurface } from './core/bucket'
 import { mappingForRegion } from './core/fitMapping'
+import { flattenPainted, followLayers, FollowError, FOLLOW_MOST, type Flattened, type Followed } from './core/follow'
+import { frameAt } from './core/place'
+import type { Layer } from './core/types'
 import { bakeTextures, type BakeStage } from './core/bake'
 import { previewRead } from './core/preview'
 import { captureTexture } from './core/capture'
@@ -47,6 +51,31 @@ const hold = (key: number, cut: PartCut, scan: MeshGraph): MeshGraph => {
   held = { key, cut, mesh }
   return mesh
 }
+
+/** The layouts of flattened patches made last, for the paint they were made
+ *  of: a preview, the bake and the handle read the same one. */
+let laid: { mesh: MeshGraph; mapping: string; paint: number; followed: Followed }[] = []
+const LAID_KEPT = 8
+
+function layOut(ctx: WorkerContext, mesh: MeshGraph, mapping: Flattened, weights: ArrayLike<number>): Followed {
+  let paint = 2166136261
+  for (let v = 0; v < weights.length; v++) if (weights[v] > 0) paint = Math.imul(paint ^ v, 16777619)
+  const key = JSON.stringify(mapping)
+  const had = laid.find((l) => l.mesh === mesh && l.paint === paint && l.mapping === key)
+  if (had) return had.followed
+  try {
+    const followed = flattenPainted(mesh, weights, mapping, (round) => ctx.progress(msg('texture.follow.progress', { round })))
+    laid = [{ mesh, mapping: key, paint, followed }, ...laid].slice(0, LAID_KEPT)
+    return followed
+  } catch (e) {
+    if (e instanceof FollowError) throw new MessageError(msg(`texture.follow.error.${e.code}`, { n: msg('number.count', { n: FOLLOW_MOST }) }))
+    throw e
+  }
+}
+
+/** The layers with the texture's place on every flattened patch worked out. */
+const ready = (ctx: WorkerContext, mesh: MeshGraph, layers: Layer[], weights: Float32Array[]) =>
+  followLayers(mesh, layers, weights, (mapping, w) => layOut(ctx, mesh, mapping, w))
 
 /** The mesh the layers are on: the copy named, or the scan. */
 const partOf = (ctx: WorkerContext, part: PartKey, what: string) => {
@@ -141,16 +170,29 @@ const handlers: { [K in keyof TextureOps]: Handler } = {
     const { part, vertices, kind } = payload as TextureOps['fitMapping']['payload']
     let result: TextureOps['fitMapping']['result']
     try {
-      result = mappingForRegion(partOf(ctx, part, 'Fitting the mapping'), vertices, kind)
+      const g = partOf(ctx, part, 'Fitting the mapping')
+      const fitted = mappingForRegion(g, vertices, kind)
+      if (fitted.mapping.kind === 'flattened') {
+        const weights = new Uint8Array(g.vertexCount)
+        for (const v of vertices) weights[v] = 1
+        const { stretch, pieces } = layOut(ctx, g, fitted.mapping, weights)
+        result = { ...fitted, follow: { stretch, pieces } }
+      } else result = fitted
     } catch (e) {
-      result = { error: e instanceof Error ? e.message : String(e) }
+      result = { error: wordsOf(e) }
     }
     return { result }
+  },
+  place: (payload, ctx) => {
+    const { part, mapping, mask, tile, near } = payload as TextureOps['place']['payload']
+    const g = partOf(ctx, part, 'The handle')
+    const on = mapping.kind === 'flattened' ? { kind: 'uv' as const, uv: layOut(ctx, g, mapping, mask).uv } : mapping
+    return { result: frameAt(g, on, mask, tile, near) satisfies TextureOps['place']['result'] }
   },
   bake: async (payload, ctx) => {
     const { part, layers, weights, options, title } = payload as TextureOps['bake']['payload']
     const g = partOf(ctx, part, 'Baking the textures')
-    const run = await bakeTextures({ positions: g.positions, indices: g.indices }, layers, weights, {
+    const run = await bakeTextures({ positions: g.positions, indices: g.indices }, ready(ctx, g, layers, weights), weights, {
       ...options,
       onProgress: (stage, fraction) => ctx.progress(STAGE_SAYS[stage], fraction),
     })
@@ -162,7 +204,7 @@ const handlers: { [K in keyof TextureOps]: Handler } = {
     const { part, layers, weights } = payload as TextureOps['heights']['payload']
     const g = partOf(ctx, part, 'The preview')
     ctx.progress('Reading the textures onto the part')
-    const { heights, spacing, tooFine } = previewRead(g.positions, g.indices, g.normals, layers, weights)
+    const { heights, spacing, tooFine } = previewRead(g.positions, g.indices, g.normals, ready(ctx, g, layers, weights), weights)
     // The colour scale's ends: the 1st and 99th percentiles, not the extremes,
     // so a few vertices along a scan's edge, read sharper than the face, do
     // not squash the face's own heights into one band.
@@ -209,9 +251,11 @@ const plugin: WorkerPlugin = {
     return handler(payload, ctx)
   },
   scanReplaced() {
+    laid = []
     held = null
   },
   transformed(transform) {
+    laid = []
     if (!held) return
     rigidApplyToPoints(transform, held.mesh.positions)
     rigidRotateVectors(transform, held.mesh.normals)

@@ -55,6 +55,7 @@ export async function readPreview(client: RefObject<MeshWorkerClient | null>, le
   const worker = client.current
   const tex = useTexture.getState()
   if (!worker || tex.running) return
+  const asked = useApply.getState().layers
   const layers = paintedLayers()
   if (layers.length === 0) {
     usePreview.getState().setRead(null)
@@ -65,6 +66,8 @@ export async function readPreview(client: RefObject<MeshWorkerClient | null>, le
     const part = await holdPart(worker)
     const { layers: full, weights } = await bakeInputs(layers)
     const r = await worker.pluginCall<TextureOps['heights']['result']>(TEXTURE, 'heights', { part, layers: full, weights } satisfies TextureOps['heights']['payload'], weights.map((w) => w.buffer))
+    // Turned or slid by hand meanwhile: read again as it stands now.
+    if (useApply.getState().layers !== asked) return
     usePreview.getState().setRead({ values: r.heights, low: r.low, high: r.high, spacing: r.spacing, tooFine: r.tooFine })
     // The spacing always, since detail near it shows faintly before it
     // vanishes: what the colours can carry, whatever the note says.

@@ -19,6 +19,8 @@ import { showActiveMask } from './applyPaint'
 import { textureOf } from './libraryActions'
 import { historyAction } from '../../../src/state/historyStore'
 import { cutVertices, maskOntoCut } from '../core/partCut'
+import { movedMapping } from '../core/place'
+import { onScan } from '../../../src/app/scanEvents'
 import { msg } from '../words'
 import { holdPart, partInView } from './workingPart'
 
@@ -94,6 +96,15 @@ useApply.subscribe((s, was) => {
   }
   useSmart.setState({ parts: carried, vertexCount: cut ? cutVertices(cut) : (was.cut?.base ?? 0) })
 })
+
+/** The found parts' mappings carried along when the part is moved. */
+export const followMoves = () =>
+  onScan({
+    moved: (by) => {
+      const { parts } = useSmart.getState()
+      if (parts) useSmart.setState({ parts: parts.map((p) => (p.mapping ? { ...p, mapping: movedMapping(p.mapping, by) } : p)) })
+    },
+  })
 
 export const keepsClear = (kind: PartKind) => (KEEP_CLEAR as readonly PartKind[]).includes(kind)
 

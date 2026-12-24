@@ -46,6 +46,14 @@ that, or goes back to the part's own points.
   it** puts the layer on one, a handle wrapped round its own axis in whole
   repeats. Bores, threads, lettering, mating faces and the bed are kept clear.
 
+**Lay** brings the flat tile onto the surface: **Triplanar** (any shape, with
+nothing fitted), or fitted to what is painted — **Flat** onto a plane,
+**Round** an axis in whole repeats, **Unrolled** true to size on a cylinder or
+cone, or **Follow**, which lays any other painted patch out flat with the
+least stretch and says how much that was. **Place** puts a handle on the part
+to turn the texture by its ring and slide it by its middle. Textures go along
+when the part is aligned, but for triplanar ones, which the axes lay.
+
 **Show the texture by height** colours the part by how far each point will
 move. **Export textured STL** refines the part only where it is textured,
 presses the textures in, checks for walls left too thin and rounds tighter

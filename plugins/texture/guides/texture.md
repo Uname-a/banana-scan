@@ -29,8 +29,14 @@ The Texture workspace has two halves. **Capture** lifts a texture off a scan of 
    - `texture_fill { at }` is the bucket: `surface` (to start) fills the whole plane, cylinder, cone or sphere under the place, or a flat CAD face; `angle` spreads while the surface turns less than the angle.
    - Every one of these is a step of the undo history: `history_undo` takes back a fill that went too far.
    - The brush is the person's: ask them to paint where the scores miss.
-4. `texture_layer_set` sets `direction` (`out` raised, `in` cut in), `depth`, and the tile's `scale`, `rotation` and `offset`.
-5. `texture_export_stl` bakes and answers the STL. The part is refined only where textured, the texture pressed in, and the flat areas reduced again. Read `findings`:
+4. Say how it is laid on. A layer's first fill lays it flat onto a plane or round a cylinder by itself; `texture_layer_lay { layer, as }` changes it once something is painted:
+   - `planar` for a flat face; `cylindrical` for a shaft or grip, in whole repeats with no seam; `unrolled` for a cylinder or cone where the texture's size must be true, with a seam.
+   - `flattened` for any other patch with an edge: read `stretch.max`, the most a length is off, in per cent. Above about 10, paint smaller patches as layers of their own.
+   - `triplanar` needs no fit and blurs on slopes.
+   - `offBy` says how far the painted surface lies off the cylinder or cone; much more than the scan's scatter means the wrong shape.
+   - `texture_layer_place { layer, at, along }` turns the texture so its width runs along a direction on the part — ribs along an axis, say — and `by` slides it. The answer's `along` and `across` are the directions it runs in now.
+5. `texture_layer_set` sets `direction` (`out` raised, `in` cut in), `depth`, and the tile's `scale`, `rotation` and `offset`.
+6. `texture_export_stl` bakes and answers the STL. The part is refined only where textured, the texture pressed in, and the flat areas reduced again. Read `findings`:
    - `thin-wall` — a wall the texture leaves too thin: make it shallower, cut it in less, or keep it off there.
    - `tight-round` — a round tighter than the texture is deep: it folds there.
    - `flipped`, `opened` — triangles backed off, or a closed part left open: say so.
