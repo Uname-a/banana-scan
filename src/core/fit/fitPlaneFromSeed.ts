@@ -11,6 +11,7 @@ import { msg } from '../../i18n'
 import { FitError } from './errors'
 import { orthoBasis } from './linalg'
 import { fitPlaneClipped, ransacPlane } from './plane'
+import { usedOf } from './clip'
 import { growPlaneRegion, seededFit } from './regionGrow'
 import { guidePatch, type FitGuide } from './guide'
 import type { AxialWindow } from '../types'
@@ -191,6 +192,7 @@ export function fitPlaneFromSeed(
         formError: fin.span,
         ...orientedExtremes(fin, plane),
         region: grown.region,
+        ...usedOf(fin, grown.region),
       }
     },
   })
@@ -231,5 +233,6 @@ export function fitPlaneOnSelection(
     formError: fin.span,
     ...orientedExtremes(fin, plane),
     region: selection,
+    ...usedOf(fin, selection),
   }
 }

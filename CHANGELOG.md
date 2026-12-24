@@ -10,6 +10,55 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **Extend: a sheet carried on past its edges** (Reverse engineer,
+  2026-12-24). A fitted surface, a sheet or a patch network's skin goes on
+  past the edges you click, or all of them, by a distance: **straight**, along
+  the slope it has there, or **curved**, on as it bends there. A plane stays
+  that plane and a cylinder that cylinder, still one face; edges next to each
+  other meet again at their corner, on a fold too. What would fold over itself
+  is refused with the most it takes. With it, sheets made short of one another
+  can be made to cross, split by each other and sewn, by hand. For an agent:
+  a feature of kind `extend`, and `open: true` in an edge query — the
+  edges with one face to them, a sheet's rim.
+
+- **The time limit holds for a patch network's layout too** (Reverse
+  engineer, 2026-12-24). `reverse.network.auto`'s `limit` counted only the
+  build: a layout over a whole machined part ran on for minutes past it. It
+  now counts both together, a layout past it stopped and refused with nothing
+  changed; without a limit, and for the **Auto layout** button, the layout
+  gets the 300 s a step of a build has.
+
+- **Four more ways to make an element** (3D Measure and Reverse engineer,
+  2026-12-24), each following what it is made from. A plane as the **mean of
+  several** — two or more, facing one way or opposite ways. A line **parallel
+  to a line or axis through a point**. And a point, or a plane square to the
+  direction, at the **scan’s furthest** along a plane’s normal or an axis: the
+  end of a casting, the top of a dome, on a marked surface alone if you mark
+  one. The furthest place is found when the direction is chosen; a direction
+  that moves later turns the plane about it, and choosing it anew looks
+  again. For an agent: `plane-mean`, `line-parallel-point`, `point-furthest`
+  and `plane-furthest` of `element.construct`. A project that holds one does
+  not open in an earlier version.
+
+- **What a fit rests on, for an agent** (3D Measure, 2026-12-24).
+  `element.evidence` reads, for a fitted plane, sphere, cylinder, cone, torus
+  or slot, what a ± is worked out from: how each number of the fit moves when
+  its points do (their covariance for an error of one of a point), how much
+  of the feature was seen — of a plane’s patch and of a ball as well — and,
+  asked for, the points used with the normal and what is left over at each.
+
+- **A tolerance reads the very points its element was fitted on** (3D
+  Measure, 2026-12-24). A flatness or a surface profile, and the fit on chosen
+  elements, worked out anew which points an element’s cut-off had left out.
+  At a tight cut-off or on few points that came to fewer than the fit had
+  used, and for a cone or a torus to its outliers as well. The fit now hands
+  them on.
+
+- **An extrude pulled from a face can be changed by an agent** (Reverse
+  engineer, 2026-12-24). `reverse.feature.update` on one made the change and
+  then refused with “There is no feature 0.”; it answers as for any extrude
+  now, and `regions` given to one, which has none, is refused.
+
 - **A virtual caliper** (3D Measure, 2026-12-24). A dimension type that reads
   a width at one spot, as a hand caliper does, with no element fitted: two
   flat jaws of a width you set, closed onto the part from outside or opened in

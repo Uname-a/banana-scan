@@ -13,7 +13,7 @@ import type { BodyFolder } from '../core/bodyFolders'
 import type { Diagnosis, EdgeInfo, FaceInfo, SurfaceReport, TrimReport } from '../core/build'
 import type { NetworkReport } from '../core/networkBody'
 import type { DimPick } from '../core/draw'
-import type { AxisRef, BodyOp, BooleanOp, ChamferMode, ExtrudeExtent, FaceProfile, Feature, HoleAxis, MirrorPlane, NetworkFeature, PlaneRef, RegionBox, RegionPick, SplitKeep, StepFileRef, SurfaceFitParams, SurfaceShape, ThickenSide, TrimTool } from '../core/features'
+import type { AxisRef, BodyOp, BooleanOp, ChamferMode, ExtendWay, ExtrudeExtent, FaceProfile, Feature, HoleAxis, MirrorPlane, NetworkFeature, PlaneRef, RegionBox, RegionPick, SplitKeep, StepFileRef, SurfaceFitParams, SurfaceShape, ThickenSide, TrimTool } from '../core/features'
 import type { ExprMap, Parameter } from '../core/parameters'
 import type { Region } from '../core/regions'
 import type { PlacedSegment } from '../core/segment'
@@ -445,6 +445,8 @@ export type FeatureDraft = { exprs?: ExprMap } & (
   /** A body grown or shrunk all round; `keep` leaves the body as it was
    *  and makes the offset a body of its own. */
   | { kind: 'offsetBody'; featureId?: number; name?: string; body: number | null; distance: number; keep: boolean }
+  /** A sheet carried on past the edges picked, by a distance. */
+  | { kind: 'extend'; featureId?: number; name?: string; body: number | null; edges: DraftEdge[]; distance: number; way: ExtendWay }
   /** A STEP file brought in: the file chosen, its text in stepFiles. */
   | { kind: 'import'; featureId?: number; name?: string; file: StepFileRef | null }
   /** Bodies moved and turned, or copies of them (MoveBodyFeature): clicks

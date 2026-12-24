@@ -320,6 +320,9 @@ export function useReverseWorkspace({
       case 'fillet':
       case 'chamfer':
         return { mode: 'edges', bodies }
+      // A sheet's edges: any sheet's for the first.
+      case 'extend':
+        return { mode: 'edges', bodies: d.edges.length > 0 ? bodies : useReverse.getState().bodies.filter((b) => b.surface).map((b) => b.id) }
       // A patch network's curve along a body's edge: any body's edge,
       // while its curves are drawn.
       case 'network':
@@ -759,6 +762,7 @@ export function useReverseWorkspace({
       const body = d.body
       if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace') for (const f of d.faces) if (f.hash >= 0) faces.push({ bodyId: body, hash: f.hash })
       if (d.kind === 'thread' && d.face && d.face.hash >= 0) faces.push({ bodyId: body, hash: d.face.hash })
+      if (d.kind === 'extend') for (const e of d.edges) if (e.hash >= 0) edges.push({ bodyId: body, hash: e.hash })
       if (d.kind === 'fillet' || d.kind === 'chamfer') {
         for (const e of d.edges) if (e.hash >= 0) edges.push({ bodyId: body, hash: e.hash })
         // The edges the round will run on along, tangent to the picked
@@ -1045,7 +1049,7 @@ export function useReverseWorkspace({
       if (d.faces.some((f) => f.hash < 0)) re.setFeatureDraft({ faces: d.faces.map(faceOf) })
     } else if (d.kind === 'thread') {
       if (d.face && d.face.hash < 0) re.setFeatureDraft({ face: faceOf(d.face) })
-    } else if (d.kind === 'fillet' || d.kind === 'chamfer') {
+    } else if (d.kind === 'fillet' || d.kind === 'chamfer' || d.kind === 'extend') {
       const edgeOf = (e: EdgeInfo): EdgeInfo => {
         if (e.hash >= 0) return e
         const i = matchEdge(e.fingerprint, topology.edges.map((x) => x.fingerprint), tol)

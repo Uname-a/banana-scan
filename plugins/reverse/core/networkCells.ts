@@ -24,6 +24,7 @@ import type { ScanPaths } from '../../../src/core/geometry/scanPath'
 import type { Vec3 } from '../../../src/core/types'
 import type { CurveFit, CurvePoints, CurveTrace } from './networkCurve'
 import { endTangent } from './networkCurve'
+import { checkTime } from './timeLimit'
 
 /** How far the boundary turns at a node for the node to be a corner, deg. */
 export const CORNER_DEG = 30
@@ -357,6 +358,7 @@ function where(p: Vec3): string {
 /** The network's cells: the faces, each seed's region read (see above), and
  *  the closed regions no seed fills. */
 export function readCells(scan: ScanPaths, nodes: readonly GraphNode[], curves: readonly GraphCurve[], seeds: readonly Vec3[], cornersOf: readonly (ReadonlySet<number> | undefined)[] = []): NetworkCells {
+  checkTime()
   const faces = graphFaces(scan, nodes, curves)
   if (curves.length === 0) return { faces, cells: seeds.map((seed) => ({ status: 'refused', seed, message: 'no curves close it' })), unfilled: [] }
   const inc = incidence(scan)
@@ -703,6 +705,7 @@ export interface ScanRegion {
  *  no box, each graph face given to the region whose boundary votes for it
  *  most. `label` gives each triangle's region. */
 export function scanRegions(scan: ScanPaths, nodes: readonly GraphNode[], curves: readonly GraphCurve[]): { faces: GraphFace[]; regions: ScanRegion[]; label: Int32Array } {
+  checkTime()
   const faces = curves.length > 0 ? graphFaces(scan, nodes, curves) : []
   const inc = incidence(scan)
   const marks = markEdges(scan, curves)

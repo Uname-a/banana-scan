@@ -57,6 +57,7 @@ import { type CurveTrace, fitProvisional, sampleCurve, SPANS_MAX, SPANS_MIN, tra
 import { type AutoLayout, autoLayout } from '../core/networkAuto'
 import { suggestCreases } from '../core/networkCreases'
 import { seedInside } from '../core/networkSeed'
+import { withinTime } from '../core/timeLimit'
 import {
   acceptCreases,
   addEdgeCurve,
@@ -330,11 +331,16 @@ export class NetworkLayer {
   /** The network laid out by itself (Auto layout, networkAuto.ts) over
    *  the viewport's copy of the scan, in place of what is drawn — one step
    *  of the box's undo. Null where there is no scan. On the main thread,
-   *  as Suggest creases is. */
-  autoLayout(): AutoLayout | null {
-    const paths = this.ensurePaths()
-    if (!paths || !this.draft) return null
-    const layout = autoLayout(paths)
+   *  as Suggest creases is; past `limitMs`, TimeUp thrown and the draft as
+   *  it was. */
+  autoLayout(limitMs: number): AutoLayout | null {
+    if (!this.draft) return null
+    // The scan's own preparing counted.
+    const layout = withinTime(limitMs, () => {
+      const paths = this.ensurePaths()
+      return paths && autoLayout(paths)
+    })
+    if (!layout) return null
     if (layout.cells.length > 0) this.edit((x) => withLayout(x, layout))
     return layout
   }

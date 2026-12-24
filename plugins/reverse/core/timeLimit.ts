@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// How long a sketch's fit may run. A fit is worked out on the page's own
-// thread, start to finish: nothing outside it can stop it, a message to the
-// page waits behind it, and a cut along a scan's scatter — hundreds of bits
-// of outline, or one that wanders — has held a session for minutes. So the
-// loops it spends its time in look at the clock themselves, and leave by a
-// throw that the change it is part of turns into a refusal.
+// How long a sketch's fit, or a patch network's layout, may run. Either is
+// worked out on the page's own thread, start to finish: nothing outside it
+// can stop it, a message to the page waits behind it, and a cut along a
+// scan's scatter — hundreds of bits of outline, or one that wanders — or a
+// layout over a whole machined part has held a session for minutes. So the
+// loops they spend their time in look at the clock themselves, and leave by
+// a throw that the change they are part of turns into a refusal.
 
 /** Thrown where a limited run is past its time. */
 export class TimeUp extends Error {

@@ -5,7 +5,7 @@
 // again before the command returns.
 
 import { hasDiameter } from '../../core/elements/assumed'
-import { methodsForKind } from '../../core/elements/construct'
+import { methodsForKind, slotAt, slotRoles } from '../../core/elements/construct'
 import { isExtendable, type ExtendSide } from '../../core/elements/extend'
 import { isOrientable, type OrientRelation } from '../../core/elements/orient'
 import { worldAxisDir, worldPlaneName, type WorldAxis } from '../../core/section/frame'
@@ -38,6 +38,7 @@ import { roundTo } from '../../core/round'
 import { CommandError, type Command } from '../types'
 import { requireMeasureFree, showWorkspace, waitFor } from './common'
 import { measureRef } from './dimension'
+import { evidence } from './evidence'
 import { english } from '../../i18n'
 
 /** The kinds a fit on the scan makes: the six fitted ones, a point picked
@@ -388,7 +389,7 @@ const fit: Command<{ kind: FitKind; at?: Location | Location[]; rim?: number; ma
         told = await m.runDraftFit(input.kind, picks, guide)
       }
       // The region goes to the element as it is created; it is read first.
-      const region = input.kind === 'point' || input.kind === 'circle' ? null : m.draftRegion.current
+      const region = input.kind === 'point' || input.kind === 'circle' ? null : (m.draftRegion.current?.region ?? null)
       const id = finishAndCreate(input)
       if (!region) return { element: created(id), seeds: spots.map(spotJson) }
       const seeded = seedsAnswer(spots, input.kind, region, id)
@@ -516,16 +517,26 @@ function planeOrSectionRef(ref: ElementRef): number {
   return r.id
 }
 
+const coordinatePlaneParams = (axis: WorldAxis): number[] => [...worldAxisDir(axis), 0, 0, 0]
+
+/** The element a coordinate plane has been made already, whatever it is
+ *  called, or null. */
+function madeCoordinatePlane(axis: WorldAxis): number | null {
+  const params = coordinatePlaneParams(axis)
+  const same = useStore.getState().elements.find(
+    (e) => e.source.type === 'constructed' && e.source.method === 'plane-coords' && e.source.params.length === 6 && e.source.params.every((v, i) => Math.abs(v - params[i]) < 1e-9),
+  )
+  return same?.id ?? null
+}
+
 /** The coordinate plane as an element a construction can be built on — a
  *  plane from coordinates through the origin, as a person makes one first:
  *  one already made so is taken again, else it is made, named "XY plane"
  *  while that name is free, and listed in `made`. */
 function coordinatePlane(axis: WorldAxis, made: { id: number; name: string }[]): number {
-  const params = [...worldAxisDir(axis), 0, 0, 0]
-  const same = useStore.getState().elements.find(
-    (e) => e.source.type === 'constructed' && e.source.method === 'plane-coords' && e.source.params.length === 6 && e.source.params.every((v, i) => Math.abs(v - params[i]) < 1e-9),
-  )
-  if (same) return same.id
+  const same = madeCoordinatePlane(axis)
+  if (same !== null) return same
+  const params = coordinatePlaneParams(axis)
   const name = worldPlaneName(axis)
   const taken = useStore.getState().elements.some((e) => e.name.trim().toLowerCase() === name.toLowerCase())
   const m = commandHost().session.measure
@@ -570,7 +581,7 @@ const construct: Command<{
   name: 'construct',
   title: 'Construct an element',
   description:
-    'Construct an element from others and typed-in numbers, as the panel’s creation methods do — point: point-coords, point-centroid, point-midpoint, point-line-plane, point-center (of a sphere, circle, torus or slot), point-three-planes, point-line-line (params gap: the most two measured lines may pass apart and be taken to cross, 0.1 mm by default; skew past it is refused), point-project (a point onto a plane); line: line-two-points, line-axis (of a cylinder, cone, torus, circle or slot), line-slot-length (a slot’s centre line, along its length), line-plane-plane, line-plane-point (square to a plane through a point), line-project (a line or axis onto a plane), line-coords (dx, dy, dz, px, py, pz, length); plane: plane-three-points, plane-offset, plane-offset-point (parallel through a point), plane-midplane, plane-line-point (normal to a line through a point), plane-angle (refs axis, zero-angle plane; params angle in degrees, right-handed about the axis), plane-line-plane (through a line, square to a plane), plane-two-lines (params gap as for point-line-line), plane-tangent-sphere, plane-tangent-cylinder (refs the feature, a point on the side to touch), plane-slot-middle (midway between a slot’s flat walls), plane-coords, plane-symmetry; slot: slot-coords (length, width, depth, ax, ay, az the depth’s direction, ux, uy, uz the length’s, cx, cy, cz); circle: circle-plane-cylinder, circle-plane-sphere, circle-coords. Constructions stay linked to their sources, rebuilt when one changes; element.unlink freezes one where it stands. refs fill the slots in order, by id or name (a section stands in a plane’s slot as its cut plane; "XY", "YZ", "XZ" become plane elements, listed under made); params are the numbers in order or by key. point-centroid and plane-symmetry measure the scan (vertices confines them, seed starts the symmetry search), plane-symmetry answering symmetry { rms, matched, sampled }. Returns the element. One undo step.',
+    'Construct an element from others and typed-in numbers, as the panel’s creation methods do — point: point-coords, point-centroid, point-midpoint, point-line-plane, point-center (of a sphere, circle, torus or slot), point-three-planes, point-line-line (params gap: the most two measured lines may pass apart and be taken to cross, 0.1 mm by default; skew past it is refused), point-project (a point onto a plane), point-furthest (the scan’s furthest vertex along a plane’s normal or an axis; params side: 1 the way it points, −1 against it, 1 by default); line: line-two-points, line-axis (of a cylinder, cone, torus, circle or slot), line-slot-length (a slot’s centre line, along its length), line-plane-plane, line-plane-point (square to a plane through a point), line-project (a line or axis onto a plane), line-parallel-point (refs a line or axis, the point it goes through), line-coords (dx, dy, dz, px, py, pz, length); plane: plane-three-points, plane-offset, plane-offset-point (parallel through a point), plane-midplane, plane-mean (the mean of two planes or more, each within 60° of the first), plane-furthest (at point-furthest’s point, square to the direction, facing outward; refs and params as there), plane-line-point (normal to a line through a point), plane-angle (refs axis, zero-angle plane; params angle in degrees, right-handed about the axis), plane-line-plane (through a line, square to a plane), plane-two-lines (params gap as for point-line-line), plane-tangent-sphere, plane-tangent-cylinder (refs the feature, a point on the side to touch), plane-slot-middle (midway between a slot’s flat walls), plane-coords, plane-symmetry; slot: slot-coords (length, width, depth, ax, ay, az the depth’s direction, ux, uy, uz the length’s, cx, cy, cz); circle: circle-plane-cylinder, circle-plane-sphere, circle-coords. Constructions stay linked to their sources, rebuilt when one changes; element.unlink freezes one where it stands. What was found on the scan is found once: when the direction of point-furthest or plane-furthest moves, the plane turns with it about the point found, which stays. refs fill the slots in order, by id or name (a section stands in a plane’s slot as its cut plane; "XY", "YZ", "XZ" become plane elements, listed under made); params are the numbers in order or by key. point-centroid, point-furthest, plane-furthest and plane-symmetry measure the scan (vertices confines them, seed starts the symmetry search), plane-symmetry answering symmetry { rms, matched, sampled }. Returns the element. One undo step.',
   input: obj(
     {
       kind: enumOf(ALL_KINDS, 'What to construct.'),
@@ -579,12 +590,12 @@ const construct: Command<{
       params: oneOf(
         [
           arr(num(), 'The numbers in the method’s order.'),
-          anyObject('The numbers by key (x, y, z; offset; angle; gap; nx, ny, nz, px, py, pz; dx, dy, dz, length; d, cx, cy, cz; length, width, depth, ax, ay, az, ux, uy, uz).', { additionalProperties: true }),
+          anyObject('The numbers by key (x, y, z; offset; angle; gap; side; nx, ny, nz, px, py, pz; dx, dy, dz, length; d, cx, cy, cz; length, width, depth, ax, ay, az, ux, uy, uz).', { additionalProperties: true }),
         ],
         'The method’s typed-in numbers, mm.',
       ),
       seed: elementRefSchema('plane-symmetry: the plane the search starts from.'),
-      vertices: arr(int(undefined, { minimum: 0 }), 'point-centroid, plane-symmetry: only these scan vertices.', { minItems: 3 }),
+      vertices: arr(int(undefined, { minimum: 0 }), 'point-centroid, point-furthest, plane-furthest, plane-symmetry: only these scan vertices.', { minItems: 3 }),
       assumed: finishing.assumed,
       orient: orientSchema,
       name: finishing.name,
@@ -602,27 +613,32 @@ const construct: Command<{
     }
     if (method.mode !== 'construct') throw new CommandError('invalid_input', `"${input.method}" works on the scan — use element.fit.`)
     const refs = input.refs ?? []
-    if (refs.length !== method.slots.length) {
-      throw new CommandError('invalid_input', `${english(method.label)} takes ${method.slots.length} source element${method.slots.length === 1 ? '' : 's'} (${method.slots.map((s) => english(s.label)).join(', ') || 'none'}), not ${refs.length}.`)
+    if (method.repeat ? refs.length < method.slots.length : refs.length !== method.slots.length) {
+      throw new CommandError('invalid_input', `${english(method.label)} takes ${method.slots.length}${method.repeat ? ' or more' : ''} source element${method.slots.length === 1 ? '' : 's'} (${method.slots.map((s) => english(s.label)).join(', ') || 'none'}), not ${refs.length}.`)
     }
-    // A coordinate plane by name stands in a plane's slot: made a plane
-    // element (coordinatePlane) once the whole input has passed.
+    // A coordinate plane by name stands in a plane's slot: the element made of
+    // it already, else made one (coordinatePlane) once the whole input has
+    // passed.
     const sources = refs.map((ref, i): number | WorldAxis => {
-      const slot = method.slots[i]
+      const slot = slotAt(method, i)!
       const axis = coordinatePlaneRef(ref)
       const name = axis ? worldPlaneName(axis) : null
       const el = axis ? null : measureRef(ref)
       const kind: ElementKind = el?.kind ?? 'plane'
       // As the panel's slot lists offer it: a circle is an axis too, a torus
       // a point (its ring's centre) too.
-      const plays = providesRole(kind, slot.role)
+      const plays = slotRoles(slot).some((role) => providesRole(kind, role))
       if (!plays || (slot.kinds && !slot.kinds.includes(kind))) {
-        throw new CommandError('invalid_input', `${el?.name ?? name} cannot be “${english(slot.label)}” — that takes a ${slot.kinds?.join(' or ') ?? slot.role}.`)
+        throw new CommandError('invalid_input', `${el?.name ?? name} cannot be “${english(slot.label)}” — that takes ${slot.kinds?.join(' or ') ?? slotRoles(slot).map((r) => (r === 'axis' ? 'an axis' : `a ${r}`)).join(' or ')}.`)
       }
-      return el ? el.id : axis!
+      return el ? el.id : (madeCoordinatePlane(axis!) ?? axis!)
     })
+    const twice = method.repeat ? sources.find((s, i) => sources.indexOf(s) !== i) : undefined
+    if (twice !== undefined) {
+      throw new CommandError('invalid_input', `${english(method.label)} takes each source once — ${typeof twice === 'number' ? (useStore.getState().elements.find((e) => e.id === twice)?.name ?? 'one') : worldPlaneName(twice)} is named twice.`)
+    }
     const typed = method.params.filter((p) => !p.hidden)
-    const given = input.params ?? []
+    const given = input.params ?? {}
     const values = Array.isArray(given)
       ? given
       : typed.map((p) => {
@@ -667,6 +683,15 @@ const construct: Command<{
         const d = useStore.getState().draft
         if (d?.method === 'plane-symmetry' && d.params.length >= 9) {
           symmetry = { rms: d.params[6], matched: d.params[7], sampled: d.params[8], ...(d.note ? { note: english(d.note) } : {}) }
+        }
+      } else if (method.along) {
+        // Looks for its place itself, as the centroid does, and again on a
+        // marked surface.
+        if (input.seed !== undefined) throw new CommandError('invalid_input', `${english(method.label)} takes no seed.`)
+        await waitFor(settled, 'the furthest place')
+        if (input.vertices) {
+          useStore.getState().setDraftSelection(Uint32Array.from(input.vertices))
+          await waitFor(settled, 'the furthest place of the marked surface')
         }
       } else if (input.vertices || input.seed !== undefined) {
         throw new CommandError('invalid_input', `${english(method.label)} takes no marked surface and no seed.`)
@@ -767,4 +792,4 @@ const setVisible: Command<{ element?: ElementRef; all?: boolean; visible: boolea
   },
 }
 
-export const elementCommands = [fit, fitMarked, construct, renameCommand, unlink, remove, setVisible]
+export const elementCommands = [fit, fitMarked, evidence, construct, renameCommand, unlink, remove, setVisible]

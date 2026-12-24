@@ -69,6 +69,9 @@ export interface Where {
   /** With sharp: the angle the faces must meet at, degrees — SHARP_DEG
    *  by default. Given alone it asks sharp too. */
   sharpDeg?: number
+  /** Only edges with one face to them — a sheet's rim and its holes'; no
+   *  seam, whose one face lies on both sides. False: only the others. */
+  open?: boolean
   /** Edges between a face one feature made and a face another made —
    *  the roots where a pattern's blades meet the dish. */
   sides?: { madeBy: FeatureRef[] }
@@ -358,6 +361,7 @@ export function sidesOf(w: Where, faces: readonly FaceInfo[], body: { name: stri
 
 export function facePasses(f: FaceInfo, w: Where, madeBy: number | null, sides: readonly number[] | null = null): boolean {
   if (w.through) invalid('through picks edges — the edge a point lies on; for a face give near, box or its fingerprint.')
+  if (w.open !== undefined) invalid('open picks edges — a sheet’s rim; a face has no such thing.')
   const fp = f.fingerprint
   const within = ((w.withinDeg ?? 10) * Math.PI) / 180
   if (sides && !sides.includes(f.hash)) return false
@@ -372,6 +376,9 @@ export function facePasses(f: FaceInfo, w: Where, madeBy: number | null, sides: 
   return true
 }
 
+/** Whether an edge has one face to it: a sheet's rim, a hole's in it. */
+export const isOpenEdge = (e: Pick<EdgeInfo, 'faces'>): boolean => e.faces.length === 1
+
 export function edgePasses(e: EdgeInfo, w: Where, madeBy: number | null, sides: readonly number[] | null = null, rounds?: ReadonlySet<number>): boolean {
   const fp = e.fingerprint
   const within = ((w.withinDeg ?? 10) * Math.PI) / 180
@@ -385,6 +392,7 @@ export function edgePasses(e: EdgeInfo, w: Where, madeBy: number | null, sides: 
   if (w.maxLength !== undefined && fp.length > w.maxLength) return false
   if (!sizePasses(fp.radius, w)) return false
   if (w.between && !w.between.every((n) => fp.faces.some((f) => angleBetween(f.dir, n) <= within))) return false
+  if (w.open !== undefined && isOpenEdge(e) !== w.open) return false
   if (w.coaxial && !edgeCoaxial(e, w.coaxial) && !(rounds && edgeRoundsCoaxial(e, rounds))) return false
   return true
 }

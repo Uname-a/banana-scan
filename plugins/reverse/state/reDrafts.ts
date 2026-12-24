@@ -9,7 +9,7 @@ import { gearProblem } from '../../../src/core/geometry/gear'
 import type { DisplayUnits } from '../../../src/core/units'
 import { addScaled, cross, normalize } from '../../../src/core/vec'
 import { PALETTE } from '../../../src/state/palette'
-import type { FaceInfo, FeatureResult } from '../core/build'
+import type { EdgeInfo, FaceInfo, FeatureResult } from '../core/build'
 import { bodyMaker, type DraftFeature, extentEndsOnPart, type Feature, islandOf, pickedProfiles, profileSpan, type ResolveContext, revolveMaxDeg, type SketchFeature, SURFACE_MIN_REGION, type TrimTool } from '../core/features'
 import { resolveAxis } from '../core/resolve'
 import { movesNothing, pivotOf } from '../core/move'
@@ -18,6 +18,7 @@ import { type ExtrudeEnd, type FeatureGripSide, isMoveGripSide, moveGripSlot } f
 import { findRegions } from '../core/regions'
 import { planMoves, type SnapPlan } from '../core/snapEdit'
 import { threadProblem } from '../core/thread'
+import { isOpenEdge } from '../core/where'
 import { cloneData, networkReady } from './reNetworkDraft'
 import type { ReState } from './reStore'
 import { type BodyInfo, DEFAULT_FLOOD_DEG, type DraftFace, type ExtrudeDraft, type FeatureDraft, type RevolveDraft } from './reTypes'
@@ -25,6 +26,28 @@ import { type BodyInfo, DEFAULT_FLOOD_DEG, type DraftFace, type ExtrudeDraft, ty
 /** Whether the workspace has an editor open — the row keys stand down. */
 export function reEditorOpen(s: Pick<ReState, 'sketchDraft' | 'extrudeDraft' | 'revolveDraft' | 'featureDraft'>): boolean {
   return s.sketchDraft !== null || s.extrudeDraft !== null || s.revolveDraft !== null || s.featureDraft !== null
+}
+
+/** The body most of these lie on: the one a window over the bodies is about. */
+export function mostOn(items: readonly { bodyId: number }[]): number | null {
+  const counts = new Map<number, number>()
+  for (const i of items) counts.set(i.bodyId, (counts.get(i.bodyId) ?? 0) + 1)
+  let best: number | null = null
+  for (const [id, n] of counts) if (best === null || n > (counts.get(best) ?? 0)) best = id
+  return best
+}
+
+/** What a window over the bodies puts into an open fillet, chamfer or extend:
+ *  the edges in it of the body the box is on, or, on none yet, of the one
+ *  most of them lie on; null for nothing. An extend starts on a sheet, but
+ *  its first edges are any sheet's, as its first click is, and only those it
+ *  can go on past are taken. */
+export function windowEdges(d: FeatureDraft, hits: readonly { bodyId: number; edge: EdgeInfo }[]): { body: number; edges: EdgeInfo[] } | null {
+  if (d.kind !== 'fillet' && d.kind !== 'chamfer' && d.kind !== 'extend') return null
+  const within = d.kind === 'extend' ? hits.filter((e) => isOpenEdge(e.edge)) : hits
+  const body = d.kind === 'extend' && d.edges.length === 0 ? mostOn(within) : (d.body ?? mostOn(within))
+  const edges = within.filter((e) => e.bodyId === body).map((e) => e.edge)
+  return body !== null && edges.length > 0 ? { body, edges } : null
 }
 
 /** The feature reopened for editing, whichever box holds it — or null
@@ -98,6 +121,8 @@ export function featureDraftReady(d: FeatureDraft): boolean {
       return d.body !== null && d.faces.length > 0
     case 'offsetBody':
       return d.body !== null && Math.abs(d.distance) > 1e-6
+    case 'extend':
+      return d.body !== null && d.edges.length > 0 && d.distance > 0
     case 'import':
       return d.file !== null
     // A copy is made where it stands as well — a body to work on beside
@@ -288,6 +313,8 @@ export function featureOfDraft(d: FeatureDraft, id: number, name: string): Featu
       return { id, kind: 'deleteFace', name, body: d.body!, faces: d.faces.map((f) => f.fingerprint), visible: true }
     case 'offsetBody':
       return { id, kind: 'offsetBody', name, body: d.body!, distance: d.distance, keep: d.keep, visible: true }
+    case 'extend':
+      return { id, kind: 'extend', name, body: d.body!, edges: d.edges.map((e) => e.fingerprint), distance: d.distance, way: d.way, visible: true }
     case 'import':
       return { id, kind: 'import', name, file: { ...d.file! }, visible: true }
     case 'moveBody':
@@ -311,6 +338,9 @@ export const DEFAULT_DRAFT_DEG = 2
 
 /** The fillet radius when the scan shows no round at the edge. */
 export const DEFAULT_FILLET_MM = 1
+/** How far a sheet is carried on to begin with: enough for skins fitted
+ *  to a scan, which end short of each other at a rounded edge, to cross. */
+export const DEFAULT_EXTEND_MM = 5
 
 /** How long a round face runs along its axis, read off its fingerprint as
  *  a full cylinder's — what a thread that does not run the whole face
@@ -421,6 +451,7 @@ export function keyParameterOf(f: Feature): { value: number; unit: KeyUnit } | n
     case 'fillet':
       return f.edges.length > 0 ? { value: f.radius, unit: LENGTH_UNIT } : null
     case 'chamfer':
+    case 'extend':
       return { value: f.distance, unit: LENGTH_UNIT }
     case 'hole':
       return { value: 2 * f.radius, unit: LENGTH_UNIT }
@@ -460,6 +491,7 @@ export function withKeyParameter(f: Feature, value: number): Feature {
     case 'fillet':
       return positive > 0 && f.edges.length > 0 ? { ...f, radius: positive } : f
     case 'chamfer':
+    case 'extend':
       return positive > 0 ? { ...f, distance: positive } : f
     case 'hole':
       return positive > 0 ? { ...f, radius: positive / 2 } : f

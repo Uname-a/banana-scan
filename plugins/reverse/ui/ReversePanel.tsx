@@ -411,6 +411,10 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
               <Icon name="trim" />
               <span>Trim</span>
             </button>
+            <button data-test="feature-extend" disabled={!ready || !bodies.some((b) => b.surface)} title="Carry a sheet or a fitted surface on past its edges by a distance, straight or as it bends — so that sheets made short of one another cross, to split by each other and sew" onClick={() => re.getState().startFeature('extend')}>
+              <KeyIcon name="extend" />
+              <span>Extend</span>
+            </button>
             <button data-test="feature-thicken" disabled={!ready || !bodies.some((b) => b.surface)} title="Make a sheet or a fitted surface a solid of a thickness — a freeform thin shell's wall from its one skin, where a shell or an offset of a lofted body will not go" onClick={() => re.getState().startFeature('thicken')}>
               <KeyIcon name="shell" />
               <span>Thicken</span>

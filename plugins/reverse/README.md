@@ -926,7 +926,10 @@ The result is a body like Fit Surface's, marked *surface* while it is a
 sheet: exported to STEP as a skin, and made a solid of a wall's thickness by
 Thicken, Out or In (both ways is refused for a sheet of several patches —
 the kernel's thickening of it does not come back). A network that closes is
-a solid of its own. On the scooter cover of agent round 12, a 2 × 3
+a solid of its own. **Extend** carries any such sheet on past the edges
+clicked — or every one of them — by a distance, straight along its slope or
+curved as it bends there, so that sheets made short of one another cross, to
+be split by each other and sewn with Combine. On the scooter cover of agent round 12, a 2 × 3
 network drawn over its hump by clicks, the crest two creases: every tangent
 curve within a few thousandths of a degree, the faces a micron apart at
 most, the patches 0.006–0.014 mm RMS off the scan, read back from STEP as
@@ -939,7 +942,9 @@ edit of the thirty patches is read again in under a second.
 
 **Auto layout** lays the network out by itself over the whole scan
 (`core/networkAuto.ts`), in place of what is drawn, one step of the box's
-undo. The scan's creases become crease curves — Suggest creases', a crease
+undo. It runs on the page's own thread, so it looks at the clock itself
+(`core/timeLimit.ts`): past 300 s, or an agent's `limit`, which counts the
+layout and the build together, it stops with nothing changed. The scan's creases become crease curves — Suggest creases', a crease
 that ends in the middle of a face let go — and the scan is flooded between
 them into regions, each read for what it is. A disk with three to six
 corners is a cell as it is; one whose loop turns smoothly all the way round

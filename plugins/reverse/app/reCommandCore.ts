@@ -565,7 +565,8 @@ function chainsOut(w: Where, t: Topology, hits: readonly number[]): Json {
   }
   const joins = w.sharp || w.sharpDeg !== undefined ? null : joinsOf(t, SHARP_DEG)
   const smooth = joins ? hits.filter((i) => joins.get(t.edges[i].hash) !== 'sharp').length : 0
-  if (chains >= hits.length && smooth === 0) return {}
+  // No round runs on a sheet's rim: its chains are nothing to tell.
+  if (w.open || (chains >= hits.length && smooth === 0)) return {}
   const words = [
     ...(chains < hits.length ? [`${hits.length} edges in ${chains} tangent chain${chains === 1 ? '' : 's'} — a round takes each chain whole`] : []),
     ...(smooth > 0 ? [`${smooth} run between faces that meet tangent (a round’s seams) — sharp: true leaves them out`] : []),

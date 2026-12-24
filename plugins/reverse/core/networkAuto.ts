@@ -106,6 +106,7 @@ import { type CurveTrace, endTangent, traceCurve } from './networkCurve'
 import { cellMesh } from './networkMap'
 import { regionPath, roundMiddles } from './networkRounds'
 import { Bends, type Closing, closeCreases, type ClosingWork, contractShort, gripsOf, march, marchStep, snapCrossings, TraceGrid } from './networkClose'
+import { checkTime } from './timeLimit'
 
 /** How a layout is made. */
 export interface AutoOptions {
@@ -395,7 +396,8 @@ class Work implements ClosingWork {
   }
 }
 
-/** The network laid out on the scan (see above). */
+/** The network laid out on the scan (see above). Run withinTime, it leaves
+ *  by TimeUp past its time, nothing of it kept (timeLimit.ts). */
 export function autoLayout(scan: ScanPaths, opts: AutoOptions = {}): AutoLayout {
   const t0 = performance.now()
   const w = new Work(scan)
@@ -565,6 +567,7 @@ export function autoLayout(scan: ScanPaths, opts: AutoOptions = {}): AutoLayout 
     const order = [...read.regions].sort((a, b) => (a.faces.length === 2 ? 0 : 1) - (b.faces.length === 2 ? 0 : 1))
     for (const region of order) {
       if (region.triangles.length < CRUMB_TRIANGLES) continue
+      checkTime()
       if (ringCut && region.faces.length !== 2) continue
       const at = regionSeed(scan, region.triangles)
       const entry = (kind: AutoRegion['kind'], action: AutoRegion['action'], extra: Partial<AutoRegion> = {}) => {
@@ -717,6 +720,9 @@ export function autoLayout(scan: ScanPaths, opts: AutoOptions = {}): AutoLayout 
     out.splice(0, out.length, ...out.filter(keep))
     made.splice(0, made.length, ...made.filter(keep))
   }
+  // What the last step came to is late too, where that ran past the time.
+  const ms = performance.now() - t0
+  checkTime()
   return {
     nodes,
     curves,
@@ -738,7 +744,7 @@ export function autoLayout(scan: ScanPaths, opts: AutoOptions = {}): AutoLayout 
     left,
     patches: made.reduce((s, c) => s + (c.sides === 4 ? 1 : c.sides), 0),
     rounds: rounds + 1,
-    ms: performance.now() - t0,
+    ms,
   }
 }
 

@@ -85,6 +85,13 @@ const RE_ICONS = {
       <path className="i-a" d="M4 12V4h8" />
     </>
   ),
+  // A sheet, and the stretch it is carried on by.
+  extend: (
+    <>
+      <path className="i-g" d="M3 15 8 8h7l-5 7Z" />
+      <path className="i-a i-ds" d="M15 8h6l-5 7h-6Z" />
+    </>
+  ),
   // A body grown all round by a distance.
   offsetBody: (
     <>

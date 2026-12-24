@@ -848,6 +848,34 @@ export interface ThickenFeature extends FeatureFlags {
   visible: boolean
 }
 
+/** How a sheet goes on past an edge: straight, along the slope it has
+ *  there, or curved, as it bends there. */
+export type ExtendWay = 'straight' | 'curved'
+
+/** A sheet carried on past edges of it by a distance — its own surface
+ *  where that has a shape (a plane, a cylinder), else laid on along its
+ *  slope or as it curves — so that sheets made short of one another meet,
+ *  to be trimmed and sewn. The sheet grown stays the body it was. */
+export interface ExtendFeature extends FeatureFlags {
+  id: number
+  kind: 'extend'
+  name: string
+  /** The sheet carried on, by the id of the feature that made it. */
+  body: number
+  /** Edges with one face to them: the sheet's rim, or a hole's. */
+  edges: EdgeRef[]
+  /** As a fillet's. */
+  edgesWhere?: StoredPick<EdgeRef>[]
+  /** Millimetres along the surface, square to each edge. */
+  distance: number
+  way: ExtendWay
+  /** The expressions driving the numbers above, by the field as the box
+   *  shows it — see parameters.ts; the numbers hold what they last came
+   *  to. Absent when every number was typed as one. */
+  exprs?: Record<string, string>
+  visible: boolean
+}
+
 export interface SplitFeature extends FeatureFlags {
   id: number
   kind: 'split'
@@ -1184,7 +1212,7 @@ export type TrimPrimitive = {
   footprint?: Vec3[]
 } | Exclude<Primitive, { kind: 'slab' | 'prism' | 'gear' }>
 
-export type BodyFeature = ShellFeature | FilletFeature | ChamferFeature | HoleFeature | ThreadFeature | CutPlaneFeature | MirrorFeature | BooleanFeature | SplitFeature | PatternFeature | DraftFeature | MoveFaceFeature | DeleteFaceFeature | OffsetBodyFeature
+export type BodyFeature = ShellFeature | FilletFeature | ChamferFeature | HoleFeature | ThreadFeature | CutPlaneFeature | MirrorFeature | BooleanFeature | SplitFeature | PatternFeature | DraftFeature | MoveFaceFeature | DeleteFaceFeature | OffsetBodyFeature | ExtendFeature
 export type Feature = SketchFeature | ExtrudeFeature | RevolveFeature | ExtractFeature | GearFeature | SheetFeature | LoftFeature | SweepFeature | WrapFeature | ThickenFeature | SurfaceFeature | NetworkFeature | TrimFeature | ImportFeature | MoveBodyFeature | BodyFeature
 
 /** The solid an extracted element or shadow becomes, resolved to plain

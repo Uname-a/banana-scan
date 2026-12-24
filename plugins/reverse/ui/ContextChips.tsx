@@ -27,6 +27,7 @@ import { reverseSession } from '../app/reSession'
 import { usePrefs } from '../../../src/state/prefsStore'
 import { commonFolder, folderOf } from '../core/bodyFolders'
 import type { FaceInfo } from '../core/build'
+import { isOpenEdge } from '../core/where'
 import { folderPathText, isolateBodies, othersHidden } from './BodyList'
 import { pinNoteOnItems, useNotesOn } from '../app/useNotePins'
 
@@ -35,7 +36,7 @@ import { pinNoteOnItems, useNotesOn } from '../app/useNotePins'
 export const SKETCH_STARTED = 'Fit the slice chains, or draw the profile with the tools, then create the sketch.'
 
 /** The picture a chip carries — the feature key's own. */
-const CHIP_ICON: Record<string, KeyIconName> = { note: 'note', 'move-body': 'moveBody', edit: 'edit', 'extrude-face': 'extrude', 'move-face': 'moveFace', 'delete-face': 'deleteFace', snap: 'moveFace', draft: 'draft', extrude: 'extrude', revolve: 'revolve', 'revolve-about': 'revolve', hole: 'hole', extract: 'extract', 'sketch-here': 'sketch', 'sketch-on': 'sketch', shell: 'shell', mirror: 'mirror', fillet: 'fillet', chamfer: 'chamfer', 'hide-plane': 'eyeOff', clearance: 'dimDistance' }
+const CHIP_ICON: Record<string, KeyIconName> = { note: 'note', 'move-body': 'moveBody', edit: 'edit', 'extrude-face': 'extrude', 'move-face': 'moveFace', 'delete-face': 'deleteFace', snap: 'moveFace', draft: 'draft', extrude: 'extrude', revolve: 'revolve', 'revolve-about': 'revolve', hole: 'hole', extract: 'extract', 'sketch-here': 'sketch', 'sketch-on': 'sketch', shell: 'shell', mirror: 'mirror', fillet: 'fillet', chamfer: 'chamfer', extend: 'extend', 'hide-plane': 'eyeOff', clearance: 'dimDistance' }
 
 /** The chip that moves the bodies picked — or copies them, the box's
  *  tick — by the gizmo or by numbers. */
@@ -180,6 +181,10 @@ function chipsFor(sel: ReSelection): { key: string; label: string; title: string
       return chips
     }
     case 'bodyEdge':
+      // A sheet's edge is no edge to round: the sheet goes on past it.
+      if (useReverse.getState().bodies.find((b) => b.id === sel.bodyId)?.surface) {
+        return [...(isOpenEdge(sel.edge) ? [{ key: 'extend', label: 'Extend', title: 'Carry the sheet on past this edge by a distance, straight or as it bends', run: () => re().startFeature('extend', { body: sel.bodyId, edges: [sel.edge] }) }] : []), moveChip([sel.bodyId])]
+      }
       return [
         { key: 'fillet', label: 'Fillet', title: 'Round this edge — the radius is read off the scan', run: () => re().startFeature('fillet', { body: sel.bodyId, edges: [sel.edge] }) },
         { key: 'chamfer', label: 'Chamfer', title: 'Chamfer this edge', run: () => re().startFeature('chamfer', { body: sel.bodyId, edges: [sel.edge] }) },

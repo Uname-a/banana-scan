@@ -8,17 +8,17 @@
 // scene call is optional.
 
 import type { RefObject } from 'react'
-import { creationMethod } from '../core/elements/construct'
+import { creationMethod, refDirection } from '../core/elements/construct'
 import { basePlaneOf } from '../core/basePlanes'
 import { fitWindow } from '../core/elements/extend'
 import { circleFromPoints, withCircleZone } from '../core/fit/circle'
 import type { FitGuide } from '../core/fit/guide'
 import { baseSeedPlane } from '../core/symmetry'
-import type { ElementKind, FitTold, Vec3 } from '../core/types'
+import type { ElementKind, FitOutput, FitTold, Vec3 } from '../core/types'
 import type { MeshWorkerClient } from '../core/workerClient'
 import { draftColorOf, useStore } from '../state/store'
 import { useMark } from '../state/markStore'
-import { dimensionRefsOf } from '../state/sectionModel'
+import { constructionRefsOf, dimensionRefsOf } from '../state/sectionModel'
 import type { SceneManager } from '../viewer/SceneManager'
 import { forgetSurface, rememberSurface } from './surfaces'
 import { usePrefs } from '../state/prefsStore'
@@ -33,7 +33,7 @@ export interface MeasureDeps {
 export function measureWorkspace({ clientRef, sceneRef }: MeasureDeps) {
   // Region of the pending preview fit, kept out of the store because it is a
   // large typed array that only the scene needs.
-  const draftRegion: { current: Uint32Array | null } = { current: null }
+  const draftRegion: { current: FitOutput | null } = { current: null }
   // Bumped whenever the draft changes, so a fit that resolves after the user
   // has already picked again (or cancelled) is discarded.
   const draftSeq = { current: 0 }
@@ -95,7 +95,7 @@ export function measureWorkspace({ clientRef, sceneRef }: MeasureDeps) {
       if (!stillCurrent()) return null
       // The surface goes on record before the fit does, so whatever re-reads
       // the elements on the fit landing finds the points already there.
-      rememberSurface(elementId, result.region)
+      rememberSurface(elementId, result)
       if (!regionsOnly || !el?.fit) useStore.getState().resolveFit(elementId, result)
       const fitted = useStore.getState().elements.find((e) => e.id === elementId)
       if (fitted) sceneRef.current?.applyRegion(elementId, fitted.color, result.region)
@@ -135,7 +135,7 @@ export function measureWorkspace({ clientRef, sceneRef }: MeasureDeps) {
     try {
       const result = await clientRef.current!.fit(kind, seeds, settings, window, guide)
       if (seq !== draftSeq.current || !useStore.getState().draft) return undefined
-      draftRegion.current = result.region
+      draftRegion.current = result
       sceneRef.current?.setPreviewRegion(result.region, draftColorOf(useStore.getState()))
       useStore.getState().resolveDraft(result)
       return result.told
@@ -172,7 +172,7 @@ export function measureWorkspace({ clientRef, sceneRef }: MeasureDeps) {
     try {
       const result = await clientRef.current!.fitSelection(kind, selection, settings, window)
       if (seq !== draftSeq.current || !useStore.getState().draft) return
-      draftRegion.current = result.region
+      draftRegion.current = result
       useStore.getState().resolveDraft(result)
     } catch (e) {
       if (seq !== draftSeq.current || !useStore.getState().draft) return
@@ -199,7 +199,7 @@ export function measureWorkspace({ clientRef, sceneRef }: MeasureDeps) {
         ? await clientRef.current!.fitSelection(d.kind, d.selection, settings, window)
         : await clientRef.current!.fit(d.kind, d.picks.flat(), settings, window, d.guide)
       if (seq !== draftSeq.current || !useStore.getState().draft) return
-      draftRegion.current = result.region
+      draftRegion.current = result
       // A hand-marked surface is already tinted by the marking itself, which
       // sits above any preview; a grown one shows what the fit now rests on.
       if (!d.selection)
@@ -234,7 +234,7 @@ export function measureWorkspace({ clientRef, sceneRef }: MeasureDeps) {
   /** Create the element the draft holds — or write the edit back. Returns the
    *  element's id, or null when the draft was not ready. */
   const confirmDraft = (): number | null => {
-    const region = draftRegion.current
+    const preview = draftRegion.current
     const editing = useStore.getState().draft?.editId !== undefined
     const id = useStore.getState().commitDraft()
     if (id === null) return null
@@ -243,9 +243,9 @@ export function measureWorkspace({ clientRef, sceneRef }: MeasureDeps) {
     // clear it first, so the element's own tint is what stays on the part.
     clearPaint()
     const el = useStore.getState().elements.find((e) => e.id === id)
-    if (el && region) {
-      rememberSurface(id, region)
-      sceneRef.current?.applyRegion(id, el.color, region)
+    if (el && preview) {
+      rememberSurface(id, preview)
+      sceneRef.current?.applyRegion(id, el.color, preview.region)
     }
     // An element that has stopped being fitted — re-made from coordinates or
     // from other elements — leaves the surface it used to own behind.
@@ -360,19 +360,53 @@ export function measureWorkspace({ clientRef, sceneRef }: MeasureDeps) {
     )
   }
 
-  /** Keyed on the draft being an unmeasured centroid, so choosing the method
-   *  again measures again and a failed measurement stays failed rather than
+  /** A furthest point or plane finds its place the moment its direction is
+   *  chosen, both ends at once, and again on a surface marked for it. */
+  let looked = 0
+  const measureFurthest = () => {
+    const s = useStore.getState()
+    const d = s.draft!
+    const mine = ++looked
+    const still = () => {
+      const now = useStore.getState().draft
+      return mine === looked && now?.method === d.method && now.status === 'fitting' ? now : null
+    }
+    const source = constructionRefsOf(s.elements, s.sections, s.modelSize).find((e) => e.id === d.refs[0])
+    const dir = source?.fit ? refDirection(source.fit) : null
+    if (!dir) {
+      s.failDraft(msg('construct.error.refUnavailable'))
+      return Promise.resolve()
+    }
+    s.setDraftWorking(msg('status.furthest.looking'))
+    return clientRef.current!.furthest(dir, d.selection ?? null).then(
+      (f) => {
+        const now = still()
+        if (now) useStore.getState().setDraftParams([now.params[0], ...f.front, ...f.back], d.selection ? msg('status.furthest.marked', { n: d.selection.length }) : msg('status.furthest.found'))
+      },
+      (e: unknown) => {
+        if (still()) useStore.getState().failDraft(e instanceof Error ? wordsOf(e) : msg('status.furthest.failed'))
+      },
+    )
+  }
+
+  /** Keyed on the draft being an unmeasured centroid, or a furthest place
+   *  not yet looked for along its direction, so choosing the method again
+   *  measures again and a failed measurement stays failed rather than
    *  looping. The returned function stops watching. */
   const watch = () => {
-    const pending = (s: ReturnType<typeof useStore.getState>) =>
-      s.draft?.method === 'point-centroid' &&
-      s.draft.status === 'empty' &&
-      s.draft.params.some((p) => !Number.isFinite(p))
+    const pending = (s: ReturnType<typeof useStore.getState>) => {
+      const d = s.draft
+      if (!d || d.status !== 'empty') return false
+      const along = creationMethod(d.kind, d.method).along === true
+      if (!along && d.method !== 'point-centroid') return false
+      return d.refs.every((r) => r !== null) && d.params.some((p, i) => !Number.isFinite(p) && !(along && i === 0))
+    }
     return useStore.subscribe((s, prev) => {
       if (!pending(s) || pending(prev)) return
       // After the change that opened it has reached everyone listening.
       queueMicrotask(() => {
-        if (pending(useStore.getState())) void measureCentroid()
+        const now = useStore.getState()
+        if (pending(now)) void (now.draft!.method === 'point-centroid' ? measureCentroid() : measureFurthest())
       })
     })
   }

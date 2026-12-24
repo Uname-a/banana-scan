@@ -2,9 +2,10 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # `element.*` commands
 
-7 commands, from the app, Banana Scan 0.15.11. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
+8 commands, from the app, Banana Scan 0.15.11. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
 
 - [`element.construct`](#element_construct) — Construct an element
+- [`element.evidence`](#element_evidence) — What a fit rests on
 - [`element.fit`](#element_fit) — Fit an element
 - [`element.fit_marked`](#element_fit_marked) — Fit an element to a marked surface
 - [`element.remove`](#element_remove) — Delete an element
@@ -18,7 +19,7 @@
 **Construct an element** · change — one undo step  
 MCP tool `element_construct` — adds `wait`, `timings`
 
-Construct an element from others and typed-in numbers, as the panel’s creation methods do — point: point-coords, point-centroid, point-midpoint, point-line-plane, point-center (of a sphere, circle, torus or slot), point-three-planes, point-line-line (params gap: the most two measured lines may pass apart and be taken to cross, 0.1 mm by default; skew past it is refused), point-project (a point onto a plane); line: line-two-points, line-axis (of a cylinder, cone, torus, circle or slot), line-slot-length (a slot’s centre line, along its length), line-plane-plane, line-plane-point (square to a plane through a point), line-project (a line or axis onto a plane), line-coords (dx, dy, dz, px, py, pz, length); plane: plane-three-points, plane-offset, plane-offset-point (parallel through a point), plane-midplane, plane-line-point (normal to a line through a point), plane-angle (refs axis, zero-angle plane; params angle in degrees, right-handed about the axis), plane-line-plane (through a line, square to a plane), plane-two-lines (params gap as for point-line-line), plane-tangent-sphere, plane-tangent-cylinder (refs the feature, a point on the side to touch), plane-slot-middle (midway between a slot’s flat walls), plane-coords, plane-symmetry; slot: slot-coords (length, width, depth, ax, ay, az the depth’s direction, ux, uy, uz the length’s, cx, cy, cz); circle: circle-plane-cylinder, circle-plane-sphere, circle-coords. Constructions stay linked to their sources, rebuilt when one changes; element.unlink freezes one where it stands. refs fill the slots in order, by id or name (a section stands in a plane’s slot as its cut plane; "XY", "YZ", "XZ" become plane elements, listed under made); params are the numbers in order or by key. point-centroid and plane-symmetry measure the scan (vertices confines them, seed starts the symmetry search), plane-symmetry answering symmetry { rms, matched, sampled }. Returns the element. One undo step.
+Construct an element from others and typed-in numbers, as the panel’s creation methods do — point: point-coords, point-centroid, point-midpoint, point-line-plane, point-center (of a sphere, circle, torus or slot), point-three-planes, point-line-line (params gap: the most two measured lines may pass apart and be taken to cross, 0.1 mm by default; skew past it is refused), point-project (a point onto a plane), point-furthest (the scan’s furthest vertex along a plane’s normal or an axis; params side: 1 the way it points, −1 against it, 1 by default); line: line-two-points, line-axis (of a cylinder, cone, torus, circle or slot), line-slot-length (a slot’s centre line, along its length), line-plane-plane, line-plane-point (square to a plane through a point), line-project (a line or axis onto a plane), line-parallel-point (refs a line or axis, the point it goes through), line-coords (dx, dy, dz, px, py, pz, length); plane: plane-three-points, plane-offset, plane-offset-point (parallel through a point), plane-midplane, plane-mean (the mean of two planes or more, each within 60° of the first), plane-furthest (at point-furthest’s point, square to the direction, facing outward; refs and params as there), plane-line-point (normal to a line through a point), plane-angle (refs axis, zero-angle plane; params angle in degrees, right-handed about the axis), plane-line-plane (through a line, square to a plane), plane-two-lines (params gap as for point-line-line), plane-tangent-sphere, plane-tangent-cylinder (refs the feature, a point on the side to touch), plane-slot-middle (midway between a slot’s flat walls), plane-coords, plane-symmetry; slot: slot-coords (length, width, depth, ax, ay, az the depth’s direction, ux, uy, uz the length’s, cx, cy, cz); circle: circle-plane-cylinder, circle-plane-sphere, circle-coords. Constructions stay linked to their sources, rebuilt when one changes; element.unlink freezes one where it stands. What was found on the scan is found once: when the direction of point-furthest or plane-furthest moves, the plane turns with it about the point found, which stays. refs fill the slots in order, by id or name (a section stands in a plane’s slot as its cut plane; "XY", "YZ", "XZ" become plane elements, listed under made); params are the numbers in order or by key. point-centroid, point-furthest, plane-furthest and plane-symmetry measure the scan (vertices confines them, seed starts the symmetry search), plane-symmetry answering symmetry { rms, matched, sampled }. Returns the element. One undo step.
 
 | Field | Type | Req. | Description |
 |---|---|:-:|---|
@@ -27,12 +28,25 @@ Construct an element from others and typed-in numbers, as the panel’s creation
 | `refs` | (integer \| string)[] |  | The method’s source elements, slot by slot. |
 | `params` | number[] \| { … } |  | The method’s typed-in numbers, mm. |
 | `seed` | integer \| string |  | plane-symmetry: the plane the search starts from. |
-| `vertices` | integer[] |  | point-centroid, plane-symmetry: only these scan vertices. (*at least 3 items*) |
+| `vertices` | integer[] |  | point-centroid, point-furthest, plane-furthest, plane-symmetry: only these scan vertices. (*at least 3 items*) |
 | `assumed` | number |  | The designed diameter, mm: drawn and exported at it, reported as measured. (*> 0*) |
 | `orient` | object |  | Align the direction to a plane, as designed; the measured fit is kept beside it. |
 | `orient.to` | integer \| string | ✓ | A plane element, a section, or "XY", "YZ", "XZ". |
 | `orient.relation` | "normal" \| "inPlane" |  | normal (the default): the direction is the plane’s normal. inPlane: it lies in the plane. |
 | `name` | string |  | A name; else numbered by kind — "Sphere 2". |
+
+<a id="element_evidence"></a>
+### `element.evidence`
+
+**What a fit rests on** · read-only  
+MCP tool `element_evidence`
+
+Read what a fitted element rests on, to work out a ± for it: a plane, sphere, cylinder, cone, torus or slot fitted on the scan (others are refused). Returns parameters (key, unit), named by directions { u, v, w } (w: a plane’s normal, else the axis; a sphere’s are X, Y, Z) about at, the fit’s middle — plane: offset, slopeU, slopeV; sphere: radius, moveU, moveV, moveW; cylinder: radius, moveU, moveV, tiltU, tiltV; cone: those and slope, the radius gained per mm; torus: tubeRadius, ringRadius, moves and tilts; slot: endRadius (half the width), halfSpine (half between the ends’ centres), moveU, moveV, tilts, turn (about w); a tilt is mm across per mm along the axis; a radius held at knownDiameter is not among them. covariance: theirs, in that order, for an error of one of every point, each on its own (null where the points do not hold them all): a point off by e outward changes parameter j by e · Σk covariance[j][k] · row[k], row being that point’s of rows below. Trap: neighbouring points of a scan err together, so scatter × √covariance is the least a value can be off, not its ±. coverage: how much was seen — share (0 to 1) of a plane’s patch box or of a whole ball, roundDeg of a cylinder or cone, tubeDeg and spineDeg of a torus, endsDeg of a slot’s two ends. Also used and regionSize (points), sigma (their scatter, mm), side (round kinds: inside, a bore, or outside), and with points: that many of the points used, evenly picked — vertices (scan vertex numbers), at and normals (x, y, z in turn; the fit’s outward normal), residuals (mm, outward positive) and rows (per point and in the parameters’ order, how far the surface moves along the normal there for one of each). Not a step of the history.
+
+| Field | Type | Req. | Description |
+|---|---|:-:|---|
+| `element` | integer \| string | ✓ | The fitted element. |
+| `points` | integer |  | Points to give, at most 6000; none by default. Some 130 bytes each. (*≥ 0*, *≤ 6000*) |
 
 <a id="element_fit"></a>
 ### `element.fit`

@@ -24,6 +24,7 @@ import { applySlots, type ExprMap, exprsFollowingEdges, exprsFromCommand, slotAt
 import { shadowSketch } from '../core/shadowPieces'
 import { DEFAULT_SURFACE_FIT, NET_MAX } from '../core/surfaceFit'
 import { timeKept } from '../core/timeLimit'
+import { isOpenEdge } from '../core/where'
 import { sizeOf, threadFaceReading, threadProblem, threadSizes, type ThreadStandard } from '../core/thread'
 import { gearProblem } from '../../../src/core/geometry/gear'
 import { bodiesOfFeature } from '../state/reFeatureHelpers'
@@ -359,6 +360,22 @@ function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json, box: 
         out.groups = groups.length > 0 ? groups : undefined
       }
       break
+    case 'extend':
+      if (has('body') || has('edges')) {
+        const sheet = bodyOf()
+        if (!sheet.surface) invalid(`body: ${sheet.name} is a solid — extend carries a sheet or a fitted surface on past its edges; a solid’s face is moved out with moveFace.`)
+      }
+      if (has('edges')) {
+        const asked = input.edges as EdgePickIn[]
+        const edges = edgesPicked(s, bodyOf(), asked)
+        if (edges.length === 0)
+          throw new CommandError('not_found', `None of the ${asked.length} edge picks names an edge of ${bodyOf().name} — every one is optional and missed; { open: true } takes every edge it can go on past.`)
+        const inside = edges.filter((e) => !isOpenEdge(e)).length
+        if (inside > 0) invalid(`edges: ${edges.length === 1 ? 'the edge picked has' : `${inside} of the ${edges.length} edges picked ${inside === 1 ? 'has' : 'have'}`} a face on both sides, and a sheet goes on only past an edge with one — { open: true }, alone or with other terms, takes those.`)
+        out.edges = edges
+      }
+      for (const k of ['distance', 'way']) if (has(k)) out[k] = input[k]
+      break
     case 'offsetBody':
       for (const k of ['distance', 'keep']) if (has(k)) out[k] = input[k]
       break
@@ -521,7 +538,8 @@ function commitExtrude(s: ReverseSession, input: Json): number {
   if (input.sketchId !== undefined) {
     const sketch = sketchNamed(input.sketchId as Ref)
     Object.assign(patch, { sketchId: sketch.id, regions: regionKeys(s, sketch, input.regions) })
-  } else if (input.regions !== undefined && before.sketchId !== null) patch.regions = regionKeys(s, sketchNamed(before.sketchId), input.regions)
+  } else if (input.regions !== undefined && before.sketchId === null) invalid('This extrude is pulled from a body’s face, which has no regions to pick — give a sketch with them (sketchId) to extrude that instead.')
+  else if (input.regions !== undefined && before.sketchId !== null) patch.regions = regionKeys(s, sketchNamed(before.sketchId), input.regions)
   re().setExtrude(patch)
   const d = re().extrudeDraft!
   const next = withExpressions({ ...before, kind: 'extrude' }, { ...d, kind: 'extrude' }, input.exprs as Json | undefined, 'extrude', plainNumbers(input))
@@ -599,6 +617,7 @@ function setDraftExpr(path: string, expr: string | null): void {
 const KEPT_QUERIES: Partial<Record<FeatureDraftKind, { field: 'edges' | 'faces'; kept: 'edgesWhere' | 'facesWhere' }>> = {
   fillet: { field: 'edges', kept: 'edgesWhere' },
   chamfer: { field: 'edges', kept: 'edgesWhere' },
+  extend: { field: 'edges', kept: 'edgesWhere' },
   shell: { field: 'faces', kept: 'facesWhere' },
   draft: { field: 'faces', kept: 'facesWhere' },
   moveFace: { field: 'faces', kept: 'facesWhere' },
@@ -993,8 +1012,10 @@ function putOnPlane(to: { plane: PlaneRef; frame: SectionFrame; own: SectionFram
 /** An extrude's or a revolve's regions given again as "largest" on an
  *  edit: the warning when that took a ring's hole (largestInside). */
 function holeTaken(s: ReverseSession, f: Feature, pick: unknown): { largestInside?: string } {
-  const sketchId = (featureNamed(f.id) as { sketchId?: number | null }).sketchId
-  const hole = sketchId != null ? largestInside(s, sketchNamed(sketchId), pick) : undefined
+  const now = featureNamed(f.id)
+  // An extrude pulled from a body's face has no sketch: its sketchId is 0.
+  const sketchId = (now.kind === 'extrude' && !now.face) || now.kind === 'revolve' ? now.sketchId : null
+  const hole = sketchId !== null ? largestInside(s, sketchNamed(sketchId), pick) : undefined
   return hole ? { largestInside: hole } : {}
 }
 

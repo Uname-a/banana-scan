@@ -27,6 +27,7 @@ import { computeVertexNormals } from '../../../src/core/geometry/normals'
 import { bumpCurvature, CurvatureFitter, type CurvatureMesh, defaultCurvatureRadius } from '../../../src/core/geometry/principalCurvature'
 import type { ScanPaths } from '../../../src/core/geometry/scanPath'
 import type { Vec3 } from '../../../src/core/types'
+import { checkTime } from './timeLimit'
 
 /** A face bends less than this radius's curvature either way, mm. */
 export const FACE_RADIUS_MM = 25
@@ -118,6 +119,7 @@ export function roundMiddles(scan: ScanPaths, triangles: ArrayLike<number>): Rou
   const flat = new Uint8Array(n)
   let round = 0
   for (let i = 0; i < n; i++) {
+    if ((i & 1023) === 0) checkTime()
     const bend = fitter.pairAt(verts[i], pair) ? Math.max(Math.abs(pair[0]), Math.abs(pair[1])) : Number.NaN
     if (Number.isFinite(bend) && bend < bar) flat[i] = 1
     else round++
@@ -308,6 +310,7 @@ export function regionPath(scan: ScanPaths, triangles: ArrayLike<number>, from: 
   const s = nearest(from)
   const g = nearest(to)
   if (s < 0 || g < 0 || s === g) return null
+  checkTime()
   // How near the boundary each vertex is, in hops, up to `hops`.
   const hops = Math.max(1, Math.ceil(keepOff / Math.max(scan.edge, 1e-9)))
   const near = new Int32Array(n).fill(hops + 1)

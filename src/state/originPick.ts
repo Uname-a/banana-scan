@@ -5,7 +5,7 @@
 // then fills it as a click on a plane element in the viewport does, and a
 // second click on the row that filled it lets it go again.
 
-import { creationMethod } from '../core/elements/construct'
+import { creationMethod, openSlot, slotAt } from '../core/elements/construct'
 import { roleOf } from '../core/elements/refs'
 import type { SectionPlaneRef, WorldAxis } from '../core/section/frame'
 import { msg, type Message } from '../i18n'
@@ -29,7 +29,7 @@ export function emptyPlaneSlot(draft: Pick<Draft, 'kind' | 'method' | 'refs'> | 
   if (!draft) return -1
   const method = creationMethod(draft.kind, draft.method)
   if (method.mode !== 'construct') return -1
-  return method.slots.findIndex((sl, i) => draft.refs[i] === null && sl.role === roleOf('plane') && (!sl.kinds || sl.kinds.includes('plane')))
+  return openSlot(method, draft.refs, (sl) => sl.role === roleOf('plane') && (!sl.kinds || sl.kinds.includes('plane')))
 }
 
 /**
@@ -59,8 +59,8 @@ export function originPickOf(
       picked: (axis) => usedSlot(axis) >= 0,
       title: (axis) =>
         usedSlot(axis) >= 0
-          ? msg('origin.pick.takeOut', { plane: msg(`plane.${axis}`), slot: method.slots[usedSlot(axis)].label })
-          : msg('origin.pick.takeAs', { plane: msg(`plane.${axis}`), slot: method.slots[slot].label }),
+          ? msg('origin.pick.takeOut', { plane: msg(`plane.${axis}`), slot: slotAt(method, usedSlot(axis))!.label })
+          : msg('origin.pick.takeAs', { plane: msg(`plane.${axis}`), slot: slotAt(method, slot)!.label }),
       pick: (axis) => {
         const used = usedSlot(axis)
         if (used >= 0) act.setDraftRef(used, null)

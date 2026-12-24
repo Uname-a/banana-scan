@@ -21,6 +21,10 @@ export interface ClippedRefit<M> {
   used: Uint32Array
 }
 
+/** What the clipping left of a fit's region, for the fit's answer: nothing to
+ *  say where it left all of it. */
+export const usedOf = (fin: { used: Uint32Array }, region: Uint32Array): { used?: Uint32Array } => (fin.used.length < region.length ? { used: fin.used } : {})
+
 /** Gaussian best-fit with GOM-style "used points" clipping, shared by the
  *  plane, sphere and cylinder fits: fit, discard residuals beyond k·sigma,
  *  refit, until the point set is stable. k = 0 means use all points.

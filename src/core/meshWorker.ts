@@ -49,6 +49,7 @@ import { computeThicknessParallel, helpersFor } from './thickness/parallel'
 import { sliceMesh } from './section/slice'
 import { shadowMesh } from './section/shadow'
 import { meshCentroid } from './geometry/centroid'
+import { furthestAlong } from './geometry/furthest'
 import { trianglesWithin } from './geometry/region'
 import { floodByNormal } from './fit/regionGrow'
 import { planeRegionReport, segmentPlanes } from './fit/segment'
@@ -408,7 +409,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     }
     try {
       const result = getFitter(msg.elementType)(graph, msg.seeds, msg.settings, msg.window, msg.guide)
-      post({ type: 'fit-ok', requestId: msg.requestId, result }, [result.region.buffer])
+      post({ type: 'fit-ok', requestId: msg.requestId, result }, [result.region.buffer, ...(result.used ? [result.used.buffer] : [])])
     } catch (e) {
       post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
@@ -436,7 +437,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         msg.settings,
         msg.window,
       )
-      post({ type: 'fit-ok', requestId: msg.requestId, result }, [result.region.buffer])
+      post({ type: 'fit-ok', requestId: msg.requestId, result }, [result.region.buffer, ...(result.used ? [result.used.buffer] : [])])
     } catch (e) {
       post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
@@ -870,6 +871,22 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         if (indices.length === 0) throw new Error('The marked surface holds no whole triangle — mark a wider patch.')
       }
       post({ type: 'centroid-ok', requestId: msg.requestId, result: meshCentroid(graph.positions, indices) })
+    } catch (e) {
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
+    }
+    return
+  }
+
+  if (msg.type === 'furthest') {
+    if (!graph) {
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
+      return
+    }
+    try {
+      if (msg.vertices) checkVertices(msg.vertices, graph.vertexCount)
+      const result = furthestAlong(graph.positions, msg.vertices ?? graph.indices, msg.dir)
+      if (!result) throw new Error('There is nothing of the scan to look along that direction.')
+      post({ type: 'furthest-ok', requestId: msg.requestId, result })
     } catch (e) {
       post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }

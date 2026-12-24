@@ -328,6 +328,8 @@ export function slotsOf<T extends Slotted>(x: T, kind: string | undefined = x.ki
       return [field('offset', 'Offset', 'length')]
     case 'offsetBody':
       return [field('distance', 'Distance', 'length')]
+    case 'extend':
+      return [field('distance', 'Distance', 'length', positive)]
     case 'moveBody': {
       // Each of the six numbers on its own: `translate.x`, `rotate.z`.
       const axis = (key: 'translate' | 'rotate', i: number): Slot<T> => ({

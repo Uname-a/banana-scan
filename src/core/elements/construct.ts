@@ -33,6 +33,8 @@ export class ConstructionError extends MessageError {}
 
 export interface SlotSpec {
   role: RefRole
+  /** A second role it takes: a direction is a plane's normal or an axis. */
+  also?: RefRole
   label: Message
   /** Narrows the slot beyond its role to specific element kinds — an
    *  intersection with a cylinder needs the cylinder itself, not any axis. */
@@ -73,6 +75,51 @@ export interface CreationMethod {
   /** A construction that searches the scan and can be confined to a surface
    *  marked by hand — the same brush a fit is confined with. */
   surface?: boolean
+  /** A construction that takes any number of references past its slots:
+   *  more of the last slot's role, labelled with their number — "Plane 3",
+   *  "Plane 4". The slots are the least it is built from. */
+  repeat?: { label: (no: number) => Message }
+  /** A construction whose hidden numbers are found on the scan along its
+   *  first reference (its direction): found when that is chosen, and again
+   *  only when it is chosen anew — a source that moves turns the element with
+   *  it, about the point found. */
+  along?: boolean
+}
+
+/** The roles a slot takes: its own, and the one it takes beside it. */
+export const slotRoles = (sl: SlotSpec): RefRole[] => (sl.also ? [sl.role, sl.also] : [sl.role])
+
+/** Reference slot `i` of a construction — past its slots, one of those a
+ *  repeating construction takes more of. */
+export function slotAt(m: CreationMethod, i: number): SlotSpec | null {
+  if (i < m.slots.length) return m.slots[i]
+  const last = m.slots[m.slots.length - 1]
+  return m.repeat && last ? { ...last, label: m.repeat.label(i + 1) } : null
+}
+
+/** The first empty reference slot `takes` says yes to, one more than its own
+ *  offered by a repeating construction whose slots are filled — or -1. */
+export function openSlot(m: CreationMethod, refs: readonly (number | null)[], takes: (sl: SlotSpec) => boolean): number {
+  for (let i = 0; i < slotCount(m, refs); i++) if ((refs[i] ?? null) === null && takes(slotAt(m, i)!)) return i
+  return -1
+}
+
+/** A draft's numbers with those found on the scan let go, the typed kept. */
+export const unfound = (m: CreationMethod, params: readonly number[]): number[] => m.params.map((p, i) => (p.hidden ? NaN : (params[i] ?? NaN)))
+
+/** A draft's references as its construction holds them: as they are, but a
+ *  repeating one's filled ones drawn together, with as many empty slots as
+ *  its least number still wants. */
+export function constructRefs(m: CreationMethod, refs: readonly (number | null)[]): (number | null)[] {
+  if (!m.repeat) return [...refs]
+  const kept = refs.filter((r): r is number => r !== null)
+  return [...kept, ...new Array<null>(Math.max(0, m.slots.length - kept.length)).fill(null)]
+}
+
+/** How many reference slots the box shows: a repeating construction's one
+ *  more once those it has are filled, where the next goes. */
+export function slotCount(m: CreationMethod, refs: readonly (number | null)[]): number {
+  return m.repeat ? refs.length + (refs.every((r) => r !== null) ? 1 : 0) : m.slots.length
 }
 
 /** Whether a method's draft can take a hand-marked surface: every fit, and
@@ -98,6 +145,15 @@ const CENTER_XYZ: ParamSpec[] = [
   { key: 'cy', label: msg('param.centerY'), unit: 'mm' }, // units-ok: an id
   { key: 'cz', label: msg('param.centerZ'), unit: 'mm' }, // units-ok: an id
 ]
+
+/** What a search along a direction found: the side taken of the two, typed,
+ *  then the furthest point the way the direction points and the other way. */
+const FURTHEST: ParamSpec[] = [
+  { key: 'side', label: msg('param.side'), initial: 1 },
+  ...POINT_XYZ.map(found),
+  ...POINT_XYZ.map((p) => found({ ...p, key: `${p.key}2` })),
+]
+const DIRECTION: SlotSpec = { role: 'plane', also: 'axis', label: msg('slot.direction') }
 
 export const CREATION_METHODS: readonly CreationMethod[] = [
   // ---- Point ---------------------------------------------------------------
@@ -199,6 +255,17 @@ export const CREATION_METHODS: readonly CreationMethod[] = [
     ],
     params: [],
   },
+  {
+    id: 'point-furthest',
+    kind: 'point',
+    mode: 'construct',
+    label: msg('method.point-furthest'),
+    hint: msg('method.point-furthest.hint'),
+    slots: [DIRECTION],
+    params: FURTHEST,
+    surface: true,
+    along: true,
+  },
   // ---- Line ----------------------------------------------------------------
   {
     id: 'line-two-points',
@@ -250,6 +317,18 @@ export const CREATION_METHODS: readonly CreationMethod[] = [
     hint: msg('method.line-plane-point.hint'),
     slots: [
       { role: 'plane', label: msg('slot.plane') },
+      { role: 'point', label: msg('slot.throughPoint') },
+    ],
+    params: [],
+  },
+  {
+    id: 'line-parallel-point',
+    kind: 'line',
+    mode: 'construct',
+    label: msg('method.line-parallel-point'),
+    hint: msg('method.line-parallel-point.hint'),
+    slots: [
+      { role: 'axis', label: msg('slot.parallelTo') },
       { role: 'point', label: msg('slot.throughPoint') },
     ],
     params: [],
@@ -324,6 +403,30 @@ export const CREATION_METHODS: readonly CreationMethod[] = [
       { role: 'plane', label: msg('slot.planeB') },
     ],
     params: [],
+  },
+  {
+    id: 'plane-mean',
+    kind: 'plane',
+    mode: 'construct',
+    label: msg('method.plane-mean'),
+    hint: msg('method.plane-mean.hint'),
+    slots: [
+      { role: 'plane', label: msg('slot.planeNo', { no: 1 }) },
+      { role: 'plane', label: msg('slot.planeNo', { no: 2 }) },
+    ],
+    params: [],
+    repeat: { label: (no) => msg('slot.planeNo', { no }) },
+  },
+  {
+    id: 'plane-furthest',
+    kind: 'plane',
+    mode: 'construct',
+    label: msg('method.plane-furthest'),
+    hint: msg('method.plane-furthest.hint'),
+    slots: [DIRECTION],
+    params: FURTHEST,
+    surface: true,
+    along: true,
   },
   {
     id: 'plane-slot-middle',
@@ -616,6 +719,7 @@ function planeAt(center: Vec3, normal: Vec3, fallbackSize: number) {
 type Missing =
   | 'lineOrAxisA' | 'lineOrAxisB' | 'lineOrCylinderAxis' | 'lineOrAxis' | 'line' | 'axisFromCylinder' | 'rotationAxis'
   | 'plane' | 'planeA' | 'planeB' | 'planeC' | 'sourcePlane' | 'zeroAnglePlane'
+  | 'direction'
   | 'pointFromA' | 'pointFromB' | 'pointFromC' | 'pointFromFeature' | 'pointFromPoint'
 
 const need = <T>(v: T | null, what: Missing): T => {
@@ -635,6 +739,25 @@ const INTERSECT_MIN_ANGLE = 0.2
  *  all, but below this the major axis is within 0.4 % of the radius — inside
  *  the noise of any fit — while past it the "circle" would be a lie. */
 const SECTION_MAX_TILT = 5
+
+/** How far a plane may face from the first of several before they have no
+ *  mean: past it the planes are walls round a corner, not readings of one
+ *  way. */
+const MEAN_MAX_ANGLE = 60
+
+/** The way an element points: a plane's normal, or an axis. */
+export function refDirection(fit: FitData): Vec3 | null {
+  return refPlane(fit)?.normal ?? refAxis(fit)?.dir ?? null
+}
+
+/** The furthest point a search along a direction found, on the side taken. */
+function furthestOf(params: number[]): Vec3 {
+  const [side, ...at] = params
+  if (!Number.isFinite(side) || side === 0) throw new ConstructionError(msg('construct.error.enterSide'))
+  const p = side > 0 ? at.slice(0, 3) : at.slice(3, 6)
+  if (p.length < 3 || !p.every(Number.isFinite)) throw new ConstructionError(msg('construct.error.furthestNotFound'))
+  return p as Vec3
+}
 
 /** `p` dropped square onto the plane. */
 function ontoPlane(p: Vec3, pl: PlaneFit): Vec3 {
@@ -907,6 +1030,53 @@ export function evaluateConstruction(
       } satisfies PlaneFit
     }
 
+    case 'plane-mean': {
+      const planes = refs.map((r) => need(refPlane(r), 'plane'))
+      const first = planes[0]
+      // Opposing faces have opposing normals; each is aligned to the first,
+      // so that the average means something either way.
+      let sum: Vec3 = [0, 0, 0]
+      let middle: Vec3 = [0, 0, 0]
+      for (const p of planes) {
+        if (acuteAngle(p.normal, first.normal) > MEAN_MAX_ANGLE) throw new ConstructionError(msg('construct.error.planesNoMean'))
+        sum = add(sum, dot(p.normal, first.normal) < 0 ? scale(p.normal, -1) : p.normal)
+        middle = add(middle, p.center)
+      }
+      const normal = normalize(sum)!
+      const basisU = normalize(addScaled(first.basisU, normal, -dot(first.basisU, normal))) ?? orthoBasis(normal)[0]
+      return {
+        kind: 'plane',
+        // Parallel planes: as far along as they are on the average.
+        center: scale(middle, 1 / planes.length),
+        normal,
+        basisU,
+        basisV: cross(normal, basisU),
+        extentU: Math.max(...planes.map((p) => p.extentU)),
+        extentV: Math.max(...planes.map((p) => p.extentV)),
+        ...NO_FIT_STATS,
+      } satisfies PlaneFit
+    }
+
+    case 'point-furthest':
+      return { kind: 'point', center: furthestOf(params), ...NO_FIT_STATS } satisfies PointFit
+
+    case 'plane-furthest': {
+      const dir = need(refDirection(refs[0]), 'direction')
+      // Facing out of the part, as the end it stands at does.
+      return { ...planeAt(furthestOf(params), params[0] < 0 ? scale(dir, -1) : dir, fallbackSize), ...NO_FIT_STATS } satisfies PlaneFit
+    }
+
+    case 'line-parallel-point': {
+      const axis = need(refAxis(refs[0]), 'lineOrAxis')
+      return {
+        kind: 'line',
+        center: pointOf(refs[1], 'Point'),
+        dir: axis.dir,
+        length: Math.max(axis.halfLength * 2, fallbackSize * 0.1),
+        ...NO_FIT_STATS,
+      } satisfies LineFit
+    }
+
     case 'point-center': {
       return { kind: 'point', center: pointOf(refs[0], 'Feature'), ...NO_FIT_STATS } satisfies PointFit
     }
@@ -1150,6 +1320,12 @@ export function evaluateConstruction(
   }
 }
 
+/** "Plane 1, Plane 2 and Plane 3". */
+function listed(names: readonly Words[]): Words {
+  const [first, ...rest] = names
+  return rest.reduce<Words>((a, b, i) => (i === rest.length - 1 ? msg('list.last', { a, b }) : msg('list.more', { a, b })), first ?? '')
+}
+
 /** "Midpoint of Sphere 1 and Point 2" — for the panel and the text report,
  *  its lengths in `units` (a position's coordinates bare). */
 export function describeConstruction(
@@ -1196,6 +1372,13 @@ export function describeConstruction(
       return msg('construct.is.plane-offset', { offset: fmtLen(params[0], units, 3), a })
     case 'plane-midplane':
       return msg('construct.is.plane-midplane', { a, b })
+    case 'plane-mean':
+      return msg('construct.is.plane-mean', { names: listed(refNames) })
+    case 'point-furthest':
+    case 'plane-furthest':
+      return params[0] < 0 ? msg('construct.is.furthest.against', { a }) : msg('construct.is.furthest', { a })
+    case 'line-parallel-point':
+      return msg('construct.is.line-parallel-point', { a, b })
     case 'point-center':
       return msg('construct.is.point-center', { a })
     case 'point-three-planes':

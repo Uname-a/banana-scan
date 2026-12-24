@@ -87,6 +87,7 @@ export function keyParameterPaths(f: Feature): string[] {
     case 'fillet':
       return ['radius']
     case 'chamfer':
+    case 'extend':
       return ['distance']
     case 'hole':
       return ['diameter']
@@ -252,6 +253,7 @@ export const KIND_LABELS: Record<Feature['kind'] | 'coil', string> = {
   thicken: 'Thicken',
   pattern: 'Pattern',
   offsetBody: 'Offset',
+  extend: 'Extend',
   import: 'Import',
   moveBody: 'Move',
   draft: 'Draft',

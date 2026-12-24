@@ -27,6 +27,7 @@ import { choleskySolve, solveLinear } from '../../../src/core/fit/linalg'
 import { type ScanPath, type ScanPaths, tracePath } from '../../../src/core/geometry/scanPath'
 import type { Vec3 } from '../../../src/core/types'
 import { basisAt, curveDerivative, curvePoint, DEGREE, dividedWeights, grevilleOf } from './networkSpline'
+import { checkTime } from './timeLimit'
 
 /** The fewest and most spans a curve, a strip, takes. */
 export const SPANS_MIN = 2
@@ -72,6 +73,7 @@ export function traceCurve(scan: ScanPaths, points: readonly Vec3[]): CurveTrace
   const grips: number[] = []
   const runs: CurveTrace['runs'] = []
   for (let k = 0; k + 1 < points.length; k++) {
+    checkTime()
     const path = tracePath(scan, points[k], points[k + 1])
     const n = path.points.length / 3
     if (n === 0) continue
