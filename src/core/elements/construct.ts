@@ -7,7 +7,7 @@
 // is carried as a parameter, so the element rebuilds, moves and saves exactly
 // like one typed in by hand.
 
-import type { CircleFit, ElementKind, FitData, LineFit, PlaneFit, PointFit, SlotFit, Vec3 } from '../types'
+import type { CircleFit, ConeFit, CylinderFit, ElementKind, FitData, LineFit, PlaneFit, PointFit, SlotFit, SphereFit, Vec3 } from '../types'
 import {
   acuteAngle,
   add,
@@ -144,6 +144,12 @@ const CENTER_XYZ: ParamSpec[] = [
   { key: 'cx', label: msg('param.centerX'), unit: 'mm' }, // units-ok: an id
   { key: 'cy', label: msg('param.centerY'), unit: 'mm' }, // units-ok: an id
   { key: 'cz', label: msg('param.centerZ'), unit: 'mm' }, // units-ok: an id
+]
+
+const AXIS_XYZ: ParamSpec[] = [
+  { key: 'nx', label: msg('param.axisX') },
+  { key: 'ny', label: msg('param.axisY') },
+  { key: 'nz', label: msg('param.axisZ') },
 ]
 
 /** What a search along a direction found: the side taken of the two, typed,
@@ -590,6 +596,48 @@ export const CREATION_METHODS: readonly CreationMethod[] = [
     slots: [],
     params: [],
   },
+  // ---- Sphere, cylinder and cone of typed-in numbers ---------------------------
+  {
+    id: 'sphere-coords',
+    kind: 'sphere',
+    mode: 'construct',
+    label: msg('method.sphere-coords'),
+    hint: msg('method.sphere-coords.hint'),
+    slots: [],
+    params: [
+      { key: 'd', label: msg('param.diameter'), unit: 'mm' }, // units-ok: an id
+      ...CENTER_XYZ,
+    ],
+  },
+  {
+    id: 'cylinder-coords',
+    kind: 'cylinder',
+    mode: 'construct',
+    label: msg('method.cylinder-coords'),
+    hint: msg('method.cylinder-coords.hint'),
+    slots: [],
+    params: [
+      { key: 'd', label: msg('param.diameter'), unit: 'mm' }, // units-ok: an id
+      { key: 'length', label: msg('param.length'), unit: 'mm' }, // units-ok: an id
+      ...AXIS_XYZ,
+      ...CENTER_XYZ,
+    ],
+  },
+  {
+    id: 'cone-coords',
+    kind: 'cone',
+    mode: 'construct',
+    label: msg('method.cone-coords'),
+    hint: msg('method.cone-coords.hint'),
+    slots: [],
+    params: [
+      { key: 'd', label: msg('param.diameter'), unit: 'mm' }, // units-ok: an id
+      { key: 'halfAngle', label: msg('param.halfAngle') },
+      { key: 'length', label: msg('param.length'), unit: 'mm' }, // units-ok: an id
+      ...AXIS_XYZ,
+      ...CENTER_XYZ,
+    ],
+  },
   // ---- Slot ------------------------------------------------------------------
   {
     id: 'fit',
@@ -923,6 +971,50 @@ export function evaluateConstruction(
       if (!dir || acuteAngle(axis, [ux, uy, uz]) < INTERSECT_MIN_ANGLE)
         throw new ConstructionError(msg('construct.error.slotLengthAlongDepth'))
       return { kind: 'slot', center: [cx, cy, cz], axis, dir, length, width, depth, endCoverage: [180, 180], ...NO_FIT_STATS } satisfies SlotFit
+    }
+
+    case 'sphere-coords': {
+      const [d, cx, cy, cz] = params
+      if (![d, cx, cy, cz].every(Number.isFinite)) throw new ConstructionError(msg('construct.error.enterSphere'))
+      if (!(d > 0)) throw new ConstructionError(msg('construct.error.diameterPositive'))
+      return { kind: 'sphere', center: [cx, cy, cz], radius: d / 2, ...NO_FIT_STATS } satisfies SphereFit
+    }
+
+    case 'cylinder-coords': {
+      const [d, length, nx, ny, nz, cx, cy, cz] = params
+      if (![d, length, nx, ny, nz, cx, cy, cz].every(Number.isFinite)) throw new ConstructionError(msg('construct.error.enterCylinder'))
+      if (!(d > 0)) throw new ConstructionError(msg('construct.error.diameterPositive'))
+      if (!(length > 0)) throw new ConstructionError(msg('construct.error.lengthPositive'))
+      const axis = normalize([nx, ny, nz])
+      if (!axis) throw new ConstructionError(msg('construct.error.zeroDirection'))
+      return { kind: 'cylinder', center: [cx, cy, cz], axis, radius: d / 2, length, coverage: 360, ...NO_FIT_STATS } satisfies CylinderFit
+    }
+
+    case 'cone-coords': {
+      const [d, halfAngle, length, nx, ny, nz, cx, cy, cz] = params
+      if (![d, halfAngle, length, nx, ny, nz, cx, cy, cz].every(Number.isFinite)) throw new ConstructionError(msg('construct.error.enterCone'))
+      if (!(d > 0)) throw new ConstructionError(msg('construct.error.diameterPositive'))
+      if (!(length > 0)) throw new ConstructionError(msg('construct.error.lengthPositive'))
+      if (!(halfAngle > 0 && halfAngle < 90)) throw new ConstructionError(msg('construct.error.halfAngle'))
+      const axis = normalize([nx, ny, nz])
+      if (!axis) throw new ConstructionError(msg('construct.error.zeroDirection'))
+      const rise = (Math.tan((halfAngle * Math.PI) / 180) * length) / 2
+      const radius = d / 2
+      // A cone drawn to its very point is a countersink; rounding of the
+      // numbers typed is let pass there, not a wall past the point.
+      if (rise > radius * (1 + 1e-6)) throw new ConstructionError(msg('construct.error.conePastTip'))
+      return {
+        kind: 'cone',
+        center: [cx, cy, cz],
+        axis,
+        halfAngle,
+        radius,
+        radius1: Math.max(0, radius - rise),
+        radius2: radius + rise,
+        length,
+        coverage: 360,
+        ...NO_FIT_STATS,
+      } satisfies ConeFit
     }
 
     case 'line-plane-plane': {
@@ -1364,6 +1456,12 @@ export function describeConstruction(
         dir: direction(params.slice(6, 9)),
         at: at(params.slice(9)),
       })
+    case 'sphere-coords':
+      return msg('construct.is.sphere-coords', { d: fmtLen(params[0], units, 3), at: at(params.slice(1)) })
+    case 'cylinder-coords':
+      return msg('construct.is.cylinder-coords', { d: fmtLen(params[0], units, 3), length: fmtLen(params[1], units, 3), axis: direction(params.slice(2, 5)), at: at(params.slice(5)) })
+    case 'cone-coords':
+      return msg('construct.is.cone-coords', { d: fmtLen(params[0], units, 3), angle: params[1], length: fmtLen(params[2], units, 3), axis: direction(params.slice(3, 6)), at: at(params.slice(6)) })
     case 'line-plane-plane':
       return msg('construct.is.line-plane-plane', { a, b })
     case 'plane-three-points':

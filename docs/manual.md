@@ -561,7 +561,7 @@ choice of creation methods:
 | **Point** | pick on the scan surface · typed-in coordinates · **centroid of the scan** · midpoint of two points · intersection of a line/axis with a plane · the scan’s furthest point along a direction |
 | **Line** | through two points · a cylinder's axis · intersection of two planes · parallel to a line or axis through a point |
 | **Plane** | fit to the scan · through three points · offset from a plane · midplane of two planes · mean of several planes · at the scan’s furthest point along a direction · typed-in normal + point · **symmetry plane of the scan** |
-| **Sphere, Cylinder, Cone** | fit to the scan |
+| **Sphere, Cylinder, Cone** | fit to the scan · typed-in sizes, axis direction and center: a bore as the drawing has it |
 | **Torus** | fit to the scan — one click on a round: a fillet, a bend, an O-ring seat. Reads the tube radius (the fillet's R) and the ring's; its axis is an axis wherever one is asked for |
 | **Slot** | fit to the scan — one click on its wall, a flat side or a round end, reads the whole of it: [length, width, depth and centre](#slots) · typed-in sizes, directions and center |
 | **Circle** | through **3 or more picked points** (three give the exact circle, more refine a best fit — a hole rim, a boss edge) · intersection of a plane with a cylinder or a sphere · typed-in diameter + normal + center |
@@ -584,7 +584,7 @@ automatically when a source element is re-fitted, and deleting an element
 removes everything built on it.
 
 **With no scan open**, the elements that can be constructed (planes, points,
-lines and circles) can be made all the same, from the coordinate planes and
+lines, circles, and spheres, cylinders, cones and slots of typed-in sizes) can be made all the same, from the coordinate planes and
 typed-in numbers: a plane offset from one, a point or a circle where it is
 typed. Only the methods that need no scan are offered. The stage opens about
 the origin, and Reverse engineer offers such a plane to sketch on or extrude

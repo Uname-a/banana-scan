@@ -10,6 +10,16 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **A cylinder, a cone and a sphere of numbers you type** (3D Measure and
+  Reverse engineer, 2026-12-24). Beside **Fit to scan**, each can be made **By
+  size and place**: the diameter, the length, the way the axis runs and the
+  middle, and for a cone half its angle. It stands wherever a fitted one does
+  — a hole's axis and size, the plane through an axis that a bore's section is
+  drawn on, a solid, a distance, a datum — so a bore that reads Ø 6.603 can be modelled as the Ø 6.6 it was meant to
+  be. For an agent: `cylinder-coords`, `cone-coords` and `sphere-coords` of
+  `element.construct`. A project that holds one does not open in an earlier
+  version.
+
 - **Extend: a sheet carried on past its edges** (Reverse engineer,
   2026-12-24). A fitted surface, a sheet or a patch network's skin goes on
   past the edges you click, or all of them, by a distance: **straight**, along

@@ -373,7 +373,7 @@ export function DraftEditor({
               inside it — and does so keeping the fit it had, so the fields
               stay to pull the ends back out or switch the option off. */}
           {(draft.status === 'ready' || (draft.status === 'failed' && draft.fit !== undefined)) &&
-            isExtendable(shownFit) && <ExtendFields fit={shownFit} />}
+            isExtendable(shownFit) && <ExtendFields fit={shownFit} fitted={method.mode === 'fit'} />}
 
           <button
             className={pulse ? 'primary block pulse' : 'primary block'}

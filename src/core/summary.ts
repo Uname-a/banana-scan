@@ -127,6 +127,13 @@ export function detailWords(fit: FitData, units: DisplayUnits = 'mm'): Words[] {
   const range = formatDiameterRange(fit, units)
   const dia = range ? [range] : []
   const arc = (deg: number): Message => msg('detail.arc', { deg: Math.round(deg) })
+  const middle = (at: Vec3): Message => msg('detail.center', { at: formatPos(at, units, 3) })
+  // Typed-in numbers were measured on nothing: no σ, no arc, no points.
+  if (!isFitted(fit)) {
+    if (fit.kind === 'sphere') return [middle(fit.center)]
+    if (fit.kind === 'cylinder') return [msg('detail.length', { length: len(fit.length, 3) }), middle(fit.center)]
+    if (fit.kind === 'cone') return [`Ø ${bare(fit.radius1 * 2, 3)}–${len(fit.radius2 * 2, 3)}`, msg('detail.length', { length: len(fit.length, 3) }), middle(fit.center)]
+  }
   switch (fit.kind) {
     case 'sphere':
       return [...(fit.held ? [msg('detail.held'), msg('detail.freeDiameter', { d: len(fit.held.freeDiameter, 3) })] : []), sigma, ...form, ...dia, points]
@@ -269,13 +276,13 @@ export function buildSummary(
       lines.push(`  diameter: ${len(f.radius * 2)}`)
       lines.push(`  axis point: ${pos(f.center)}`)
       lines.push(`  axis direction: ${formatVec(f.axis)}`)
-      lines.push(`  length: ${len(f.length)}, arc: ${Math.round(f.coverage)}°`)
+      lines.push(`  length: ${len(f.length)}${isFitted(f) ? `, arc: ${Math.round(f.coverage)}°` : ''}`)
     } else if (f.kind === 'cone') {
       lines.push(`  apex angle: ${(f.halfAngle * 2).toFixed(3)}° (half-angle ${f.halfAngle.toFixed(3)}°)`)
       lines.push(`  diameter: ${bare(f.radius1 * 2)} → ${len(f.radius2 * 2)}`)
       lines.push(`  axis point: ${pos(f.center)}`)
       lines.push(`  axis direction: ${formatVec(f.axis)}`)
-      lines.push(`  length: ${len(f.length)}, arc: ${Math.round(f.coverage)}°`)
+      lines.push(`  length: ${len(f.length)}${isFitted(f) ? `, arc: ${Math.round(f.coverage)}°` : ''}`)
     } else if (f.kind === 'torus') {
       lines.push(`  tube radius: ${len(f.minorRadius)}, ring radius: ${len(f.majorRadius)}`)
       lines.push(`  centre: ${pos(f.center)}`)

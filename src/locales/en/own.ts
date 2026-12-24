@@ -226,6 +226,27 @@ export default {
   'tol.warn.weakEnds.datum': 'Only {deg}° of the 180° of a round end of the datum slot was seen: its place along the length is uncertain.',
   'deviation.target.is.slot': 'slot, {length} × {width}',
 
+  // ---- A sphere, a cylinder and a cone of typed-in numbers ----------------------
+  'method.sphere-coords': 'By size and place',
+  'method.sphere-coords.hint': 'A sphere of the diameter and center you type.',
+  'method.cylinder-coords': 'By size and place',
+  'method.cylinder-coords.hint': 'A cylinder of the numbers you type: its diameter, its length, the way its axis runs and the middle of it — a bore as the drawing has it.',
+  'method.cone-coords': 'By size and place',
+  'method.cone-coords.hint': 'A cone of the numbers you type: its diameter halfway along, half its apex angle, its length, the way its axis runs — toward the wide end — and the middle of it.',
+  'param.axisX': 'Axis X',
+  'param.axisY': 'Axis Y',
+  'param.axisZ': 'Axis Z',
+  'param.halfAngle': 'Half angle (°)',
+  'construct.error.enterSphere': 'Enter the diameter and the center.',
+  'construct.error.enterCylinder': 'Enter the diameter, the length, the axis direction and the center.',
+  'construct.error.enterCone': 'Enter the diameter, the half angle, the length, the axis direction and the center.',
+  'construct.error.lengthPositive': 'The length must be positive.',
+  'construct.error.halfAngle': 'The half angle must lie between 0° and 90°.',
+  'construct.error.conePastTip': 'The cone comes to its point before that length ends: make it shorter, wider or less steep.',
+  'construct.is.sphere-coords': 'Ø {d} at {at}',
+  'construct.is.cylinder-coords': 'Ø {d}, length {length}, axis ({axis}), at {at}',
+  'construct.is.cone-coords': 'Ø {d} halfway, half angle {angle}°, length {length}, axis ({axis}), at {at}',
+
   // ---- Elements made from others: a mean, a parallel, the scan's furthest --------
   'method.point-furthest': 'Furthest point of the scan along a direction',
   'method.point-furthest.hint': 'The scan’s furthest point along a plane’s normal or an axis: the tip of a pin, the top of a dome. Mark a surface to look on that alone. A direction that moves later does not have it found again: choose the direction anew for that.',
