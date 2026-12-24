@@ -100,13 +100,13 @@ await run('element.construct', { kind: 'plane', method: 'plane-slot-middle', ref
 const width = await run('dimension.add', { refs: [made[0].id], type: 'size-slot-width', limit: { kind: 'band', nominal: 8, plus: 0.1, minus: 0.1 } })
 const length = await run('dimension.add', { refs: [made[0].id] , type: 'size-slot-length' })
 check(width.dimension.verdict?.pass === true && Math.abs(length.dimension.value - LENGTH) < 0.05, 'Slot width passes its limit and Slot length reads 24')
-const cut = await run('section.cut', { along: { element: made[0].id } }).catch((e) => ({ error: String(e) }))
-check(!cut.error, `a section is cut along the slot (${cut.error ?? 'made'})`)
-await run('workspace.set', { workspace: 'elements' }).catch(() => null)
+const cut = await run('section.cut', { across: made[0].id }).catch((e) => ({ error: String(e) }))
+check(!cut.error, `a section is cut across the slot (${cut.error ?? 'made'})`)
+await run('workspace.set', { workspace: 'measure' }).catch(() => null)
 await sleep(600)
 await page.screenshot({ path: shotPath('slot-elements.png') })
 
-const step = await run('export.step', { mode: 'solids' }).catch((e) => ({ error: String(e) }))
+const step = await run('export.step', { style: 'solids' }).catch((e) => ({ error: String(e) }))
 check(!step.error, `the slot goes into a STEP file (${step.error ?? 'written'})`)
 
 const again = await page.evaluate(async () => {
