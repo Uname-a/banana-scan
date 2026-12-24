@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // The Apply half's preview (T30): the part coloured by the height each
 // vertex would be moved by, read in the worker from the painted layers.
 // It is dropped whenever a layer changes — painted, moved, hidden, placed
@@ -14,6 +15,7 @@ import { useApply } from '../state/applyStore'
 import { useTexture } from '../state/textureStore'
 import { bakeInputs, paintedLayers } from './applyExport'
 import { useSmart } from './smartActions'
+import { holdPart } from './workingPart'
 
 interface PreviewState {
   on: boolean
@@ -53,6 +55,7 @@ export async function readPreview(client: RefObject<MeshWorkerClient | null>, le
   const worker = client.current
   const tex = useTexture.getState()
   if (!worker || tex.running) return
+  const asked = useApply.getState().layers
   const layers = paintedLayers()
   if (layers.length === 0) {
     usePreview.getState().setRead(null)
@@ -60,8 +63,11 @@ export async function readPreview(client: RefObject<MeshWorkerClient | null>, le
   }
   tex.setRunning('reading the textures onto the part')
   try {
+    const part = await holdPart(worker)
     const { layers: full, weights } = await bakeInputs(layers)
-    const r = await worker.pluginCall<TextureOps['heights']['result']>(TEXTURE, 'heights', { layers: full, weights } satisfies TextureOps['heights']['payload'], weights.map((w) => w.buffer))
+    const r = await worker.pluginCall<TextureOps['heights']['result']>(TEXTURE, 'heights', { part, layers: full, weights } satisfies TextureOps['heights']['payload'], weights.map((w) => w.buffer))
+    // Turned or slid by hand meanwhile: read again as it stands now.
+    if (useApply.getState().layers !== asked) return
     usePreview.getState().setRead({ values: r.heights, low: r.low, high: r.high, spacing: r.spacing, tooFine: r.tooFine })
     // The spacing always, since detail near it shows faintly before it
     // vanishes: what the colours can carry, whatever the note says.

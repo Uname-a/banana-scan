@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: English from before the workspace had a word list (../words), to be moved there.
 // The Texture workspace's state: which half is open, and what it is busy
 // with. Each half keeps its own store beside this one (captureStore,
 // applyStore); the big buffers — height fields, the working copy of a part —

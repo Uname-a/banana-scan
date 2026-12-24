@@ -25,6 +25,29 @@ the same number as `appVersion`. How a release is cut is in
   `stl2cad.faces`, `make_face`, `add_to_face`, `remove_from_face` and
   `absorb_loose`. The workspace speaks German too.
 
+- **Texture: textures that follow the surface, turned and slid by hand**
+  (beta, 2026-12-24). Two more ways to lay a layer on: **Unrolled** puts the
+  texture on a cylinder or cone at its true size, and **Follow** lays any
+  other painted patch out flat with the least stretch its shape allows, so
+  the pattern runs on unbroken over a dished or folded face; how much it had
+  to stretch is said. **Place** puts a handle on the part: its ring turns the
+  texture, its middle slides it along the surface, one drag one step of undo.
+  Textures now go with the part when it is aligned; the plane or axis they
+  were laid by used to stay behind. New commands `texture.layer_lay` and
+  `texture.layer_place`. The manual has a chapter on the workspace.
+
+- **Texture: undo, and a part from CAD fine enough to paint** (beta,
+  2026-12-24). Each change of a layer, of what is kept clear and of the
+  texture being made is one step of undo and redo, by hand and by command.
+  A part out of CAD has points only at its corners, so there was nothing on
+  its faces for the brush to paint: with its first layer it is given a finer
+  copy, painted on in its place — the same surface, its long edges cut — and
+  the part itself is never changed. **Paint on** says how fine the copy is
+  and changes it, carrying what is painted along; the preview, the bucket,
+  the smart tool and the export read it, and a project keeps it. New
+  commands `texture.part`, `texture.layer_move` and `texture.layer_remove`;
+  `texture.fill` from a point takes the nearest point of the copy.
+
 - **Alignment on reference points, on a coordinate system made by hand, and
   on chosen elements** (3D Measure, Deviation, 2026-12-23). **Reference
   points** lays the part on spheres, circles and points whose places the

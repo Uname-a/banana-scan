@@ -2,12 +2,15 @@
 // The Apply half's state: the layers put on the part, each a texture of the
 // library and where it goes, and the tool painting the active one. A
 // layer's extent is a mask over the part's vertices, as the marking tools
-// mark it: the brush strokes it, the bucket and the smart tool fill it.
+// mark it: the brush strokes it, the bucket and the smart tool fill it. On a
+// part too coarse to paint the vertices are those of a finer copy of it
+// (core/partCut), which is held here as how it was cut.
 
 import { create } from 'zustand'
+import { cutVertices, type PartCut } from '../core/partCut'
 import type { FalloffCurve, Layer, Mapping, Placement } from '../core/types'
 
-export type ApplyTool = 'brush' | 'bucket' | 'smart'
+export type ApplyTool = 'brush' | 'bucket' | 'smart' | 'place'
 export type BucketMode = 'angle' | 'surface'
 
 /** A layer as the panel keeps it: the core's Layer but for the texture
@@ -16,7 +19,8 @@ export interface LayerState extends Omit<Layer, 'texture'> {
   textureId: string
   /** The marking colour the layer is painted in. */
   color: string
-  /** 1 where the layer goes, one byte per vertex of the part. */
+  /** 1 where the layer goes, one byte per vertex of the part — of its finer
+   *  copy when there is one. */
   mask: Uint8Array
 }
 
@@ -33,7 +37,12 @@ interface ApplyState {
   bucketMode: BucketMode
   /** The bucket by angle's limit, degrees from one vertex's normal to the next. */
   bucketAngle: number
-  /** The vertex count the masks were made for: a part replaced with another
+  /** The finer copy of the part the layers are on, or null for the part
+   *  itself. */
+  cut: PartCut | null
+  /** The part is to be painted as it is, however coarse. */
+  asIs: boolean
+  /** The vertex count the masks were made for, the copy's when there is one: a part replaced with another
    *  of a different size leaves the masks meaningless. */
   vertexCount: number
   nextId: number
@@ -51,7 +60,11 @@ interface ApplyState {
   setTool: (tool: ApplyTool | null) => void
   setBucketMode: (mode: BucketMode) => void
   setBucketAngle: (deg: number) => void
-  /** The part was replaced: masks of another vertex count are cleared. */
+  /** The layers moved onto a finer copy of the part, or off it with null:
+   *  `masks` are theirs on it, in order. */
+  setPart: (cut: PartCut | null, masks: Uint8Array[], vertexCount: number) => void
+  setAsIs: (asIs: boolean) => void
+  /** The part was replaced: the copy goes, and masks of another vertex count are cleared. */
   partChanged: (vertexCount: number) => void
   reset: () => void
 }
@@ -79,6 +92,8 @@ const INITIAL = {
   tool: null as ApplyTool | null,
   bucketMode: 'surface' as BucketMode,
   bucketAngle: 30,
+  cut: null as PartCut | null,
+  asIs: false,
   vertexCount: 0,
   nextId: 1,
 }
@@ -143,11 +158,14 @@ export const useApply = create<ApplyState>((set, get) => ({
   setTool: (tool) => set({ tool }),
   setBucketMode: (bucketMode) => set({ bucketMode }),
   setBucketAngle: (bucketAngle) => set({ bucketAngle: Math.min(89, Math.max(1, bucketAngle)) }),
+  setPart: (cut, masks, vertexCount) =>
+    set((s) => ({ cut, vertexCount: cut ? cutVertices(cut) : vertexCount, layers: s.layers.map((l, i) => ({ ...l, mask: masks[i] })) })),
+  setAsIs: (asIs) => set({ asIs }),
   partChanged: (vertexCount) =>
     set((s) =>
-      s.vertexCount === vertexCount
+      (s.cut ? s.cut.base : s.vertexCount) === vertexCount
         ? {}
-        : { vertexCount, layers: s.layers.map((l) => ({ ...l, mask: new Uint8Array(vertexCount) })) },
+        : { vertexCount, cut: null, asIs: false, layers: s.layers.map((l) => ({ ...l, mask: new Uint8Array(vertexCount) })) },
     ),
   reset: () => set({ ...INITIAL }),
 }))
