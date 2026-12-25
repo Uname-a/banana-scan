@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apart, bracketMesh, historyMovesScan, scanOf } from '../../../tests/besideKit'
 import { refused, run, soupOf, startHeadless, stlBytes, undoLabels, type Headless } from '../../../tests/commandKit'
 import { identityRigid, rigidFromAxisAngle, type Rigid } from '../../../src/core/deviation/rigid'
+import { runCommand } from '../../../src/commands/registry'
 import { undo } from '../../../src/state/historyStore'
 import { useBeside } from '../../../src/state/besideStore'
 import { followAlignment } from '../app/alignFollow'
@@ -108,6 +109,24 @@ describe('a part with a reference beside it', () => {
     expect(beside.step).not.toBeNull()
     const exact = await run<Read>('deviation.measure', { against: 'beside', of: 'part' })
     expect(Math.max(-exact.stats.min, exact.stats.max)).toBeLessThan(1e-4)
+  })
+
+  it('is read as it is now in a batch that builds at its end, and stays carried', async () => {
+    resetReverse()
+    await run('scan.open', { bytes: stlBytes(scanOf(bracketMesh(), identityRigid())), name: 'scan.stl', discard: true })
+    const outline = [[0, 0], [60, 0], [60, 14], [18, 14], [18, 40], [0, 40]]
+    const lines = outline.map((a, i) => ({ id: i + 1, kind: 'line', a, b: outline[(i + 1) % outline.length], fixed: true }))
+    await run('reverse.feature.add', { feature: { kind: 'sketch', name: 'Plan', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { entities: lines } } })
+    await run('reverse.feature.add', { feature: { kind: 'extrude', name: 'Bracket', sketchId: 'Plan', regions: 'all', extent: { kind: 'distance', from: 0, to: 12 }, op: 'new' } })
+    await run('deviation.open_reference', { bytes: stlBytes(soupOf(bracketMesh())), name: 'as-built.stl', beside: true })
+    const deferred = (name: string, input: object) => runCommand(name, input, undefined, undefined, true)
+    const measure = { against: 'beside', of: 'part' }
+    await deferred('reverse.feature.update', { feature: 'Bracket', set: { extent: { kind: 'distance', from: 0, to: 12.5 } } })
+    expect(((await deferred('deviation.measure', measure)) as Read).stats.max).toBeCloseTo(0.5, 2)
+    await deferred('reverse.feature.update', { feature: 'Bracket', set: { extent: { kind: 'distance', from: 0, to: 12 } } })
+    await deferred('align.frame', { origin: { point: [12, -7, 5] }, z: { direction: [0.3, -0.2, -1] }, x: { direction: [-0.5, 1, 0.1] }, carry: true })
+    const moved = (await deferred('deviation.measure', measure)) as Read
+    expect(Math.max(-moved.stats.min, moved.stats.max)).toBeLessThan(1e-3)
   })
 
   it('says so with nothing modelled', async () => {

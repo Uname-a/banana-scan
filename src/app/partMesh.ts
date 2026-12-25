@@ -17,7 +17,15 @@ export interface PartMeshSource {
 
 const sources: PartMeshSource[] = []
 const listeners = new Set<() => void>()
-const changed = () => listeners.forEach((l) => l())
+let version = 0
+const changed = () => {
+  version++
+  listeners.forEach((l) => l())
+}
+
+/** Moves on whenever the part is another: a mesh of it read before is then
+ *  no longer the part's. */
+export const partVersion = (): number => version
 
 /** Say what the part is. The returned function takes it back. */
 export function registerPartMesh(source: PartMeshSource): () => void {
