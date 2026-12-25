@@ -5,6 +5,7 @@
 // what a grip's field reads. No state here; the store calls these.
 
 import type { FitData, Vec3 } from '../../../src/core/types'
+import { unposedPoint } from '../../../src/core/systems'
 import { gearProblem } from '../../../src/core/geometry/gear'
 import type { DisplayUnits } from '../../../src/core/units'
 import { addScaled, cross, normalize } from '../../../src/core/vec'
@@ -210,7 +211,7 @@ export function movePivot(bodies: readonly BodyInfo[], ids: readonly number[]): 
 /** A Move's bodies changed: the pivot follows them to their middle, and
  *  stays where it was with none picked. */
 export function withMoveBodies(d: Extract<FeatureDraft, { kind: 'moveBody' }>, bodies: number[], all: readonly BodyInfo[]): FeatureDraft {
-  return { ...d, bodies, pivot: bodies.length > 0 ? movePivot(all, bodies) : d.pivot }
+  return { ...d, bodies, pivot: bodies.length > 0 ? unposedPoint(d.pose, movePivot(all, bodies)) : d.pivot }
 }
 
 /** The slot a gizmo grip's number is: a distance along an axis, an angle
@@ -230,6 +231,11 @@ function draftTools(d: Extract<FeatureDraft, { kind: 'boolean' }>): number | num
 /** The feature a draft stands for, ready to be built, or null while it is
  *  not — the preview and the commit read the same thing. */
 export function featureOfDraft(d: FeatureDraft, id: number, name: string): Feature | null {
+  const f = drafted(d, id, name)
+  return f && d.pose ? { ...f, pose: d.pose } : f
+}
+
+function drafted(d: FeatureDraft, id: number, name: string): Feature | null {
   // A network with curves and no region filled yet is built all the same —
   // for the preview, whose reading of the regions the curves close is what
   // a click fills and Fill all fills; Create still waits for a cell.

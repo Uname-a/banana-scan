@@ -12,6 +12,8 @@ import { findSection } from '../../../src/commands/core/section'
 import { findElement, parsePlaneName } from '../../../src/commands/refs'
 import { int, type JsonSchema, oneOf } from '../../../src/commands/schema'
 import { errorMessage } from '../../../src/commands/types'
+import { systemNamed } from '../../../src/commands/systems'
+import { isPose, type Pose } from '../../../src/core/systems'
 import { round3 } from '../../../src/core/round'
 import type { Vec2 } from '../../../src/core/flat/types'
 import { RADIAL_AXIS_KINDS, radialFrame, type SectionFrame, type WorldAxis, worldAxisDir } from '../../../src/core/section/frame'
@@ -752,6 +754,21 @@ export function planeInput(p: unknown): Json {
   return { kind: 'world', axis }
 }
 
+/** The axes a coordinate plane or axis is told on, by the coordinate
+ *  system it names: the system's pose is kept with it, and goes with the
+ *  scan from then on as the system does. */
+function onSystem(given: Json): { pose?: Pose; system?: string } {
+  const { pose, system } = given
+  // A reference handed back as feature.list gave it: the axes it had.
+  if (pose !== undefined) {
+    if (!isPose(pose)) invalid('pose: twelve numbers, row by row, whose turn is a turn — as reverse.feature.list gives it.')
+    return { pose: pose as Pose, ...(system ? { system: system as string } : {}) }
+  }
+  if (system === undefined || system === null) return {}
+  const named = systemNamed(system as string)
+  return { pose: named.pose, system: named.name }
+}
+
 /** A plane as the feature list stores it. A section, a plane element and
  *  the element a radial plane turns about are taken by id or by name; a
  *  coordinate plane by name too (planeInput). */
@@ -774,16 +791,16 @@ export function planeOf(s: ReverseSession, given: Json | string): PlaneRef {
   switch (p.kind) {
     case 'world': {
       const axis = p.axis as WorldAxis
-      return { kind: 'world', axis, offset: (p.offset as number | undefined) ?? 0, ...upOn(worldAxisDir(axis)) }
+      return { kind: 'world', axis, offset: (p.offset as number | undefined) ?? 0, ...upOn(worldAxisDir(axis)), ...onSystem(p) }
     }
     case 'section': {
       const sec = findSection(named('section'))
-      return { kind: 'section', id: sec.id, ...offset, ...upOn(sec.frame.normal) }
+      return { kind: 'section', id: sec.id, ...offset, ...upOn(sec.frame.normal), ...onSystem(p) }
     }
     case 'plane': {
       const e = findElement(named('plane'))
       if (e.fit?.kind !== 'plane') invalid(`${e.name} is a ${e.kind}, not a plane.`)
-      return { kind: 'plane', id: e.id, ...offset, ...upOn((e.fit as Extract<FitData, { kind: 'plane' }>).normal) }
+      return { kind: 'plane', id: e.id, ...offset, ...upOn((e.fit as Extract<FitData, { kind: 'plane' }>).normal), ...onSystem(p) }
     }
     case 'radial': {
       const a = (p.axis ?? {}) as Json
@@ -797,7 +814,7 @@ export function planeOf(s: ReverseSession, given: Json | string): PlaneRef {
         axis = { kind: 'element', id: e.id }
       }
       if (!Number.isFinite(p.angleDeg)) invalid('angleDeg: give the angle about the axis in degrees.')
-      return { kind: 'radial', axis, angleDeg: p.angleDeg as number, ...offset }
+      return { kind: 'radial', axis, angleDeg: p.angleDeg as number, ...offset, ...onSystem({ ...(a.system ? { system: a.system } : {}), ...(p.pose !== undefined ? { pose: p.pose } : {}) }) }
     }
     case 'bodyFace': {
       const body = bodyNamed(p.body as Ref)
@@ -850,7 +867,7 @@ export function mirrorPlaneOf(s: ReverseSession, given: Json | string, body: Bod
 }
 
 export function axisOf(a: Json, sketch?: SketchFeature): AxisRef {
-  if (a.kind === 'world') return { kind: 'world', axis: a.axis as 'x' | 'y' | 'z' }
+  if (a.kind === 'world') return { kind: 'world', axis: a.axis as 'x' | 'y' | 'z', ...onSystem(a) }
   if (a.kind === 'sketchLine') {
     const e = sketch?.sketch.entities.find((x) => x.id === a.entity)
     if (!sketch) invalid('A sketch line is an axis only for a feature made from that sketch.')

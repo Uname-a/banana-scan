@@ -15,6 +15,7 @@
 // example by reverse.feature.schema. A client turns a tool with a schema
 // that large down (see SCHEMA_BUDGET in src/commands/schema.ts).
 
+import { systemIn } from '../../../src/commands/systems'
 import { anyObject, arr, bool, enumOf, int, num, obj, oneOf, str, vec3, type JsonSchema } from '../../../src/commands/schema'
 import { SURFACE_MIN_REGION } from '../core/features'
 import { NET_MAX, NET_MIN } from '../core/surfaceFit'
@@ -148,16 +149,23 @@ const projectIn = arr(
 /** `up` on a plane: the sketch's u is then up × normal. */
 const upIn = enumOf(['x', 'y', 'z'], 'The coordinate axis the sketch’s v runs up, as near as the plane lets it: u = up × normal, so a standing plane has that axis up whichever way its normal points. The plane’s own u by default.')
 
+/** The axes a plane or an axis is told on, handed back as the list gave them. */
+const poseIn = arr(num(), 'The axes, as reverse.feature.list gives them.', { minItems: 12, maxItems: 12 })
+
 const worldPlane = obj(
   {
     kind: kind('world'),
     axis: enumOf(['x', 'y', 'z'], 'The axis the plane stands square to: z for the XY plane, x for YZ, y for XZ.'),
     offset: num('Where the plane lies along that axis, mm — 0, through the origin, by default.'),
     up: upIn,
+    system: systemIn('The axes it is told on: the part’s own by default'),
+    pose: poseIn,
   },
   ['kind', 'axis'],
   'A coordinate plane. The sketch’s u and v: on XY (axis z) u = X, v = Y; on YZ (axis x) u = Y, v = Z; on XZ (axis y) u = Z, v = X. The sheet’s zero is the part’s origin, projected onto the plane.',
 )
+
+const worldAxisIn = obj({ kind: kind('world'), axis: enumOf(['x', 'y', 'z']), system: systemIn('The axes it is one of: the part’s own by default'), pose: poseIn }, ['kind', 'axis'], 'A coordinate axis through the origin.')
 
 const planeOffsetIn = num('mm the plane is moved along its normal — out of a face is positive; 0 by default.')
 
@@ -167,12 +175,13 @@ const radialPlane = obj(
     axis: byKind(
       [
         obj({ kind: kind('element'), id: int('The element’s id.'), name: str('Or its name.', { minLength: 1 }) }, ['kind'], 'A line, cylinder, cone or circle element of 3D Measure, by id or name.'),
-        obj({ kind: kind('world'), axis: enumOf(['x', 'y', 'z']) }, ['kind', 'axis'], 'A coordinate axis through the origin.'),
+        worldAxisIn,
       ],
       'The axis the plane goes through.',
     ),
     angleDeg: num('Degrees about the axis: 0 is the coordinate axis next round (X about Z, Y about X, Z about Y), turning by the right hand — about Z, from +X towards +Y.'),
     offset: planeOffsetIn,
+    pose: poseIn,
   },
   ['kind', 'axis', 'angleDeg'],
   'A plane through an axis, turned angleDeg about it — a half section of a turned part. u runs out along the radius, v up the axis (towards the + end of the coordinate axis it lies nearest), the normal u × v, at every angle; the sheet’s zero is on the axis, level with the part’s origin.',
@@ -184,8 +193,8 @@ const planeName: JsonSchema = { ...str('A coordinate plane by name: "XY" (as { k
 const planeBranches: JsonSchema[] = [
   planeName,
   worldPlane,
-  obj({ kind: kind('section'), id: int('A section of 3D Measure.'), name: str('Or its name.', { minLength: 1 }), offset: planeOffsetIn, up: upIn }, ['kind'], 'A section’s plane, by id or name.'),
-  obj({ kind: kind('plane'), id: int('A plane element of 3D Measure.'), name: str('Or its name.', { minLength: 1 }), offset: planeOffsetIn, up: upIn }, ['kind'], 'A measured plane, by id or name. Its sketch counts from the part’s origin projected onto it, not the element’s centre, and the element’s own basisU/V may point the other way: the answer’s element gives its centre in [u, v].'),
+  obj({ kind: kind('section'), id: int('A section of 3D Measure.'), name: str('Or its name.', { minLength: 1 }), offset: planeOffsetIn, up: upIn, pose: poseIn }, ['kind'], 'A section’s plane, by id or name.'),
+  obj({ kind: kind('plane'), id: int('A plane element of 3D Measure.'), name: str('Or its name.', { minLength: 1 }), offset: planeOffsetIn, up: upIn, pose: poseIn }, ['kind'], 'A measured plane, by id or name. Its sketch counts from the part’s origin projected onto it, not the element’s centre, and the element’s own basisU/V may point the other way: the answer’s element gives its centre in [u, v].'),
   obj({ kind: kind('bodyFace'), body: bodyRef, face: facePick, offset: planeOffsetIn, up: upIn }, ['kind', 'body', 'face'], 'A flat face of a body; a sketch on it follows the face when an earlier feature moves it, standing off it by the offset. Its u and v: the coordinate axes flattened onto the face, as on the coordinate plane it is nearest to.'),
   radialPlane,
   obj(
@@ -206,7 +215,7 @@ const mirrorPlaneIn = byKind(
 
 const axisIn = byKind(
   [
-    obj({ kind: kind('world'), axis: enumOf(['x', 'y', 'z']) }, ['kind', 'axis'], 'A coordinate axis through the origin.'),
+    worldAxisIn,
     obj({ kind: kind('sketchLine'), entity: int('The line’s id in the sketch.') }, ['kind', 'entity'], 'A line of the sketch itself — a construction line is the usual axis.'),
     obj({ kind: kind('element'), id: int('A line, cylinder, cone or circle element of 3D Measure, by id.'), name: str('Or its name.', { minLength: 1 }) }, ['kind'], 'A measured element’s axis, by id or name.'),
   ],

@@ -2,13 +2,13 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # Command reference
 
-Every command of Banana Scan 0.15.11 with the plugins in this repository: 180 in all, 76 read-only. An MCP tool's name is the command's with dots as underscores (`element.fit` → `element_fit`). How commands are called, and what answers and refusals look like: [the API overview](../README.md).
+Every command of Banana Scan 0.15.11 with the plugins in this repository: 182 in all, 76 read-only. An MCP tool's name is the command's with dots as underscores (`element.fit` → `element_fit`). How commands are called, and what answers and refusals look like: [the API overview](../README.md).
 
 Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture, **F** returns a file, **L** long (an MCP server runs it as a job), **H** runs headless.
 
 | Namespace | From | Commands |
 |---|---|--:|
-| [`align`](align.md) | the app | 6 |
+| [`align`](align.md) | the app | 8 |
 | [`deviation`](deviation.md) | the app | 9 |
 | [`dimension`](dimension.md) | the app | 6 |
 | [`element`](element.md) | the app | 8 |
@@ -37,6 +37,8 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`align.frame`](align.md#align_frame) | Align the part to a coordinate system made by hand | C |
 | [`align.references`](align.md#align_references) | Align the part on reference points | C |
 | [`align.symmetry`](align.md#align_symmetry) | Align the part on its symmetry plane | C |
+| [`align.system.add`](align.md#align_system_add) | Name a coordinate system | C |
+| [`align.system.remove`](align.md#align_system_remove) | Take a coordinate system away | C |
 
 ## [`deviation`](deviation.md)
 

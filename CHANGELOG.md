@@ -10,6 +10,27 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **An alignment that takes the model along** (3D Measure, Reverse engineer,
+  2026-12-24). A part modelled on its scan can be aligned anew without a
+  feature made again: asked to carry the model, any alignment moves every
+  feature, element, section and note with the scan, in one undo step, and the
+  bodies are the same solids, as close to the scan as before. Numbers told on
+  the axes — a cut at a height, a pattern along X, a Move — keep what they
+  read, on the axes they were given on. Without it, nothing changes. A project
+  aligned so does not build right in an earlier version. For an agent:
+  `carry: true` on every `align.*`, and `carried` in the answer.
+
+- **Named coordinate systems, and a STEP file written in one** (3D Measure,
+  Reverse engineer, 2026-12-24). A second frame beside the part's own — the
+  assembly's, say — named without moving anything, kept with the scan under
+  every alignment and saved with the project. A sketch or an axis can be laid
+  on it, and the STEP written in its coordinates, or the scanner's, so a part
+  modelled square to its own faces goes back where it belongs. An earlier
+  version opens such a project without its systems, and builds what is laid
+  on one on X, Y and Z. For an agent: `align.system.add` and
+  `align.system.remove`, `system` on a coordinate plane or axis and on
+  `reverse.export.step`, and `scan.systems` in the session's state.
+
 - **Sheets sewn over a gap, and into a solid** (Reverse engineer,
   2026-12-24). Combine, Join takes a **Tolerance** for sheets whose edges do
   not quite meet, up to 1 mm, and makes **a solid where they close**: until

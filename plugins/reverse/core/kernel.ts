@@ -2509,6 +2509,16 @@ export class ReKernel {
     })
   }
 
+  /** A shape of this kernel's carried by a rigid move, the one it was
+   *  carried from released. */
+  moved(shape: Shape, matrix: readonly number[]): Shape {
+    try {
+      return run('Moving', () => this.occt.transform(shape, [...matrix]) as Shape)
+    } finally {
+      this.release(shape)
+    }
+  }
+
   /** A shape as binary BREP, for another kernel to read back (fromBrep):
    *  its faces come back in the same order, on the same surfaces, under
    *  hashes of that kernel's. */

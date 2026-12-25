@@ -752,7 +752,19 @@ under an extrude or a revolve keeps the feature's profiles: a picked
 profile is remembered as the pieces round it and where its middle was, and
 the same face is found again after a corner is dragged or a side redrawn.
 A datum alignment applied after sketching carries the sketches with the
-part.
+part. What is told on the axes — a cut at Z = 10, a pattern along X, a Move,
+an imported STEP — stays on them, unless the alignment is asked to carry the
+model (an agent's `carry: true` on any `align.*`): then every feature goes
+with the scan, one undo step, and the bodies are the same solids, moved. Such
+a number keeps what it reads and the axes it was told on (`pose`,
+`core/carry.ts`): the pattern still runs along the plate's old X.
+
+**Coordinate systems** (an agent's `align.system.add`) are named frames that
+move nothing: the assembly's, kept before the part is laid square to its own
+faces. A sketch or an axis can be laid on one, and the STEP written in one
+(`reverse.export.step { system }`), which puts the part back into the
+assembly; the scanner's own frame is always there as `scanner`. They go with
+the scan and are saved with the project.
 
 ### The surface route: fitted surfaces
 

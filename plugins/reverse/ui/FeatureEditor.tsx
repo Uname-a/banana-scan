@@ -1017,7 +1017,7 @@ export function FeatureEditor() {
         ...elements.filter((e) => e.fit && (e.fit.kind === 'line' || e.fit.kind === 'cylinder' || e.fit.kind === 'cone' || e.fit.kind === 'circle')).map((e) => ({ key: `element:${e.id}`, label: e.name, ref: { kind: 'element', id: e.id } as AxisRef })),
         ...WORLD_AXES.map((axis) => ({ key: `world:${axis}`, label: `${axis.toUpperCase()} axis`, ref: { kind: 'world', axis } as AxisRef })),
       ]
-      const chosen = d.axis ? (d.axis.kind === 'element' ? `element:${d.axis.id}` : d.axis.kind === 'world' ? `world:${d.axis.axis}` : '') : ''
+      const chosen = d.axis ? (d.axis.kind === 'element' ? `element:${d.axis.id}` : d.axis.kind === 'world' && !d.axis.pose ? `world:${d.axis.axis}` : '') : ''
       fields = (
         <>
           {bodySelect(d.body, (body) => set({ body }))}
@@ -1069,7 +1069,7 @@ export function FeatureEditor() {
               <label className="field">
                 <span>Then along</span>
                 <RefPicker
-                  value={d.axis2 ? (d.axis2.kind === 'element' ? `element:${d.axis2.id}` : d.axis2.kind === 'world' ? `world:${d.axis2.axis}` : null) : null}
+                  value={d.axis2 ? (d.axis2.kind === 'element' ? `element:${d.axis2.id}` : d.axis2.kind === 'world' && !d.axis2.pose ? `world:${d.axis2.axis}` : null) : null}
                   options={options.map((o) => ({ key: o.key, label: o.label, group: o.key.startsWith('element:') ? 'Elements' : 'Coordinate axes' }))}
                   placeholder="Nothing — one row"
                   testId="pattern-axis2"

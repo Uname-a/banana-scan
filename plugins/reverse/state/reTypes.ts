@@ -8,6 +8,7 @@ import type { Vec2 } from '../../../src/core/flat/types'
 import type { SectionFrame, WorldAxis } from '../../../src/core/section/frame'
 import type { SymmetryPlane } from '../../../src/core/symmetry'
 import type { Vec3 } from '../../../src/core/types'
+import type { Pose } from '../../../src/core/systems'
 import type { ConstrainMode } from '../core/autoConstrain'
 import type { BodyFolder } from '../core/bodyFolders'
 import type { Diagnosis, EdgeInfo, FaceInfo, SurfaceReport, TrimReport } from '../core/build'
@@ -380,7 +381,7 @@ export type SymmetryFinding =
 
 /** The features that work on a body, or make one of an element, while
  *  they are set up — one editor box at a time, like the extrude's. */
-export type FeatureDraft = { exprs?: ExprMap } & (
+export type FeatureDraft = { exprs?: ExprMap; pose?: Pose } & (
   | { kind: 'shell'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; thickness: number; thicknessFrom: 'map' | 'default' | 'typed' }
   /** `variable`: edges at a radius running from the first to the second
    *  along each (FilletFeature.variable), from its start — the end the

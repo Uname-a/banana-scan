@@ -6,6 +6,7 @@
 import type { Extension } from '../../../src/core/elements/extend'
 import type { SectionFrame } from '../../../src/core/section/frame'
 import type { FitData, Vec3 } from '../../../src/core/types'
+import type { Pose } from '../../../src/core/systems'
 import type { ConstrainMode, ConstrainRef } from './autoConstrain'
 import type { BodyOp, BooleanOp, ChamferMode, RegionPick, EdgeRef, ExtendWay, ExtrudeUntil, FaceProfile, FaceRef, FillHold, NetworkFeature, Primitive, SplitKeep, SurfaceFitParams, SurfaceShape, ThickenSide, TrimPrimitive, VariableEdge } from './features'
 import type { LoopPiece, Profile } from './kernel'
@@ -125,7 +126,7 @@ export type BuildStep =
   | { kind: 'fill'; id: number; name: string; body: number; edges: EdgeRef[]; edgesWhere?: StoredPick<EdgeRef>[]; hold: FillHold; except?: EdgeRef[] }
   /** A STEP file's bodies, by the key its text was handed to the builder
    *  under (Builder.addStepFiles). */
-  | { kind: 'import'; id: number; name: string; file: string }
+  | { kind: 'import'; id: number; name: string; file: string; pose?: Pose }
   /** Bodies carried by a rigid move, row-major 3 × 4 (move.ts) — or copies
    *  of them. */
   | { kind: 'moveBody'; id: number; name: string; bodies: number[]; matrix: number[]; copy: boolean }

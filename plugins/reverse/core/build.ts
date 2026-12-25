@@ -27,6 +27,7 @@ import { DraggedFaces } from './kernelFaces'
 import { composeHistory, rectangleLoop, type FaceHistory, type KernelMesh, type LoopPiece, type ReKernel, type Shape, type StepCheck, type StepLabel, type StepMend, type StepPart, type Tracked } from './kernel'
 import type { StepSchema } from './occtTypes'
 import { mergeMeshes, movedMesh } from './move'
+import type { Pose } from '../../../src/core/systems'
 import { cloneSketch, type ProjectionSource, type Sketch } from './sketch'
 import { datumTraces } from './datums'
 import { projectEdge, projectSketchEntity, retake, retakeMoved } from './project'
@@ -2309,7 +2310,8 @@ export class Builder {
       if (k.solidCount(p.shape) > 0) volume += k.volume(p.shape)
       else closed = false
     }
-    return { mesh: mergeMeshes(meshes), volume, closed }
+    const mesh = mergeMeshes(meshes)
+    return { mesh: step.pose ? movedMesh(mesh, step.pose) : mesh, volume, closed }
   }
 
   /** A Move's ghost: the bodies' own tessellation carried by the move — no
@@ -3714,11 +3716,12 @@ export class Builder {
 
   /** A STEP check's faces given the feature that made them, from the
    *  bodies written, in order. */
-  private withMakers(check: StepCheck, bodies: readonly Body[]): StepCheck {
+  private withMakers(check: StepCheck, bodies: readonly Body[], was?: ReadonlyMap<number, number>): StepCheck {
     check.bodies.forEach((b, i) => {
       const origins = bodies[i]?.origins
       if (!origins) return
       for (const row of [...b.freeEdges, ...b.strayShells, ...(b.farthest ? [b.farthest] : [])]) for (const f of row.near) {
+        f.hash = was?.get(f.hash) ?? f.hash
         const o = origins.get(f.hash)
         if (o !== undefined) f.origin = o
       }
@@ -4249,7 +4252,8 @@ export class Builder {
         for (const part of this.partsOf(step.file)) {
           const solids = k.solids(part.shape)
           const pieces = solids.length > 0 ? solids : k.faceCount(part.shape) > 0 ? [k.copy(part.shape)] : []
-          for (const shape of pieces) {
+          for (const piece of pieces) {
+            const shape = step.pose ? k.moved(piece, step.pose) : piece
             const ids = this.settle(this.freshId(step.id), step.name, shape, new Map(k.faceHashes(shape).map((h) => [h, step.id])), step.id, solids.length === 0)
             if (part.name) for (const id of ids) this.looks.set(id, { label: part.name })
             made.push(...ids)
@@ -5281,16 +5285,37 @@ export class Builder {
   /** The same, and what was mended in it: a part that read back open by
    *  hairs, its curves made to end on their corners
    *  (ReKernel.exportStepMended). */
-  exportStepMended(ids: readonly number[], labels?: readonly StepLabel[], schema?: StepSchema): { text: string; mended: StepMend[]; check?: StepCheck } {
+  exportStepMended(ids: readonly number[], labels?: readonly StepLabel[], schema?: StepSchema, into?: Pose): { text: string; mended: StepMend[]; check?: StepCheck } {
     const kept = this.stepBodies(ids, labels)
     const bodies = kept.map((x) => x.body)
-    const out = this.kernel.exportStepMended(
-      bodies.map((b) => b.shape),
-      labels ? kept.map((x) => x.label ?? { name: x.body.name }) : undefined,
-      bodies.map((b) => b.surface === true && b.patches !== undefined),
-      schema,
-    )
-    return out.check ? { ...out, check: this.withMakers(out.check, bodies) } : out
+    return this.laid(bodies, into, (shapes, was) => {
+      const out = this.kernel.exportStepMended(
+        shapes,
+        labels ? kept.map((x) => x.label ?? { name: x.body.name }) : undefined,
+        bodies.map((b) => b.surface === true && b.patches !== undefined),
+        schema,
+      )
+      return out.check ? { ...out, check: this.withMakers(out.check, bodies, was) } : out
+    })
+  }
+
+  /** The bodies' shapes where a file has them: as they stand, or moved into
+   *  another coordinate system for as long as `use` reads them — which is
+   *  handed the body's own hash of each face moved. */
+  private laid<T>(bodies: readonly Body[], into: Pose | undefined, use: (shapes: Shape[], was?: ReadonlyMap<number, number>) => T): T {
+    if (!into) return use(bodies.map((b) => b.shape))
+    const shapes: Shape[] = []
+    try {
+      const was = new Map<number, number>()
+      for (const b of bodies) {
+        const moved = this.kernel.transformTracked(b.shape, into)
+        shapes.push(moved.shape)
+        for (const [before, after] of moved.history) for (const h of after) was.set(h, before)
+      }
+      return use(shapes, was)
+    } finally {
+      for (const s of shapes) this.kernel.release(s)
+    }
   }
 
   /** The bodies among `ids` cut by a plane, each body's section as
@@ -5328,9 +5353,9 @@ export class Builder {
 
   /** The STEP file exportStep wrote of these bodies, read back and held
    *  against them (ReKernel.verifyStep). */
-  verifyStep(ids: readonly number[], text: string): StepCheck {
+  verifyStep(ids: readonly number[], text: string, into?: Pose): StepCheck {
     const bodies = this.stepBodies(ids).map((x) => x.body)
-    return this.withMakers(this.kernel.verifyStep(text, bodies.map((b) => b.shape), { sheets: bodies.map((b) => b.surface === true && b.patches !== undefined) }), bodies)
+    return this.laid(bodies, into, (shapes, was) => this.withMakers(this.kernel.verifyStep(text, shapes, { sheets: bodies.map((b) => b.surface === true && b.patches !== undefined) }), bodies, was))
   }
 
   /** The solids of the given bodies, and a network's sheet, each with its

@@ -15,6 +15,7 @@
 
 import { CommandError } from '../../../src/commands/types'
 import type { Vec3 } from '../../../src/core/types'
+import { type Pose, unposedPoint } from '../../../src/core/systems'
 import type { EdgeInfo, FaceInfo } from './buildTypes'
 import { type EdgeFingerprint, type FaceFingerprint, matchEdge, matchFace, type MatchTolerance } from './topo'
 
@@ -34,6 +35,9 @@ export interface WhereTopology {
 /** What faces and edges are asked for, of all a body has. */
 export interface Where {
   box?: { min: Vec3; max: Vec3 }
+  /** The axes the box is told on, in a query kept by a model carried with
+   *  its scan (carry.ts); the part's own without. */
+  pose?: Pose
   near?: { at: Vec3; radius: number }
   /** Edges whose curve passes within `within` mm (0.01 by default) of
    *  the point, anywhere along them. */
@@ -277,9 +281,9 @@ const angleBetween =(a: Vec3, b: Vec3): number => {
   return Math.acos(Math.max(-1, Math.min(1, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (la * lb))))
 }
 
-const inBox = (p: Vec3, w: Where): boolean =>
-  (!w.box || (p[0] >= w.box.min[0] && p[0] <= w.box.max[0] && p[1] >= w.box.min[1] && p[1] <= w.box.max[1] && p[2] >= w.box.min[2] && p[2] <= w.box.max[2])) &&
-  (!w.near || Math.hypot(p[0] - w.near.at[0], p[1] - w.near.at[1], p[2] - w.near.at[2]) <= w.near.radius)
+const inBox = (at: Vec3, w: Where): boolean => (!w.box || within(unposedPoint(w.pose, at), w.box)) && (!w.near || Math.hypot(at[0] - w.near.at[0], at[1] - w.near.at[1], at[2] - w.near.at[2]) <= w.near.radius)
+
+const within = (p: Vec3, box: { min: Vec3; max: Vec3 }): boolean => p[0] >= box.min[0] && p[0] <= box.max[0] && p[1] >= box.min[1] && p[1] <= box.max[1] && p[2] >= box.min[2] && p[2] <= box.max[2]
 
 /** How far an edge may pass from a through point unless told, mm: its
  *  drawn polyline stands off a curve by the drawing chord, a few microns. */

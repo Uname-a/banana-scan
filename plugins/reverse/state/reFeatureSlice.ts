@@ -208,7 +208,7 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
     set((s) => {
       const f = s.features.find((x) => x.id === id)
       if (!f || f.kind === 'sketch' || f.kind === 'extrude' || f.kind === 'revolve') return {}
-      const head = { featureId: f.id, name: f.name, ...('exprs' in f && f.exprs ? { exprs: f.exprs } : {}) }
+      const head = { featureId: f.id, name: f.name, ...('exprs' in f && f.exprs ? { exprs: f.exprs } : {}), ...(f.pose ? { pose: f.pose } : {}) }
       // The picks come back as fingerprints alone: the hashes of the last
       // build name faces of the body as it stands after this feature,
       // which is not the body the feature was picked on. The part is built

@@ -13,6 +13,7 @@ import type { SectionFrame, WorldAxis } from '../../../src/core/section/frame'
 import { sketchFrameOn } from '../../../src/core/section/frame'
 import type { Vec2 } from '../../../src/core/flat/types'
 import type { Vec3 } from '../../../src/core/types'
+import { posedDir, posedPoint, type Pose } from '../../../src/core/systems'
 import { addScaled, scale } from '../../../src/core/vec'
 import { type Sketch } from './sketch'
 import type { EdgeFingerprint, FaceFingerprint } from './topo'
@@ -66,6 +67,15 @@ export function withKeptQueries(old: Feature, next: Feature): Feature {
  *  the corner gap the fit tolerates. */
 export const FACE_SLICE_INSET_MM = 0.25
 
+/** The axes a plane or an axis is told on, where they are not the part's
+ *  own: `pose` takes theirs to the part's — kept as the scan is laid
+ *  elsewhere and the model carried with it (carry.ts), or a named
+ *  coordinate system's (src/core/systems.ts), `system` its name. */
+interface OnAxes {
+  pose?: Pose
+  system?: string
+}
+
 /** Where a sketch lies: a section's plane, a plane element, or a coordinate
  *  plane at an offset along its axis. A section's plane, a plane element's
  *  and a body's face take an `offset` too: millimetres the plane is moved
@@ -74,15 +84,15 @@ export const FACE_SLICE_INSET_MM = 0.25
  *  its u is then `up` × the normal (see resolvePlaneFrame), so a sketch on
  *  a standing plane has Z up whichever way the plane's normal points. */
 export type PlaneRef =
-  | { kind: 'section'; id: number; offset?: number; up?: WorldAxis }
-  | { kind: 'plane'; id: number; offset?: number; up?: WorldAxis }
-  | { kind: 'world'; axis: WorldAxis; offset: number; up?: WorldAxis }
+  | ({ kind: 'section'; id: number; offset?: number; up?: WorldAxis } & OnAxes)
+  | ({ kind: 'plane'; id: number; offset?: number; up?: WorldAxis } & OnAxes)
+  | ({ kind: 'world'; axis: WorldAxis; offset: number; up?: WorldAxis } & OnAxes)
   /** A plane through an axis — a line, cylinder, cone or circle element's,
    *  or a coordinate axis through the origin — turned `angleDeg` about it:
    *  u out along the radius, v up the axis, at every angle (radialFrame in
    *  core/section/frame). The sheet's zero is on the axis, level with the
    *  part's origin. */
-  | { kind: 'radial'; axis: Extract<AxisRef, { kind: 'element' | 'world' }>; angleDeg: number; offset?: number }
+  | ({ kind: 'radial'; axis: Extract<AxisRef, { kind: 'element' | 'world' }>; angleDeg: number; offset?: number } & OnAxes)
   /** A plane fitted through a face of the scan that was clicked to sketch
    *  on — belonging to no element, so the element list is not littered
    *  with one plane per sketch. The frame is the plane; it moves with the
@@ -101,7 +111,7 @@ export type PlaneRef =
 export type AxisRef =
   | { kind: 'element'; id: number }
   | { kind: 'sketchLine'; entity: number }
-  | { kind: 'world'; axis: WorldAxis }
+  | ({ kind: 'world'; axis: WorldAxis } & OnAxes)
 
 /** What a solid feature does with what it makes. Join makes one with
  *  every solid body it meets — a new body where it meets none, and one body
@@ -204,6 +214,11 @@ export interface FeatureFlags {
    *  to be built again. Absent: built. Saved with the project; `visible`
    *  is the viewport's alone. */
   suppressed?: boolean
+  /** The axes the feature's own numbers are told on, where the model was
+   *  carried with the scan since they were given (carry.ts): a Move's, an
+   *  Import's file's, those a fitted plane is held square to, those a
+   *  thread's start is counted from. Absent: the part's own. */
+  pose?: Pose
 }
 
 export interface SketchFeature extends FeatureFlags {
@@ -1086,6 +1101,8 @@ export interface RegionBox {
   normal?: { dir: Vec3; withinDeg?: number }
   exclude?: { min: Vec3; max: Vec3 }[]
   limit?: number
+  /** The axes the boxes and the way faced are told on, once carried. */
+  pose?: Pose
 }
 
 /** A freeform surface fitted through a region of the scan — a body of its
@@ -1206,8 +1223,8 @@ export type SurfaceShape = 'freeform' | 'plane' | 'cylinder'
  *  as the feature list's own context knows it: the part's coordinate planes
  *  and the measured planes, cylinders and cones. The surfaces fitted before
  *  it are the builder's to add — their fits are made there. */
-export function constrainRefs(elements: ResolveContext['elements']): ConstrainRef[] {
-  const refs: ConstrainRef[] = DATUM_PLANES.map((p) => ({ key: `datum:${p.plane}`, kind: 'plane', name: p.name, origin: [0, 0, 0], normal: p.normal }))
+export function constrainRefs(elements: ResolveContext['elements'], pose?: Pose): ConstrainRef[] {
+  const refs: ConstrainRef[] = DATUM_PLANES.map((p) => ({ key: `datum:${p.plane}`, kind: 'plane', name: p.name, origin: posedPoint(pose, [0, 0, 0]), normal: posedDir(pose, p.normal) }))
   for (const e of elements) {
     const fit = e.fit
     if (!fit) continue

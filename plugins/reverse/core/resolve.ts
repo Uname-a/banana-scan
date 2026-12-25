@@ -5,7 +5,10 @@
 
 import { drawnFit } from '../../../src/core/elements/assumed'
 import { type DisplayUnits, fmtLen } from '../../../src/core/units'
-import { radialFrame, type SectionFrame, sketchFrameOn, WORLD_AXES, type WorldAxis, worldAxisDir, worldPlaneName } from '../../../src/core/section/frame'
+import { radialFrame, type SectionFrame, sketchFrameOn, transformFrame, WORLD_AXES, type WorldAxis, worldAxisDir, worldPlaneName } from '../../../src/core/section/frame'
+import { transformFit } from '../../../src/core/alignment'
+import { rigidInvert } from '../../../src/core/deviation/rigid'
+import { type Pose, posedDir, posedPoint, rigidOfPose, unposedDir } from '../../../src/core/systems'
 import type { FitData, Vec3 } from '../../../src/core/types'
 import { addScaled, cross, dot, normalize, scale } from '../../../src/core/vec'
 import { type BuildStep, type PlaneGeometry, type ResolveContext, type SketchOnFace, SURFACE_MIN_REGION } from './buildSteps'
@@ -29,6 +32,14 @@ import type { StoredPick } from './where'
  *  frame it was given. A plane with `up` takes its X as up × normal over
  *  any seed; a plane through an axis is laid out by the axis alone. */
 export function resolvePlaneFrame(ref: PlaneRef, ctx: ResolveContext, seedU?: Vec3): SectionFrame | null {
+  if (ref.kind !== 'fitted' && ref.kind !== 'bodyFace' && ref.pose) {
+    // Told on axes that are not the part's: laid out on those, and brought
+    // over whole — the sheet's zero, its X and the way up with it.
+    const { pose, system: _system, ...own } = ref
+    void _system
+    const frame = resolvePlaneFrame(own as PlaneRef, contextOn(ref, ctx, pose), seedU && unposedDir(pose, seedU))
+    return frame && transformFrame(frame, rigidOfPose(pose))
+  }
   if (ref.kind === 'fitted' || ref.kind === 'bodyFace') return seedU ? { ...ref.frame, basisU: seedU, basisV: cross(ref.frame.normal, seedU) } : ref.frame
   const off = (frame: SectionFrame | null): SectionFrame | null => (frame && ref.kind !== 'world' && ref.offset ? { ...frame, origin: addScaled(frame.origin, frame.normal, ref.offset) } : frame)
   if (ref.kind === 'radial') {
@@ -51,6 +62,17 @@ export function resolvePlaneFrame(ref: PlaneRef, ctx: ResolveContext, seedU?: Ve
   const fit = ctx.elements.find((e) => e.id === ref.id)?.fit
   if (!fit || fit.kind !== 'plane') return null
   return off(sketchFrameOn({ origin: fit.center, normal: fit.normal }, seed(fit.normal)))
+}
+
+/** What a plane is read off, as it lies on other axes than the part's: the
+ *  one element or section it names. */
+function contextOn(ref: PlaneRef, ctx: ResolveContext, pose: Pose): ResolveContext {
+  const id = ref.kind === 'section' || ref.kind === 'plane' ? ref.id : ref.kind === 'radial' && ref.axis.kind === 'element' ? ref.axis.id : null
+  if (id === null) return ctx
+  const back = rigidInvert(rigidOfPose(pose))
+  return ref.kind === 'section'
+    ? { ...ctx, sections: ctx.sections.filter((s) => s.id === id).map((s) => ({ ...s, frame: transformFrame(s.frame, back) })) }
+    : { ...ctx, elements: ctx.elements.filter((e) => e.id === id).map((e) => (e.fit ? { ...e, fit: transformFit(e.fit, back) } : e)) }
 }
 
 /** How far off a plane's normal `up` has to lie to run up the plane: its
@@ -105,7 +127,7 @@ export function resolveAxis(
 ): { origin: Vec3; dir: Vec3 } | null {
   if (ref.kind === 'world') {
     const dir: Vec3 = ref.axis === 'x' ? [1, 0, 0] : ref.axis === 'y' ? [0, 1, 0] : [0, 0, 1]
-    return { origin: [0, 0, 0], dir }
+    return { origin: posedPoint(ref.pose, [0, 0, 0]), dir: posedDir(ref.pose, dir) }
   }
   if (ref.kind === 'sketchLine') {
     if (!sketch) return null
@@ -131,14 +153,15 @@ export function describePlaneRef(ref: PlaneRef, ctx: { sections: readonly { id: 
   if (ref.kind === 'plane') return (ctx.elements.find((e) => e.id === ref.id)?.name ?? 'deleted plane') + off
   if (ref.kind === 'fitted') return ref.label ?? 'a fitted plane'
   if (ref.kind === 'bodyFace') return 'a face of the body' + off
+  const of = ref.system ? ` of ${ref.system}` : ''
   if (ref.kind === 'radial') {
     const a = ref.axis
-    const axis = a.kind === 'world' ? `the ${a.axis.toUpperCase()} axis` : (ctx.elements.find((e) => e.id === a.id)?.name ?? 'a deleted axis')
+    const axis = a.kind === 'world' ? `the ${a.axis.toUpperCase()} axis${a.system ? ` of ${a.system}` : of}` : (ctx.elements.find((e) => e.id === a.id)?.name ?? 'a deleted axis')
     return `the plane through ${axis} at ${Math.round(ref.angleDeg * 1000) / 1000}°` + off
   }
   const name = ref.axis === 'x' ? 'YZ' : ref.axis === 'y' ? 'XZ' : 'XY'
   const at = units === 'mm' ? ref.offset.toFixed(2) : fmtLen(ref.offset, units, 2, { bare: true })
-  return `${name} plane at ${ref.axis.toUpperCase()} = ${at}`
+  return `${name} plane${of} at ${ref.axis.toUpperCase()} = ${at}${ref.pose && !ref.system ? ', on the axes the model was made on' : ''}`
 }
 
 /** Whether a sketch is placed on the part by the build before the features
@@ -316,7 +339,7 @@ export function resolveFeatures(
           ? 'A thread is cut on a round face — the face picked is not one.'
           : (threadProblem(f) ?? (f.length !== null && !(f.length > 0) ? 'The thread needs a length.' : f.length !== null && !(f.start >= 0) ? 'The thread has to start on the face — zero or more in from its end.' : null))
       if (why) failed(f, why)
-      else steps.push({ kind: 'thread', id: f.id, name: f.name, body: f.body, face: f.face, standard: f.standard, diameter: f.diameter, pitch: f.pitch, leftHanded: f.leftHanded, length: f.length, start: f.start, flip: f.flip, offset: f.offset, chamfer: f.chamfer ?? false, ...(f.phase !== undefined ? { phase: f.phase } : {}) })
+      else steps.push({ kind: 'thread', id: f.id, name: f.name, body: f.body, face: f.face, standard: f.standard, diameter: f.diameter, pitch: f.pitch, leftHanded: f.leftHanded, length: f.length, start: f.start, flip: f.flip, offset: f.offset, chamfer: f.chamfer ?? false, ...(f.phase !== undefined ? { phase: f.phase } : {}), ...(f.pose ? { pose: f.pose } : {}) })
       continue
     }
     if (f.kind === 'extract') {
@@ -381,14 +404,14 @@ export function resolveFeatures(
       continue
     }
     if (f.kind === 'import') {
-      steps.push({ kind: 'import', id: f.id, name: f.name, file: f.file.key })
+      steps.push({ kind: 'import', id: f.id, name: f.name, file: f.file.key, ...(f.pose ? { pose: f.pose } : {}) })
       continue
     }
     if (f.kind === 'moveBody') {
       const numbers = [...f.pivot, ...f.translate, ...f.rotate]
       if (f.bodies.length === 0) failed(f, 'No body is picked to move.')
       else if (!numbers.every(Number.isFinite)) failed(f, 'The move needs a number for every distance and angle.')
-      else steps.push({ kind: 'moveBody', id: f.id, name: f.name, bodies: [...f.bodies], matrix: moveMatrix(f), copy: f.copy })
+      else steps.push({ kind: 'moveBody', id: f.id, name: f.name, bodies: [...f.bodies], matrix: moveMatrix(f, f.pose), copy: f.copy })
       continue
     }
     if (f.kind === 'offsetBody') {
@@ -461,7 +484,7 @@ export function resolveFeatures(
         // the ones after it are held to it.
         const before = features.slice(0, features.indexOf(f))
         const refSurfaces = before.filter((o): o is SurfaceFeature => o.kind === 'surface' && (o.shape ?? 'freeform') !== 'freeform').map((o) => ({ id: o.id, name: o.name }))
-        steps.push({ kind: 'surface', id: f.id, name: f.name, region: f.region, fit: f.fit, shape: f.shape ?? 'freeform', constrain: f.constrain ?? { mode: 'auto' }, refs: constrainRefs(ctx.elements), refSurfaces, ...(f.regionBox?.normal ? { facing: f.regionBox.normal } : {}) })
+        steps.push({ kind: 'surface', id: f.id, name: f.name, region: f.region, fit: f.fit, shape: f.shape ?? 'freeform', constrain: f.constrain ?? { mode: 'auto' }, refs: constrainRefs(ctx.elements, f.pose), refSurfaces, ...(f.regionBox?.normal ? { facing: { ...f.regionBox.normal, dir: posedDir(f.regionBox.pose, f.regionBox.normal.dir) } } : {}) })
       }
       continue
     }

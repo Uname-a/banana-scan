@@ -17,6 +17,7 @@ import type { RefObject } from 'react'
 import { exportStem } from '../../../src/app/exports'
 import { onScan } from '../../../src/app/scanEvents'
 import { commandHost } from '../../../src/commands/host'
+import type { Pose } from '../../../src/core/systems'
 import { useStore } from '../../../src/state/store'
 import type { SceneManager } from '../../../src/viewer/SceneManager'
 import type { BodyCheck, BuiltBody, FaceInfo, Overlap } from '../core/build'
@@ -792,13 +793,13 @@ export function createReverseSession({
   /** The STEP file the panel's Export STEP writes of the given bodies —
    *  each a part under its name, in its colour — named after the scan the
    *  part was reversed from, or as the model it is. */
-  const stepFile = async (bodyIds: number[], verify = false, schema?: StepSchema): Promise<{ name: string; text: string; check?: StepCheck; mended?: StepMend[] }> => {
+  const stepFile = async (bodyIds: number[], verify = false, schema?: StepSchema, into: Pose | null = null): Promise<{ name: string; text: string; check?: StepCheck; mended?: StepMend[] }> => {
     const bodies = useReverse.getState().bodies
     const labels = bodyIds.map((id) => {
       const b = bodies.find((x) => x.id === id)
       return { name: b?.name ?? `Body ${id}`, color: b?.color ?? bodyColor(id) }
     })
-    const { text, check, mended } = await requireClient().exportStepChecked(bodyIds, labels, verify, schema)
+    const { text, check, mended } = await requireClient().exportStepChecked(bodyIds, labels, verify, schema, into ?? undefined)
     return { name: `${exportStem('model')}-body.step`, text, ...(check ? { check } : {}), ...(mended ? { mended } : {}) }
   }
 

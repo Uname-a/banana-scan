@@ -14,6 +14,7 @@ import { FLAT_DIMENSION_TYPES } from '../flat/dimensions'
 import { meshUnitsOf } from '../meshUnits'
 import { SCALE_MAX, SCALE_MIN } from '../scanScale'
 import type { FitMethodId } from '../types'
+import { isPose } from '../systems'
 
 export type RecordValue = Record<string, unknown>
 export function invalid(path: string): never { throw new MessageError(msg('project.malformed', { what: path })) }
@@ -254,6 +255,16 @@ export function validateProjectParts(raw: unknown): void {
         vector(ref.nominal, 3, `${path}.nominal`)
         vector(ref.off, 3, `${path}.off`)
         if (ref.dir !== undefined) vector(ref.dir, 3, `${path}.dir`)
+      }
+    }
+    if (s.systems !== undefined) {
+      const names = new Set<string>()
+      for (const item of array(s.systems, 'scan.systems')) {
+        const system = object(item, 'scan.systems')
+        fields(system, 'name', 'string', 'scan.systems')
+        if (!isPose(system.pose)) invalid('scan.systems.pose')
+        if (names.has(system.name as string)) invalid('scan.systems.name')
+        names.add(system.name as string)
       }
     }
     if (s.scale !== undefined && !(typeof s.scale === 'number' && s.scale >= SCALE_MIN && s.scale <= SCALE_MAX)) invalid('scan.scale')

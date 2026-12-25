@@ -33,6 +33,7 @@
 import type { Vec3 } from '../../../src/core/types'
 import { type DisplayUnits, lengthDecimals, toDisplay, unitWord } from '../../../src/core/units'
 import { cross, normalize } from '../../../src/core/vec'
+import { type Pose, posedDir, unposedDir } from '../../../src/core/systems'
 
 /** The standard a thread's sizes come from, and with them its form: the
  *  60° one of the metric and Unified tables, or the 45° one for printing. */
@@ -330,11 +331,14 @@ export interface ThreadCut extends ThreadSpec {
    *  face to a tooth's middle, on the half plane threadZero names. Absent,
    *  the thread is wound from where it starts. */
   phase?: number
+  /** The axes threadZero is read on, where they are not the part's. */
+  pose?: Pose
 }
 
 /** The direction out from a thread's axis its helix is started in, and its
  *  phase is told on: square to the axis, the same for every thread along it. */
-export function threadZero(axis: Vec3): Vec3 {
+export function threadZero(axis: Vec3, pose?: Pose): Vec3 {
+  if (pose) return posedDir(pose, threadZero(unposedDir(pose, axis)))
   return normalize(cross(axis, Math.abs(axis[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0])) ?? [1, 0, 0]
 }
 

@@ -100,6 +100,18 @@ describe('project schema', () => {
     }
   })
 
+  it('holds the coordinate systems named, and refuses one whose axes are none', () => {
+    const manifest: any = project()
+    manifest.scan = { ...manifest.scan, systems: [{ name: 'Assembly', pose: [0, -1, 0, 5, 1, 0, 0, 0, 0, 0, 1, 0] }] }
+    expect(() => validateManifest(structuredClone(manifest))).not.toThrow()
+    const bent = structuredClone(manifest)
+    bent.scan.systems[0].pose[1] = 1
+    expect(() => validateManifest(bent)).toThrow(/systems/)
+    const twice = structuredClone(manifest)
+    twice.scan.systems.push(twice.scan.systems[0])
+    expect(() => validateManifest(twice)).toThrow(/systems/)
+  })
+
   it('holds the references an alignment was made on, and refuses ones it could not show', () => {
     const appliedReferences = {
       rms: 0.01,
