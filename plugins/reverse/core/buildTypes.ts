@@ -119,7 +119,8 @@ export interface FeatureResult {
    *  healed over first; whether the surface was carried on to reach. */
   replaced?: { off: [number, number]; area: number; healed: number; carried: boolean }
   /** A split face's: the pieces the faces came to, the largest first, each
-   *  by a point on it, and how long the lines are together, mm. */
+   *  by a point on it and well off the others — what a query's `through`
+   *  picks it by — and how long the lines are together, mm. */
   parted?: { faces: number; length: number; pieces: { at: Vec3; area: number }[] }
   /** A join's: the steps it left between the faces it brought and those
    *  it found — two walls a hair apart, a round drawn twice — the

@@ -162,9 +162,9 @@ A body’s faces and edges, as a feature picks them: each face’s index, kind (
 | `where.near` | object |  | A face by its centroid, an edge by its middle, within a radius of a point. |
 | `where.near.at` | number[3] | ✓ | A point, mm. |
 | `where.near.radius` | number | ✓ | How far from it, mm. (*> 0*) |
-| `where.through` | object |  | An edge passing through a point, anywhere along it. Edges only. |
-| `where.through.at` | number[3] | ✓ | A point on the edge, mm. |
-| `where.through.within` | number |  | How far the edge may pass from it, mm; 0.01 by default. (*> 0*) |
+| `where.through` | object |  | An edge passing through a point, anywhere along it; the face a point lies on, wherever its centroid is. |
+| `where.through.at` | number[3] | ✓ | A point on the edge or the face, mm. |
+| `where.through.within` | number |  | How far from it that may lie, mm; 0.01 by default. (*> 0*) |
 | `where.kind` | string |  | A face’s kind — plane, cylinder, cone, sphere, torus — or an edge’s: line, circle, other. |
 | `where.between` | number[3][] |  | Outward normals of the faces either side of an edge (one or two), or a face’s own normal, within withinDeg. (*1–2 items*) |
 | `where.withinDeg` | number |  | How far a normal may lean off those given, degrees; 10 by default. (*> 0*, *≤ 90*) |
@@ -221,9 +221,9 @@ The round (or chamfer) the scan has along each of a body’s sharp edges — wha
 | `edges[].near` | object |  | A face by its centroid, an edge by its middle, within a radius of a point. (form 3: { box, near, through, kind, between, withinDeg, madeBy, minLength, maxLength, minArea, maxArea, radius, diameter, sizeWithin, faces, loop, coaxial, exclude, optional, sharp, sharpDeg, open, sides, where }) |
 | `edges[].near.at` | number[3] | ✓ | A point, mm. |
 | `edges[].near.radius` | number | ✓ | How far from it, mm. (*> 0*) |
-| `edges[].through` | object |  | An edge passing through a point, anywhere along it. Edges only. (form 3: { box, near, through, kind, between, withinDeg, madeBy, minLength, maxLength, minArea, maxArea, radius, diameter, sizeWithin, faces, loop, coaxial, exclude, optional, sharp, sharpDeg, open, sides, where }) |
-| `edges[].through.at` | number[3] | ✓ | A point on the edge, mm. |
-| `edges[].through.within` | number |  | How far the edge may pass from it, mm; 0.01 by default. (*> 0*) |
+| `edges[].through` | object |  | An edge passing through a point, anywhere along it; the face a point lies on, wherever its centroid is. (form 3: { box, near, through, kind, between, withinDeg, madeBy, minLength, maxLength, minArea, maxArea, radius, diameter, sizeWithin, faces, loop, coaxial, exclude, optional, sharp, sharpDeg, open, sides, where }) |
+| `edges[].through.at` | number[3] | ✓ | A point on the edge or the face, mm. |
+| `edges[].through.within` | number |  | How far from it that may lie, mm; 0.01 by default. (*> 0*) |
 | `edges[].kind` | string |  | A face’s kind — plane, cylinder, cone, sphere, torus — or an edge’s: line, circle, other. (form 3: { box, near, through, kind, between, withinDeg, madeBy, minLength, maxLength, minArea, maxArea, radius, diameter, sizeWithin, faces, loop, coaxial, exclude, optional, sharp, sharpDeg, open, sides, where }) |
 | `edges[].between` | number[3][] |  | Outward normals of the faces either side of an edge (one or two), or a face’s own normal, within withinDeg. (form 3: { box, near, through, kind, between, withinDeg, madeBy, minLength, maxLength, minArea, maxArea, radius, diameter, sizeWithin, faces, loop, coaxial, exclude, optional, sharp, sharpDeg, open, sides, where }, *1–2 items*) |
 | `edges[].withinDeg` | number |  | How far a normal may lean off those given, degrees; 10 by default. (form 3: { box, near, through, kind, between, withinDeg, madeBy, minLength, maxLength, minArea, maxArea, radius, diameter, sizeWithin, faces, loop, coaxial, exclude, optional, sharp, sharpDeg, open, sides, where }, *> 0*, *≤ 90*) |
@@ -515,7 +515,7 @@ What reverse.feature.add takes for one kind of feature: the JSON Schema of its f
 |---|---|:-:|---|
 | `kind` | "sketch" \| "extrude" \| "revolve" \| "thread" \| "shell" \| "fillet" \| "chamfer" \| "hole" \| "extract" \| "gear" \| "cutPlane" \| "mirror" \| "boolean" \| "sheet" \| "split" \| "loft" \| "sweep" \| "wrap" \| "thicken" \| "pattern" \| "draft" \| "offsetBody" \| "fill" \| "extend" \| "replaceFace" \| "splitFace" \| "deleteFace" \| "moveFace" \| "moveBody" \| "import" \| "surface" \| "network" \| "trim" |  | The kind of feature. |
 | `field` | string |  | One field of the kind, or a part of one by a dotted path — "plane", "sketch.constraints", "extent.toPlane" (a branch by its kind). Only with kind. |
-| `def` | "plane" \| "face" \| "edge" \| "where" \| "faceFingerprint" \| "edgeFingerprint" \| "body" \| "feature" \| "sketchRef" \| "point" \| "pieceId" \| "construction" \| "fixed" \| "projected" \| "source" \| "relationId" \| "inferred" \| "place" \| "expr" \| "up" \| "planeOffset" |  | One part the kinds share, as a $ref names it (#/$defs/face is "face") — alone, without kind or field. |
+| `def` | "plane" \| "face" \| "edge" \| "where" \| "faceFingerprint" \| "edgeFingerprint" \| "body" \| "feature" \| "sketchRef" \| "point" \| "pieceId" \| "construction" \| "fixed" \| "projected" \| "source" \| "relationId" \| "inferred" \| "place" \| "expr" \| "up" \| "planeOffset" \| "system" \| "pose" |  | One part the kinds share, as a $ref names it (#/$defs/face is "face") — alone, without kind or field. |
 
 Too long an answer: ask for one field at a time — field, a dotted path: "sketch.constraints", "plane"; a part named by $ref alone with def; without field, a schema past 20 k answers its fields with their sizes.
 
