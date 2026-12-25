@@ -43,6 +43,7 @@ import { type Thickened, thickenSheet, type ThickenWay } from './kernelThicken'
 import { type Extended, extendSheet } from './kernelExtend'
 import { offsetSheet } from './kernelOffsetSheet'
 import { type Filled, fillOpenings } from './kernelFill'
+import { facesAt, pointsOn } from './kernelFaceAt'
 import { type Cutters, type FaceReplaced, type FacesSplit, replaceFace, splitFaces } from './kernelReplace'
 import { type LoftFold, loftFold, type LoftFoldOptions } from './loftFold'
 export { arcPiece, loopMiddle, piecePoints, rectangleLoop } from './loops'
@@ -1686,6 +1687,19 @@ export class ReKernel {
         }),
       ),
     )
+  }
+
+  /** The faces of a shape a point lies within `within` mm of, by hash: one
+   *  for a point on a face, both for one on the line between two. */
+  facesAt(shape: Shape, at: Vec3, within: number): number[] {
+    return run('Finding the face', () => facesAt(this.occt, shape, at, within))
+  }
+
+  /** For each face named a point that lies on it, well off every other face
+   *  of the shape: its middle where that does, else the first of a grid over
+   *  the face, or of a narrow one the furthest off the others. */
+  pointsOn(shape: Shape, faces: readonly { hash: number; centroid: Vec3 }[]): Vec3[] {
+    return run('Reading the faces', () => pointsOn(this.occt, shape, faces))
   }
 
   /** Each face of a shape by its hash with a point on it: its surface at

@@ -65,6 +65,10 @@ interface Work {
   idx: number[]
   /** A normal for each vertex, those added given the surface's beside them. */
   n: number[]
+  /** How many of the old mesh's triangles are left: the first in `idx`, in
+   *  their old order, what was added after them — some of which a later
+   *  curve may trim again. */
+  kept: number
 }
 
 export function editRim(
@@ -78,8 +82,7 @@ export function editRim(
   const loop = rimNamed(positions, loops, settings.rim)
   const normals = new Float32Array(vertexCount * 3)
   vertexNormals(positions, indices, normals)
-  const w: Work = { p: Array.from(positions.subarray(0, vertexCount * 3)), idx: Array.from(indices), n: Array.from(normals) }
-  const before = w.idx.length / 3
+  const w: Work = { p: Array.from(positions.subarray(0, vertexCount * 3)), idx: Array.from(indices), n: Array.from(normals), kept: indices.length / 3 }
   const points = [...loop.vertices].map((v) => at(w.p, v))
   const edge = around(points) / points.length
 
@@ -87,7 +90,7 @@ export function editRim(
     const { distance } = settings
     if (!(distance! > 0)) throw new Error('Say how far the rim is to be carried on, more than zero.')
     const rim = carriedOn(w, loop, distance!, edge)
-    return finish(w, vertexCount, before, { to: 'extend', lengthBefore: around(points), length: around(rim.map((v) => at(w.p, v))), max: distance!, rms: distance!, trimmed: 0 })
+    return finish(w, vertexCount, indices.length / 3, { to: 'extend', lengthBefore: around(points), length: around(rim.map((v) => at(w.p, v))), max: distance!, rms: distance! })
   }
 
   const report = { to: settings.to } as RimReport
@@ -132,7 +135,6 @@ export function editRim(
     } else target = resampled(smoothed(points, size, true), edge, true)
   }
 
-  let trimmed = 0
   const old = ends ? pathOf(points, ends) : points
   const facing = [...loop.vertices].map((v) => at(normals, v))
   const map = frameOf(target, facing, points, ends === null)
@@ -146,25 +148,23 @@ export function editRim(
     const short = Math.max(...offs.map((o) => -o.s))
     if (short > 1.5 * edge && way.length > 0) {
       for (const curve of way) {
-        const laid = joinTo(w, rim, curve, frameOf(curve, facing, points, true), edge, null)
-        rim = { vertices: Uint32Array.from(laid.curve), opposite: new Uint32Array(0) }
-        trimmed += laid.trimmed
+        rim = { vertices: Uint32Array.from(joinTo(w, rim, curve, frameOf(curve, facing, points, true), edge, null)), opposite: new Uint32Array(0) }
       }
     } else if (short > 1.5 * edge) {
       const out = carriedOn(w, loop, short + 1.5 * edge, edge)
       rim = { vertices: Uint32Array.from(out), opposite: new Uint32Array(0) }
     }
   }
-  const joined = joinTo(w, rim, target, map, edge, ends && [loop.vertices[ends[0]], loop.vertices[ends[1]]])
+  joinTo(w, rim, target, map, edge, ends && [loop.vertices[ends[0]], loop.vertices[ends[1]]])
   report.length = ends ? along(target) : around(target)
-  // Those of the old mesh left: what was added in between may be trimmed too.
-  return finish(w, vertexCount, before - trimmed - joined.trimmed, { ...report, trimmed: trimmed + joined.trimmed })
+  return finish(w, vertexCount, indices.length / 3, report)
 }
 
-function finish(w: Work, vertexCount: number, kept: number, report: Omit<RimReport, 'added'>): EditedMesh & { report: RimReport; changed: Uint32Array } {
+function finish(w: Work, vertexCount: number, before: number, report: Omit<RimReport, 'added' | 'trimmed'>): EditedMesh & { report: RimReport; changed: Uint32Array } {
+  const { kept } = w
   const added = w.idx.length / 3 - kept
   const edited = compactEdit(Float32Array.from(w.p), Uint32Array.from(w.idx), vertexCount)
-  return { ...edited, report: { ...report, added }, changed: Uint32Array.from({ length: added }, (_, i) => kept + i) }
+  return { ...edited, report: { ...report, trimmed: before - kept, added }, changed: Uint32Array.from({ length: added }, (_, i) => kept + i) }
 }
 
 function rimNamed(positions: Float32Array, loops: BoundaryLoop[], rim: RimPlace): BoundaryLoop {
@@ -394,6 +394,8 @@ function carriedOn(w: Work, loop: BoundaryLoop, distance: number, edge: number):
 
 // ---- trimmed to a curve, and joined to it --------------------------------------------
 
+/** The mesh trimmed to a curve and a strip laid from there out to it. The
+ *  curve's points, now the rim. */
 function joinTo(
   w: Work,
   rim: BoundaryLoop,
@@ -401,7 +403,7 @@ function joinTo(
   beside: Beside,
   edge: number,
   ends: [number, number] | null,
-): { trimmed: number; curve: number[] } {
+): number[] {
   const closed = ends === null
   const count = w.p.length / 3
   const ring: number[][] = Array.from({ length: count }, () => [])
@@ -520,6 +522,8 @@ function joinTo(
     turn = -1
   }
   w.idx = Array.from(left)
+  const { kept } = w
+  for (const t of gone) if (t < kept) w.kept--
   const area = (a: Vector2, b: Vector2, c: Vector2) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
   const ups = new Map(ids.map((v) => [v, at(w.n, v)]))
   const strip = flat.map(([a, b, c]) => (area(shape[a], shape[b], shape[c]) * turn >= 0 ? [a, b, c] : [a, c, b]).map((k) => ids[k]))
@@ -536,7 +540,7 @@ function joinTo(
   // Every edge of the ragged rim taken up, or the strip has a gap.
   const rims = boundaryLoops(Uint32Array.from(w.idx), w.p.length / 3).loops.filter((l) => l.vertices.some((v) => v >= base))
   if (rims.length !== 1) throw new Error('The strip out to the curve does not close up — the rim is too ragged there; mesh.smooth its surroundings first.')
-  return { trimmed: gone.size, curve }
+  return curve
 }
 
 /** Edges of the strip turned wherever that makes the worse of its two
@@ -571,6 +575,8 @@ function evened(strip: number[][], quality: (t: number[]) => number, mesh: Uint3
       strip[pair[0]] = now[0]
       strip[pair[1]] = now[1]
       pair.forEach((i) => done.add(i))
+      // Now an edge there is: no other turned onto it before the next pass.
+      on.set(key(c, d), [])
       turned = true
     }
     if (!turned) return

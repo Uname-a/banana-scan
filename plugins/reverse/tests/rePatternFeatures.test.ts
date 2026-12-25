@@ -109,6 +109,34 @@ describe('features repeated', () => {
     expect(apart.message).toMatch(/Copies 2, 3, 6, 7 of Boss would stand apart from the body.*skip: \[2, 3, 6, 7\]/)
   })
 
+  it('refuses a copy any part of which would stand apart, and takes one held by the copy before it', async () => {
+    await plate()
+    // Two pads in one feature.
+    await add({ kind: 'sketch', name: 'Pads', plane: at(10), sketch: { shapes: [{ kind: 'rectangle', id: 1, from: [-35, -5], to: [-30, 5], fixed: true }, { kind: 'rectangle', id: 11, from: [-20, -5], to: [-15, 5], fixed: true }] } })
+    await add({ kind: 'extrude', name: 'Pair', sketchId: 'Pads', regions: 'all', extent: { kind: 'distance', from: 0, to: 5 }, op: 'join' })
+    const x = { kind: 'world', axis: 'x' }
+    const row = (step: number, count = 2) => ({ kind: 'pattern', name: 'Row', features: ['Pair'], mode: 'linear', axis: x, count, step })
+    // Copy 2's inner pad lands on the plate, its outer one past the end.
+    const loose = await tried(row(32, 3))
+    expect(loose.status).toBe('failed')
+    expect(loose.message).toMatch(/Copy 2 of Pair would stand apart from the body.*skip: \[2\]/)
+    await run('history.undo', {})
+    // Its foot on the plate's edge: they touch along a line and are not one.
+    const edge = await tried(row(60))
+    expect(edge.status).toBe('failed')
+    expect(edge.message).toMatch(/Copy 1 of Pair would stand apart/)
+    await run('history.undo', {})
+    await add(row(50))
+    expect(volume()).toBeCloseTo(48_000 + 4 * 250, 3)
+    expect(bodies()).toHaveLength(1)
+    // A step out past the plate's end: copy 1 half on it, copy 2 on copy 1.
+    await add({ kind: 'sketch', name: 'Step plan', plane: at(10), sketch: { shapes: [{ kind: 'rectangle', id: 1, from: [30, 15], to: [38, 25], fixed: true }] } })
+    await add({ kind: 'extrude', name: 'Step', sketchId: 'Step plan', regions: 'all', extent: { kind: 'distance', from: 0, to: 5 }, op: 'join' })
+    await add({ kind: 'pattern', name: 'Steps', features: ['Step'], mode: 'linear', axis: x, count: 3, step: 8 })
+    expect(volume()).toBeCloseTo(48_000 + 4 * 250 + 3 * 400, 3)
+    expect((await run<{ bodies: unknown[] }>('reverse.body.check')).bodies[0]).toMatchObject({ valid: true, closed: true, shells: [1] })
+  })
+
   it('says the copies that land off the part, and refuses what cannot be repeated', async () => {
     await plate()
     await hole()

@@ -40,7 +40,7 @@ export interface Where {
   pose?: Pose
   near?: { at: Vec3; radius: number }
   /** Edges whose curve passes within `within` mm (0.01 by default) of
-   *  the point, anywhere along them. */
+   *  the point, anywhere along them; the faces the point lies on, as near. */
   through?: { at: Vec3; within?: number }
   kind?: string
   between?: Vec3[]
@@ -92,6 +92,9 @@ export interface WhereAsk {
    *  than `deg` degrees — what sharp keeps; null where that cannot be read
    *  here. */
   sharp: (deg: number) => ((i: number) => boolean) | null
+  /** Whether a face, by its index, lies within `within` mm of a point —
+   *  what through picks faces by; null where that cannot be read here. */
+  on: (at: Vec3, within: number) => ((i: number) => boolean) | null
 }
 
 /** The angle, degrees, two faces meet at for sharp to keep their edge by
@@ -249,6 +252,11 @@ export function whereIndices(given: Where, t: WhereTopology, body: { name: strin
     if (w.sides) invalid('sides picks edges — those between faces two features made; for faces give madeBy.')
     // A loop is of edges: the face it names stands for itself here.
     hits = t.faces.flatMap((f, i) => (facePasses(f, w, madeBy, sides) ? [i] : []))
+    if (w.through) {
+      const on = ask.on(w.through.at, w.through.within ?? THROUGH_MM)
+      if (!on) invalid(`through reads which face a point lies on off ${body.name}’s mesh, and there is none for it here — pick without it, by near, box or kind.`)
+      hits = hits.filter((i) => on!(i))
+    }
   } else {
     let inLoop: Set<number> | null = null
     if (w.loop) {
@@ -363,8 +371,9 @@ export function sidesOf(w: Where, faces: readonly FaceInfo[], body: { name: stri
   })
 }
 
+/** Whether a face answers a query's own terms — all but `through`, which
+ *  is read off the body (whereIndices). */
 export function facePasses(f: FaceInfo, w: Where, madeBy: number | null, sides: readonly number[] | null = null): boolean {
-  if (w.through) invalid('through picks edges — the edge a point lies on; for a face give near, box or its fingerprint.')
   if (w.open !== undefined) invalid('open picks edges — a sheet’s rim; a face has no such thing.')
   const fp = f.fingerprint
   const within = ((w.withinDeg ?? 10) * Math.PI) / 180
@@ -502,11 +511,11 @@ function whereOn(s: StoredWhere, t: WhereTopology, what: 'face' | 'edge', tol: M
 
 /** A kept query run on a body as it stands, by index — null where it
  *  cannot be read there (a face it names is gone, a term refused). */
-export function runStoredWhere(s: StoredWhere, t: WhereTopology, body: { name: string }, what: 'face' | 'edge', sharp: WhereAsk['sharp'], tol: MatchTolerance): number[] | null {
+export function runStoredWhere(s: StoredWhere, t: WhereTopology, body: { name: string }, what: 'face' | 'edge', read: Pick<WhereAsk, 'sharp' | 'on'>, tol: MatchTolerance): number[] | null {
   const w = whereOn(s, t, what, tol)
   if (!w) return null
   try {
-    return whereIndices(w, t, body, what, { featureId: (ref) => (typeof ref === 'number' ? ref : Number.NaN), sharp })
+    return whereIndices(w, t, body, what, { featureId: (ref) => (typeof ref === 'number' ? ref : Number.NaN), ...read })
   } catch (e) {
     if (e instanceof CommandError) return null
     throw e

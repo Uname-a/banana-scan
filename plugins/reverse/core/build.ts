@@ -40,7 +40,7 @@ import { heldSides, type HeldFace, holdOn } from './surfaceSides'
 import { constrainCylinder, constrainPlane, cylinderPatch, planePatch, type ConstrainRef } from './autoConstrain'
 import { surfaceOfMeshes } from './liveMap'
 import { describeEdge, describeFace, edgeDistance, faceDistance, matchEdge, matchFace, matchTolerance, type MatchTolerance, splitEdges, tangentChain, type EdgeFingerprint, type FaceFingerprint } from './topo'
-import { livePicks, runStoredWhere, sharpBySurfaces, type StoredPick, whereWords } from './where'
+import { livePicks, runStoredWhere, sharpBySurfaces, type StoredPick, type WhereAsk, whereWords } from './where'
 import { type Body, bodyBrief, type BodyCheck, type BodyStep, boxesMeet, type BuildResult, type BuildSteps, type BuiltBody, type Diagnosis, diagonalOf, type DrawnBody, type DrawnBuild, type EdgeBrief, type EdgeInfo, type FaceInfo, type FeatureResult, type FilletTries, type FilletTry, halton, type KeptBuild, type Look, meshBox, meshDeflection, type Overlap, pickEach, type PlacedSketch, type PrefixNode, type PreviewResult, type PreviewStep, type RoundTrip, type RoundTripFind, type SketchStep, type Snapshot, type SolidStep, SPLIT_SAMPLES, stepKeys, surfaceMeshDeflection, SURFACE_TRIANGLES, type OffScanReport, type SurfaceReport, type TrimReport } from './buildTypes'
 import { cylinderSolid, primitiveSolid } from './primitives'
 import { regionWrapSolid, wrapSolid } from './buildWrap'
@@ -1717,9 +1717,15 @@ export class Builder {
     const prints: F[] = [...rest]
     if (live.length > 0) {
       const t = this.topology(body, meshDeflection(this.diagonal(body)))
-      const sharp = (deg: number) => this.sharpOn(body, t, deg)
+      const read: Pick<WhereAsk, 'sharp' | 'on'> = {
+        sharp: (deg) => this.sharpOn(body, t, deg),
+        on: (at, within) => {
+          const there = this.kernel.facesAt(body.shape, at, within)
+          return (i) => there.includes(t.faces[i].hash)
+        },
+      }
       for (const p of live) {
-        const at = runStoredWhere(p.where, t, { name: body.name }, what, sharp, tol)
+        const at = runStoredWhere(p.where, t, { name: body.name }, what, read, tol)
         if (at && at.length > 0) {
           for (const i of at) {
             const h = (what === 'face' ? t.faces[i] : t.edges[i]).hash
@@ -3656,11 +3662,12 @@ export class Builder {
         k.release(made.shape)
         throw e
       }
-      const pieces = new Set(made.pieces)
+      const pieces = k.faces(made.shape).filter((f) => made.pieces.includes(f.hash)).sort((a, b) => b.area - a.area)
+      const on = k.pointsOn(made.shape, pieces)
       const parted = {
         faces: found.hashes.length,
         length: made.length,
-        pieces: k.faces(made.shape).filter((f) => pieces.has(f.hash)).sort((a, b) => b.area - a.area).map((f) => ({ at: f.centroid, area: f.area })),
+        pieces: pieces.map((f, i) => ({ at: on[i], area: f.area })),
       }
       return { shape: made.shape, ...(body.surface ? this.sheetHistory([body], made.shape) : { history: made.history }), parted }
     } finally {

@@ -215,6 +215,14 @@ export function remeshMesh(
       // up would lay two sheets on one another.
       if (shared !== ts.length || tooFar) continue
       if (turns(gone, to, stays) || (both && turns(stays, to, gone))) continue
+      // Nor onto a triangle there already: the last four of a closed bit
+      // would end as two back to back.
+      const laid = round[gone]!.some((t) => {
+        if (has(t, stays)) return false
+        const [a, b] = [0, 1, 2].map((k) => tri[t * 3 + k]).filter((v) => v !== gone)
+        return round[stays]!.some((u) => !has(u, gone) && has(u, a) && has(u, b))
+      })
+      if (laid) continue
       for (const t of round[gone]!) {
         if (has(t, stays)) {
           for (let k = 0; k < 3; k++) {

@@ -79,7 +79,7 @@ export const describe: Command<{ body?: Ref; edges?: boolean; before?: Ref; wher
         if (!staged) throw new CommandError('not_found', `${feature.name} did not work on ${b.name}, or the part as it stood before it is not kept — build again (reverse.build) and ask once more.`)
         t = staged.topology
         mesh = staged.mesh
-        // where.sharp reads how faces meet off the mesh of the topology.
+        // where.sharp and where.through read the mesh of the topology.
         if (mesh) knowMesh(t, mesh)
       } else t = topologyOf(s, b)
       const faceIndex = new Map(t.faces.map((f, i) => [f.hash, i]))
@@ -113,7 +113,7 @@ export const describe: Command<{ body?: Ref; edges?: boolean; before?: Ref; wher
 }
 
 /** The terms of a query that only edges answer. */
-const EDGE_ONLY = ['sides', 'through', 'loop', 'open'] as const
+const EDGE_ONLY = ['sides', 'loop', 'open'] as const
 
 export const bodySet: Command<{ body: Ref; name?: string | null; color?: string | null; visible?: boolean }> = {
   name: 'set',

@@ -83,8 +83,39 @@ export interface Repeated {
   idle: number[]
 }
 
+/** The copies with a piece standing apart from the body they were joined
+ *  to: in a solid of `after` that shares nothing with `before` — one that
+ *  touches it along an edge or in a point is no part of it, one held by
+ *  another copy is. */
+function standingApart(k: ReKernel, before: Shape, after: Shape, on: readonly { instance: number; piece: Shape }[]): number[] {
+  const made = k.solids(after)
+  if (made.length === 1) {
+    k.release(...made)
+    return []
+  }
+  const shares = (a: Shape, b: Shape): boolean => {
+    let both: Shape
+    try {
+      both = k.common(a, b)
+    } catch (e) {
+      // Nothing in common is no failure.
+      if (isTrap(e)) throw e
+      return false
+    }
+    const some = Math.abs(k.volume(both)) > NOTHING_MM3
+    k.release(both)
+    return some
+  }
+  try {
+    const loose = made.filter((s) => !shares(s, before))
+    return [...new Set(on.filter(({ piece }) => loose.some((s) => shares(s, piece))).map((x) => x.instance))]
+  } finally {
+    k.release(...made)
+  }
+}
+
 /** `body` with every change repeated at each motion, in turn. A copy that
- *  adds material standing apart from the body is refused; one that would
+ *  adds any material standing apart from the body is refused; one that would
  *  take some where there is none is said. The body stays the caller's. */
 export function repeatChanges(k: ReKernel, body: Shape, changes: readonly Change[], motions: readonly { instance: number; m: Rigid }[]): Repeated {
   let shape = body
@@ -110,23 +141,26 @@ export function repeatChanges(k: ReKernel, body: Shape, changes: readonly Change
   try {
     for (const c of changes) {
       const off: Shape[] = []
-      const on: Shape[] = []
-      const apart: number[] = []
+      const on: { instance: number; piece: Shape }[] = []
       for (const { instance, m } of motions) {
         const lost = placed(c.lost, m)
         if (lost.some((s) => k.distanceBetween(shape, s) <= TOUCH_MM)) {
           busy.add(instance)
           off.push(...lost)
         }
-        const gained = placed(c.gained, m)
-        if (gained.length === 0) continue
-        if (gained.every((s) => k.distanceBetween(shape, s) > TOUCH_MM)) apart.push(instance)
-        else busy.add(instance)
-        on.push(...gained)
+        if (c.gained.length > 0) busy.add(instance)
+        on.push(...placed(c.gained, m).map((piece) => ({ instance, piece })))
       }
-      if (apart.length > 0) throw new Error(`Cop${apart.length === 1 ? 'y' : 'ies'} ${apart.join(', ')} of ${c.name} would stand apart from the body. Leave ${apart.length === 1 ? 'it' : 'them'} out — skip: [${apart.join(', ')}] — or change the count or the spacing.`)
       if (off.length > 0) step(k.cutTracked(shape, all(off)))
-      if (on.length > 0) step(k.fuseTracked(shape, all(on)))
+      if (on.length === 0) continue
+      const joined = k.fuseTracked(shape, all(on.map((x) => x.piece)))
+      const apart = standingApart(k, shape, joined.shape, on)
+      if (apart.length === 0) {
+        step(joined)
+        continue
+      }
+      k.release(joined.shape)
+      throw new Error(`Cop${apart.length === 1 ? 'y' : 'ies'} ${apart.join(', ')} of ${c.name} would stand apart from the body. Leave ${apart.length === 1 ? 'it' : 'them'} out — skip: [${apart.join(', ')}] — or change the count or the spacing.`)
     }
   } catch (e) {
     if (shape !== body) k.release(shape)
