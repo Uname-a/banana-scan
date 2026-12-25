@@ -73,6 +73,7 @@ export function useProject({
   commitImage,
   runEdgeDetect,
   runFit,
+  linesSettled,
   runDeviation,
   runThickness,
 }: {
@@ -87,6 +88,9 @@ export function useProject({
   runEdgeDetect: () => Promise<void>
   /** Resolves to why the fit failed, or null. */
   runFit: (id: number, kind: ElementKind, seeds: number[], selection?: Uint32Array, regionsOnly?: boolean) => Promise<string | null>
+  /** Resolves once every line read off a surface stands where it was last
+   *  found — see foundLines. */
+  linesSettled: () => Promise<void>
   runDeviation: () => Promise<void>
   runThickness: () => Promise<void>
 }) {
@@ -106,6 +110,9 @@ export function useProject({
     store.setError(null)
     useStore.setState({ busy: true, statusText: msg('project.saving') })
     try {
+      // A line just being looked for again is saved where it is found, not
+      // where it was: nothing would look again on opening.
+      await linesSettled()
       const snapshot = capture()
       const { manifest, members } = snapshot
       const bytes = await client().pack(manifest, members)

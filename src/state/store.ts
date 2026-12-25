@@ -90,6 +90,13 @@ import type {
 } from '../core/types'
 import { usePrefs } from './prefsStore'
 import { blockedRefs, type CaliperDraft, caliperOf, defaultMethod, dependentsOf, type DimensionDraft, type Draft, draftFromElement, type Element, elementColor, evalConstructDraft, freshCounters, freshCaliper, freshDraft, keptOf, nextElementName, nextPointPick, reevaluateConstructions, type SelectMode, transformSource, unlinkedSource, withJaw, withoutRegion } from './elementModel'
+import { sameSource } from './sourceRoot'
+
+/** A construction's numbers as a motion of the part leaves them. */
+const movedParams = (method: string, params: number[], m: Rigid): number[] => {
+  const moved = transformSource({ type: 'constructed', method, refs: [], params }, m)
+  return moved.type === 'constructed' ? moved.params : params
+}
 import {
   type AlignDraft,
   type AlignmentProposal,
@@ -307,9 +314,6 @@ interface AppState {
   /** Every number of a construction at once — what a search on the scan
    *  hands back — with a note on how it was got. */
   setDraftParams: (params: number[], note?: Words) => void
-  /** The lines read off a region (elements/found) as they were found again,
-   *  by element: they move, and everything built on them. */
-  setFound: (found: ReadonlyMap<number, number[]>) => void
   /** The draft is waiting on the scan: a centroid being measured, a symmetry
    *  plane being searched for. */
   setDraftWorking: (note?: Words) => void
@@ -591,6 +595,12 @@ function freshScanState() {
  *  sections standing in as the planes they were cut on. */
 function rebuilt(elements: Element[], s: Pick<AppState, 'modelSize' | 'sections'>): Element[] {
   return reevaluateConstructions(elements, s.modelSize, [...sectionMeasureRefs(s.sections), ...basePlaneRefs(s.modelSize)])
+}
+
+/** The elements with these lines read off a region (elements/found) where
+ *  they were found again, and everything built on them. */
+export function withFound(s: Pick<AppState, 'elements' | 'modelSize' | 'sections'>, found: ReadonlyMap<number, ElementSource>): Element[] {
+  return rebuilt(s.elements.map((e) => (found.has(e.id) ? { ...e, source: found.get(e.id)! } : e)), s)
 }
 
 /** What deleting `doomed` — elements, and a section if one is among them —
@@ -969,17 +979,6 @@ export const useStore = create<AppState>()((set, get) => ({
       const params = s.draft.params.map((p, i) => (i === index ? value : p))
       return { draft: evalConstructDraft({ ...s.draft, params }, constructionRefsOf(s.elements, s.sections, s.modelSize), s.modelSize) }
     }),
-
-  setFound: (found) =>
-    set((s) => ({
-      elements: rebuilt(
-        s.elements.map((e) => {
-          const params = found.get(e.id)
-          return params && e.source.type === 'constructed' ? { ...e, source: { ...e.source, params } } : e
-        }),
-        s,
-      ),
-    })),
 
   setDraftParams: (params, note) =>
     set((s) => {
@@ -1650,7 +1649,7 @@ export const useStore = create<AppState>()((set, get) => ({
           s.elements.map((el) => {
             const out: Element = {
               ...el,
-              source: transformSource(el.source, m),
+              source: sameSource(el.source, transformSource(el.source, m)),
               fit: el.fit ? transformFit(el.fit, m) : el.fit,
               measured: el.measured ? transformFit(el.measured, m) : el.measured,
             }
@@ -1669,6 +1668,11 @@ export const useStore = create<AppState>()((set, get) => ({
         dimensions: s.dimensions.map((d) => (d.caliper ? { ...d, caliper: moveCaliper(d.caliper, point, (v) => turn(v)!) } : d)),
         dimDraft: s.dimDraft?.caliper ? { ...s.dimDraft, caliper: moveCaliper(s.dimDraft.caliper, point, (v) => turn(v)!) } : s.dimDraft,
         sectionDraft: s.sectionDraft ? moveDraft(s.sectionDraft) : null,
+        // A line drawn across the view was drawn over the part, and goes
+        // with it while its box is still open.
+        ...(s.draft?.method === 'plane-view-line' && s.draft.params.every(Number.isFinite)
+          ? { draft: evalConstructDraft({ ...s.draft, params: movedParams('plane-view-line', s.draft.params, m) }, [], s.modelSize) }
+          : {}),
       }
     }),
 
@@ -1730,7 +1734,7 @@ export const useStore = create<AppState>()((set, get) => ({
         elements: rebuilt(
           s.elements.map((el) => ({
             ...el,
-            source: scaleSource(el.source, k),
+            source: sameSource(el.source, scaleSource(el.source, k)),
             fit: el.fit ? scaleFit(el.fit, k) : el.fit,
             measured: el.measured ? scaleFit(el.measured, k) : el.measured,
             ...(el.extend ? { extend: scaleExtension(el.extend, k) } : {}),

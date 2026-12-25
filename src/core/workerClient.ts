@@ -459,8 +459,17 @@ export class MeshWorkerClient {
   async transform(transform: Rigid): Promise<void> {
     this.scanToken++
     const requestId = this.nextId++
-    await this.request({ type: 'transform', requestId, transform })
+    this.moving++
+    try {
+      await this.request({ type: 'transform', requestId, transform })
+    } finally {
+      this.moving--
+    }
   }
+
+  /** Moves asked for and not yet answered: until then the worker's scan and
+   *  the elements lie in two poses. */
+  moving = 0
 
   /** Cut the scan with a plane: the polylines where it crosses the mesh, in
    *  scan coordinates, each point with the side the material is on.

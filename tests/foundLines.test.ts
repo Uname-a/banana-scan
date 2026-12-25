@@ -197,7 +197,7 @@ describe('follows', () => {
   })
 
   it('by its numbers alone: written out and read, moved, and at another size', () => {
-    const source = { type: 'constructed' as const, method: 'line-turned-axis', refs: [1], params: foundParams({ at: [1, 2, 3], dir: [0, 0, 1], length: 30, spreadMm: 0.05, spreadDeg: 4, share: 0.9, points: 900, errorMm: 0.004, errorDeg: 0.02, turnDeg: 120, guess: false }) }
+    const source = { type: 'constructed' as const, method: 'line-turned-axis', refs: [1], params: foundParams({ at: [1, 2, 3], dir: [0, 0, 1], length: 30, spreadMm: 0.05, spreadDeg: 4, share: 0.9, points: 900, errorMm: 0.004, errorDeg: 0.02, turnDeg: 120, guess: false, parts: 'agree' as const }) }
     const read = JSON.parse(JSON.stringify(source)) as typeof source
     expect(read).toEqual(source)
     // A quarter turn about X and 10 up; then twice the size.
@@ -207,7 +207,7 @@ describe('follows', () => {
     line.dir.forEach((v, i) => expect(v).toBeCloseTo([0, -1, 0][i], 9))
     expect(line).toMatchObject({ length: 30, sigma: 0.05, usedPoints: 900, regionSize: 1000 })
     const larger = foundOf('line-turned-axis', (scaleSource(read, 2) as typeof source).params)
-    expect(larger).toEqual({ at: [2, 4, 6], dir: [0, 0, 1], length: 60, spreadMm: 0.1, spreadDeg: 4, share: 0.9, points: 900, errorMm: 0.008, errorDeg: 0.02, turnDeg: 120, guess: false })
+    expect(larger).toEqual({ at: [2, 4, 6], dir: [0, 0, 1], length: 60, spreadMm: 0.1, spreadDeg: 4, share: 0.9, points: 900, errorMm: 0.008, errorDeg: 0.02, turnDeg: 120, guess: false, parts: 'agree' })
     // Every reason goes through the numbers and back.
     for (const why of ['flat', 'ball', 'none', 'shallow', 'few', 'opposite', 'surface'] as const) {
       expect(foundOf('line-pull-direction', foundParams({ why }))).toEqual({ why })
@@ -274,7 +274,194 @@ describe('a plane from a line drawn across the view', () => {
     expect(corner.snapped?.axis).toBe('Z')
     const plane = evaluateConstruction('plane-view-line', [], corner.params, 100) as PlaneFit
     expect(plane.normal[2]).toBeCloseTo(0, 9)
+    // Seen from the eye 10° off the middle, a level line's plane leans by
+    // that and one along the way it is off by nothing; and it says so.
+    const oblique: Vec3 = [0, Math.cos(Math.PI / 18), Math.sin(Math.PI / 18)]
+    expect(viewLine([0, 0, 0], [100, 0, 0], oblique, [0, 1, 0])!.leanDeg).toBeCloseTo(10, 6)
+    expect(viewLine([0, 0, 0], [0, 0, 100], oblique, [0, 1, 0])!.leanDeg).toBeCloseTo(0, 6)
+    expect(viewLine([0, 0, 0], [100, 0, 0], [0, 1, 0])!.leanDeg).toBe(0)
     expect(viewLine([1, 1, 1], [1, 1, 1], [0, 0, 1])).toBeNull()
     expect(viewLine([0, 0, 0], [0, 0, 5], [0, 0, 1])).toBeNull()
+  })
+})
+
+describe('an answer that comes late', () => {
+  /** The worker held back: what it says of a line is let through one by
+   *  one, in the order asked. */
+  const held = () => {
+    const client = headless.session.clientRef.current!
+    const ask = client.regionLine.bind(client)
+    const gates: (() => void)[] = []
+    let through = false
+    client.regionLine = async (...input) => {
+      const answer = await ask(...input)
+      if (!through) await new Promise<void>((open) => gates.push(open))
+      return answer
+    }
+    const asked = (n: number) => until(() => gates.length >= n)
+    return {
+      asked,
+      answer: async (i: number) => {
+        await asked(i + 1)
+        gates[i]()
+        await new Promise((r) => setTimeout(r, 40))
+      },
+      free: () => {
+        through = true
+        gates.forEach((open) => open())
+        client.regionLine = ask
+      },
+    }
+  }
+  const made = async () => {
+    const post1 = await fitted('cylinder', 0)
+    const axis = await construct('line', 'line-turned-axis', { refs: [post1.id] })
+    const origin = await construct('point', 'point-coords', { params: [0, 0, 50] })
+    const beside = await construct('line', 'line-parallel-point', { refs: [axis.id, origin.id] })
+    return { post: post1.id, axis: axis.id, origin: origin.id, beside: beside.id }
+  }
+  const beside = (id: number, axis: typeof FIRST) => expect(deg((element(id).fit as LineFit).dir, axis.dir)).toBeLessThan(0.1)
+  /** Every state of the history, each way: the line on the post its surface
+   *  is on, or in another state none. */
+  const consistent = (axis: number, post: number) => {
+    const line = s().elements.find((e) => e.id === axis)
+    if (!line?.fit) return
+    const [f, c] = [line.fit as LineFit, element(post).fit as CylinderFit]
+    expect(apart(f.center, { at: c.center, dir: c.axis })).toBeLessThan(0.05)
+    expect(deg(f.dir, c.axis)).toBeLessThan(0.2)
+  }
+
+  it('joins the step that asked, not one taken since: an undo takes back that one alone', async () => {
+    const m = await made()
+    const late = held()
+    await refit(m.post, 1)
+    await late.asked(1)
+    const other = await construct('point', 'point-coords', { params: [1, 2, 3] })
+    await late.answer(0)
+    onAxis(element(m.axis), SECOND)
+    await run('history.undo')
+    expect(s().elements.some((e) => e.id === other.id)).toBe(false)
+    onAxis(element(m.axis), SECOND)
+    beside(m.beside, SECOND)
+    await run('history.undo')
+    onAxis(element(m.axis), FIRST)
+    beside(m.beside, FIRST)
+    await run('history.redo')
+    onAxis(element(m.axis), SECOND)
+    await run('history.redo')
+    onAxis(element(m.axis), SECOND)
+    expect(element(other.id)).toBeDefined()
+    late.free()
+  })
+
+  it('finds the step undone, and is there when it is taken again', async () => {
+    const m = await made()
+    const late = held()
+    await refit(m.post, 1)
+    await late.asked(1)
+    await run('history.undo')
+    await late.answer(0)
+    onAxis(element(m.axis), FIRST)
+    await run('history.redo')
+    onAxis(element(m.axis), SECOND)
+    beside(m.beside, SECOND)
+    await run('history.undo')
+    onAxis(element(m.axis), FIRST)
+    late.free()
+  })
+
+  it('finds the surface fitted twice since: each state has its own answer, whichever came first', async () => {
+    const m = await made()
+    const late = held()
+    await refit(m.post, 1)
+    await late.asked(1)
+    await refit(m.post, 0)
+    await late.asked(2)
+    await late.answer(1)
+    onAxis(element(m.axis), FIRST)
+    await late.answer(0)
+    onAxis(element(m.axis), FIRST)
+    await run('history.undo')
+    onAxis(element(m.axis), SECOND)
+    await run('history.undo')
+    onAxis(element(m.axis), FIRST)
+    late.free()
+  })
+
+  it('finds the part aligned, and aligned again: it lies with the part in every state', async () => {
+    const m = await made()
+    const late = held()
+    await refit(m.post, 1)
+    await late.asked(1)
+    await run('align.datum', { primary: { element: m.post } })
+    await run('align.clear')
+    await run('align.datum', { primary: { element: m.post } })
+    await late.answer(0)
+    consistent(m.axis, m.post)
+    for (const step of [...Array(4).fill('undo'), ...Array(4).fill('redo')]) {
+      await run(`history.${step}`)
+      consistent(m.axis, m.post)
+    }
+    late.free()
+  })
+
+  it('finds the part at another size: the line is where the larger part has it, and where the smaller had', async () => {
+    const m = await made()
+    const late = held()
+    await refit(m.post, 1)
+    await late.asked(1)
+    await run('scan.scale', { factor: 2 })
+    await late.answer(0)
+    onAxis(element(m.axis), { at: SECOND.at.map((v) => v * 2) as Vec3, dir: SECOND.dir })
+    await run('history.undo')
+    onAxis(element(m.axis), SECOND)
+    await run('history.undo')
+    onAxis(element(m.axis), FIRST)
+    late.free()
+  })
+
+  it('finds the line, or its surface, gone, or another scan open', async () => {
+    const m = await made()
+    const late = held()
+    await refit(m.post, 1)
+    await late.asked(1)
+    await run('element.remove', { element: m.axis })
+    await late.answer(0)
+    expect(s().elements.map((e) => e.id)).toEqual([m.post, m.origin])
+    await run('history.undo')
+    onAxis(element(m.axis), SECOND)
+    await refit(m.post, 0)
+    await late.asked(2)
+    await run('scan.open', { bytes: stlBytes(soup(part)), name: 'part.stl', discard: true })
+    await late.answer(1)
+    expect(s().elements).toEqual([])
+    expect(s().errorText).toBeNull()
+    late.free()
+  })
+
+  it('finds the line’s own box open, or renamed in it: what is saved is the new one', async () => {
+    const m = await made()
+    const late = held()
+    await refit(m.post, 1)
+    await late.asked(1)
+    s().editElement(m.axis)
+    s().setDraftName('Mine')
+    await late.answer(0)
+    late.free()
+    await until(() => s().draft!.status === 'ready')
+    onAxis(s().draft!, SECOND)
+    headless.session.measure.confirmDraft()
+    onAxis(element(m.axis), SECOND)
+    // And saved before the answer: a new name is no new line.
+    const again = held()
+    await refit(m.post, 0)
+    await again.asked(1)
+    s().editElement(m.axis)
+    s().setDraftName('Yours')
+    headless.session.measure.confirmDraft()
+    await again.answer(0)
+    onAxis(element(m.axis), FIRST)
+    expect(element(m.axis).name).toBe('Yours')
+    again.free()
   })
 })
