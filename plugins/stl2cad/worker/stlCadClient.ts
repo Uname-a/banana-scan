@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The STL to CAD worker behind promises, one worker for the life of the app.
 
-import { WorkerRpc } from '../../../src/core/workerRpc'
+import { WorkerRpc, WorkerStopped } from '../../../src/core/workerRpc'
+import { MessageError } from '../../../src/i18n'
 import type { FaceEdit, PickUnit } from '../core/edit'
+import type { MapSide } from '../core/deviationMap'
 import type { FindFacesOptions } from '../core/faces'
+import type { ClosingOptions } from '../core/openings'
 import type { FaceSummary, StlCadRequest, StlCadResponse } from './stlCadWorker'
+import { msg } from '../words'
 
 /** The faces as the app keeps them. */
 export interface HeldFaces {
@@ -31,7 +35,16 @@ export class StlCadClient {
       this.rpc.restart()
       this.holds = null
     }
-    return this.rpc.request<Answer<T>>({ ...message, requestId: this.nextId++ } as StlCadRequest, transfer)
+    return this.rpc.request<Answer<T>>({ ...message, requestId: this.nextId++ } as StlCadRequest, transfer).catch((e: unknown) => {
+      throw e instanceof WorkerStopped ? new MessageError(msg('stl2cad.stopped')) : e
+    })
+  }
+
+  /** How the openings of a welded mesh would be closed. */
+  openings(positions: Float32Array, indices: Uint32Array, options: ClosingOptions): Promise<Answer<'openings'>> {
+    const p = positions.slice()
+    const i = indices.slice()
+    return this.ask<'openings'>({ type: 'openings', positions: p, indices: i, options }, [p.buffer, i.buffer])
   }
 
   /** Find the faces of a welded mesh. The arrays are copied for the worker:
@@ -70,6 +83,10 @@ export class StlCadClient {
 
   step(): Promise<Answer<'step'>> {
     return this.ask<'step'>({ type: 'step' })
+  }
+
+  deviation(side: MapSide): Promise<Answer<'deviation'>> {
+    return this.ask<'deviation'>({ type: 'deviation', side })
   }
 
   forget(): Promise<Answer<'forgot'>> {

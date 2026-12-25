@@ -86,7 +86,16 @@ export function onHelicoid(s: Helicoid, x: number, y: number, z: number): { rho:
 /** The distance from a point to the flank, signed: to first order, which
  *  for a point as near as a face's own vertices is all of it. */
 export function helicoidDistance(s: Helicoid, x: number, y: number, z: number): number {
-  const { rho, off } = onHelicoid(s, x, y, z)
+  // As onHelicoid(), written out: a search asks it of every vertex thousands
+  // of times.
+  const [ax, ay, az] = s.axis, [ux, uy, uz] = s.start
+  const dx = x - s.origin[0], dy = y - s.origin[1], dz = z - s.origin[2]
+  const a = dx * ux + dy * uy + dz * uz
+  const b = dx * (ay * uz - az * uy) + dy * (az * ux - ax * uz) + dz * (ax * uy - ay * ux)
+  const rho = Math.sqrt(a * a + b * b)
+  const angle = Math.atan2(b, a)
+  const up = dx * ax + dy * ay + dz * az - s.slope * rho
+  const off = up - (s.lead * (angle + Math.round(up / s.lead - angle / TURN) * TURN)) / TURN
   const climb = s.lead / (TURN * Math.max(rho, 1e-9))
   return off / Math.sqrt(1 + s.slope * s.slope + climb * climb)
 }
@@ -195,10 +204,10 @@ function onAxis(positions: Float32Array, vertices: ArrayLike<number>, point: Vec
   const rho = new Float64Array(n), ang = new Float64Array(n), h = new Float64Array(n)
   for (let i = 0; i < n; i++) {
     const v = 3 * vertices[i]
-    const d: Vec3 = [positions[v] - point[0], positions[v + 1] - point[1], positions[v + 2] - point[2]]
-    const px = dot(d, x0), py = dot(d, y0)
-    h[i] = dot(d, a)
-    rho[i] = Math.hypot(px, py)
+    const dx = positions[v] - point[0], dy = positions[v + 1] - point[1], dz = positions[v + 2] - point[2]
+    const px = dx * x0[0] + dy * x0[1] + dz * x0[2], py = dx * y0[0] + dy * y0[1] + dz * y0[2]
+    h[i] = dx * a[0] + dy * a[1] + dz * a[2]
+    rho[i] = Math.sqrt(px * px + py * py)
     ang[i] = Math.atan2(py, px)
   }
   let slope = 0, base = NaN
@@ -208,24 +217,31 @@ function onAxis(positions: Float32Array, vertices: ArrayLike<number>, point: Vec
     // Each vertex's turn: the one its height has it nearest to.
     if (Number.isNaN(base)) base = h[0] - (lead * ang[0]) / TURN
     for (let i = 0; i < n; i++) theta[i] = ang[i] + TURN * Math.round((h[i] - slope * rho[i] - base) / lead - ang[i] / TURN)
-    const m = new Float64Array(9), b = new Float64Array(3)
-    let mt = 0, mr = 0
-    for (let i = 0; i < n; i++) (mt += theta[i] / n), (mr += rho[i] / n)
+    let mt = 0, mr = 0, mh = 0
     for (let i = 0; i < n; i++) {
-      const row = [theta[i] - mt, rho[i] - mr, 1]
-      for (let r = 0; r < 3; r++) {
-        b[r] += row[r] * h[i]
-        for (let c = 0; c < 3; c++) m[3 * r + c] += row[r] * row[c]
-      }
+      mt += theta[i]
+      mr += rho[i]
+      mh += h[i]
     }
-    const x = solveLinear(3, m, b)
-    if (!x || !(Math.abs(x[0]) > 1e-9)) return out
-    slope = x[1]
-    base = x[2] - x[0] * mt - x[1] * mr
-    lead = x[0] * TURN
-    const climb = (r: number) => 1 / (1 + slope * slope + (x[0] / Math.max(r, 1e-9)) ** 2)
+    mt /= n; mr /= n; mh /= n
+    let tt = 0, tr = 0, rr = 0, th = 0, rh = 0
+    for (let i = 0; i < n; i++) {
+      const t = theta[i] - mt, r = rho[i] - mr, up = h[i] - mh
+      tt += t * t; tr += t * r; rr += r * r
+      th += t * up; rh += r * up
+    }
+    const det = tt * rr - tr * tr
+    if (!(det > 1e-14 * tt * rr)) return out
+    const rise = (th * rr - rh * tr) / det
+    if (!(Math.abs(rise) > 1e-9)) return out
+    slope = (rh * tt - th * tr) / det
+    base = mh - rise * mt - slope * mr
+    lead = rise * TURN
     let cost = 0
-    for (let i = 0; i < n; i++) cost += (h[i] - x[0] * theta[i] - slope * rho[i] - base) ** 2 * climb(rho[i])
+    for (let i = 0; i < n; i++) {
+      const e = h[i] - rise * theta[i] - slope * rho[i] - base, climb = rise / Math.max(rho[i], 1e-9)
+      cost += (e * e) / (1 + slope * slope + climb * climb)
+    }
     if (out && cost >= out.cost * (1 - 1e-9)) break
     out = { s: { origin: add(point, a, base), axis: a, start: x0, lead, slope, r0: 0, r1: 0, t0: 0, t1: 0 }, cost }
   }

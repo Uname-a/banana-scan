@@ -9,14 +9,20 @@ export default {
   'stl2cad.busy.find': 'Die Flächen werden gesucht…',
   'stl2cad.busy.build': 'Der Volumenkörper wird gebaut…',
   'stl2cad.busy.step': 'Die STEP-Datei wird geschrieben…',
+  'stl2cad.busy.close': 'Die Öffnungen werden angesehen…',
+  'stl2cad.busy.compare': 'Netz und Körper werden verglichen…',
   'stl2cad.busy.edit': 'Die Flächen werden geändert…',
+  'stl2cad.stop': 'Anhalten',
+  'stl2cad.stopped': 'Angehalten. Die Flächen sind, wie sie waren; ein zuvor gebauter Volumenkörper muss neu gebaut werden.',
   'stl2cad.progress.find': 'Die Flächen werden gesucht',
   'stl2cad.progress.kernel': 'Der CAD-Kern wird geladen',
   'stl2cad.progress.sew': { one: '{n} Fläche wird vernäht', other: '{n} Flächen werden vernäht' },
   'stl2cad.progress.cut': { one: 'Der Raum um das Teil wird mit {n} Fläche zerschnitten', other: 'Der Raum um das Teil wird mit {n} Flächen zerschnitten' },
   'stl2cad.progress.sort': { one: '{n} Stück wird nach innen und außen sortiert', other: '{n} Stücke werden nach innen und außen sortiert' },
   'stl2cad.progress.join': { one: '{n} Stück wird zum Volumenkörper', other: '{n} Stücke werden zum Volumenkörper verbunden' },
-  'stl2cad.progress.step': 'Die STEP-Datei wird geschrieben',
+  'stl2cad.progress.step': 'Die STEP-Datei wird geschrieben und zurückgelesen',
+  'stl2cad.progress.close': 'Es wird gesucht, wie sich die Öffnungen schließen',
+  'stl2cad.progress.compare': 'Der Abstand zwischen Netz und Körper wird gemessen',
 
   // ---- Die Startseite -----------------------------------------------------------------
   'stl2cad.start.title': 'Ein aus CAD exportiertes STL öffnen',
@@ -37,7 +43,7 @@ export default {
   'stl2cad.faces.info.find':
     '<b>Flächen finden</b> teilt das Netz in die Flächen des CAD-Teils, aus dem es kam, und nennt die Form jeder einzelnen: Ebene, Zylinder, Kegel, Kugel, Torus oder Flanke eines Gewindes, oder Freiform, wo keine davon jeden Punkt trifft. Jede Art hat ihre Farbe, die Grenzen zwischen den Flächen sind schwarz. Ein Klick auf eine Fläche zeigt, worauf sie liegt.',
   'stl2cad.faces.info.settings':
-    '<b>Glatt bis</b> ist die schärfste Kante, die noch als Übergang zwischen zwei Facetten einer Rundung gilt; eine gröber geschnittene Rundung ergibt ebene Flächen. <b>Toleranz</b> ist, wie weit ein Punkt neben der Form seiner Fläche liegen darf; 0 nimmt ein Fünfzigtausendstel der Größe des Teils.',
+    '<b>Glatt bis</b> ist die schärfste Kante, die noch als Übergang zwischen zwei Facetten einer Rundung gilt; eine gröber geschnittene Rundung ergibt ebene Flächen. <b>Toleranz</b> ist, wie weit ein Punkt neben der Form seiner Fläche liegen darf; 0 misst es am Netz, dessen Ecken nur so genau sind wie die Zahlen seiner Datei.',
   'stl2cad.faces.smooth': 'Glatt bis',
   'stl2cad.faces.tolerance': 'Toleranz',
   'stl2cad.faces.find': 'Flächen finden',
@@ -113,6 +119,8 @@ export default {
 
   // ---- Die Schritte zum Rückgängigmachen ----------------------------------------------------------
   'stl2cad.step.area': 'STL to CAD',
+  'stl2cad.step.close': 'Öffnungen schließen',
+  'stl2cad.step.reopen': 'Öffnungen wieder öffnen',
   'stl2cad.step.find': 'Flächen finden',
   'stl2cad.step.make': 'Fläche bilden',
   'stl2cad.step.add': 'zu einer Fläche geben',
@@ -123,7 +131,7 @@ export default {
   'stl2cad.solid.title': 'Volumenkörper',
   'stl2cad.solid.info.title': 'Den Volumenkörper bauen',
   'stl2cad.solid.info':
-    '<b>Körper bauen</b> macht aus den Flächen einen geschlossenen Volumenkörper, jede Fläche genau auf ihrer Form. Jede wird auf ihre Form gelegt und dort an ihren Kanten beschnitten, die das Netz angibt – seine Punkte liegen auf den Kanten des CAD-Modells –, und die Flächen werden vernäht. Wo sie sich nicht schließen lassen, wird stattdessen der Raum um das Teil mit den Formen der Flächen zerschnitten, und die Stücke im Inneren des Netzes werden zusammengesetzt. Die Flanke eines Gewindes wird als Spline-Fläche geschrieben, auf wenige Millionstel ihrer Größe genau, wie es CAD-Programme mit ihren tun. Eine Freiformfläche lässt sich nicht genau bauen; ein Netz mit einer wird abgelehnt.',
+    '<b>Körper bauen</b> macht aus den Flächen einen geschlossenen Volumenkörper, jede Fläche genau auf ihrer Form. Jede wird auf ihre Form gelegt und dort an ihren Kanten beschnitten, die das Netz angibt – seine Punkte liegen auf den Kanten des CAD-Modells –, und die Flächen werden vernäht. Wo sie sich nicht schließen lassen, wird stattdessen der Raum um das Teil mit den Formen der Flächen zerschnitten, und die Stücke im Inneren des Netzes werden zusammengesetzt. Die Flanke eines Gewindes wird als Spline-Fläche geschrieben, auf wenige Millionstel ihrer Größe genau, wie es CAD-Programme mit ihren tun. Eine Freiformfläche lässt sich nicht genau bauen: Sie bleibt, wie das Netz sie hat, jedes Dreieck eine ebene Fläche, solange es nicht zu viele sind. Die STEP-Datei wird sofort geschrieben und zurückgelesen: Sie wird nur angeboten, wenn sie denselben Körper enthält.',
   'stl2cad.solid.build': 'Körper bauen',
   'stl2cad.solid.again': 'Körper neu bauen',
   'stl2cad.solid.save': 'STEP speichern…',
@@ -137,16 +145,96 @@ export default {
   'stl2cad.solid.by.cut': 'Zerschneiden des Raums darum – {inside} von {all} Stücken innen',
   'stl2cad.solid.time': 'Dauer',
   'stl2cad.solid.why.freeform': {
-    one: '{n} Fläche ist Freiform: Ein Volumenkörper wird nur aus Flächen auf Ebenen, Zylindern, Kegeln, Kugeln, Tori und Gewindeflanken gebaut.',
-    other: '{n} Flächen sind Freiform: Ein Volumenkörper wird nur aus Flächen auf Ebenen, Zylindern, Kegeln, Kugeln, Tori und Gewindeflanken gebaut.',
+    one: 'Die Freiformflächen haben {n} Dreieck, mehr als die {most}, die ein Volumenkörper behält. Ein gröber exportiertes Netz hat weniger.',
+    other: 'Die Freiformflächen haben {n} Dreiecke, mehr als die {most}, die ein Volumenkörper behält. Ein gröber exportiertes Netz hat weniger.',
   },
+  'stl2cad.solid.why.facets': {
+    one: 'Die Flächen ließen sich mit der Freiformfläche als {n} Dreieck nicht zu einem geschlossenen Körper vernähen.',
+    other: 'Die Flächen ließen sich mit den Freiformflächen als {n} Dreiecke nicht zu einem geschlossenen Körper vernähen. Am ehesten liegt es an einer kleinen Fläche an ihrem Rand, der eine falsche Form zugeschrieben wurde: Machen Sie auch sie zur Freiform.',
+  },
+  'stl2cad.solid.freeform': 'Freiform',
+  'stl2cad.solid.asMesh': 'Wie das Netz',
+  'stl2cad.solid.resisted': 'Nicht genau',
+  'stl2cad.solid.resisted.faces': {
+    one: 'Fläche {ids} ließ sich auf ihrer Form nicht ausschneiden und ist unter diesen Dreiecken.',
+    other: 'Die Flächen {ids} ließen sich auf ihren Formen nicht ausschneiden und sind unter diesen Dreiecken.',
+  },
+  'stl2cad.solid.kept': { one: 'behalten als das {n} Dreieck des Netzes, nicht genau', other: 'behalten als die {n} Dreiecke des Netzes, nicht genau' },
   'stl2cad.solid.why.loose': { one: '{n} Dreieck liegt auf keiner Fläche: Legen Sie es zuerst auf eine.', other: '{n} Dreiecke liegen auf keiner Fläche: Legen Sie sie zuerst auf eine.' },
+  'stl2cad.solid.why.edges': {
+    one: 'Die Flächen ließen sich nicht zu einem geschlossenen Volumenkörper vernähen: An {n} Kante des Netzes, wo es in sich selbst läuft, treffen sich mehr als zwei Dreiecke. Reparieren Sie es zuerst in den Netz-Werkzeugen.',
+    other: 'Die Flächen ließen sich nicht zu einem geschlossenen Volumenkörper vernähen: An {n} Kanten des Netzes, wo es in sich selbst läuft, treffen sich mehr als zwei Dreiecke. Reparieren Sie es zuerst in den Netz-Werkzeugen.',
+  },
+  'stl2cad.solid.why.overlap': {
+    one: 'Das Netz läuft durch sich selbst: {n} Hülle, zum Teil in sich selbst. Vereinigen Sie es zuerst in den Netz-Werkzeugen.',
+    other: 'Das Netz läuft durch sich selbst: Von seinen {n} Hüllen liegt eine zum Teil in einer anderen, oder ganz und gleich gerichtet. Vereinigen Sie sie zuerst in den Netz-Werkzeugen.',
+  },
+  'stl2cad.solid.why.sheet': 'Ein Teil des Netzes ist ein Blatt ohne Inneres. Geben Sie ihm zuerst in den Netz-Werkzeugen eine Dicke oder entfernen Sie es.',
   'stl2cad.solid.why.none': 'Es wurden keine Flächen gefunden.',
   'stl2cad.solid.why.sew': 'Die Flächen ließen sich nicht zu einem geschlossenen Volumenkörper vernähen.',
+  'stl2cad.solid.why.invalid': 'Was die Flächen aus dem Raum schneiden, ist kein gültiger Volumenkörper: Flächen davon schneiden einander.',
   'stl2cad.solid.why.many': 'Die Formen zerschneiden den Raum um das Teil in {cells} Stücke, mehr als die erlaubten {most}.',
   'stl2cad.solid.why.outside': 'Kein Stück des zerschnittenen Raums liegt im Netz: Ist es geschlossen, mit den Außenseiten nach außen?',
+  'stl2cad.solid.why.volume': 'Der zusammengesetzte Volumenkörper hat {percent} % des Volumens des Netzes: Die Formen der Flächen haben das Teil nicht herausgeschnitten. Eine kleinere Toleranz findet genauere Flächen.',
   'stl2cad.solid.why.kernel': 'Der CAD-Kern konnte den Volumenkörper nicht bauen: {reason}',
   'stl2cad.saved': '{name} gespeichert.',
+  'stl2cad.step.good': 'STEP-Datei zurückgelesen: geschlossen, gültig, {faces}, Volumen auf {percent} % gleich.',
+  'stl2cad.step.faces': { one: 'dieselbe {n} Fläche', other: 'dieselben {n} Flächen' },
+  'stl2cad.step.bad': 'Die STEP-Datei wird nicht angeboten. {why}',
+  'stl2cad.step.why.unread': 'Der CAD-Kern konnte sie nicht zurücklesen: {reason}',
+  'stl2cad.step.why.bodies': { one: 'Zurückgelesen enthält sie {read} geschlossene Körper, nicht den {n} geschriebenen.', other: 'Zurückgelesen enthält sie {read} geschlossene Körper, nicht die {n} geschriebenen.' },
+  'stl2cad.step.why.faces': { one: 'Zurückgelesen hat sie {read} Flächen, nicht die {n} geschriebene, oder Flächen anderer Art.', other: 'Zurückgelesen hat sie {read} Flächen, nicht die {n} geschriebenen, oder Flächen anderer Art.' },
+  'stl2cad.step.why.invalid': 'Zurückgelesen ist ihr Körper nicht gültig.',
+  'stl2cad.step.why.open': 'Zurückgelesen ist ihr Körper nicht geschlossen.',
+  'stl2cad.step.why.volume': 'Zurückgelesen weicht ihr Volumen um {percent} % von dem des Körpers ab.',
+
+  // ---- Die Öffnungen des Netzes -----------------------------------------------------------------------
+  'stl2cad.open.title': 'Öffnungen',
+  'stl2cad.open.info.title': 'Das Netz schließen',
+  'stl2cad.open.info.which':
+    'Ein Volumenkörper wird aus einem geschlossenen Netz gebaut. Eine Öffnung, deren Rand in einer Ebene liegt, war dort eine ebene Fläche und wird geschlossen, wie groß sie auch ist; Öffnungen in derselben Ebene werden zusammen geschlossen, sodass das Ende eines Rohrs ein Ring wird. Eine kleine Öffnung, die nicht eben ist, wird so geschlossen, dass sie sich am wenigsten biegt. Eine größere könnte alles gewesen sein und bleibt.',
+  'stl2cad.open.info.mesh': 'Das geladene Netz wird nicht geändert: Die Flicken liegen daneben, nur für diesen Arbeitsbereich. Kein Punkt kommt dazu; ein Flicken spannt sich zwischen den Punkten des Randes.',
+  'stl2cad.open.count': { one: '{n} Öffnung', other: '{n} Öffnungen' },
+  'stl2cad.open.has': 'Das Netz hat {openings}. Ein Volumenkörper braucht ein geschlossenes Netz.',
+  'stl2cad.open.size': 'Klein ist bis',
+  'stl2cad.open.would': 'Die orangefarbenen Flicken würden {openings} schließen: {flat} eben, {small} klein, zusammen {triangles}.',
+  'stl2cad.open.are': 'Für diesen Arbeitsbereich geschlossen: {openings}, {flat} eben und {small} klein, zusammen {triangles}. Das geladene Netz ist, wie es war.',
+  'stl2cad.open.left': 'Offen geblieben: {openings}, weder eben noch klein, oder ohne Weg hinüber. Solange eine offen ist, gelingt ein Volumenkörper kaum.',
+  'stl2cad.open.across': '{across} breit',
+  'stl2cad.open.look': 'Zeigen, wie sie sich schließen',
+  'stl2cad.open.again': 'Neu ansehen',
+  'stl2cad.open.close': 'Schließen',
+  'stl2cad.open.leave': 'Lassen',
+  'stl2cad.open.reopen': 'Wieder öffnen',
+
+  // ---- Die Abweichung zwischen Netz und Körper ------------------------------------------------------
+  'stl2cad.map.title': 'Abweichung',
+  'stl2cad.map.info.title': 'Netz gegen Körper',
+  'stl2cad.map.info.sides':
+    'Wie weit Netz und Körper auseinanderliegen, als Farben. <b>Auf dem Netz</b> misst jeden Punkt des Netzes zum Körper: Eine Fläche auf ihrer richtigen Form zeigt fast nichts. <b>Auf dem Körper</b> misst die Oberfläche des Körpers zum Netz: Eine Rundung steht von den ebenen Stücken ab, in die der Export sie geteilt hat, um so viel, wie der Export zuließ, und das ist kein Fehler des Körpers.',
+  'stl2cad.map.info.sign': 'Positiv heißt Netz außerhalb des Körpers, negativ Netz innerhalb, bei beiden. Farben und Skala sind die des Arbeitsbereichs Abweichung; ein Klick auf die Zahl an einem Ende der Skala stellt sie ein.',
+  'stl2cad.map.on': 'Gemalt auf',
+  'stl2cad.map.on.mesh': 'Auf dem Netz',
+  'stl2cad.map.on.mesh.title': 'Jeden Punkt des Netzes zum Körper messen',
+  'stl2cad.map.on.solid': 'Auf dem Körper',
+  'stl2cad.map.on.solid.title': 'Die Oberfläche des Körpers zum Netz messen',
+  'stl2cad.map.tolerance': 'Innerhalb',
+  'stl2cad.map.summary.mesh': {
+    one: '{percent} % von {n} Punkt des Netzes liegt innerhalb {tolerance} vom Körper · RMS {rms} · am weitesten {max}',
+    other: '{percent} % von {n} Punkten des Netzes liegen innerhalb {tolerance} vom Körper · RMS {rms} · am weitesten {max}',
+  },
+  'stl2cad.map.summary.solid': {
+    one: '{percent} % von {n} Punkt auf dem Körper liegt innerhalb {tolerance} vom Netz · RMS {rms} · am weitesten {max}',
+    other: '{percent} % von {n} Punkten auf dem Körper liegen innerhalb {tolerance} vom Netz · RMS {rms} · am weitesten {max}',
+  },
+  'stl2cad.map.within': 'Der Körper wird als Dreiecke gelesen, die höchstens {within} von ihm abweichen.',
+  'stl2cad.map.places': 'Stellen darüber, die schlimmsten zuerst',
+  'stl2cad.map.farthest': 'Die am weitesten entfernte Stelle',
+  'stl2cad.map.go': 'Dorthin gehen',
+  'stl2cad.map.points': { one: '{n} Punkt', other: '{n} Punkte' },
+  'stl2cad.map.looked': '{value} bei {at}',
+  'stl2cad.map.end.high': 'Netz außerhalb des Körpers',
+  'stl2cad.map.end.low': 'Netz innerhalb des Körpers',
 
   // ---- Was gezeigt wird ---------------------------------------------------------------------------------
   'stl2cad.show.title': 'Zeigen',
@@ -155,7 +243,21 @@ export default {
 
   // ---- Was schiefging -------------------------------------------------------------------------------------
   'stl2cad.error.noMesh': 'Öffnen Sie zuerst ein STL.',
+  'stl2cad.error.large': {
+    one: 'Das Netz hat {n} Dreieck, mehr als die {most}, auf denen nach Flächen gesucht wird. Exportieren Sie es gröber aus dem CAD; ein Scan wird unter 3D-Messen gemessen und unter Reverse engineer modelliert.',
+    other: 'Das Netz hat {n} Dreiecke, mehr als die {most}, auf denen nach Flächen gesucht wird. Exportieren Sie es gröber aus dem CAD; ein Scan wird unter 3D-Messen gemessen und unter Reverse engineer modelliert.',
+  },
+  'stl2cad.error.broken': 'Ecken des Netzes liegen nirgends: Ihre Koordinaten sind keine Zahlen. Exportieren Sie es neu.',
   'stl2cad.error.noFaces': 'Finden Sie zuerst die Flächen.',
   'stl2cad.error.noSolid': 'Bauen Sie zuerst den Volumenkörper.',
   'stl2cad.error.solidGone': 'Der Volumenkörper ist weg – bauen Sie ihn neu.',
+
+  // ---- Mit dem Projekt aufbewahrt ---------------------------------------------------------------------
+  'stl2cad.moved': 'Das Teil wurde bewegt, seine Flächen mit ihm. Bauen Sie den Volumenkörper dort neu, wo es jetzt liegt.',
+  'stl2cad.project.noLongerFit': {
+    one: 'Die {n} Fläche, die in diesem Projekt gespeichert ist, passt nicht mehr zu seinem Netz: Es ist nicht das, auf dem sie gefunden wurde. Sie wird nicht gezeigt; finden Sie die Flächen neu.',
+    other: 'Die {n} Flächen, die in diesem Projekt gespeichert sind, passen nicht mehr zu seinem Netz: Es ist nicht das, auf dem sie gefunden wurden. Sie werden nicht gezeigt; finden Sie die Flächen neu.',
+  },
+  'stl2cad.project.patchesGone': 'Die in diesem Projekt geschlossenen Öffnungen gehörten zu einem anderen Netz als dem, das es jetzt enthält. Nichts ist geschlossen; sehen Sie sie neu an.',
+  'stl2cad.project.scaleHolds': { one: '{n} Änderung der Flächen von Hand in STL zu CAD', other: '{n} Änderungen der Flächen von Hand in STL zu CAD' },
 } as const

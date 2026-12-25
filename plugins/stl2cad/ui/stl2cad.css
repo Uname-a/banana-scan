@@ -49,3 +49,24 @@
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
+
+.stl2cad-places {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 6px;
+}
+
+.stl2cad-places button {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  width: 100%;
+  padding: 3px 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stl2cad-places button b {
+  white-space: nowrap;
+}

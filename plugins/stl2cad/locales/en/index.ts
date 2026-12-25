@@ -9,14 +9,20 @@ export default {
   'stl2cad.busy.find': 'Finding the faces…',
   'stl2cad.busy.build': 'Building the solid…',
   'stl2cad.busy.step': 'Writing the STEP file…',
+  'stl2cad.busy.close': 'Looking at the openings…',
+  'stl2cad.busy.compare': 'Comparing the mesh with the solid…',
   'stl2cad.busy.edit': 'Changing the faces…',
+  'stl2cad.stop': 'Stop',
+  'stl2cad.stopped': 'Stopped. The faces are as they were; a solid built before has to be built again.',
   'stl2cad.progress.find': 'Finding the faces',
   'stl2cad.progress.kernel': 'Loading the CAD kernel',
   'stl2cad.progress.sew': { one: 'Sewing {n} face', other: 'Sewing {n} faces together' },
   'stl2cad.progress.cut': { one: 'Cutting the space round the part by {n} surface', other: 'Cutting the space round the part by {n} surfaces' },
   'stl2cad.progress.sort': { one: 'Sorting {n} piece into inside and outside', other: 'Sorting {n} pieces into inside and outside' },
   'stl2cad.progress.join': { one: 'Joining {n} piece into the solid', other: 'Joining {n} pieces into the solid' },
-  'stl2cad.progress.step': 'Writing the STEP file',
+  'stl2cad.progress.step': 'Writing the STEP file and reading it back',
+  'stl2cad.progress.close': 'Seeing how the openings close',
+  'stl2cad.progress.compare': 'Measuring how far mesh and solid lie apart',
 
   // ---- The start pane ---------------------------------------------------------------
   'stl2cad.start.title': 'Open an STL exported from CAD',
@@ -37,7 +43,7 @@ export default {
   'stl2cad.faces.info.find':
     '<b>Find faces</b> splits the mesh into the faces of the CAD part it came from, and names the surface each lies on: plane, cylinder, cone, sphere, torus or the flank of a thread, or freeform where none of them holds every vertex. Each kind is drawn in its own colour, with the borders between faces in black. Click a face to see what it lies on.',
   'stl2cad.faces.info.settings':
-    '<b>Smooth up to</b> is the sharpest edge still read as one facet of a round running into the next; a round cut more coarsely comes out as flat faces. <b>Tolerance</b> is how far a vertex may lie off its face’s surface; 0 takes a fifty-thousandth of the part’s size.',
+    '<b>Smooth up to</b> is the sharpest edge still read as one facet of a round running into the next; a round cut more coarsely comes out as flat faces. <b>Tolerance</b> is how far a vertex may lie off its face’s surface; 0 measures it from the mesh, whose corners are only as exact as its file’s numbers.',
   'stl2cad.faces.smooth': 'Smooth up to',
   'stl2cad.faces.tolerance': 'Tolerance',
   'stl2cad.faces.find': 'Find faces',
@@ -113,6 +119,8 @@ export default {
 
   // ---- The steps of the undo history ----------------------------------------------------------
   'stl2cad.step.area': 'STL to CAD',
+  'stl2cad.step.close': 'close the openings',
+  'stl2cad.step.reopen': 'open the openings again',
   'stl2cad.step.find': 'find the faces',
   'stl2cad.step.make': 'make a face',
   'stl2cad.step.add': 'add to a face',
@@ -123,7 +131,7 @@ export default {
   'stl2cad.solid.title': 'Solid',
   'stl2cad.solid.info.title': 'Building the solid',
   'stl2cad.solid.info':
-    '<b>Build solid</b> makes the faces into one closed solid, every face on its exact surface. Each face is put on its surface and trimmed there by its edges, which the mesh gives — its vertices lie on the CAD model’s edges — and the faces are sewn together. Where they will not sew shut, the space round the part is cut up by the faces’ surfaces instead and the pieces inside the mesh put together. A thread’s flank is written as a spline surface within a few millionths of its size, as CAD programs write theirs. A face of no simple surface — freeform — cannot be built exactly, so a mesh with one is refused.',
+    '<b>Build solid</b> makes the faces into one closed solid, every face on its exact surface. Each face is put on its surface and trimmed there by its edges, which the mesh gives — its vertices lie on the CAD model’s edges — and the faces are sewn together. Where they will not sew shut, the space round the part is cut up by the faces’ surfaces instead and the pieces inside the mesh put together. A thread’s flank is written as a spline surface within a few millionths of its size, as CAD programs write theirs. A face of no simple surface — freeform — cannot be built exactly: it is kept as the mesh has it, each triangle a flat face, as long as there are not too many. The STEP file is written at once and read back: it is offered only when it holds the same solid.',
   'stl2cad.solid.build': 'Build solid',
   'stl2cad.solid.again': 'Build solid again',
   'stl2cad.solid.save': 'Save STEP…',
@@ -137,16 +145,96 @@ export default {
   'stl2cad.solid.by.cut': 'cutting the space round it — {inside} of {all} pieces inside',
   'stl2cad.solid.time': 'Time',
   'stl2cad.solid.why.freeform': {
-    one: '{n} face is freeform: a solid is built only from faces on planes, cylinders, cones, spheres, tori and thread flanks.',
-    other: '{n} faces are freeform: a solid is built only from faces on planes, cylinders, cones, spheres, tori and thread flanks.',
+    one: 'The freeform faces have {n} triangle, more than the {most} that are kept in a solid. A mesh exported more coarsely has fewer.',
+    other: 'The freeform faces have {n} triangles, more than the {most} that are kept in a solid. A mesh exported more coarsely has fewer.',
   },
+  'stl2cad.solid.why.facets': {
+    one: 'The faces would not sew together into a closed solid with the freeform one kept as {n} triangle.',
+    other: 'The faces would not sew together into a closed solid with the freeform ones kept as {n} triangles. A small face at their border, read on a surface it is not on, is the likeliest reason: make it freeform too.',
+  },
+  'stl2cad.solid.freeform': 'Freeform',
+  'stl2cad.solid.asMesh': 'As the mesh',
+  'stl2cad.solid.resisted': 'Not exact',
+  'stl2cad.solid.resisted.faces': {
+    one: 'Face {ids} could not be cut out on its surface and is among these triangles.',
+    other: 'Faces {ids} could not be cut out on their surfaces and are among these triangles.',
+  },
+  'stl2cad.solid.kept': { one: 'kept as the mesh’s {n} triangle, not exact', other: 'kept as the mesh’s {n} triangles, not exact' },
   'stl2cad.solid.why.loose': { one: '{n} triangle is on no face: put it on one first.', other: '{n} triangles are on no face: put them on one first.' },
+  'stl2cad.solid.why.edges': {
+    one: 'The faces would not sew together into a closed solid: more than two triangles meet at {n} edge of the mesh, where it runs into itself. Mend it in Mesh Tools first.',
+    other: 'The faces would not sew together into a closed solid: more than two triangles meet at {n} edges of the mesh, where it runs into itself. Mend it in Mesh Tools first.',
+  },
+  'stl2cad.solid.why.overlap': {
+    one: 'The mesh runs through itself: {n} shell of it, partly inside itself. Join it in Mesh Tools first.',
+    other: 'The mesh runs through itself: of its {n} shells, one lies partly inside another, or wholly and facing the same way. Join them in Mesh Tools first.',
+  },
+  'stl2cad.solid.why.sheet': 'Part of the mesh is a sheet with nothing inside it. Give it a thickness, or take it away, in Mesh Tools first.',
   'stl2cad.solid.why.none': 'No faces have been found.',
   'stl2cad.solid.why.sew': 'The faces would not sew together into a closed solid.',
+  'stl2cad.solid.why.invalid': 'What the surfaces cut out of the space is no valid solid: faces of it cross each other.',
   'stl2cad.solid.why.many': 'The surfaces cut the space round the part into {cells} pieces, more than the {most} allowed.',
   'stl2cad.solid.why.outside': 'No piece of the cut space lies inside the mesh: is it closed and wound outward?',
+  'stl2cad.solid.why.volume': 'The solid put together holds {percent} % of the mesh’s volume: the faces’ surfaces did not cut the part out. A smaller tolerance finds truer faces.',
   'stl2cad.solid.why.kernel': 'The CAD kernel could not build the solid: {reason}',
   'stl2cad.saved': 'Saved {name}.',
+  'stl2cad.step.good': 'STEP file read back: closed, valid, {faces}, its volume within {percent} %.',
+  'stl2cad.step.faces': { one: 'the same {n} face', other: 'the same {n} faces' },
+  'stl2cad.step.bad': 'The STEP file is not offered. {why}',
+  'stl2cad.step.why.unread': 'The CAD kernel could not read it back: {reason}',
+  'stl2cad.step.why.bodies': { one: 'Read back, it holds {read} closed bodies, not the {n} that was written.', other: 'Read back, it holds {read} closed bodies, not the {n} that were written.' },
+  'stl2cad.step.why.faces': { one: 'Read back, it has {read} faces, not the {n} that was written, or faces of other kinds.', other: 'Read back, it has {read} faces, not the {n} that were written, or faces of other kinds.' },
+  'stl2cad.step.why.invalid': 'Read back, its solid is not valid.',
+  'stl2cad.step.why.open': 'Read back, its solid is not closed.',
+  'stl2cad.step.why.volume': 'Read back, its volume is {percent} % off the solid’s.',
+
+  // ---- The mesh's openings --------------------------------------------------------------------------
+  'stl2cad.open.title': 'Openings',
+  'stl2cad.open.info.title': 'Closing the mesh',
+  'stl2cad.open.info.which':
+    'A solid is built from a mesh that closes. An opening whose rim lies in one plane was a flat face there, and is closed whatever its size; openings in the same plane are closed together, so a tube’s end comes out as a ring. A small opening that is not flat is closed the way that bends least. A larger one could have been anything, and is left.',
+  'stl2cad.open.info.mesh': 'The mesh you loaded is not changed: the patches are kept beside it, for this workspace alone. No point is added; a patch runs between the points of the rim.',
+  'stl2cad.open.count': { one: '{n} opening', other: '{n} openings' },
+  'stl2cad.open.has': 'The mesh has {openings}. A solid needs a mesh that closes.',
+  'stl2cad.open.size': 'Small is up to',
+  'stl2cad.open.would': 'The orange patches would close {openings}: {flat} flat, {small} small, {triangles} in all.',
+  'stl2cad.open.are': 'Closed for this workspace: {openings}, {flat} flat and {small} small, {triangles} in all. The mesh you loaded is as it was.',
+  'stl2cad.open.left': 'Left open: {openings}, neither flat nor small, or with no way across. A solid is hardly to be had while one is open.',
+  'stl2cad.open.across': '{across} across',
+  'stl2cad.open.look': 'Show how they close',
+  'stl2cad.open.again': 'Look again',
+  'stl2cad.open.close': 'Close them',
+  'stl2cad.open.leave': 'Leave them',
+  'stl2cad.open.reopen': 'Open them again',
+
+  // ---- The deviation between mesh and solid ---------------------------------------------------------
+  'stl2cad.map.title': 'Deviation',
+  'stl2cad.map.info.title': 'Mesh against solid',
+  'stl2cad.map.info.sides':
+    'How far the mesh and the solid lie apart, as colours. <b>On the mesh</b> measures every vertex of the mesh to the solid: a face put on its right surface reads next to nothing. <b>On the solid</b> measures the solid’s own surface to the mesh: a round stands off the flats the export cut it into, by as much as the export allowed, and that is no fault of the solid.',
+  'stl2cad.map.info.sign': 'Positive is the mesh outside the solid, negative the mesh inside it, on both. The colours and the scale are the Deviation workspace’s; click a figure at either end of the scale to set it.',
+  'stl2cad.map.on': 'Painted on',
+  'stl2cad.map.on.mesh': 'On the mesh',
+  'stl2cad.map.on.mesh.title': 'Measure every vertex of the mesh to the solid',
+  'stl2cad.map.on.solid': 'On the solid',
+  'stl2cad.map.on.solid.title': 'Measure the solid’s surface to the mesh',
+  'stl2cad.map.tolerance': 'Within',
+  'stl2cad.map.summary.mesh': {
+    one: '{percent} % of the mesh’s {n} vertex lies within {tolerance} of the solid · RMS {rms} · farthest {max}',
+    other: '{percent} % of the mesh’s {n} vertices lie within {tolerance} of the solid · RMS {rms} · farthest {max}',
+  },
+  'stl2cad.map.summary.solid': {
+    one: '{percent} % of {n} point on the solid lies within {tolerance} of the mesh · RMS {rms} · farthest {max}',
+    other: '{percent} % of {n} points on the solid lie within {tolerance} of the mesh · RMS {rms} · farthest {max}',
+  },
+  'stl2cad.map.within': 'The solid is read as triangles no more than {within} off it.',
+  'stl2cad.map.places': 'Places past it, the worst first',
+  'stl2cad.map.farthest': 'The farthest place',
+  'stl2cad.map.go': 'Go and look at it',
+  'stl2cad.map.points': { one: '{n} point', other: '{n} points' },
+  'stl2cad.map.looked': '{value} at {at}',
+  'stl2cad.map.end.high': 'mesh outside the solid',
+  'stl2cad.map.end.low': 'mesh inside the solid',
 
   // ---- What is shown ------------------------------------------------------------------------------
   'stl2cad.show.title': 'Show',
@@ -155,7 +243,21 @@ export default {
 
   // ---- What went wrong ----------------------------------------------------------------------------
   'stl2cad.error.noMesh': 'Open an STL first.',
+  'stl2cad.error.large': {
+    one: 'The mesh has {n} triangle, more than the {most} its faces are looked for on. Export it from CAD more coarsely; a scan is measured in 3D Measure and modelled in Reverse engineer.',
+    other: 'The mesh has {n} triangles, more than the {most} its faces are looked for on. Export it from CAD more coarsely; a scan is measured in 3D Measure and modelled in Reverse engineer.',
+  },
+  'stl2cad.error.broken': 'Corners of the mesh lie at no place: their coordinates are not numbers. Export it again.',
   'stl2cad.error.noFaces': 'Find the faces first.',
   'stl2cad.error.noSolid': 'Build the solid first.',
   'stl2cad.error.solidGone': 'The solid is gone — build it again.',
+
+  // ---- Kept with the project ------------------------------------------------------------------------
+  'stl2cad.moved': 'The part was moved, its faces with it. Build the solid again where it is now.',
+  'stl2cad.project.noLongerFit': {
+    one: 'The {n} face saved in this project no longer fits its mesh, which is not the one it was found on. It is not shown: find the faces again.',
+    other: 'The {n} faces saved in this project no longer fit its mesh, which is not the one they were found on. They are not shown: find the faces again.',
+  },
+  'stl2cad.project.patchesGone': 'The openings closed in this project were those of another mesh than it now holds. Nothing is closed: look at them again.',
+  'stl2cad.project.scaleHolds': { one: '{n} change by hand to the faces in STL to CAD', other: '{n} changes by hand to the faces in STL to CAD' },
 } as const

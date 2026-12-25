@@ -54,6 +54,18 @@ describe('STL to CAD', () => {
     k.release(built.shape!)
   })
 
+  it('refuses a solid that is not the mesh’s size', () => {
+    const mesh = stlOf(k.makeBoxFromCorners({ x: 0, y: 0, z: 0 }, { x: 40, y: 30, z: 20 }))
+    const found = findFaces(mesh.positions, mesh.indices)
+    // Its top on a plane that lies clear of it: the cut takes in the space between.
+    const top = found.faces.find((f) => f.surface.kind === 'plane' && Math.abs(f.surface.plane.nz * f.surface.plane.d - 20) < 1e-3)!
+    top.surface = { kind: 'plane', plane: { nx: 0, ny: 0, nz: 1, d: 28 } }
+    const built = buildSolid(k, mesh.positions, mesh.indices, found, { route: 'cut' })
+    expect(built.report.ok).toBe(false)
+    expect(built.report.why).toMatchObject({ key: 'stl2cad.solid.why.volume' })
+    expect(built.shape).toBeNull()
+  })
+
   it('builds the box by cutting the space round it, too', () => {
     const box = k.makeBoxFromCorners({ x: 0, y: 0, z: 0 }, { x: 40, y: 30, z: 20 })
     const mesh = stlOf(box)
@@ -104,6 +116,23 @@ describe('STL to CAD', () => {
     expect(built.report.valid).toBe(true)
     expect(built.report.volume / exact).toBeCloseTo(1, 4)
     expect(built.report.route).toBe('sewn')
+    k.release(built.shape!)
+  })
+
+  it('reads a thin bore drawn as two arcs a hair apart as cylinders, not a ball through its rims', () => {
+    const part = k.cut(k.makeBoxFromCorners({ x: -40, y: -25, z: 0 }, { x: 40, y: 25, z: 6 }), k.transform(k.makeCylinder(10, 20), [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -5]))
+    const m = k.meshShape(part, { linearDeflection: 0.02, angularDeflection: 0.05 })
+    const soup = new Float32Array(m.indices.length * 3)
+    for (let i = 0; i < m.indices.length; i++) soup.set(m.positions.subarray(3 * m.indices[i], 3 * m.indices[i] + 3), 3 * i)
+    const mesh = weldTriangleSoup(soup)
+    for (let v = 0; v < mesh.positions.length; v += 3) if (mesh.positions[v] > 0 && mesh.positions[v] < 11) mesh.positions[v] += 0.003
+    const found = findFaces(mesh.positions, mesh.indices)
+    const counts = faceCounts(found)
+    expect([counts.plane.faces, counts.sphere.faces, counts.torus.faces, counts.cone.faces]).toEqual([6, 0, 0, 0])
+    const built = buildSolid(k, mesh.positions, mesh.indices, found)
+    expect(built.report.why).toBeNull()
+    expect(built.report.route).toBe('sewn')
+    expect(built.report.volume / k.getVolume(part)).toBeCloseTo(1, 3)
     k.release(built.shape!)
   })
 
