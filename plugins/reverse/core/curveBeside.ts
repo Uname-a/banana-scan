@@ -36,6 +36,9 @@ const PAST_SHARE = 0.1
 const STUCK_SHARE = 0.25
 const DRIFT_SHARE = 0.3
 const MOST_DRIFT = 8
+/** Two runs that come within a distance of one another cross within this many
+ *  times it further on, both ways together. */
+const CROSSING_REACH = 8
 /** The most edges of the surface one place is carried over. */
 const MOST_FOLDS = 12
 
@@ -177,20 +180,25 @@ function stretchesOf(path: PathCurve, count: number): { stretches: Stretch[]; ro
 }
 
 /** Where two runs cross: how far along each, by step and share of it, the
- *  crossing nearest the end of the one and the start of the other. */
+ *  crossing nearest the end of the one and the start of the other. Two on a
+ *  scan pass one another by a hair: they cross where they come nearest, and
+ *  not where they first come `within`. */
 function crossingOf(a: readonly Vec3[], b: readonly Vec3[], within: number, same: boolean): { a: number; b: number; at: Vec3 } | null {
   const la = lengthsAlong(a)
   const lb = lengthsAlong(b)
-  let best: { a: number; b: number; at: Vec3; cost: number } | null = null
+  const near: { a: number; b: number; at: Vec3; cost: number; off: number }[] = []
+  let first = Infinity
   for (let i = a.length - 2; i >= 0; i--)
     for (let j = 0; j + 1 < b.length; j++) {
       if (same && j + 1 >= i) break
       const cost = la[la.length - 1] - la[i + 1] + lb[j]
-      if (best && cost >= best.cost) break
+      if (cost >= first + CROSSING_REACH * within) break
       const c = nearestOfTwo(a[i], a[i + 1], b[j], b[j + 1])
-      if (c.off <= within) best = { a: i + c.s, b: j + c.t, at: c.at, cost }
+      if (c.off > within) continue
+      near.push({ a: i + c.s, b: j + c.t, at: c.at, cost, off: c.off })
+      first = Math.min(first, cost)
     }
-  return best
+  return near.filter((x) => x.cost <= first + CROSSING_REACH * within).reduce<(typeof near)[number] | null>((a, x) => (!a || x.off < a.off || (x.off === a.off && x.cost < a.cost) ? x : a), null)
 }
 
 /** Where two steps come nearest, by their shares. */
@@ -267,6 +275,11 @@ function runsBeside(g: CurveGround, path: PathCurve, count: number, distance: nu
       const on = 1.2 * far * Math.tan((turn * Math.PI) / 360) + 2 * h
       const [one, two] = [walkedOn(g, p, into, on, h), walkedOn(g, q, scale(out, -1), on, h)]
       const x = 'ended' in one || 'ended' in two ? null : crossingOf([...one].reverse(), two, within, false)
+      if (!x && len(sub(p, q)) <= 2 * within) {
+        // Carried over an edge of the ground they come out as good as one.
+        ends[i] = begins[j] = scale(add(p, q), 0.5)
+        continue
+      }
       if (!x || 'ended' in one || 'ended' in two) return `${offset} the two sides at the corner at ${atWords(c)} do not meet on ${g.name.toLowerCase() === 'the scan' ? 'the scan' : g.name}: the surface ends, or bends away, before they do. A smaller distance, or the other side.`
       const k = one.length - 1 - x.a
       more[i].after = one.slice(1, Math.floor(k) + 1)

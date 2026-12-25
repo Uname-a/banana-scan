@@ -456,6 +456,35 @@ describe('a curve beside one with corners', () => {
     expect(past.message).toMatch(/^The surface ends 15(\.\d+)? mm from the curve at/)
   })
 
+  const at = (r: number, k: number): [number, number] => [20 + r * Math.cos((k * Math.PI) / 3), 20 + r * Math.sin((k * Math.PI) / 3)]
+  const ring = (r: number): LoopPiece[] => Array.from({ length: 6 }, (_, k) => ({ kind: 'line', a: [30, ...at(r, k)], b: [30, ...at(r, k + 1)] }))
+  /** The scan of a hexagon bar, its corners 15 from its middle, to x = 30. */
+  const hexagon = () => {
+    const six = Array.from({ length: 6 }, (_, k) => k).flatMap((k) => Array.from({ length: 15 }, (_, i): [number, number] => [0, 1].map((c) => at(15, k)[c] + ((at(15, k + 1)[c] - at(15, k)[c]) * i) / 15) as [number, number]))
+    return open(cupOf(six, [20, 20], 30), 'hexagon')
+  }
+
+  it('meets its corners where they lie on a scan', async () => {
+    await hexagon()
+    await add({ kind: 'curve', name: 'End', source: { by: 'rim', at: [30, 20, 20], on: 'scan' } })
+    const r = await add({ kind: 'curve', name: 'In', source: { by: 'offset', curve: 'End', distance: 3, on: 'scan' } })
+    expect(r.curve).toMatchObject({ closed: true, pieces: { lines: 6 } })
+    expect(pathOff(ring(15 - 3 / Math.cos(Math.PI / 6)), offPath(piecesOf('In'))).max).toBeLessThan(0.05)
+    expect(r.curve.fit.max).toBeLessThan(0.05)
+  })
+
+  it('goes down a notch of its face with the face’s edge', async () => {
+    await add({ kind: 'sketch', name: 'Rect', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { shapes: [{ kind: 'rectangle', from: [0, 0], to: [60, 40] }] } })
+    await add({ kind: 'extrude', name: 'Plate', sketchId: 'Rect', extent: { kind: 'distance', from: 0, to: 20 }, op: 'new' })
+    await add({ kind: 'sketch', name: 'Bite', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { shapes: [{ kind: 'circle', center: [60, 20], radius: 9 }] } })
+    await add({ kind: 'extrude', name: 'Notch', sketchId: 'Bite', extent: { kind: 'distance', from: 0, to: 20 }, op: 'cut', target: 'Plate' })
+    await add({ kind: 'curve', name: 'Rim', source: { by: 'rim', at: [20, 20, 20], on: 'Plate' } })
+    const r = await beside('Rim', -2)
+    expect(r.status, r.message).toBe('ok')
+    const down: LoopPiece[] = [{ kind: 'line', a: [60, 0, 18], b: [60, 11, 18] }, { kind: 'arc', a: [60, 11, 18], m: [51, 20, 18], b: [60, 29, 18] }, { kind: 'line', a: [60, 29, 18], b: [60, 40, 18] }]
+    expect(pathOff(down, offPath(piecesOf('Rim -2'))).max).toBeLessThan(0.03)
+  })
+
   it('cuts a face along a curve of many bends as it runs', async () => {
     await plate()
     const points = Array.from({ length: 57 }, (_, i) => [-50 + 2.5 * i, 20 + (i % 2 === 0 ? 1.5 : -1.5), 10])
