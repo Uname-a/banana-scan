@@ -43,7 +43,7 @@ describe('a part with a freeform face', () => {
     expect(Math.abs(report.volume / truth - 1)).toBeLessThan(1e-4)
     // The rounds are exact, so the solid is nearer the part than the mesh.
     if (kinds.cylinder) expect(Math.abs(report.volume - truth)).toBeLessThan(Math.abs(report.meshVolume - truth))
-    expect(checkedStep(k, solid!, report, 40).check.ok).toBe(true)
+    expect(checkedStep(k, solid!, report).check.ok).toBe(true)
     // Every vertex of the mesh is on it.
     const facets = solidFacets(k, solid!, 40, 0.02)
     const off = deviationOn('mesh', mesh, facets).reduce((most, d) => Math.max(most, Math.abs(d)), 0)

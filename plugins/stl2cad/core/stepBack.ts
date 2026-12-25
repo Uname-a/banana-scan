@@ -5,17 +5,18 @@
 // valid can still come back from its own file with a face lost, or as loose
 // faces, where the file's precision does not hold two edges together.
 
-import { closedShells } from '../../../src/core/geometry/closedShells'
 import type { Message } from '../../../src/i18n'
 import { msg } from '../words'
-import { facesByKind, solidStep, type SolidKernel, type SolidReport } from './solid'
+import { facesByKind, openEdges, solidStep, type SolidKernel, type SolidReport } from './solid'
 
 /** The kernel as the reading back speaks to it. */
 export type StepKernel = SolidKernel & { importStep(text: string): number }
 
 /** The most the volume read back may differ from the solid's, as a share: a
  *  hundred-thousandth. The two are the same surfaces trimmed by the same
- *  edges, written with fifteen digits; a face trimmed otherwise shows. */
+ *  edges, written with fifteen digits; a face trimmed otherwise shows. What the
+ *  slits beside kept triangles leave open comes on top: the kernel closes them
+ *  anew when it reads the file. */
 export const STEP_VOLUME_SHARE = 1e-5
 
 export interface StepCheck {
@@ -41,7 +42,7 @@ export interface CheckedStep {
 const total = (kinds: Record<string, number>): number => Object.values(kinds).reduce((n, k) => n + k, 0)
 
 /** The solid written as STEP and read back. */
-export function checkedStep(k: StepKernel, shape: number, report: Pick<SolidReport, 'faces' | 'solids' | 'volume'>, size: number): CheckedStep {
+export function checkedStep(k: StepKernel, shape: number, report: Pick<SolidReport, 'faces' | 'solids' | 'volume' | 'open'>): CheckedStep {
   const started = performance.now()
   const text = solidStep(k, shape)
   const check: StepCheck = { ok: false, why: null, faces: 0, volumeOff: NaN, length: text.length, seconds: 0 }
@@ -59,11 +60,11 @@ export function checkedStep(k: StepKernel, shape: number, report: Pick<SolidRepo
     const lost = [...new Set([...Object.keys(kinds), ...Object.keys(report.faces)])].some((kind) => (kinds[kind] ?? 0) !== (report.faces[kind] ?? 0))
     if (lost) return msg('stl2cad.step.why.faces', { read: check.faces, n: total(report.faces) })
     if (!k.isValid(back)) return msg('stl2cad.step.why.invalid')
-    // Closed as its picture is: every edge of its triangles shared by two.
-    const mesh = k.meshShape(back, { linearDeflection: Math.max(size * 2e-3, 1e-3), angularDeflection: 0.5 })
-    if (closedShells(mesh.positions, mesh.indices).count < mesh.indices.length / 3) return msg('stl2cad.step.why.open')
+    // Closed by its edges, each with a face on either side. Its picture does
+    // not tell: a wall a micrometre high is left out of that.
+    if (openEdges(k, back) > 0) return msg('stl2cad.step.why.open')
     check.volumeOff = Math.abs(Math.abs(k.getVolume(back)) / report.volume - 1)
-    if (!(check.volumeOff <= STEP_VOLUME_SHARE)) return msg('stl2cad.step.why.volume', { percent: (check.volumeOff * 100).toPrecision(2) })
+    if (!(check.volumeOff <= STEP_VOLUME_SHARE + report.open / report.volume)) return msg('stl2cad.step.why.volume', { percent: (check.volumeOff * 100).toPrecision(2) })
     return null
   })()
   if (back !== null) k.release(back)
