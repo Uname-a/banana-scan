@@ -18,6 +18,7 @@ import type { ManifoldToplevel } from 'manifold-3d'
 import { isTrap } from './kernelOps'
 import type { BodyProbe, CutPiece } from './kernelProbe'
 import { trapEdgesText } from './trapEdges'
+import { readsScan } from './buildGroups'
 import { Builder, stepKeys, type BodyBrief, type BodyCheck, type BuildSteps, type BuiltBody, type DrawnBody, type EdgeInfo, type FaceInfo, type FeatureResult, type FilletTries, type Overlap, type PreviewResult, type PreviewStep } from './build'
 import { compareBodies, type CompareDetail, type PatchRequest } from './compareDetail'
 import type { BuildStep } from './features'
@@ -198,6 +199,17 @@ export function createReService(loadKernel: () => Promise<ReKernel>, loadManifol
    *  them past this worker, which a stop lets go. */
   const crashedOut = () => (crashed.size > 0 ? { crashed: [...crashed] } : {})
 
+  /** The scan handed to the builder: its vertices and triangles, and what
+   *  makes the surface a split's cell test, a trim and a curve read it as —
+   *  made when a step first asks for it, since a scan of millions of
+   *  triangles takes seconds and the solids of a part never do. The scan is
+   *  not watertight, so only the distance is read, never the sign. */
+  const giveScan = (b: Builder): void => {
+    const s = scan && !scan.transform ? scan : null
+    const indices = s?.indices
+    b.setScan(s && indices ? () => surfaceOfMeshes([{ positions: s.positions, normals: new Float32Array(0), indices }]) : null, s?.positions ?? null, s?.triangles ?? null)
+  }
+
   /** The kernel let go after a trap and a fresh one started: what the old
    *  one held is gone, the scan handed to it again; the next build plays
    *  every step. */
@@ -207,7 +219,7 @@ export function createReService(loadKernel: () => Promise<ReKernel>, loadManifol
     parallel = null
     lastPreview = null
     const b = await load()
-    b.setScan(scan && scan.indices && !scan.transform ? surfaceOfMeshes([{ positions: scan.positions, normals: new Float32Array(0), indices: scan.indices }]) : null, scan && !scan.transform ? scan.positions : null, scan && !scan.transform ? scan.triangles : null)
+    giveScan(b)
     return b
   }
 
@@ -240,6 +252,7 @@ export function createReService(loadKernel: () => Promise<ReKernel>, loadManifol
         const sketches = new Map(msg.sketches)
         const sketchOf = (id: number) => sketches.get(id)
         const toBuild = withoutCrashed(msg.steps, sketchOf)
+        if (toBuild.some(readsScan)) b.readyScan()
         try {
           try {
             await parallel?.prebuild(toBuild, msg.sketches)
@@ -338,11 +351,7 @@ export function createReService(loadKernel: () => Promise<ReKernel>, loadManifol
           const normals = msg.normals ?? (msg.indices ? computeVertexNormals(msg.positions, msg.indices) : null)
           scan = { positions: msg.positions, indices: msg.indices ?? null, normals, triangles: msg.indices ?? msg.triangles ?? null, transform: msg.transform }
         } else if (scan) scan = { ...scan, transform: msg.transform }
-        // The scan as a surface for a split's cell test: built once per scan,
-        // the moment it is here — a few hundred milliseconds on a big scan,
-        // spent in the worker. The scan is not watertight, so only the
-        // distance is read, never the sign.
-        b.setScan(scan && scan.indices && !scan.transform ? surfaceOfMeshes([{ positions: scan.positions, normals: new Float32Array(0), indices: scan.indices }]) : null, scan && !scan.transform ? scan.positions : null, scan && !scan.transform ? scan.triangles : null)
+        giveScan(b)
         return answer({ type: 'scan-ok', requestId: msg.requestId })
       }
       if (msg.type === 'map') {

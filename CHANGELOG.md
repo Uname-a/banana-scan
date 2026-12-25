@@ -18,6 +18,9 @@ the same number as `appVersion`. How a release is cut is in
     file is the same plain zip, read by every earlier version. The MCP server
     writes a file beside the one it replaces and then renames it: a full disk
     or a crash midway leaves the earlier save whole.
+  - **The first solid** after opening a scan no longer waits for the scan to
+    be prepared for the CAD kernel: that is done when a step first reads the
+    scan — a split or a trim kept by it, a curve or a surface on it — and once.
 
 - **Curves in 3D, read off the scan** (Reverse engineer, 2026-12-24). A new
   feature, **Curve**: smoothly through points clicked on the scan, or down

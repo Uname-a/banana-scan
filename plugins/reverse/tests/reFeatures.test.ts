@@ -377,15 +377,24 @@ describe('features on a body', () => {
     const real = await build(builder, [plate, extrudeAll(2, plate, 0, 4), window, extrudeAll(4, window, -1, 5, 'cut', 2)])
     const mesh = real.bodies[0].mesh
     expect(real.bodies[0].volume).toBeCloseTo(40 * 20 * 4 - 24 * 12 * 4, 3)
-    builder.setScan(new NominalSurface(mesh.positions, mesh.indices))
+    // Handed over as what makes its surface: made once, by the first step
+    // that reads the scan, and not for the solids before it.
+    let made = 0
+    builder.setScan(() => {
+      made++
+      return new NominalSurface(mesh.positions, mesh.indices)
+    })
     // Reversed the cutter's way: the plate whole, the window's outline as a
     // sheet through it, split, the fragments on the scan kept. The plug's
     // four walls lie on the scan's — eight triangles of its twelve — but
     // they are 288 mm² of its 864: its roof and floor have no scan on them.
     const features: Feature[] = [plate, extrudeAll(2, plate, 0, 4), window, { id: 4, kind: 'sheet', name: 'Sheet 1', sketchId: 3, from: -1, to: 5, visible: true }, { id: 5, kind: 'split', name: 'Split 1', body: 2, tools: [4], keep: 'scan', tolerance: 0.1, overlap: 0.5, visible: true }]
+    await build(builder, features.slice(0, 4))
+    expect(made).toBe(0)
     const out = await build(builder, features)
     expect(out.results.map((r) => r.status + (r.message ? ':' + r.message : ''))).toEqual(['ok', 'ok', 'ok'])
     expect(out.bodies.find((b) => b.id === 2)!.volume).toBeCloseTo(40 * 20 * 4 - 24 * 12 * 4, 3)
+    expect(made).toBe(1)
     builder.dispose()
   })
 
