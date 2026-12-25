@@ -27,7 +27,7 @@ import { type EdgeFingerprint, type FaceFingerprint, matchTolerance } from './to
 export type SolidStep = Extract<BuildStep, { kind: 'extrude' | 'revolve' }>
 
 /** A feature step that works on a body already there. */
-export type BodyStep = Extract<BuildStep, { kind: 'shell' | 'fillet' | 'chamfer' | 'hole' | 'thread' | 'cutPlane' | 'mirror' | 'boolean' | 'split' | 'pattern' | 'draft' | 'moveFace' | 'deleteFace' | 'offsetBody' | 'extend' }>
+export type BodyStep = Extract<BuildStep, { kind: 'shell' | 'fillet' | 'chamfer' | 'hole' | 'thread' | 'cutPlane' | 'mirror' | 'boolean' | 'split' | 'pattern' | 'draft' | 'moveFace' | 'deleteFace' | 'offsetBody' | 'extend' | 'fill' }>
 
 /** Any step that can be previewed: everything but a failure and the
  *  placing of a sketch, which makes nothing to see. */
@@ -107,6 +107,10 @@ export interface FeatureResult {
    *  piece of it (familyOf) — a pattern's original and its copies. A trim's
    *  sheets that went into its solid. */
   took?: number
+  /** A fill's: how many patches, the widest one stands off an edge it
+   *  meets, mm, and the most one leans off the sheet along an edge it is
+   *  held tangent to, degrees — null where none is. */
+  filled?: { patches: number; gap: number; angle: number | null }
   /** A join's: the steps it left between the faces it brought and those
    *  it found — two walls a hair apart, a round drawn twice — the
    *  thinnest first (stepsBetween.ts). The page words them into `warning`

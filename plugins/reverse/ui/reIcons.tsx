@@ -92,6 +92,13 @@ const RE_ICONS = {
       <path className="i-a i-ds" d="M15 8h6l-5 7h-6Z" />
     </>
   ),
+  // A sheet, and the hole in it closed.
+  fill: (
+    <>
+      <path className="i-g" d="M3 17 8 6h13l-5 11Z" />
+      <path className="i-a" d="M9.5 13.5 11.5 9.5h4l-2 4Z" />
+    </>
+  ),
   // A body grown all round by a distance.
   offsetBody: (
     <>

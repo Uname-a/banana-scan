@@ -43,9 +43,10 @@ export function mostOn(items: readonly { bodyId: number }[]): number | null {
  *  its first edges are any sheet's, as its first click is, and only those it
  *  can go on past are taken. */
 export function windowEdges(d: FeatureDraft, hits: readonly { bodyId: number; edge: EdgeInfo }[]): { body: number; edges: EdgeInfo[] } | null {
-  if (d.kind !== 'fillet' && d.kind !== 'chamfer' && d.kind !== 'extend') return null
-  const within = d.kind === 'extend' ? hits.filter((e) => isOpenEdge(e.edge)) : hits
-  const body = d.kind === 'extend' && d.edges.length === 0 ? mostOn(within) : (d.body ?? mostOn(within))
+  if (d.kind !== 'fillet' && d.kind !== 'chamfer' && d.kind !== 'extend' && d.kind !== 'fill') return null
+  const open = d.kind === 'extend' || d.kind === 'fill'
+  const within = open ? hits.filter((e) => isOpenEdge(e.edge)) : hits
+  const body = open && d.edges.length === 0 ? mostOn(within) : (d.body ?? mostOn(within))
   const edges = within.filter((e) => e.bodyId === body).map((e) => e.edge)
   return body !== null && edges.length > 0 ? { body, edges } : null
 }
@@ -121,6 +122,8 @@ export function featureDraftReady(d: FeatureDraft): boolean {
       return d.body !== null && d.faces.length > 0
     case 'offsetBody':
       return d.body !== null && Math.abs(d.distance) > 1e-6
+    case 'fill':
+      return d.body !== null && d.edges.length > 0
     case 'extend':
       return d.body !== null && d.edges.length > 0 && d.distance > 0
     case 'import':
@@ -313,6 +316,8 @@ export function featureOfDraft(d: FeatureDraft, id: number, name: string): Featu
       return { id, kind: 'deleteFace', name, body: d.body!, faces: d.faces.map((f) => f.fingerprint), visible: true }
     case 'offsetBody':
       return { id, kind: 'offsetBody', name, body: d.body!, distance: d.distance, keep: d.keep, visible: true }
+    case 'fill':
+      return { id, kind: 'fill', name, body: d.body!, edges: d.edges.map((e) => e.fingerprint), hold: d.hold, ...(d.except?.length ? { except: d.except.map((e) => e.fingerprint) } : {}), visible: true }
     case 'extend':
       return { id, kind: 'extend', name, body: d.body!, edges: d.edges.map((e) => e.fingerprint), distance: d.distance, way: d.way, visible: true }
     case 'import':

@@ -363,6 +363,28 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
         out.groups = groups.length > 0 ? groups : undefined
       }
       break
+    case 'fill': {
+      if (has('body') || has('edges')) {
+        const sheet = bodyOf()
+        if (!sheet.surface) invalid(`body: ${sheet.name} is a solid, with no opening to fill — fill closes the open edges of a sheet.`)
+      }
+      if (has('edges')) {
+        const edges = edgesPicked(s, bodyOf(), input.edges as EdgePickIn[])
+        if (edges.length === 0) throw new CommandError('not_found', `None of the edge picks names an edge of ${bodyOf().name}; { open: true } takes every open one.`)
+        const inside = edges.filter((e) => !isOpenEdge(e)).length
+        if (inside > 0) invalid(`edges: ${inside} of the ${edges.length} picked ${inside === 1 ? 'has' : 'have'} a face on both sides already — { open: true }, alone or with other terms, takes the open ones.`)
+        out.edges = edges
+      }
+      if (has('hold')) out.hold = input.hold
+      if (has('except')) {
+        const other = input.except === null ? [] : edgesPicked(s, bodyOf(), input.except as EdgePickIn[])
+        const all = (out.edges ?? (box as { edges?: unknown }).edges ?? []) as { fingerprint: { mid: Vec3 } }[]
+        const missed = other.filter((e) => !all.some((x) => Math.hypot(...[0, 1, 2].map((i) => x.fingerprint.mid[i] - e.fingerprint.mid[i])) < 1e-3)).length
+        if (missed > 0) invalid(`except: ${missed} of the ${other.length} ${missed === 1 ? 'is' : 'are'} not among edges — it names those of them held the other way.`)
+        out.except = other.length > 0 ? other : undefined
+      }
+      break
+    }
     case 'extend':
       if (has('body') || has('edges')) {
         const sheet = bodyOf()
@@ -622,6 +644,7 @@ const KEPT_QUERIES: Partial<Record<FeatureDraftKind, { field: 'edges' | 'faces';
   fillet: { field: 'edges', kept: 'edgesWhere' },
   chamfer: { field: 'edges', kept: 'edgesWhere' },
   extend: { field: 'edges', kept: 'edgesWhere' },
+  fill: { field: 'edges', kept: 'edgesWhere' },
   shell: { field: 'faces', kept: 'facesWhere' },
   draft: { field: 'faces', kept: 'facesWhere' },
   moveFace: { field: 'faces', kept: 'facesWhere' },

@@ -991,6 +991,18 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
     ['kind', 'body', 'distance'],
     'Grow a body all round by a distance, or shrink it — or offset a sheet or a fitted surface along its normal: a sheet still, every face of it that far off. Refused where a face curves tighter than the distance, with the most it takes.',
   ),
+  fill: obj(
+    {
+      kind: kind('fill'),
+      name: nameIn,
+      body: { ...bodyRef, description: 'The sheet with the opening, by id or name. It stays the body it was; with nothing left open it is a solid.' },
+      edges: arr(edgePick, 'Every edge round the opening, each with one face to it; several openings give a patch each. { open: true } takes them all. A query is kept and run again at every rebuild.', { minItems: 1 }),
+      hold: enumOf(['contact', 'tangent'], 'contact (the default): the patch ends on the edges. tangent: it leaves on the sheet’s tangent plane along them too.'),
+      except: oneOf([arr(edgePick, 'The edges among them held the other way.', { minItems: 1 }), { type: 'null' }], 'Edges held the other way than hold says; null: none.'),
+    },
+    ['kind', 'body', 'edges'],
+    'Fill openings of a sheet with patches, with no scan under them: each ring of open edges closed by one face — flat where the ring is and nothing is held off its plane — sewn in, and the body made a solid where nothing stays open. Refused where the edges close no ring, or the patch misses an edge or comes off tangent by more than 1°.',
+  ),
   extend: obj(
     {
       kind: kind('extend'),
@@ -1305,6 +1317,7 @@ export const FEATURE_EXAMPLES: Record<string, Record<string, unknown>> = {
   shell: { kind: 'shell', body: 'Solid 1', faces: [2], thickness: 1.2 },
   hole: { kind: 'hole', body: 'Solid 1', axis: { kind: 'point', face: 5 }, insert: 'M3' },
   gear: { kind: 'gear', name: 'Gear', teeth: 34, module: 2.25, pressureDeg: 20, helixDeg: 15, shift: 0, tipDiameter: 83.7, rootDiameter: 73.6, origin: [0, 0, 0], dir: [0, 0, 1], zeroDir: [1, 0, 0], from: 0, to: 12, phaseDeg: 0, bore: 20, op: 'new' },
+  fill: { kind: 'fill', name: 'Window closed', body: 'Flange skin', edges: [{ open: true, near: { at: [40, 0, 12], radius: 8 } }], hold: 'tangent' },
   extend: { kind: 'extend', name: 'Skin carried on', body: 'Flange skin', edges: [{ open: true }], distance: 3, way: 'curved' },
   thicken: { kind: 'thicken', name: 'Flange', sheet: 'Flange skin', thickness: 1.8, side: 'in' },
   wrap: { kind: 'wrap', name: 'Label', sketchId: 'Label text', regions: 'all', surface: 'Cylinder 1', depth: 0.6, op: 'join' },
@@ -1328,6 +1341,7 @@ export const EXAMPLE_NOTES: Record<string, string> = {
   chamfer: 'Edge 0 of Solid 1 bevelled 0.3 mm.',
   shell: 'Solid 1 hollowed to a 1.2 mm wall, open at its face 2.',
   wrap: 'Every closed region of the sketch “Label text” — drawn on a plane tangent to the measured “Cylinder 1”, its v along the axis — wrapped round it with their lengths kept and stood 0.6 mm out of it, joined to the body they meet: raised lettering. op "cut" sinks them in instead.',
+  fill: 'The hole in “Flange skin” about (40, 0, 12) closed with a patch that runs on smoothly from the skin all round it, where the scan shows nothing.',
   extend: 'The fitted surface “Flange skin” carried on 3 mm past every open edge, bending on as it bends there — then split it by the sheets it now crosses and sew them (boolean join).',
   thicken: 'The fitted surface “Flange skin” made a 1.8 mm wall against its normal — inward, where the skin was fitted to the part’s outside — as a body of its own. Trim the skin first — a boolean intersect with the outline prism, or a split keeping what lies on the scan — so the wall’s ends stand square to it. With an outer and an inner skin both fitted, split a block by tools [outer, inner] with keep "between" instead.',
   loft: 'A moulded wing lofted smooth through four stations: “Wing 1”, its outer skin fitted on the plane z = 0 and closed by a line across the ends of its walls, and the scan’s outer skin at z = 20, 40 and 60 (the rim below v = −13 left out) fitted like it — the same lines and arcs in the same order, tangent where it is, its base line copied — into “Wing station 2” to “Wing station 4”. With inner, every station moved in by the 2 mm wall, its base line kept, into “Wing inner 1” to “Wing inner 4”, lofted into “Wing inner”, a body of its own to cut from the wing.',

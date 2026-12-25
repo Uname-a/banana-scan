@@ -887,6 +887,29 @@ export interface ExtendFeature extends FeatureFlags {
   visible: boolean
 }
 
+/** How a patch meets the sheet along an edge: on it, or on its tangent
+ *  plane there too. */
+export type FillHold = 'contact' | 'tangent'
+
+/** Openings of a sheet filled: each ring its open edges picked make closed
+ *  with one patch that follows them, sewn in — no scan read. The sheet
+ *  stays the body it was; with nothing left open it is a solid. */
+export interface FillFeature extends FeatureFlags {
+  id: number
+  kind: 'fill'
+  name: string
+  /** The sheet filled, by the id of the feature that made it. */
+  body: number
+  /** Edges with one face to them, all of those round each opening. */
+  edges: EdgeRef[]
+  /** As a fillet's. */
+  edgesWhere?: StoredPick<EdgeRef>[]
+  hold: FillHold
+  /** The edges among them held the other way. */
+  except?: EdgeRef[]
+  visible: boolean
+}
+
 export interface SplitFeature extends FeatureFlags {
   id: number
   kind: 'split'
@@ -1226,7 +1249,7 @@ export type TrimPrimitive = {
   footprint?: Vec3[]
 } | Exclude<Primitive, { kind: 'slab' | 'prism' | 'gear' }>
 
-export type BodyFeature = ShellFeature | FilletFeature | ChamferFeature | HoleFeature | ThreadFeature | CutPlaneFeature | MirrorFeature | BooleanFeature | SplitFeature | PatternFeature | DraftFeature | MoveFaceFeature | DeleteFaceFeature | OffsetBodyFeature | ExtendFeature
+export type BodyFeature = ShellFeature | FilletFeature | ChamferFeature | HoleFeature | ThreadFeature | CutPlaneFeature | MirrorFeature | BooleanFeature | SplitFeature | PatternFeature | DraftFeature | MoveFaceFeature | DeleteFaceFeature | OffsetBodyFeature | ExtendFeature | FillFeature
 export type Feature = SketchFeature | ExtrudeFeature | RevolveFeature | ExtractFeature | GearFeature | SheetFeature | LoftFeature | SweepFeature | WrapFeature | ThickenFeature | SurfaceFeature | NetworkFeature | TrimFeature | ImportFeature | MoveBodyFeature | BodyFeature
 
 /** The solid an extracted element or shadow becomes, resolved to plain

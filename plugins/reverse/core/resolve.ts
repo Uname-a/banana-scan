@@ -371,6 +371,11 @@ export function resolveFeatures(
       else steps.push({ kind: 'offsetBody', id: f.id, name: f.name, body: f.body, distance: f.distance, keep: f.keep })
       continue
     }
+    if (f.kind === 'fill') {
+      if (f.edges.length === 0) failed(f, 'Pick the open edges round the opening to fill.')
+      else steps.push({ kind: 'fill', id: f.id, name: f.name, body: f.body, edges: f.edges, ...queriesOf(f), hold: f.hold, ...(f.except?.length ? { except: f.except } : {}) })
+      continue
+    }
     if (f.kind === 'extend') {
       if (f.edges.length === 0) failed(f, 'Pick the edges of the sheet to carry on.')
       else if (!(f.distance > 0)) failed(f, 'The sheet needs a distance to go on by.')

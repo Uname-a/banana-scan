@@ -415,6 +415,10 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
               <KeyIcon name="extend" />
               <span>Extend</span>
             </button>
+            <button data-test="feature-fill" disabled={!ready || !bodies.some((b) => b.surface)} title="Close an opening of a sheet with a patch where the scan shows nothing — ending on its edges, or running on smoothly from the sheet; with nothing left open the sheet is a solid" onClick={() => re.getState().startFeature('fill')}>
+              <KeyIcon name="fill" />
+              <span>Fill</span>
+            </button>
             <button data-test="feature-thicken" disabled={!ready || !bodies.some((b) => b.surface)} title="Make a sheet or a fitted surface a solid of a thickness — a freeform thin shell's wall from its one skin, where a shell or an offset of a lofted body will not go" onClick={() => re.getState().startFeature('thicken')}>
               <KeyIcon name="shell" />
               <span>Thicken</span>

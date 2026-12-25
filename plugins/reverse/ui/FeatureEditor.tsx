@@ -18,7 +18,7 @@ import { NameField } from '../../../src/ui/RefSelect'
 import { COINCIDENCE_MM, type Relation, relationsFor, relationWords, TILT_TOLERANCE_DEG } from '../core/autoConstrain'
 import { findRegions } from '../core/regions'
 import { WRAP_REGION_MAX_STRETCH_PCT } from '../core/wrapRegion'
-import { type AxisRef, type ChamferMode, constrainRefs, type ExtendWay, type SketchFeature, type SplitKeep, type SurfaceShape, type ThickenSide, type TrimTool } from '../core/features'
+import { type AxisRef, type ChamferMode, constrainRefs, type ExtendWay, type FillHold, type SketchFeature, type SplitKeep, type SurfaceShape, type ThickenSide, type TrimTool } from '../core/features'
 import { INSERT_SIZES, insertHole, insertSize } from '../core/inserts'
 import { snapFitKind } from '../core/snapFace'
 import { symmetryPlaneRef } from '../core/symmetryPlane'
@@ -80,7 +80,7 @@ export function FeatureEditor() {
   const describeEdge = describeEdgeIn(len.units)
   const set = (patch: Partial<FeatureDraft>) => re.getState().setFeatureDraft(patch)
   const ready = featureDraftReady(d)
-  const title: Record<FeatureDraftKind, string> = { network: 'Patch network', import: 'Import STEP', moveBody: 'Move body', offsetBody: 'Offset body', draft: 'Draft', moveFace: 'Move face', deleteFace: 'Delete face', shell: 'Shell', fillet: 'Fillet', chamfer: 'Chamfer', hole: 'Hole', thread: 'Thread', extract: 'Extract', gear: 'Gear', cutPlane: 'Cut by plane', mirror: 'Mirror', boolean: 'Combine bodies', sheet: 'Sheet', split: 'Split', loft: 'Loft', sweep: 'Sweep', wrap: 'Wrap onto surface', thicken: 'Thicken', extend: 'Extend sheet', pattern: 'Pattern', surface: 'Fit surface', trim: 'Trim' }
+  const title: Record<FeatureDraftKind, string> = { network: 'Patch network', import: 'Import STEP', moveBody: 'Move body', offsetBody: 'Offset body', draft: 'Draft', moveFace: 'Move face', deleteFace: 'Delete face', shell: 'Shell', fillet: 'Fillet', chamfer: 'Chamfer', hole: 'Hole', thread: 'Thread', extract: 'Extract', gear: 'Gear', cutPlane: 'Cut by plane', mirror: 'Mirror', boolean: 'Combine bodies', sheet: 'Sheet', split: 'Split', loft: 'Loft', sweep: 'Sweep', wrap: 'Wrap onto surface', thicken: 'Thicken', extend: 'Extend sheet', fill: 'Fill opening', pattern: 'Pattern', surface: 'Fit surface', trim: 'Trim' }
   const sketches = features.filter((f): f is SketchFeature => f.kind === 'sketch')
   const testKind = d.kind === 'cutPlane' ? 'cut-plane' : d.kind === 'moveFace' ? 'move-face' : d.kind === 'deleteFace' ? 'delete-face' : d.kind === 'offsetBody' ? 'offset-body' : d.kind === 'moveBody' ? 'move-body' : d.kind
   const bodySelect = (value: number | null, onChange: (id: number | null) => void, label = 'Body', testId = `${testKind}-body`) => (
@@ -1131,6 +1131,49 @@ export function FeatureEditor() {
           <p className="hint" data-test="move-body-pivot">
             Turned about {d.pivot.map((v) => lenBare(v, len.units, 2)).join(', ')} — the middle of the {d.bodies.length === 1 ? 'body' : 'bodies'} as picked.
           </p>
+        </>
+      )
+      break
+    }
+    case 'fill': {
+      const open = d.body === null ? [] : (reverseSession()?.topologies.get(d.body)?.edges.filter(isOpenEdge) ?? [])
+      fields = (
+        <>
+          <label className="field">
+            <span>Sheet</span>
+            <select data-test="fill-body" value={d.body ?? ''} onChange={(e) => set({ body: e.target.value === '' ? null : Number(e.target.value), edges: [], except: undefined })}>
+              <option value="">Select…</option>
+              {bodies
+                .filter((b) => b.surface)
+                .map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <div className="field">
+            <span>Edges</span>
+            <span className="picked" data-test="fill-edges">
+              {d.edges.length === 0 ? 'Click every edge round the opening. Click a picked edge again to let it go' : `${d.edges.length} edge${d.edges.length === 1 ? '' : 's'} picked`}
+              {d.edges.length > 0 && <ClearPicks kind={d.kind} />}
+            </span>
+          </div>
+          {d.body !== null && d.edges.length < open.length && (
+            <div className="toolrow">
+              <button data-test="fill-every" title="Every open edge of the sheet: a patch over each opening" onClick={() => re.getState().addDraftEdges(d.body!, open)}>
+                Every open edge
+              </button>
+            </div>
+          )}
+          <label className="field">
+            <span>Meets the sheet</span>
+            <select data-test="fill-hold" value={d.hold} onChange={(e) => set({ hold: e.target.value as FillHold })}>
+              <option value="contact">In contact</option>
+              <option value="tangent">Tangent</option>
+            </select>
+          </label>
+          <p className="hint">The patch reads nothing off the scan. With nothing left open the sheet becomes a solid.</p>
         </>
       )
       break

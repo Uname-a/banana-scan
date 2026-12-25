@@ -929,7 +929,9 @@ the kernel's thickening of it does not come back). A network that closes is
 a solid of its own. **Extend** carries any such sheet on past the edges
 clicked — or every one of them — by a distance, straight along its slope or
 curved as it bends there, so that sheets made short of one another cross, to
-be split by each other and sewn with Combine. On the scooter cover of agent round 12, a 2 × 3
+be split by each other and sewn with Combine. **Fill** closes an opening the
+scan does not show with a patch that ends on the edges round it, or runs on
+smoothly from them; with nothing left open the sheet is a solid. On the scooter cover of agent round 12, a 2 × 3
 network drawn over its hump by clicks, the crest two creases: every tangent
 curve within a few thousandths of a degree, the faces a micron apart at
 most, the patches 0.006–0.014 mm RMS off the scan, read back from STEP as

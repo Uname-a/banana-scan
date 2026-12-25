@@ -20,6 +20,15 @@ the same number as `appVersion`. How a release is cut is in
   `solid` on a `boolean` of `op: "join"`, and `sewn` in the result — what
   was joined, the widest gap closed and every edge still open.
 
+- **Fill: an opening closed with no scan under it** (Reverse engineer,
+  2026-12-24). Pick the open edges round an opening of a sheet and one patch
+  closes it: flat where the ring is flat, else a smooth face that ends on the
+  edges, or is tangent to the sheet along them, all or some. With nothing left
+  open the sheet becomes a solid. A patch that misses an edge, or comes off
+  tangent by more than a degree, is refused. A project with a Fill does not
+  open right in an earlier version. For an agent: a feature of kind `fill`,
+  and `filled` in its result.
+
 - **A sheet offset** (Reverse engineer, 2026-12-24). Offset body takes a
   fitted surface or a sheet: every face of it moved the distance along its
   normal, or against it by a negative one, a sheet still. A face that curves

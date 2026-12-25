@@ -75,6 +75,7 @@ export const FEATURE_ICONS: Record<Feature['kind'], KeyIconName> = {
   // A body grown all round: the wall of a shell is the nearest picture.
   offsetBody: 'shell',
   extend: 'extend',
+  fill: 'fill',
   import: 'importStep',
   moveBody: 'moveBody',
   surface: 'surface',
@@ -174,6 +175,8 @@ export function bodyFeatureReading(f: Exclude<Feature, { kind: 'sketch' | 'extru
         : { text: `${f.count} × ${f.mode === 'circular' ? `over ${Math.round(f.step * 100) / 100}°` : `every ${len(f.step)}`}`, title: `${names(f.body)} ${f.mode === 'circular' ? 'turned about' : 'stepped along'} its axis, ${f.count} in all` }
     case 'offsetBody':
       return { text: `${f.distance >= 0 ? '+' : '−'}${len(Math.abs(f.distance))}${f.keep ? ' · new body' : ''}`, title: `${names(f.body)} ${f.distance >= 0 ? 'grown' : 'shrunk'} ${len(Math.abs(f.distance))} all round${f.keep ? ', the body kept as it was and the offset a body of its own' : ''}` }
+    case 'fill':
+      return { text: `${f.edges.length} edge${f.edges.length === 1 ? '' : 's'} · ${f.hold}`, title: `An opening of ${names(f.body)} closed with a patch, ${f.hold === 'tangent' ? 'tangent to it' : 'in contact'} along ${f.edges.length} edge${f.edges.length === 1 ? '' : 's'}${f.except?.length ? `, ${f.except.length} the other way` : ''}: ${f.edges.map(edgeText).join('; ')}` }
     case 'extend':
       return { text: `+${len(f.distance)} · ${f.way} · ${f.edges.length} edge${f.edges.length === 1 ? '' : 's'}`, title: `${names(f.body)} carried on ${len(f.distance)} ${f.way === 'curved' ? 'as it bends' : 'straight'} past ${f.edges.length} edge${f.edges.length === 1 ? '' : 's'}: ${f.edges.map(edgeText).join('; ')}` }
     case 'trim':

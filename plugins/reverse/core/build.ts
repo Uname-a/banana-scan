@@ -2460,7 +2460,7 @@ export class Builder {
     }
   }
 
-  private applyToBody(step: BodyStep): Tracked & { consumed?: number[]; edges?: EdgeBrief[]; copies?: Map<number, number>; patches?: Map<number, number>; fit?: SurfaceFitResult; offScan?: OffScanReport[]; sewn?: SewReport } {
+  private applyToBody(step: BodyStep): Tracked & { consumed?: number[]; edges?: EdgeBrief[]; copies?: Map<number, number>; patches?: Map<number, number>; fit?: SurfaceFitResult; offScan?: OffScanReport[]; sewn?: SewReport; filled?: FeatureResult['filled'] } {
     const k = this.kernel
     const body = this.bodyFor(step)
     switch (step.kind) {
@@ -2670,6 +2670,8 @@ export class Builder {
         if (body.surface) return { shape: this.offsetSheetOf(step, body), history: new Map() }
         // Every face of an offset is new, and the offset's own.
         return { shape: k.offsetSolid(body.shape, step.distance), history: new Map() }
+      case 'fill':
+        return this.fillOf(step, body)
       case 'extend': {
         if (!body.surface) throw new Error(`${body.name} is a solid, not a sheet — Extend carries a sheet on past its edges; a solid’s face is moved out with a Move face.`)
         const found = this.findEdges(step.body, step.edges, step.id, { asked: step.edgesWhere })
@@ -3445,6 +3447,39 @@ export class Builder {
         this.stepWarnings.push(`The sheets do not close, so this is a sheet, no solid: ${sewn.open.length} open edge${sewn.open.length === 1 ? '' : 's'}, ${mmWords(sewn.open.reduce((n, e) => n + e.length, 0))} mm in all${longest ? `, the longest about (${at})` : ''}${sewn.nonManifold > 0 ? `, and ${sewn.nonManifold} edge${sewn.nonManifold === 1 ? '' : 's'} with more than two faces` : ''}. Close them with a face or a patch, or give a wider tolerance.`)
       }
       return { shape, ...this.sheetHistory(sheets, shape), sewn }
+    } catch (e) {
+      k.release(shape)
+      throw e
+    }
+  }
+
+  /** The openings of a sheet filled, and the solid it bounds where that
+   *  leaves nothing open — refused where it is no valid one, or does not
+   *  come back from its STEP file. */
+  private fillOf(step: Extract<BodyStep, { kind: 'fill' }>, body: Body) {
+    const k = this.kernel
+    if (!body.surface) throw new Error(`${body.name} is a solid, with no opening to fill — Fill closes the open edges of a sheet.`)
+    const found = this.findEdges(step.body, step.edges, step.id, { asked: step.edgesWhere })
+    if ('lost' in found) throw new Error(`An edge round the opening filled is gone (was: ${found.lost}).`)
+    const other = step.except ? this.findEdges(step.body, step.except, step.id) : { hashes: [] }
+    if ('lost' in other) throw new Error(`The edge held ${step.hold === 'tangent' ? 'in contact' : 'tangent'} is gone (was: ${other.lost}).`)
+    const turned = new Set(other.hashes)
+    const tangent = new Set(found.hashes.filter((h) => (step.hold === 'tangent') !== turned.has(h)))
+    const chord = meshDeflection(diagonalOf(k, body.shape))
+    const made = k.fillOpenings(body.shape, found.hashes, tangent, chord)
+    let shape = made.shape
+    try {
+      const { counts } = k.oddEdges(shape, { limit: 0 })
+      const closed = counts.free === 0 && counts.nonManifold === 0
+      if (closed) {
+        const solid = k.solidOfShell(shape, made.tolerance)
+        if (!solid) throw new Error(`${body.name} is closed by the patch, but the solid it bounds fails the kernel's check — the patch runs through the sheet. Fill the opening in parts, or hold it in contact.`)
+        k.release(shape)
+        shape = solid
+      }
+      this.mustReadBack(body.name, shape, !closed)
+      const sewn = { ...sewReport(k, [body], shape, made.tolerance, closed, chord), gap: made.gap }
+      return { shape, ...this.sheetHistory([body], shape), sewn, filled: { patches: made.patches, gap: made.gap, angle: made.angle } }
     } catch (e) {
       k.release(shape)
       throw e
@@ -4241,8 +4276,8 @@ export class Builder {
       // copies; and trimmed before it is thickened: split by sheets or
       // solids, cut or intersected by a solid, sewn to another sheet. The
       // result stays a sheet.
-      if (body.surface && step.kind !== 'pattern' && step.kind !== 'split' && step.kind !== 'boolean' && step.kind !== 'extend' && step.kind !== 'offsetBody') {
-        fail(step.id, 'A sheet is not worked on as a solid — split a body with it, or thicken it first. A sheet takes a Pattern, an Extend, an Offset body, a Split (by sheets or solids) and a Combine (trimmed by a solid, or sewn to a sheet).')
+      if (body.surface && step.kind !== 'pattern' && step.kind !== 'split' && step.kind !== 'boolean' && step.kind !== 'extend' && step.kind !== 'fill' && step.kind !== 'offsetBody') {
+        fail(step.id, 'A sheet is not worked on as a solid — split a body with it, or thicken it first. A sheet takes a Pattern, an Extend, a Fill, an Offset body, a Split (by sheets or solids) and a Combine (trimmed by a solid, or sewn to a sheet).')
         return
       }
       // A Combine is held to its volume identity: the volumes before it,
@@ -4360,9 +4395,9 @@ export class Builder {
       // joined, never again one surface.
       if (trimmed && (step.kind === 'split' || step.kind === 'boolean')) trimmed.reshaped = body.reshaped === 'joined' || (step.kind === 'boolean' && step.op === 'join') ? 'joined' : 'trimmed'
       // Carried on past the patch it was fitted as: it cuts as it is.
-      if (trimmed && (step.kind === 'extend' || step.kind === 'offsetBody')) trimmed.reshaped = 'joined'
+      if (trimmed && (step.kind === 'extend' || step.kind === 'fill' || step.kind === 'offsetBody')) trimmed.reshaped = 'joined'
       if (split) this.saySplit(step.kind === 'cutPlane' ? `The cut ${planeWords(step.plane.origin, step.plane.normal)}` : 'The combine', body.name, settled, step.id)
-      results.push({ id: step.id, status: 'ok', ...(result.note ? { note: result.note } : {}), ...(result.edges ? { edges: result.edges } : {}), ...(step.kind === 'boolean' ? { took: tools.length } : {}), ...(result.offScan ? { offScan: result.offScan } : {}), ...(result.sewn ? { sewn: result.sewn } : {}) })
+      results.push({ id: step.id, status: 'ok', ...(result.note ? { note: result.note } : {}), ...(result.edges ? { edges: result.edges } : {}), ...(step.kind === 'boolean' ? { took: tools.length } : {}), ...(result.offScan ? { offScan: result.offScan } : {}), ...(result.sewn ? { sewn: result.sewn } : {}), ...(result.filled ? { filled: result.filled } : {}) })
     } catch (e) {
       // A trap is no failure of the step's own: the kernel is broken, and
       // the build stops for it to be started again — whatever was thrown

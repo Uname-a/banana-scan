@@ -254,6 +254,7 @@ export const KIND_LABELS: Record<Feature['kind'] | 'coil', string> = {
   pattern: 'Pattern',
   offsetBody: 'Offset',
   extend: 'Extend',
+  fill: 'Fill',
   import: 'Import',
   moveBody: 'Move',
   draft: 'Draft',

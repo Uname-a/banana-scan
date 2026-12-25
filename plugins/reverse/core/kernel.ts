@@ -42,6 +42,7 @@ import { threadTracked } from './kernelThread'
 import { type Thickened, thickenSheet, type ThickenWay } from './kernelThicken'
 import { type Extended, extendSheet } from './kernelExtend'
 import { offsetSheet } from './kernelOffsetSheet'
+import { type Filled, fillOpenings } from './kernelFill'
 import { type LoftFold, loftFold, type LoftFoldOptions } from './loftFold'
 export { arcPiece, loopMiddle, piecePoints, rectangleLoop } from './loops'
 export { composeHistory } from './kernelMath'
@@ -1472,6 +1473,12 @@ export class ReKernel {
       }
       return asSolid(this.occt, made)
     })
+  }
+
+  /** A sheet with the rings its open edges `picked` make each filled with
+   *  a patch, tangent to it along those in `tangent`; see kernelFill.ts. */
+  fillOpenings(sheet: Shape, picked: readonly number[], tangent: ReadonlySet<number>, chord: number): Filled {
+    return run('Filling the opening', () => fillOpenings(this.occt, this, sheet, picked, tangent, chord))
   }
 
   /** A sheet offset along its faces' normals by `distance`, against them by

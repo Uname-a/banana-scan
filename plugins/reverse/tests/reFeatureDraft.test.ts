@@ -244,6 +244,21 @@ describe('the feature drafts', () => {
     expect(useReverse.getState().bodyStyles[id]).toBeUndefined()
   })
 
+  it('opens a Fill on the last sheet, and keeps its exceptions when reopened', () => {
+    const sheet = { visible: true, volume: 0, faces: 1, closed: false, triangles: 2, surface: true }
+    useReverse.setState({ bodies: [{ ...sheet, id: 1, name: 'Shell 1' }, { id: 2, name: 'Solid 1', visible: true, volume: 100, faces: 6, closed: true, triangles: 12 }] })
+    const re = useReverse.getState()
+    re.startFeature('fill')
+    expect(useReverse.getState().featureDraft).toMatchObject({ kind: 'fill', body: 1, edges: [], hold: 'contact' })
+    expect(featureDraftReady(useReverse.getState().featureDraft!)).toBe(false)
+    re.addDraftEdges(1, [edge(11), edge(12)])
+    re.setFeatureDraft({ hold: 'tangent', except: [edge(12)] })
+    const id = re.commitFeature()!
+    expect(useReverse.getState().features.at(-1)).toMatchObject({ id, kind: 'fill', name: 'Fill 1', body: 1, edges: [edge(11).fingerprint, edge(12).fingerprint], hold: 'tangent', except: [edge(12).fingerprint] })
+    re.editFeature(id)
+    expect(useReverse.getState().featureDraft).toMatchObject({ kind: 'fill', featureId: id, hold: 'tangent', edges: [{ hash: -1 }, { hash: -1 }], except: [{ hash: -1 }] })
+  })
+
   it('opens an Extend on the last sheet, takes and lets go of its edges, and reopens it', () => {
     const sheet = { visible: true, volume: 0, faces: 1, closed: false, triangles: 2, surface: true }
     useReverse.setState({ bodies: [{ ...sheet, id: 1, name: 'Shell 1' }, { id: 2, name: 'Solid 1', visible: true, volume: 100, faces: 6, closed: true, triangles: 12 }] })
