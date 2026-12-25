@@ -331,9 +331,10 @@ export function createReverseSession({
       running--
       kernelBuilds--
     }
-    // A curve is read off the scan again at every build: the scan is handed
-    // over before the first that has one, or it would find none.
-    const sent = steps.some((step) => step.kind === 'curve') ? syncScan().catch(() => 'none' as const) : null
+    // A curve and a refitted body are read off the scan again at every
+    // build: the scan is handed over before the first that has one, or it
+    // would find none.
+    const sent = steps.some((step) => step.kind === 'curve' || step.kind === 'refitBody') ? syncScan().catch(() => 'none' as const) : null
     if (sent) letGo = uncount
     ;(sent
       ? sent.then(() => {

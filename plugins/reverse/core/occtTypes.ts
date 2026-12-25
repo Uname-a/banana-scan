@@ -86,7 +86,10 @@ export interface OcctLike {
   circularPattern(shape: number, center: XYZ, axis: XYZ, angle: number, count: number): number
   split(shape: number, tools: number[]): number
   bsplineSurface(controlPoints: XYZ[], rows: number, cols: number): number
-  nurbsSurface(data: { degreeU: number; degreeV: number; poles: XYZ[][]; knotsU: number[]; knotsV: number[]; multiplicitiesU: number[]; multiplicitiesV: number[] }): number
+  nurbsSurface(data: NurbsPatch): number
+  /** What a face lies on: of a freeform one the whole surface, as a
+   *  B-spline where it has that form. */
+  surfaceData(face: number): { kind: string; bspline?: NurbsPatch }
   sew(shapes: number[], tolerance?: number): number
   sewAndSolidify(faces: number[], tolerance?: number): number
   healSolid(shape: number, tolerance?: number): number
@@ -143,6 +146,9 @@ export interface OcctLike {
   createXCAFDocument(): XcafLike
   release(shape: number): void
 }
+
+/** A B-spline surface as the kernel takes and gives one. */
+export interface NurbsPatch { degreeU: number; degreeV: number; poles: XYZ[][]; weights?: number[][]; knotsU: number[]; knotsV: number[]; multiplicitiesU: number[]; multiplicitiesV: number[]; periodicU?: boolean; periodicV?: boolean }
 
 /** The application protocol a STEP file is written under. */
 export type StepSchema = 'AP203' | 'AP214' | 'AP242'
