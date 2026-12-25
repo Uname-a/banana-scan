@@ -220,7 +220,7 @@ export function RefitSays({ featureId }: { featureId: number | undefined }) {
   const len = useLength()
   if (!said) return null
   return (
-    <div className="hint" data-test="refit-body-said">
+    <div className="hint checklist" data-test="refit-body-said">
       <ul>
         {said.faces.map((f, i) => (
           <li key={i}>
