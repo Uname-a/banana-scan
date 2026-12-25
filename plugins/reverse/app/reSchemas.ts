@@ -152,20 +152,23 @@ const upIn = enumOf(['x', 'y', 'z'], 'The coordinate axis the sketch’s v runs 
 /** The axes a plane or an axis is told on, handed back as the list gave them. */
 const poseIn = arr(num(), 'The axes, as reverse.feature.list gives them.', { minItems: 12, maxItems: 12 })
 
+/** And by name. */
+const systemOn = systemIn('The axes it is told on: the part’s own by default')
+
 const worldPlane = obj(
   {
     kind: kind('world'),
     axis: enumOf(['x', 'y', 'z'], 'The axis the plane stands square to: z for the XY plane, x for YZ, y for XZ.'),
     offset: num('Where the plane lies along that axis, mm — 0, through the origin, by default.'),
     up: upIn,
-    system: systemIn('The axes it is told on: the part’s own by default'),
+    system: systemOn,
     pose: poseIn,
   },
   ['kind', 'axis'],
   'A coordinate plane. The sketch’s u and v: on XY (axis z) u = X, v = Y; on YZ (axis x) u = Y, v = Z; on XZ (axis y) u = Z, v = X. The sheet’s zero is the part’s origin, projected onto the plane.',
 )
 
-const worldAxisIn = obj({ kind: kind('world'), axis: enumOf(['x', 'y', 'z']), system: systemIn('The axes it is one of: the part’s own by default'), pose: poseIn }, ['kind', 'axis'], 'A coordinate axis through the origin.')
+const worldAxisIn = obj({ kind: kind('world'), axis: enumOf(['x', 'y', 'z']), system: systemOn, pose: poseIn }, ['kind', 'axis'], 'A coordinate axis through the origin.')
 
 const planeOffsetIn = num('mm the plane is moved along its normal — out of a face is positive; 0 by default.')
 
@@ -1202,6 +1205,8 @@ const SHARED: Record<string, JsonSchema> = {
   expr: dimension('mm').expr,
   up: upIn,
   planeOffset: planeOffsetIn,
+  system: systemOn,
+  pose: poseIn,
 }
 
 /** The shared parts by the names reverse.feature.schema { def } takes. */
