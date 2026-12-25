@@ -1256,8 +1256,7 @@ export function useReverseWorkspace({
   }, [measured])
   // A body follows the elements its features stand on, and an extracted one
   // its shadow: extended, refitted or taken again in Measure, it is built
-  // again — on the way back in, not
-  // at every move of a grip.
+  // again — on the way back in, not at every move of a grip.
   const sectionsNow = useStore((s) => s.sections)
   useEffect(() => {
     if (!onReverse || useReverse.getState().features.length === 0) return

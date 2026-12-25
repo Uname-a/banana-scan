@@ -1394,6 +1394,9 @@ export interface NetworkFeature extends FeatureFlags {
  *  cylinder rather than as the patch that is drawn. */
 export type SurfaceShape = 'freeform' | 'plane' | 'cylinder'
 
+/** How a measured element is named among them, before its number. */
+export const ELEMENT_REF = 'element:'
+
 /** What a plane or cylinder fitted in the workspace can be held to, as far
  *  as the feature list's own context knows it: the part's coordinate planes
  *  and the measured planes, cylinders and cones. The surfaces fitted before
@@ -1404,8 +1407,8 @@ export function constrainRefs(elements: ResolveContext['elements'], pose?: Pose)
     const fit = e.fit
     if (!fit) continue
     const name = e.name ?? `Element ${e.id}`
-    if (fit.kind === 'plane') refs.push({ key: `element:${e.id}`, kind: 'plane', name, origin: fit.center, normal: fit.normal })
-    else if (fit.kind === 'cylinder' || fit.kind === 'cone') refs.push({ key: `element:${e.id}`, kind: 'axis', name, origin: fit.center, dir: fit.axis })
+    if (fit.kind === 'plane') refs.push({ key: `${ELEMENT_REF}${e.id}`, kind: 'plane', name, origin: fit.center, normal: fit.normal })
+    else if (fit.kind === 'cylinder' || fit.kind === 'cone') refs.push({ key: `${ELEMENT_REF}${e.id}`, kind: 'axis', name, origin: fit.center, dir: fit.axis })
   }
   return refs
 }

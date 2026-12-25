@@ -594,11 +594,20 @@ too little of a turn, or from walls that do not tell their lean, it is called a
 guess. Where there is no one answer the box says why: a flat wall alone can be
 pulled many ways, and a ball has no one axis. Both are found again when a
 surface they were read off is fitted anew, and what stands on them follows,
-features in the Reverse engineer too.
+features in the Reverse engineer too. A sketch stays on the plane it was drawn on.
+
+Neither takes an answer for a good one because it is a single number. If the
+parts of a surface have axes of their own, two bores a tenth of a millimetre
+aside of each other say, or if the walls do not all lean alike, the line
+between them is called a guess, and the box says why. Walls that face only
+three ways fit a direction whatever they lean by: the box says so, and a wall
+that faces a fourth way has it checked.
 
 **From a line drawn across the view** makes a plane seen edge on: choose it,
 turn the part until you look along the cut you want, and drag the line. Within
-1.5° of an axis it is laid along it, and the box says so. It follows nothing
+1.5° of an axis it is laid along it, and the box says so. Off the middle of a
+perspective view a plane seen edge on leans away from you, and the box says by
+how much: draw in the parallel view for one square to the screen. It follows nothing
 but the part itself, and is named *Plane across the view* until you type a
 name.
 

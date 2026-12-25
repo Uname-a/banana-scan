@@ -18,18 +18,21 @@ the same number as `appVersion`. How a release is cut is in
   angle its walls lean. Each says how much of the surface agrees and how
   closely, how well the line is told, and when it is only a guess; a flat wall
   alone, a ball, or walls that only face each other are refused with the
-  reason. They are found again when a surface is fitted anew, go with an
-  alignment, and what stands on them follows. A new way of making a **Plane**
-  takes a line dragged across the view and stands on it edge on, laid along an
-  axis within 1.5° of one. A project with one of these does not open right in
-  an earlier version. For an agent: `line-turned-axis`,
+  reason. An answer that no part of the surface bears out, two bores a little
+  aside of each other or walls that do not lean alike, is called a guess too,
+  and a feature made on a guess says so. They are found again when a surface
+  is fitted anew, go with an alignment, and what stands on them follows. A new
+  way of making a **Plane** takes a line dragged across the view and stands on
+  it edge on, laid along an axis within 1.5° of one; off the middle of a
+  perspective view it says how far it leans. A project with one of these does
+  not open in an earlier version. For an agent: `line-turned-axis`,
   `line-pull-direction` and `plane-view-line` on `element.construct`, and
   `source.found`.
 
 - **A body is built again when an element it stands on is measured anew**
   (Reverse engineer, 2026-12-25). Only an extracted body was; a revolve about
   a cylinder's axis, a cut at a plane or a hole on a line waited for the next
-  change of the model.
+  change of the model. A sketch stays on the plane it was drawn on.
 
 - **Curves in 3D, read off the scan** (Reverse engineer, 2026-12-24). A new
   feature, **Curve**: smoothly through points clicked on the scan, or down
