@@ -21,6 +21,11 @@ the same number as `appVersion`. How a release is cut is in
   - **The first solid** after opening a scan no longer waits for the scan to
     be prepared for the CAD kernel: that is done when a step first reads the
     scan — a split or a trim kept by it, a curve or a surface on it — and once.
+  - **Comparing a body with the scan** gathers only what is asked for: no
+    worst places, patches or features when none is to be named, and no list
+    of millions put in order for a percentile or a few places. The nearest
+    face is found and the patches are joined quicker too; every figure is the
+    one it was.
 
 - **Curves in 3D, read off the scan** (Reverse engineer, 2026-12-24). A new
   feature, **Curve**: smoothly through points clicked on the scan, or down

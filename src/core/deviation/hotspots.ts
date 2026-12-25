@@ -19,6 +19,7 @@
 // (patchKind.ts).
 
 import type { Vec3 } from '../types'
+import { kthSmallest } from '../fit/linalg'
 import { makeUnionFind } from '../geometry/unionFind'
 import { FEATURE_DEPTH, patchKind, type PatchKind } from './patchKind'
 
@@ -103,48 +104,27 @@ const SPACING_SAMPLE = 2000
 export function hotspots(points: Float32Array, values: Float32Array, tolerance: number, options: HotspotOptions = {}): HotspotReport {
   const n = values.length
   const only = options.only
-  const sel: number[] = []
+  const all = new Uint32Array(n)
+  let m = 0
   for (let i = 0; i < n; i++) {
     const v = values[i]
     if (!Number.isFinite(v) || Math.abs(v) <= tolerance) continue
     if (only && !only(i)) continue
-    sel.push(i)
+    all[m++] = i
   }
+  const sel = all.subarray(0, m)
   const empty = { patches: [], found: 0, over: sel.length, features: { count: 0, shareOfExcess: 0 }, spacing: 0, grain: options.grain ?? 0 }
   if (sel.length === 0) return empty
   const spacing = pointSpacing(points, sel)
   const grain = options.grain ?? Math.max(spacing * GRAIN_SPACINGS, 1e-6)
   if (!(grain > 0)) return { ...empty, spacing }
 
-  // Union-find over the selected entries, joined within the grain.
-  const m = sel.length
-  const { find, union } = makeUnionFind(m)
-  const grid = gridOf(points, sel, grain)
-  const group = options.group
-  const g2 = grain * grain
-  for (let i = 0; i < m; i++) {
-    const a = sel[i]
-    const ax = points[a * 3], ay = points[a * 3 + 1], az = points[a * 3 + 2]
-    const sign = values[a] > 0
-    const ga = group ? group(a) : 0
-    grid.near(ax, ay, az, (j) => {
-      if (j <= i) return
-      const b = sel[j]
-      if ((values[b] > 0) !== sign) return
-      if (group && group(b) !== ga) return
-      const dx = points[b * 3] - ax, dy = points[b * 3 + 1] - ay, dz = points[b * 3 + 2] - az
-      if (dx * dx + dy * dy + dz * dz <= g2) union(i, j)
-    })
-  }
-
-  // The patches, gathered.
-  const byRoot = new Map<number, number[]>()
-  for (let i = 0; i < m; i++) {
-    const r = find(i)
-    let list = byRoot.get(r)
-    if (!list) byRoot.set(r, (list = []))
-    list.push(i)
-  }
+  const patchOf = joined(points, values, sel, grain, options.group)
+  // The patches, gathered: each patch's entries in the order of the field,
+  // the patches in the order of their first entries.
+  let patchCount = 0
+  for (let i = 0; i < m; i++) if (patchOf[i] >= patchCount) patchCount = patchOf[i] + 1
+  const { starts, members: gathered } = gatheredBy(patchOf, patchCount)
   const minCount = options.minCount ?? DEFAULT_MIN_COUNT
   const featureDepth = options.featureDepth ?? FEATURE_DEPTH * tolerance
   const patches: Hotspot[] = []
@@ -152,16 +132,17 @@ export function hotspots(points: Float32Array, values: Float32Array, tolerance: 
   for (const e of sel) allExcess += Math.abs(values[e]) - tolerance
   let featureExcess = 0
   let featureCount = 0
-  for (const list of byRoot.values()) {
+  for (let patch = 0; patch < patchCount; patch++) {
+    const list = gathered.subarray(starts[patch], starts[patch + 1])
     if (list.length < minCount) continue
     const min: Vec3 = [Infinity, Infinity, Infinity]
     const max: Vec3 = [-Infinity, -Infinity, -Infinity]
     const centroid: Vec3 = [0, 0, 0]
     let sum = 0, excess = 0, extreme = 0, index = -1
     const members = new Uint32Array(list.length)
-    const abs = new Float32Array(list.length)
-    list.forEach((i, k) => {
-      const e = sel[i]
+    const abs = new Float64Array(list.length)
+    for (let k = 0; k < list.length; k++) {
+      const e = sel[list[k]]
       members[k] = e
       const v = values[e]
       sum += v
@@ -177,10 +158,8 @@ export function hotspots(points: Float32Array, values: Float32Array, tolerance: 
         if (p < min[c]) min[c] = p
         if (p > max[c]) max[c] = p
       }
-    })
-    abs.sort()
-    const half = list.length >> 1
-    const depth = list.length % 2 ? abs[half] : (abs[half - 1] + abs[half]) / 2
+    }
+    const depth = medianOf(abs)
     const area = list.length * spacing * spacing
     const kind = patchKind(area, depth, spacing, featureDepth)
     if (kind === 'feature') {
@@ -209,23 +188,147 @@ export function hotspots(points: Float32Array, values: Float32Array, tolerance: 
   return { patches: patches.slice(0, options.limit ?? DEFAULT_LIMIT), found: patches.length, over: m, features, spacing, grain }
 }
 
-/** How many cells a side the grid's numeric keys tell apart exactly. */
-const KEY_SIDE = 131072
-const KEY_HALF = KEY_SIDE / 2
+/** The median, as sorting would read it. `a` is moved about in place. */
+function medianOf(a: Float64Array): number {
+  const half = a.length >> 1
+  const upper = kthSmallest(a, half)
+  if (a.length % 2) return upper
+  // What lies before the middle now is no larger than it: the largest of
+  // that is the other middle one.
+  let lower = -Infinity
+  for (let i = 0; i < half; i++) if (a[i] > lower) lower = a[i]
+  return (lower + upper) / 2
+}
+
+/** The entries by the key each has, 0 to `keys` − 1: those of key k lie at
+ *  starts[k] … starts[k + 1], in order. */
+function gatheredBy(keyOf: Int32Array, keys: number): { starts: Uint32Array; members: Uint32Array } {
+  const starts = new Uint32Array(keys + 1)
+  for (let i = 0; i < keyOf.length; i++) starts[keyOf[i] + 1]++
+  for (let k = 0; k < keys; k++) starts[k + 1] += starts[k]
+  const next = starts.slice(0, keys)
+  const members = new Uint32Array(keyOf.length)
+  for (let i = 0; i < keyOf.length; i++) members[next[keyOf[i]]++] = i
+  return { starts, members }
+}
+
+/** The cells of a cubic grid that hold selected entries, numbered as they
+ *  are come upon — with `kindOf`, a cell for each kind of entry in it. An
+ *  open hash in typed arrays: a map of arrays a cell costs a scan of
+ *  millions of vertices seconds. */
+function cellsOf(points: Float32Array, sel: ArrayLike<number>, cell: number, kindOf?: Int32Array) {
+  const m = sel.length
+  let size = 16
+  while (size < m * 2) size *= 2
+  const mask = size - 1
+  const slots = new Int32Array(size).fill(-1)
+  const x = new Float64Array(m), y = new Float64Array(m), z = new Float64Array(m)
+  const kinds = new Int32Array(kindOf ? m : 0)
+  const cellOf = new Int32Array(m)
+  let count = 0
+  const slotOf = (cx: number, cy: number, cz: number, kind: number): number => {
+    let h = Math.imul(cx, 73856093) ^ Math.imul(cy, 19349663) ^ Math.imul(cz, 83492791) ^ Math.imul(kind, 40503)
+    h ^= h >>> 15
+    let at = h & mask
+    for (;;) {
+      const c = slots[at]
+      if (c < 0 || (x[c] === cx && y[c] === cy && z[c] === cz && (!kindOf || kinds[c] === kind))) return at
+      at = (at + 1) & mask
+    }
+  }
+  for (let i = 0; i < m; i++) {
+    const e = sel[i] * 3
+    const cx = Math.floor(points[e] / cell), cy = Math.floor(points[e + 1] / cell), cz = Math.floor(points[e + 2] / cell)
+    const kind = kindOf ? kindOf[i] : 0
+    const at = slotOf(cx, cy, cz, kind)
+    let c = slots[at]
+    if (c < 0) {
+      c = slots[at] = count++
+      x[c] = cx
+      y[c] = cy
+      z[c] = cz
+      if (kindOf) kinds[c] = kind
+    }
+    cellOf[i] = c
+  }
+  return {
+    count,
+    x,
+    y,
+    z,
+    kinds,
+    ...gatheredBy(cellOf, count),
+    cellOf,
+    /** The cell there, or -1 where no entry lies. */
+    at: (cx: number, cy: number, cz: number, kind = 0): number => slots[slotOf(cx, cy, cz, kind)],
+  }
+}
+
+/** The patch of each selected entry, numbered by first entry: entries on the
+ *  same side of the surface and of one group, joined within the grain.
+ *
+ *  By cells whose diagonal is the grain: the entries of a cell are all within
+ *  it of each other and need no measuring, and two cells are joined by the
+ *  first pair near enough — cells joined already not looked at — where
+ *  measuring every entry against every one about it costs a hundred
+ *  distances an entry. The patches are the same. */
+function joined(points: Float32Array, values: Float32Array, sel: Uint32Array, grain: number, group: ((i: number) => number) | undefined): Int32Array {
+  const m = sel.length
+  const kindOf = new Int32Array(m)
+  const groups = new Map<number, number>()
+  for (let i = 0; i < m; i++) {
+    let g = 0
+    if (group) {
+      const key = group(sel[i])
+      const had = groups.get(key)
+      if (had === undefined) groups.set(key, (g = groups.size))
+      else g = had
+    }
+    kindOf[i] = g * 2 + (values[sel[i]] > 0 ? 1 : 0)
+  }
+  // A hair under the grain, so that no rounding puts two entries of a cell
+  // past it.
+  const cells = cellsOf(points, sel, (0.999 * grain) / Math.sqrt(3), kindOf)
+  const { starts, members } = cells
+  const { find, union } = makeUnionFind(cells.count)
+  const g2 = grain * grain
+  const touch = (a: number, b: number): boolean => {
+    for (let i = starts[a]; i < starts[a + 1]; i++) {
+      const p = sel[members[i]] * 3
+      for (let j = starts[b]; j < starts[b + 1]; j++) {
+        const q = sel[members[j]] * 3
+        const dx = points[q] - points[p], dy = points[q + 1] - points[p + 1], dz = points[q + 2] - points[p + 2]
+        if (dx * dx + dy * dy + dz * dz <= g2) return true
+      }
+    }
+    return false
+  }
+  for (let c = 0; c < cells.count; c++) {
+    const cx = cells.x[c], cy = cells.y[c], cz = cells.z[c], kind = cells.kinds[c]
+    // Half of the cells about it, each pair once; two cells off is as far
+    // as the grain reaches.
+    for (let dx = 0; dx <= 2; dx++)
+      for (let dy = dx === 0 ? 0 : -2; dy <= 2; dy++)
+        for (let dz = dx === 0 && dy === 0 ? 1 : -2; dz <= 2; dz++) {
+          const other = cells.at(cx + dx, cy + dy, cz + dz, kind)
+          if (other >= 0 && find(c) !== find(other) && touch(c, other)) union(c, other)
+        }
+  }
+  const patchOf = new Int32Array(m)
+  const named = new Int32Array(cells.count).fill(-1)
+  let patches = 0
+  for (let i = 0; i < m; i++) {
+    const r = find(cells.cellOf[i])
+    if (named[r] < 0) named[r] = patches++
+    patchOf[i] = named[r]
+  }
+  return patchOf
+}
 
 /** A hash grid over the selected entries, for asking what lies in the
- *  cell about a point and the 26 around it. A cell's key is a number, much
- *  quicker to look up than a string; past KEY_SIDE cells a side two cells
- *  may share a key, which only hands a caller more entries to measure. */
-export function gridOf(points: Float32Array, sel: readonly number[], cell: number) {
-  const cells = new Map<number, number[]>()
-  const keyOf = (cx: number, cy: number, cz: number) => ((cx + KEY_HALF) * KEY_SIDE + (cy + KEY_HALF)) * KEY_SIDE + (cz + KEY_HALF)
-  sel.forEach((e, i) => {
-    const k = keyOf(Math.floor(points[e * 3] / cell), Math.floor(points[e * 3 + 1] / cell), Math.floor(points[e * 3 + 2] / cell))
-    let list = cells.get(k)
-    if (!list) cells.set(k, (list = []))
-    list.push(i)
-  })
+ *  cell about a point and the 26 around it. */
+export function gridOf(points: Float32Array, sel: ArrayLike<number>, cell: number) {
+  const { at, starts, members } = cellsOf(points, sel, cell)
   return {
     /** Every selected index (into `sel`) in the 27 cells about a point. */
     near(x: number, y: number, z: number, visit: (j: number) => void): void {
@@ -233,8 +336,8 @@ export function gridOf(points: Float32Array, sel: readonly number[], cell: numbe
       for (let dx = -1; dx <= 1; dx++)
         for (let dy = -1; dy <= 1; dy++)
           for (let dz = -1; dz <= 1; dz++) {
-            const list = cells.get(keyOf(cx + dx, cy + dy, cz + dz))
-            if (list) for (const j of list) visit(j)
+            const c = at(cx + dx, cy + dy, cz + dz)
+            if (c >= 0) for (let j = starts[c]; j < starts[c + 1]; j++) visit(members[j])
           }
     },
   }
@@ -243,14 +346,14 @@ export function gridOf(points: Float32Array, sel: readonly number[], cell: numbe
 /** The median distance from a selected entry to the nearest other one,
  *  over a sample — the scan's point spacing where it lies over
  *  tolerance. Zero when there is only one. */
-export function pointSpacing(points: Float32Array, sel: readonly number[]): number {
+export function pointSpacing(points: Float32Array, sel: ArrayLike<number>): number {
   if (sel.length < 2) return 0
   // A coarse grid first: the spacing is not known yet, so the cell is a
   // share of the box the entries span.
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity]
-  for (const e of sel)
+  for (let i = 0; i < sel.length; i++)
     for (let c = 0; c < 3; c++) {
-      const p = points[e * 3 + c]
+      const p = points[sel[i] * 3 + c]
       if (p < min[c]) min[c] = p
       if (p > max[c]) max[c] = p
     }
