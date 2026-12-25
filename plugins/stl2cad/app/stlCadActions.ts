@@ -11,14 +11,16 @@ import { useStore } from '../../../src/state/store'
 import { stlCadClient } from '../worker/stlCadClient'
 import type { Rigid } from '../../../src/core/deviation/rigid'
 import { facesFit, movedSurface } from '../core/keptFaces'
+import { movedClosing } from '../core/openings'
 import { useStlCad, type FoundFaces } from '../state/stlCadStore'
 import { msg } from '../words'
+import { withPatches, workMesh } from './workMesh'
 
 /** Find the faces of the mesh on screen. Resolves to the faces, or null when
  *  there was no mesh or it failed (the store's error says why). */
 export async function findFaces(scene: SceneManager | null): Promise<FoundFaces | null> {
   const st = useStlCad.getState()
-  const mesh = scene?.scanMesh()
+  const mesh = workMesh(scene)
   if (!mesh) {
     st.setError(msg('stl2cad.error.noMesh'))
     return null
@@ -43,7 +45,7 @@ export async function findFaces(scene: SceneManager | null): Promise<FoundFaces 
 /** Build the solid from the faces found. Resolves to the report, or null. */
 export async function buildSolid(scene: SceneManager | null) {
   const st = useStlCad.getState()
-  const mesh = scene?.scanMesh()
+  const mesh = workMesh(scene)
   if (!st.found || !mesh || mesh.indices !== st.found.of) {
     st.setError(msg('stl2cad.error.noFaces'))
     return null
@@ -107,21 +109,33 @@ export async function saveStep(): Promise<void> {
  *  they are this one's too — an undo across an edit of the mesh brings back
  *  the mesh they were found on as a fresh read of it — and go where not. */
 export function meshPutInPlace(scene: SceneManager | null): void {
-  const { found } = useStlCad.getState()
+  const { found, closed, offer } = useStlCad.getState()
   const mesh = scene?.scanMesh()
-  if (!found || mesh?.indices === found.of) return
-  if (mesh && facesFit(found, mesh.positions, mesh.indices)) useStlCad.setState({ found: { ...found, of: mesh.indices }, solid: null })
-  else meshGone()
+  if (offer && offer.of !== mesh?.indices) useStlCad.setState({ offer: null })
+  const of = closed?.of ?? found?.of
+  if (!of || mesh?.indices === of) return
+  if (!mesh) return meshGone()
+  if (closed && !(closed.of.length === mesh.indices.length && closed.of.every((v, i) => v === mesh.indices[i]))) return meshGone()
+  const now = closed && withPatches(mesh.indices, closed.closing)
+  const indices = now?.indices ?? mesh.indices
+  if (found && !facesFit(found, mesh.positions, indices)) return meshGone()
+  useStlCad.setState({ closed: now, found: found && { ...found, of: indices }, solid: null })
 }
 
 /** The mesh was moved, in an alignment: its faces move with it. The solid
  *  stands where the mesh was, and goes. */
 export function meshMoved(scene: SceneManager | null, by: Rigid): void {
-  const { found, solid, show } = useStlCad.getState()
-  if (!found) return
+  const { found, closed, solid, show } = useStlCad.getState()
+  const mesh = scene?.scanMesh()
+  if (!mesh || (!found && !closed)) return
+  // The patches are by the mesh's own vertices, and go with them.
+  const now = closed && { ...closed, of: mesh.indices, closing: movedClosing(closed.closing, by) }
+  if (!found) return useStlCad.setState({ closed: now, offer: null })
   const faces = found.faces.map((f) => ({ ...f, surface: movedSurface(f.surface, by) }))
   useStlCad.setState({
-    found: { ...found, faces, of: scene?.scanMesh()?.indices ?? found.of },
+    offer: null,
+    closed: now,
+    found: { ...found, faces, of: now?.indices ?? mesh.indices },
     solid: null,
     note: solid ? msg('stl2cad.moved') : null,
     show: show === 'mesh' ? show : 'faces',

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// i18n-ok-file: lists of the file's field names; what is said on screen goes through msg().
 // The STL to CAD workspace's part of a project file, under the key `stl2cad`:
-// the faces, found and changed by hand, and the two settings they are found
-// with. Which face each triangle is on is a member of its own. The faces are
-// kept only with the scan, which they are about, and shown again only on the
-// mesh they were found on: one that is another now — its file changed, or
+// the patches its openings are closed with, the faces, found and changed by
+// hand, and the settings they are found with. The patches' triangles, and
+// which face each triangle is on, are members of their own. Both are kept only
+// with the scan, which they are about, and shown again only on the mesh they
+// were found on: one that is another now — its file changed, or
 // read another way — is told of, and its old faces are not drawn on it.
 //
 // The solid is not kept: it is built again from the faces with a click, and
@@ -15,9 +17,23 @@ import type { ProjectSection } from '../../../src/app/projectSections'
 import { array, fields, invalid, isMemberName, object, vector, type RecordValue } from '../../../src/core/project/validation'
 import { DEFAULT_SMOOTH_DEG } from '../core/faces'
 import { connectivity, facesFit, type KeptFace } from '../core/keptFaces'
+import type { Closing, Opening } from '../core/openings'
 import type { Surface } from '../core/surfaces'
 import { useStlCad, type FoundFaces } from '../state/stlCadStore'
 import { msg } from '../words'
+import { withPatches } from './workMesh'
+
+interface KeptClosing {
+  /** The member with the patches' triangles, by the mesh's vertices, as
+   *  uint32. */
+  patches: string
+  /** The indices of the mesh they were laid on, in one number. */
+  connectivity: number
+  closed: Opening[]
+  left: Opening[]
+  stray: number
+  size: number
+}
 
 interface KeptFound {
   /** The member with each triangle's face, −1 for none, as int32. */
@@ -37,10 +53,35 @@ export interface StlCadPart {
   smoothDeg: number
   /** Null for the tolerance the mesh's size suggests. */
   tolerance: number | null
+  /** Left out where the mesh's size suggests it. */
+  openingSize?: number
+  closed?: KeptClosing
   found?: KeptFound
 }
 
 const FACE_OF = 'stl2cad-faces.i32'
+const PATCHES = 'stl2cad-patches.u32'
+const bytesOf = (a: Int32Array | Uint32Array) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength).slice()
+
+/** The patches as read from a file, checked but for the mesh they are on. */
+function closingOf(value: unknown, members: ReadonlyMap<string, Uint8Array>): Closing {
+  const path = 'stl2cad.closed'
+  const c = object(value, path)
+  fields(c, 'connectivity stray', 'number', path)
+  positive(c, 'size', path)
+  for (const list of ['closed', 'left']) {
+    array(c[list], `${path}.${list}`).forEach((x) => {
+      const o = object(x, path)
+      positive(o, 'across edges', path)
+      vector(o.centre, 3, path)
+      fields(o, 'flat', 'boolean', path)
+    })
+  }
+  const bytes = typeof c.patches === 'string' && isMemberName(c.patches) ? members.get(c.patches) : undefined
+  if (!bytes || bytes.byteLength === 0 || bytes.byteLength % 12 !== 0) invalid(`${path}.patches`)
+  const { closed, left, stray, size } = c as unknown as KeptClosing
+  return { patches: new Uint32Array(bytes!.slice().buffer), closed, left, stray, size }
+}
 
 /** A direction: three numbers, one long. */
 function unit(value: unknown, path: string): void {
@@ -111,11 +152,13 @@ function surfaceOf(value: unknown, path: string): Surface {
 }
 
 /** The part as read from a file, checked, with its member's numbers. */
-function partOf(value: unknown, members: ReadonlyMap<string, Uint8Array>): { part: StlCadPart; faceOf: Int32Array | null } {
+function partOf(value: unknown, members: ReadonlyMap<string, Uint8Array>): { part: StlCadPart; closing: Closing | null; faceOf: Int32Array | null } {
   const part = object(value, 'stl2cad')
   positive(part, 'smoothDeg', 'stl2cad')
   if (part.tolerance !== null) positive(part, 'tolerance', 'stl2cad')
-  if (part.found === undefined) return { part: part as unknown as StlCadPart, faceOf: null }
+  if (part.openingSize !== undefined) positive(part, 'openingSize', 'stl2cad')
+  const closing = part.closed === undefined ? null : closingOf(part.closed, members)
+  if (part.found === undefined) return { part: part as unknown as StlCadPart, closing, faceOf: null }
   const f = object(part.found, 'stl2cad.found')
   positive(f, 'triangles tolerance smoothDeg', 'stl2cad.found')
   fields(f, 'connectivity seconds edits', 'number', 'stl2cad.found')
@@ -137,21 +180,25 @@ function partOf(value: unknown, members: ReadonlyMap<string, Uint8Array>): { par
   faces.forEach((x, i) => {
     if ((x as KeptFace).triangles !== count[i]) invalid(`stl2cad.found.faces.${i}.triangles`)
   })
-  return { part: part as unknown as StlCadPart, faceOf }
+  return { part: part as unknown as StlCadPart, closing, faceOf }
 }
 
 export const stlCadSection: ProjectSection<StlCadPart> = {
   key: 'stl2cad',
   collect({ scanSaved, addMember }) {
-    const { found, smoothDeg, tolerance } = useStlCad.getState()
+    const { found, closed, smoothDeg, tolerance, openingSize } = useStlCad.getState()
     const kept = scanSaved ? found : null
-    if (!kept && smoothDeg === DEFAULT_SMOOTH_DEG && tolerance === null) return undefined
-    if (!kept) return { smoothDeg, tolerance }
-    addMember(FACE_OF, new Uint8Array(kept.faceOf.buffer, kept.faceOf.byteOffset, kept.faceOf.byteLength).slice())
-    return {
-      smoothDeg,
-      tolerance,
-      found: {
+    const shut = scanSaved ? closed : null
+    if (!kept && !shut && smoothDeg === DEFAULT_SMOOTH_DEG && tolerance === null && openingSize === null) return undefined
+    const part: StlCadPart = { smoothDeg, tolerance, ...(openingSize === null ? {} : { openingSize }) }
+    if (shut) {
+      const { patches, ...rest } = shut.closing
+      addMember(PATCHES, bytesOf(patches))
+      part.closed = { patches: PATCHES, connectivity: connectivity(shut.of), ...rest }
+    }
+    if (kept) {
+      addMember(FACE_OF, bytesOf(kept.faceOf))
+      part.found = {
         faceOf: FACE_OF,
         triangles: kept.faceOf.length,
         connectivity: connectivity(kept.of),
@@ -160,28 +207,39 @@ export const stlCadSection: ProjectSection<StlCadPart> = {
         smoothDeg: kept.smoothDeg,
         seconds: kept.seconds,
         edits: kept.edits,
-      },
+      }
     }
+    return part
   },
-  members: (part) => (part.found ? [part.found.faceOf] : []),
+  members: (part) => [...(part.closed ? [part.closed.patches] : []), ...(part.found ? [part.found.faceOf] : [])],
   prepare(value, { members }) {
     const part = value === undefined ? null : partOf(value, members).part
     return () => {
       useStlCad.getState().reset()
-      useStlCad.setState({ smoothDeg: part?.smoothDeg ?? DEFAULT_SMOOTH_DEG, tolerance: part?.tolerance ?? null })
+      useStlCad.setState({ smoothDeg: part?.smoothDeg ?? DEFAULT_SMOOTH_DEG, tolerance: part?.tolerance ?? null, openingSize: part?.openingSize ?? null })
     }
   },
   restore(value, { manifest, members }) {
-    const { part, faceOf } = partOf(value, members)
-    if (!manifest.scan || !part.found || !faceOf) return Promise.resolve()
+    const { part, closing, faceOf } = partOf(value, members)
+    if (!manifest.scan) return Promise.resolve()
+    const scan = sceneOf()?.scanMesh()
+    let mesh = scan
+    if (closing && part.closed) {
+      const nVerts = (scan?.positions.length ?? 0) / 3
+      if (scan && connectivity(scan.indices) === part.closed.connectivity && closing.patches.every((v) => v < nVerts)) {
+        const closed = withPatches(scan.indices, closing)
+        useStlCad.setState({ closed, show: 'mesh' })
+        mesh = { ...scan, indices: closed.indices }
+      } else if (!part.found) useStlCad.setState({ error: msg('stl2cad.project.patchesGone'), show: 'mesh' })
+    }
+    if (!part.found || !faceOf) return Promise.resolve()
     const { connectivity: was, seconds, edits, tolerance, smoothDeg } = part.found
     const faces = part.found.faces.map((f, id) => ({ id, ...f }))
-    const mesh = sceneOf()?.scanMesh()
     if (mesh && connectivity(mesh.indices) === was && facesFit({ faceOf, faces, tolerance }, mesh.positions, mesh.indices)) {
       const found: FoundFaces = { faceOf, faces, tolerance, smoothDeg, seconds, edits, of: mesh.indices }
       useStlCad.setState({ found, show: 'faces' })
     } else {
-      useStlCad.setState({ error: msg('stl2cad.project.noLongerFit', { n: faces.length }), show: 'mesh' })
+      useStlCad.setState({ closed: null, error: msg('stl2cad.project.noLongerFit', { n: faces.length }), show: 'mesh' })
     }
     return Promise.resolve()
   },
@@ -196,6 +254,6 @@ export const stlCadSection: ProjectSection<StlCadPart> = {
   },
   watch: (changed) =>
     useStlCad.subscribe((s, was) => {
-      if (s.found !== was.found || s.smoothDeg !== was.smoothDeg || s.tolerance !== was.tolerance) changed()
+      if (s.found !== was.found || s.closed !== was.closed || s.openingSize !== was.openingSize || s.smoothDeg !== was.smoothDeg || s.tolerance !== was.tolerance) changed()
     }),
 }

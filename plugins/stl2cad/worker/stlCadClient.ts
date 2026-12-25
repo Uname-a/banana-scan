@@ -5,6 +5,7 @@ import { WorkerRpc } from '../../../src/core/workerRpc'
 import type { FaceEdit, PickUnit } from '../core/edit'
 import type { MapSide } from '../core/deviationMap'
 import type { FindFacesOptions } from '../core/faces'
+import type { ClosingOptions } from '../core/openings'
 import type { FaceSummary, StlCadRequest, StlCadResponse } from './stlCadWorker'
 
 /** The faces as the app keeps them. */
@@ -33,6 +34,13 @@ export class StlCadClient {
       this.holds = null
     }
     return this.rpc.request<Answer<T>>({ ...message, requestId: this.nextId++ } as StlCadRequest, transfer)
+  }
+
+  /** How the openings of a welded mesh would be closed. */
+  openings(positions: Float32Array, indices: Uint32Array, options: ClosingOptions): Promise<Answer<'openings'>> {
+    const p = positions.slice()
+    const i = indices.slice()
+    return this.ask<'openings'>({ type: 'openings', positions: p, indices: i, options }, [p.buffer, i.buffer])
   }
 
   /** Find the faces of a welded mesh. The arrays are copied for the worker:

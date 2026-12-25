@@ -10,6 +10,13 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **STL to CAD: the mesh's openings closed** (2026-12-25, beta). A mesh that
+  does not close is told of, with how many openings it has. Flat ones of any
+  size and small ones are closed by Mesh Tools' own fill, with no point added:
+  the patches are drawn on the part first, what would be left is listed, and
+  taking them is one step of undo. The mesh loaded is not changed. For an
+  agent: `stl2cad.close_openings`, with `preview`.
+
 - **STL to CAD: the faces kept with the project** (2026-12-25, beta). The
   faces found and changed by hand are saved in the project and come back with
   it, and one saved before opens as it did. On a mesh that is no longer the one

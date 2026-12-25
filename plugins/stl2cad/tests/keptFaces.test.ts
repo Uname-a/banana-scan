@@ -10,6 +10,7 @@ import type { Vec3 } from '../../../src/core/types'
 import type { SceneManager } from '../../../src/viewer/SceneManager'
 import { DEFAULT_SMOOTH_DEG, findFaces } from '../core/faces'
 import { facesFit, movedSurface } from '../core/keptFaces'
+import { closeOpenings } from '../core/openings'
 import { SURFACE_KINDS } from '../core/surfaces'
 import type { FoundFaces } from '../state/stlCadStore'
 import { groove, kernel, stlOf } from './kit'
@@ -22,6 +23,7 @@ vi.mock('../worker/stlCadClient', () => ({ stlCadClient: () => ({ forget: () => 
 
 const { stlCadSection } = await import('../app/projectSection')
 const { meshMoved, meshPutInPlace } = await import('../app/stlCadActions')
+const { withPatches, workMesh } = await import('../app/workMesh')
 const { useStlCad } = await import('../state/stlCadStore')
 const st = () => useStlCad.getState()
 
@@ -70,7 +72,7 @@ function saved() {
   const part = stlCadSection.collect({ scanSaved: true, addMember: (name, bytes) => void members.set(name, bytes) } as CollectContext)
   return { value: part && JSON.parse(JSON.stringify(part)), members }
 }
-async function opened({ value, members }: ReturnType<typeof saved>) {
+async function openedIn({ value, members }: ReturnType<typeof saved>) {
   const ctx: RestoreContext = { manifest: { scan: {} } as ProjectManifest, members }
   stlCadSection.prepare(value, ctx)()
   if (value !== undefined) await stlCadSection.restore!(value, ctx)
@@ -84,7 +86,7 @@ describe('the faces in a project', () => {
     st().reset()
     // The mesh as another session reads it: the same numbers, other arrays.
     onScreen = copy(part)
-    await opened(file)
+    await openedIn(file)
     // JSON has no −0; every other number comes back to its last digit.
     expect(st().found!.faces).toEqual(JSON.parse(JSON.stringify(found.faces)))
     expect(st().found!.faceOf).toEqual(found.faceOf)
@@ -105,7 +107,7 @@ describe('the faces in a project', () => {
     turned.indices.copyWithin(0, 3, 6)
     for (const mesh of [longer, fewer, turned]) {
       onScreen = mesh
-      await opened(file)
+      await openedIn(file)
       expect(st().found).toBeNull()
       expect(st().error).toMatchObject({ key: 'stl2cad.project.noLongerFit' })
       expect(st().show).toBe('mesh')
@@ -113,7 +115,7 @@ describe('the faces in a project', () => {
   })
 
   it('leave a project saved before them as it was, and one with nothing to keep without a part', async () => {
-    await opened({ value: undefined, members: new Map() })
+    await openedIn({ value: undefined, members: new Map() })
     expect(st()).toMatchObject({ found: null, error: null, smoothDeg: DEFAULT_SMOOTH_DEG, tolerance: null })
     expect(saved().value).toBeUndefined()
   })
@@ -131,6 +133,65 @@ describe('the faces in a project', () => {
     expect(broken((v) => v.found.faces.pop())).toThrow()
     expect(broken(() => {}, new Map())).toThrow()
     expect(st().found).toBe(found)
+  })
+})
+
+describe('the openings closed', () => {
+  /** The part without its first flat face, its opening closed. */
+  function shut() {
+    const flat = found.faces.findIndex((f) => f.surface.kind === 'plane')
+    const indices = part.indices.filter((_, i) => found.faceOf[Math.floor(i / 3)] !== flat)
+    onScreen = { positions: part.positions, indices }
+    const closing = closeOpenings(onScreen.positions, indices)
+    expect(closing.closed.map((o) => o.flat)).toEqual([true])
+    st().closeMesh(withPatches(indices, closing))
+    const mesh = workMesh(scene)!
+    expect(mesh.indices.length).toBe(part.indices.length)
+    const f = findFaces(mesh.positions, mesh.indices)
+    st().setFound({ faceOf: f.faceOf, faces: f.faces.map((x) => ({ ...x, triangles: x.triangles.length })), tolerance: f.tolerance, smoothDeg: f.smoothDeg, seconds: 0, edits: 0, of: mesh.indices })
+    return { closing, scan: onScreen }
+  }
+
+  it('come back with the project, the faces found on them', async () => {
+    const { closing, scan } = shut()
+    const file = saved()
+    expect([...file.members.keys()].sort()).toEqual(['stl2cad-faces.i32', 'stl2cad-patches.u32'])
+    expect(stlCadSection.members!(file.value).sort()).toEqual([...file.members.keys()].sort())
+    onScreen = copy(scan)
+    await openedIn(file)
+    expect(st().error).toBeNull()
+    expect(st().closed!.of).toBe(onScreen.indices)
+    expect(st().closed!.closing).toEqual(closing)
+    expect(st().found!.of).toBe(workMesh(scene)!.indices)
+    // On another mesh neither is there.
+    onScreen = copy(part)
+    await openedIn(file)
+    expect([st().closed, st().found]).toEqual([null, null])
+    expect(st().error).toMatchObject({ key: 'stl2cad.project.noLongerFit' })
+    delete file.value.found
+    await openedIn(file)
+    expect(st().error).toMatchObject({ key: 'stl2cad.project.patchesGone' })
+  })
+
+  it('stay with the mesh read again or moved, and never touch the one loaded', () => {
+    const { scan } = shut()
+    const before = scan.indices.slice()
+    onScreen = copy(scan)
+    meshPutInPlace(scene)
+    expect(st().closed!.of).toBe(onScreen.indices)
+    expect(st().found!.of).toBe(workMesh(scene)!.indices)
+    const by = rigidFromAxisAngle([0, 0, 1], 1)
+    onScreen = copy(scan)
+    rigidApplyToPoints(by, onScreen.positions)
+    meshMoved(scene, by)
+    const mesh = workMesh(scene)!
+    expect(mesh.indices.length).toBe(part.indices.length)
+    expect(st().found!.of).toBe(mesh.indices)
+    expect(facesFit(st().found!, mesh.positions, mesh.indices)).toBe(true)
+    expect(scan.indices).toEqual(before)
+    st().reopenMesh()
+    expect(workMesh(scene)!.indices).toBe(onScreen.indices)
+    expect(st().found).toBeNull()
   })
 })
 

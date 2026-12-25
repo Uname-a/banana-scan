@@ -14,6 +14,15 @@ on that edge. The **STL to CAD** workspace reads the model back from them.
   of its neighbouring triangles in one plane — is said to be one: its faces
   will not be found exactly. The note goes once the faces found are few and
   none is freeform, as on a threaded rod.
+- **Openings.** There for a mesh that does not close, which a solid needs. An
+  opening whose rim lies in one plane was a flat face and is closed whatever
+  its size, those in one plane together, so that a tube's end is a ring; one
+  that is not flat only up to **Small is up to** (a twentieth of the part's
+  size), by the patch that bends least. **Show how they close** draws the
+  patches in orange on the part, says what would be left, and changes nothing;
+  **Close them** takes them, as one step of undo. The mesh loaded is never
+  changed: the patches lie beside it, between its own points, for this
+  workspace alone, and are saved with the project.
 - **Faces.** **Find faces** splits the mesh into the part's faces, each named
   by its surface — plane, cylinder, cone, sphere, torus, the flank of a
   thread — or freeform where
@@ -80,6 +89,10 @@ on that edge. The **STL to CAD** workspace reads the model back from them.
    trimmed in pieces of under a turn. A solid put together from pieces whose
    volume is more than a quarter off the mesh's is refused.
 
+Closing the openings (`core/openings.ts`) uses what fills holes in Mesh Tools
+(`src/core/fill`), without its smoothing: no point is added, so that every
+vertex stays one the CAD program wrote.
+
 The fits are the workspace's own (`core/surfaces.ts`): an algebraic circle
 fit for a cylinder seen down its axis; the point nearest every facet's plane
 for a cone's apex; for a torus, the axis every normal line meets, then the
@@ -100,17 +113,17 @@ several on the same surface.
 <!-- rebrand:off: ScanRuler's own site, named as theirs -->
 ScanRuler's own STL to CAD (on scanruler.com, not in its open-source
 repository) does more, which this does not have yet: freeform faces built as
-B-splines or kept as triangles, and closing holes.
+B-splines or kept as triangles.
 <!-- rebrand:on -->
 
 Of its own: the solid is not saved in a project, only the faces it is built
-from — build it again, or save the STEP file; a thread's run-out, where its groove fades out, is found as
-whatever its small facets lie on; and a thread whose flanks are curved is
-freeform.
+from — build it again, or save the STEP file; a thread's run-out, where its
+groove fades out, is found as whatever its small facets lie on; and a thread
+whose flanks are curved is freeform.
 
 ### For an agent
 
-`stl2cad.find_faces`, `stl2cad.faces`, `stl2cad.make_face`,
-`stl2cad.add_to_face`, `stl2cad.remove_from_face`, `stl2cad.absorb_loose`,
-`stl2cad.build_solid`, `stl2cad.deviation` and `stl2cad.export_step`, and
-the guide `stl-to-cad`.
+`stl2cad.close_openings`, `stl2cad.find_faces`, `stl2cad.faces`,
+`stl2cad.make_face`, `stl2cad.add_to_face`, `stl2cad.remove_from_face`,
+`stl2cad.absorb_loose`, `stl2cad.build_solid`, `stl2cad.deviation` and
+`stl2cad.export_step`, and the guide `stl-to-cad`.

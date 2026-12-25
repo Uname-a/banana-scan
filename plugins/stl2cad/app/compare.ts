@@ -10,13 +10,14 @@ import { mapOf, useCompare, type SideMap } from '../state/compareStore'
 import { useStlCad } from '../state/stlCadStore'
 import { stlCadClient } from '../worker/stlCadClient'
 import { msg } from '../words'
+import { workMesh } from './workMesh'
 
 /** Paint how far mesh and solid lie apart on one of them, measuring it the
  *  first time. Null when there is no solid or it failed (the store's error
  *  says why). */
 export async function compare(scene: SceneManager | null, side: MapSide): Promise<SideMap | null> {
   const st = useStlCad.getState()
-  const mesh = scene?.scanMesh()
+  const mesh = workMesh(scene)
   const solid = st.solid
   if (!solid?.report.ok || !mesh || !st.found || mesh.indices !== st.found.of) {
     st.setError(msg('stl2cad.error.noSolid'))

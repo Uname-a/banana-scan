@@ -12,6 +12,7 @@ import { EDIT_ACTION, useStlCad, type FoundFaces } from '../state/stlCadStore'
 import { stlCadClient } from '../worker/stlCadClient'
 import { msg } from '../words'
 import { surfaceWords } from './surfaceWords'
+import { workMesh } from './workMesh'
 
 const NONE = new Uint32Array(0)
 
@@ -19,7 +20,7 @@ const NONE = new Uint32Array(0)
  *  no faces stand for the mesh on screen. */
 async function held(scene: SceneManager | null): Promise<FoundFaces | null> {
   const found = useStlCad.getState().found
-  const mesh = scene?.scanMesh()
+  const mesh = workMesh(scene)
   if (!found || !mesh || mesh.indices !== found.of) return null
   await stlCadClient().hold(mesh, found)
   return found

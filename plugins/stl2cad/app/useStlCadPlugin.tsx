@@ -17,6 +17,8 @@ import { usePrefs } from '../../../src/state/prefsStore'
 import { compare, goTo } from './compare'
 import { useT } from '../useT'
 import { clickTriangle, editFaces, growSelection } from './faceEdit'
+import { boundaryLoops } from '../../../src/core/develop/boundary'
+import { closeOpenings, goToOpening, lookAtOpenings, workMesh } from './workMesh'
 import { buildSolid, findFaces, meshPutInPlace, saveStep } from './stlCadActions'
 
 export function useStlCadPlugin(host: PluginHost): PluginRuntime {
@@ -24,6 +26,8 @@ export function useStlCadPlugin(host: PluginHost): PluginRuntime {
   const triangles = useStore((s) => s.triangleCount)
   const fileName = useStore((s) => s.fileName)
   const found = useStlCad((s) => s.found)
+  const offer = useStlCad((s) => s.offer)
+  const closed = useStlCad((s) => s.closed)
   const solid = useStlCad((s) => s.solid)
   const show = useStlCad((s) => s.show)
   const selected = useStlCad((s) => s.selected)
@@ -56,7 +60,7 @@ export function useStlCadPlugin(host: PluginHost): PluginRuntime {
 
   // Another mesh in place of the one the faces were found on: they go, unless
   // it is the same one read again.
-  useEffect(() => meshPutInPlace(host.sceneRef.current), [triangles, fileName, found, host.sceneRef])
+  useEffect(() => meshPutInPlace(host.sceneRef.current), [triangles, fileName, found, closed, offer, host.sceneRef])
 
   // Escape leaves the choice of a face to add to.
   useEffect(() => {
@@ -73,7 +77,7 @@ export function useStlCadPlugin(host: PluginHost): PluginRuntime {
   // What the layer draws follows the store.
   useEffect(() => {
     const l = layer.current
-    const mesh = host.sceneRef.current?.scanMesh()
+    const mesh = workMesh(host.sceneRef.current)
     if (!l) return
     if (found && mesh && mesh.indices === found.of) {
       const faces = found.faces
@@ -82,6 +86,10 @@ export function useStlCadPlugin(host: PluginHost): PluginRuntime {
       l.setFaces(null)
     }
   }, [found, host.sceneRef])
+  useEffect(() => {
+    const mesh = host.sceneRef.current?.scanMesh()
+    layer.current?.setPatches(mesh?.positions ?? null, (offer ?? closed)?.closing.patches ?? new Uint32Array(0))
+  }, [offer, closed, host.sceneRef])
   useEffect(() => {
     layer.current?.setSolid(solid?.mesh ?? null)
   }, [solid])
@@ -100,14 +108,21 @@ export function useStlCadPlugin(host: PluginHost): PluginRuntime {
   const there = { faces: found !== null, solid: solid?.mesh != null, map: map !== null, mesh: false }
   const drawn = open && show !== 'mesh' && there[show] ? show : null
   useEffect(() => {
-    layer.current?.setShown(drawn)
-  }, [drawn, found, solid, map])
+    layer.current?.setShown(drawn ?? (open ? 'patches' : null))
+  }, [drawn, open, found, solid, map, offer, closed])
 
   // Whether the mesh reads as a scan, worked out once per mesh.
   const looksScanned = useMemo(() => {
     if (!open || triangles === 0) return null
     const mesh = host.sceneRef.current?.scanMesh()
     return mesh ? !looksTessellated(mesh.positions, mesh.indices) : null
+  }, [open, triangles, fileName, host.sceneRef])
+
+  // The openings of the mesh loaded: a solid needs a mesh with none.
+  const openings = useMemo(() => {
+    if (!open || triangles === 0) return 0
+    const mesh = host.sceneRef.current?.scanMesh()
+    return mesh ? boundaryLoops(mesh.indices, mesh.positions.length / 3).loops.length : 0
   }, [open, triangles, fileName, host.sceneRef])
 
   return {
@@ -118,6 +133,12 @@ export function useStlCadPlugin(host: PluginHost): PluginRuntime {
     panel: (
       <StlCadPanel
         onOpenModel={(f) => void host.openScan(f)}
+        openings={{
+          count: openings,
+          onLook: () => void lookAtOpenings(host.sceneRef.current),
+          onClose: () => void closeOpenings(),
+          onGo: (opening) => goToOpening(host.sceneRef.current, opening),
+        }}
         onFind={() => void findFaces(host.sceneRef.current)}
         onEdit={(edit) => void editFaces(host.sceneRef.current, edit)}
         onGrow={() => void growSelection(host.sceneRef.current)}

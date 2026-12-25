@@ -11,26 +11,32 @@ exactly. Model a scan in the Reverse engineer instead.
 
 1. Open the STL (`scan.open`) and switch to the workspace
    (`workspace.set` `stl2cad`) if you want the person to watch.
-2. `stl2cad.find_faces` splits the mesh into the faces of the part, each
+2. A solid needs a mesh that closes. `stl2cad.close_openings` with
+   `preview: true` says which openings it would close and which it would
+   leave, and shows it; without, it closes them. Flat ones are closed whatever
+   their size, others up to `size`. Look at one in `left` before raising
+   `size` past it: the patch is the one that bends least, and may not be what
+   the part had there. The mesh loaded stays as it is.
+3. `stl2cad.find_faces` splits the mesh into the faces of the part, each
    named by its surface: plane, cylinder, cone, sphere, torus, helix (a
    thread's flank), or freeform.
    Its answer lists every face with its surface's figures in millimetres
    and degrees.
-3. Where a face came out wrong, edit it: see "Editing the faces" below.
-4. `stl2cad.build_solid` makes the faces into a solid. Read `valid`,
+4. Where a face came out wrong, edit it: see "Editing the faces" below.
+5. `stl2cad.build_solid` makes the faces into a solid. Read `valid`,
    `bodies` and the volume beside the mesh's: a solid within a fraction of
    a percent of the mesh's volume (a little more, since the mesh's facets
    cut the rounds' chords) is the part. `step.readBack` says the STEP file,
    written and opened again by the kernel, holds the same solid; when false,
    `step.why` says what came back instead.
-5. `stl2cad.deviation` measures how far mesh and solid lie apart and paints
+6. `stl2cad.deviation` measures how far mesh and solid lie apart and paints
    it. `on: mesh` holds every vertex of the mesh to the solid: with every
    face right, `within` is 1 and `farthest` a few micrometres at the most.
    `on: solid` holds the solid's surface to the mesh, and reads the chord
    height the export cut its rounds with; more than that, at a place of
    `places`, is a face on the wrong surface there. Positive is the mesh
    outside the solid.
-6. `stl2cad.export_step` gives the STEP file (AP214, millimetres). It refuses
+7. `stl2cad.export_step` gives the STEP file (AP214, millimetres). It refuses
    one that did not read back.
 
 ## Judging the faces

@@ -21,6 +21,8 @@ import { flankAngle } from './surfaceWords'
 import type { MapSide } from '../core/deviationMap'
 import { farthest, mapOf, readingOf, useCompare } from '../state/compareStore'
 import { compare } from './compare'
+import type { Opening } from '../core/openings'
+import { closeOpenings, lookAtOpenings } from './workMesh'
 import { buildSolid, findFaces, stepFile } from './stlCadActions'
 
 const r6 = (v: number) => Number(v.toPrecision(6))
@@ -64,6 +66,7 @@ export function describeStlCad(): unknown {
   for (const k of SURFACE_KINDS) counts[k] = 0
   for (const f of st.found?.faces ?? []) counts[f.surface.kind]++
   return {
+    openings: st.closed ? { closed: st.closed.closing.closed.length, patchTriangles: st.closed.closing.patches.length / 3, left: st.closed.closing.left.length } : null,
     faces: st.found ? { count: st.found.faces.length, byKind: counts, loose: looseCount(st.found), tolerance: r6(st.found.tolerance), smoothDeg: st.found.smoothDeg, editsByHand: st.found.edits } : null,
     selected: st.selected.length,
     solid: st.solid ? solidOut() : null,
@@ -124,6 +127,30 @@ export function stlCadMapReport() {
   const st = useStlCad.getState()
   const map = st.show === 'map' ? deviationOut() : null
   return map ? { map: { kind: 'mesh against solid', ...map } } : { map: null, mapWhy: 'The colours are kinds of surface, not a measurement — stl2cad.deviation paints how far mesh and solid lie apart.' }
+}
+
+const openingOut = (o: Opening) => ({ across: r6(o.across), edges: o.edges, centre: v6(o.centre), flat: o.flat })
+
+const closeCommand: Command<{ size?: number; preview?: boolean }> = {
+  name: 'close_openings',
+  title: 'Close the openings',
+  description:
+    'Close the openings of the mesh before its faces are found: a solid needs a mesh that closes. An opening whose rim lies in one plane is closed flat whatever its size, those in one plane together (a tube’s end as a ring); one that is not flat only up to size (mm across; a twentieth of the part’s size by default, and it stays as given), by the patch that bends least. No vertex is added, and the mesh loaded is not changed: the patches are kept beside it for this workspace. preview: true only shows them on the part, in orange, and changes nothing. Returns closed and left, each opening with how far across it is, its rim’s edges, centre and whether it is flat, triangles (how many the patches have) and stray (open edges that run round no opening). Faces found before go: find them on the closed mesh. One undo step, which opens them again.',
+  input: obj({
+    size: num('The largest opening closed that is not flat, mm across.', { exclusiveMinimum: 0 }),
+    preview: bool('Show how they would be closed, and leave them.'),
+  }),
+  long: true,
+  run: async ({ size, preview }) => {
+    requireScan()
+    if (useStlCad.getState().closed) throw new CommandError('invalid_state', 'The openings are closed already — history.undo opens them again.')
+    if (size !== undefined) useStlCad.getState().setOpeningSize(size)
+    const offer = await lookAtOpenings(requireScene('Closing the openings'))
+    if (!offer) throw new CommandError('failed', failed('The openings could not be closed.'))
+    const { closed, left, patches, stray } = offer.closing
+    if (!preview && !closeOpenings()) useStlCad.getState().setOffer(null)
+    return { [preview ? 'wouldClose' : 'closed']: closed.map(openingOut), left: left.map(openingOut), triangles: patches.length / 3, stray, size: r6(offer.closing.size) }
+  },
 }
 
 const find: Command<{ smoothDeg?: number; tolerance?: number }> = {
@@ -343,4 +370,4 @@ const exportStep: Command = {
   },
 }
 
-export const stlCadCommands: readonly Command<never>[] = [find, listFaces, makeFace, addToFace, removeFromFace, absorbLoose, build, deviation, exportStep] as unknown as readonly Command<never>[]
+export const stlCadCommands: readonly Command<never>[] = [closeCommand, find, listFaces, makeFace, addToFace, removeFromFace, absorbLoose, build, deviation, exportStep] as unknown as readonly Command<never>[]

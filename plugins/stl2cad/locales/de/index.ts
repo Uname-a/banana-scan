@@ -9,6 +9,7 @@ export default {
   'stl2cad.busy.find': 'Die Flächen werden gesucht…',
   'stl2cad.busy.build': 'Der Volumenkörper wird gebaut…',
   'stl2cad.busy.step': 'Die STEP-Datei wird geschrieben…',
+  'stl2cad.busy.close': 'Die Öffnungen werden angesehen…',
   'stl2cad.busy.compare': 'Netz und Körper werden verglichen…',
   'stl2cad.busy.edit': 'Die Flächen werden geändert…',
   'stl2cad.progress.find': 'Die Flächen werden gesucht',
@@ -18,6 +19,7 @@ export default {
   'stl2cad.progress.sort': { one: '{n} Stück wird nach innen und außen sortiert', other: '{n} Stücke werden nach innen und außen sortiert' },
   'stl2cad.progress.join': { one: '{n} Stück wird zum Volumenkörper', other: '{n} Stücke werden zum Volumenkörper verbunden' },
   'stl2cad.progress.step': 'Die STEP-Datei wird geschrieben und zurückgelesen',
+  'stl2cad.progress.close': 'Es wird gesucht, wie sich die Öffnungen schließen',
   'stl2cad.progress.compare': 'Der Abstand zwischen Netz und Körper wird gemessen',
 
   // ---- Die Startseite -----------------------------------------------------------------
@@ -115,6 +117,8 @@ export default {
 
   // ---- Die Schritte zum Rückgängigmachen ----------------------------------------------------------
   'stl2cad.step.area': 'STL to CAD',
+  'stl2cad.step.close': 'Öffnungen schließen',
+  'stl2cad.step.reopen': 'Öffnungen wieder öffnen',
   'stl2cad.step.find': 'Flächen finden',
   'stl2cad.step.make': 'Fläche bilden',
   'stl2cad.step.add': 'zu einer Fläche geben',
@@ -159,6 +163,25 @@ export default {
   'stl2cad.step.why.invalid': 'Zurückgelesen ist ihr Körper nicht gültig.',
   'stl2cad.step.why.open': 'Zurückgelesen ist ihr Körper nicht geschlossen.',
   'stl2cad.step.why.volume': 'Zurückgelesen weicht ihr Volumen um {percent} % von dem des Körpers ab.',
+
+  // ---- Die Öffnungen des Netzes -----------------------------------------------------------------------
+  'stl2cad.open.title': 'Öffnungen',
+  'stl2cad.open.info.title': 'Das Netz schließen',
+  'stl2cad.open.info.which':
+    'Ein Volumenkörper wird aus einem geschlossenen Netz gebaut. Eine Öffnung, deren Rand in einer Ebene liegt, war dort eine ebene Fläche und wird geschlossen, wie groß sie auch ist; Öffnungen in derselben Ebene werden zusammen geschlossen, sodass das Ende eines Rohrs ein Ring wird. Eine kleine Öffnung, die nicht eben ist, wird so geschlossen, dass sie sich am wenigsten biegt. Eine größere könnte alles gewesen sein und bleibt.',
+  'stl2cad.open.info.mesh': 'Das geladene Netz wird nicht geändert: Die Flicken liegen daneben, nur für diesen Arbeitsbereich. Kein Punkt kommt dazu; ein Flicken spannt sich zwischen den Punkten des Randes.',
+  'stl2cad.open.count': { one: '{n} Öffnung', other: '{n} Öffnungen' },
+  'stl2cad.open.has': 'Das Netz hat {openings}. Ein Volumenkörper braucht ein geschlossenes Netz.',
+  'stl2cad.open.size': 'Klein ist bis',
+  'stl2cad.open.would': 'Die orangefarbenen Flicken würden {openings} schließen: {flat} eben, {small} klein, zusammen {triangles}.',
+  'stl2cad.open.are': 'Für diesen Arbeitsbereich geschlossen: {openings}, {flat} eben und {small} klein, zusammen {triangles}. Das geladene Netz ist, wie es war.',
+  'stl2cad.open.left': 'Offen geblieben: {openings}, weder eben noch klein, oder ohne Weg hinüber. Solange eine offen ist, gelingt ein Volumenkörper kaum.',
+  'stl2cad.open.across': '{across} breit',
+  'stl2cad.open.look': 'Zeigen, wie sie sich schließen',
+  'stl2cad.open.again': 'Neu ansehen',
+  'stl2cad.open.close': 'Schließen',
+  'stl2cad.open.leave': 'Lassen',
+  'stl2cad.open.reopen': 'Wieder öffnen',
 
   // ---- Die Abweichung zwischen Netz und Körper ------------------------------------------------------
   'stl2cad.map.title': 'Abweichung',
@@ -206,5 +229,6 @@ export default {
     one: 'Die {n} Fläche, die in diesem Projekt gespeichert ist, passt nicht mehr zu seinem Netz: Es ist nicht das, auf dem sie gefunden wurde. Sie wird nicht gezeigt; finden Sie die Flächen neu.',
     other: 'Die {n} Flächen, die in diesem Projekt gespeichert sind, passen nicht mehr zu seinem Netz: Es ist nicht das, auf dem sie gefunden wurden. Sie werden nicht gezeigt; finden Sie die Flächen neu.',
   },
+  'stl2cad.project.patchesGone': 'Die in diesem Projekt geschlossenen Öffnungen gehörten zu einem anderen Netz als dem, das es jetzt enthält. Nichts ist geschlossen; sehen Sie sie neu an.',
   'stl2cad.project.scaleHolds': { one: '{n} Änderung der Flächen von Hand in STL zu CAD', other: '{n} Änderungen der Flächen von Hand in STL zu CAD' },
 } as const

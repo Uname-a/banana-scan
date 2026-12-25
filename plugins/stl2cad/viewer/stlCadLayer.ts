@@ -23,6 +23,8 @@ export const KIND_COLORS: Record<SurfaceKind, string> = {
   freeform: '#d06b6b',
 }
 
+/** The patches over the mesh's openings. */
+export const PATCH_COLOR = '#ff9d3d'
 /** A triangle on no face. */
 export const LOOSE_COLOR = '#6b6b6b'
 const PICKED = '#ffd34d'
@@ -62,7 +64,8 @@ export class StlCadLayer implements SceneLayer {
   private solid: THREE.Group | null = null
   private map: { mesh: THREE.Mesh; ramp: THREE.DataTexture; low: number; span: number } | null = null
   private marker: THREE.Points | null = null
-  private shown: 'faces' | 'solid' | 'map' | null = null
+  private patches: THREE.Group | null = null
+  private shown: 'faces' | 'solid' | 'map' | 'patches' | null = null
   private selected = new Uint32Array(0)
   /** A click on the map: the place, and the value there. */
   onRead: ((at: [number, number, number], value: number) => void) | null = null
@@ -208,6 +211,31 @@ export class StlCadLayer implements SceneLayer {
     this.host.invalidate()
   }
 
+  /** The patches over the mesh's openings, drawn with their edges on the mesh
+   *  as loaded; null takes them away. Shown with that mesh. */
+  setPatches(positions: Float32Array | null, triangles: Uint32Array): void {
+    if (this.patches) {
+      this.group.remove(this.patches)
+      disposeTree(this.patches)
+      this.patches = null
+    }
+    if (positions && triangles.length > 0) {
+      const pos = new Float32Array(triangles.length * 3)
+      for (let i = 0; i < triangles.length; i++) pos.set(positions.subarray(3 * triangles[i], 3 * triangles[i] + 3), 3 * i)
+      const geometry = new THREE.BufferGeometry()
+      geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+      geometry.computeVertexNormals()
+      this.patches = new THREE.Group()
+      this.patches.add(
+        new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: PATCH_COLOR, roughness: 0.65, metalness: 0.05, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })),
+        new THREE.LineSegments(new THREE.WireframeGeometry(geometry), new THREE.LineBasicMaterial({ color: BORDER })),
+      )
+      this.patches.visible = this.shown === 'patches'
+      this.group.add(this.patches)
+    }
+    this.host.invalidate()
+  }
+
   /** A place on the map marked, seen through the part. */
   setMarker(at: readonly number[] | null): void {
     if (this.marker) {
@@ -226,9 +254,11 @@ export class StlCadLayer implements SceneLayer {
     this.host.invalidate()
   }
 
-  /** Which of them is on screen: 'faces', 'solid', 'map', or none. */
-  setShown(which: 'faces' | 'solid' | 'map' | null): void {
+  /** Which of them is on screen: 'faces', 'solid', 'map', the 'patches' with
+   *  the mesh as loaded, or none. */
+  setShown(which: 'faces' | 'solid' | 'map' | 'patches' | null): void {
     this.shown = which
+    if (this.patches) this.patches.visible = which === 'patches'
     if (this.map) this.map.mesh.visible = which === 'map'
     if (this.marker) this.marker.visible = which === 'map'
     if (this.faces) {
@@ -316,6 +346,7 @@ export class StlCadLayer implements SceneLayer {
     this.setSolid(null)
     this.setMap(null)
     this.setMarker(null)
+    this.setPatches(null, new Uint32Array(0))
   }
 
   frameBox(): THREE.Box3 | null {
@@ -338,6 +369,7 @@ export class StlCadLayer implements SceneLayer {
     this.setSolid(null)
     this.setMap(null)
     this.setMarker(null)
+    this.setPatches(null, new Uint32Array(0))
     this.host.partGroup.remove(this.group)
   }
 }

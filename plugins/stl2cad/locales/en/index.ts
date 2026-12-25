@@ -9,6 +9,7 @@ export default {
   'stl2cad.busy.find': 'Finding the faces…',
   'stl2cad.busy.build': 'Building the solid…',
   'stl2cad.busy.step': 'Writing the STEP file…',
+  'stl2cad.busy.close': 'Looking at the openings…',
   'stl2cad.busy.compare': 'Comparing the mesh with the solid…',
   'stl2cad.busy.edit': 'Changing the faces…',
   'stl2cad.progress.find': 'Finding the faces',
@@ -18,6 +19,7 @@ export default {
   'stl2cad.progress.sort': { one: 'Sorting {n} piece into inside and outside', other: 'Sorting {n} pieces into inside and outside' },
   'stl2cad.progress.join': { one: 'Joining {n} piece into the solid', other: 'Joining {n} pieces into the solid' },
   'stl2cad.progress.step': 'Writing the STEP file and reading it back',
+  'stl2cad.progress.close': 'Seeing how the openings close',
   'stl2cad.progress.compare': 'Measuring how far mesh and solid lie apart',
 
   // ---- The start pane ---------------------------------------------------------------
@@ -115,6 +117,8 @@ export default {
 
   // ---- The steps of the undo history ----------------------------------------------------------
   'stl2cad.step.area': 'STL to CAD',
+  'stl2cad.step.close': 'close the openings',
+  'stl2cad.step.reopen': 'open the openings again',
   'stl2cad.step.find': 'find the faces',
   'stl2cad.step.make': 'make a face',
   'stl2cad.step.add': 'add to a face',
@@ -159,6 +163,25 @@ export default {
   'stl2cad.step.why.invalid': 'Read back, its solid is not valid.',
   'stl2cad.step.why.open': 'Read back, its solid is not closed.',
   'stl2cad.step.why.volume': 'Read back, its volume is {percent} % off the solid’s.',
+
+  // ---- The mesh's openings --------------------------------------------------------------------------
+  'stl2cad.open.title': 'Openings',
+  'stl2cad.open.info.title': 'Closing the mesh',
+  'stl2cad.open.info.which':
+    'A solid is built from a mesh that closes. An opening whose rim lies in one plane was a flat face there, and is closed whatever its size; openings in the same plane are closed together, so a tube’s end comes out as a ring. A small opening that is not flat is closed the way that bends least. A larger one could have been anything, and is left.',
+  'stl2cad.open.info.mesh': 'The mesh you loaded is not changed: the patches are kept beside it, for this workspace alone. No point is added; a patch runs between the points of the rim.',
+  'stl2cad.open.count': { one: '{n} opening', other: '{n} openings' },
+  'stl2cad.open.has': 'The mesh has {openings}. A solid needs a mesh that closes.',
+  'stl2cad.open.size': 'Small is up to',
+  'stl2cad.open.would': 'The orange patches would close {openings}: {flat} flat, {small} small, {triangles} in all.',
+  'stl2cad.open.are': 'Closed for this workspace: {openings}, {flat} flat and {small} small, {triangles} in all. The mesh you loaded is as it was.',
+  'stl2cad.open.left': 'Left open: {openings}, neither flat nor small, or with no way across. A solid is hardly to be had while one is open.',
+  'stl2cad.open.across': '{across} across',
+  'stl2cad.open.look': 'Show how they close',
+  'stl2cad.open.again': 'Look again',
+  'stl2cad.open.close': 'Close them',
+  'stl2cad.open.leave': 'Leave them',
+  'stl2cad.open.reopen': 'Open them again',
 
   // ---- The deviation between mesh and solid ---------------------------------------------------------
   'stl2cad.map.title': 'Deviation',
@@ -206,5 +229,6 @@ export default {
     one: 'The {n} face saved in this project no longer fits its mesh, which is not the one it was found on. It is not shown: find the faces again.',
     other: 'The {n} faces saved in this project no longer fit its mesh, which is not the one they were found on. They are not shown: find the faces again.',
   },
+  'stl2cad.project.patchesGone': 'The openings closed in this project were those of another mesh than it now holds. Nothing is closed: look at them again.',
   'stl2cad.project.scaleHolds': { one: '{n} change by hand to the faces in STL to CAD', other: '{n} changes by hand to the faces in STL to CAD' },
 } as const

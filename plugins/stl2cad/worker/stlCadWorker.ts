@@ -10,6 +10,7 @@ import { MessageError, type Message } from '../../../src/i18n'
 import { msg as words } from '../words'
 import { editFaces, editMesh, grownOverSmooth, reachOf, type EditFault, type EditMesh, type EditNote, type FaceEdit, type PickUnit } from '../core/edit'
 import { deviationOn, solidFacets, solidPoints, type MapSide, type SolidFacets } from '../core/deviationMap'
+import { closeOpenings, type Closing, type ClosingOptions } from '../core/openings'
 import { findFaces, type FaceFinding, type FindFacesOptions } from '../core/faces'
 import { buildSolid, type SolidReport } from '../core/solid'
 import { checkedStep, type StepCheck, type StepKernel } from '../core/stepBack'
@@ -25,6 +26,8 @@ export interface FaceSummary {
 }
 
 export type StlCadRequest =
+  /** How a mesh's openings would be closed. Nothing is kept. */
+  | { requestId: number; type: 'openings'; positions: Float32Array; indices: Uint32Array; options: ClosingOptions }
   | { requestId: number; type: 'find'; positions: Float32Array; indices: Uint32Array; options: FindFacesOptions }
   /** The faces as the app has them, after an undo or a fresh start. */
   | { requestId: number; type: 'hold'; positions: Float32Array; indices: Uint32Array; faceOf: Int32Array; faces: FaceSummary[]; tolerance: number; smoothDeg: number }
@@ -49,6 +52,7 @@ export interface SolidMesh {
 
 export type StlCadResponse =
   | { type: 'found'; requestId: number; faceOf: Int32Array; faces: FaceSummary[]; tolerance: number; smoothDeg: number; seconds: number }
+  | { type: 'openings'; requestId: number; closing: Closing }
   | { type: 'held'; requestId: number }
   | { type: 'edited'; requestId: number; fault: EditFault }
   | { type: 'edited'; requestId: number; fault: null; faceOf: Int32Array; faces: FaceSummary[]; note: EditNote }
@@ -143,6 +147,12 @@ self.onmessage = async (ev: MessageEvent<StlCadRequest>) => {
   const progress = (text: Message) => reply({ type: 'progress', requestId: msg.requestId, text })
   try {
     switch (msg.type) {
+      case 'openings': {
+        progress(words('stl2cad.progress.close'))
+        const closing = closeOpenings(msg.positions, msg.indices, msg.options)
+        reply({ type: 'openings', requestId: msg.requestId, closing } satisfies StlCadResponse, [closing.patches.buffer])
+        return
+      }
       case 'find': {
         await dropSolid()
         const started = performance.now()

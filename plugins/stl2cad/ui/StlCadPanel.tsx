@@ -20,9 +20,11 @@ import { mapOf, useCompare } from '../state/compareStore'
 import type { MapPlace, MapSide } from '../core/deviationMap'
 import { Compare } from './Compare'
 import { FaceEdit } from './FaceEdit'
+import { Openings, type OpeningsProps } from './Openings'
 
 export interface StlCadPanelProps {
   onOpenModel(file: File): void
+  openings: Omit<OpeningsProps, 'busy'>
   onFind(): void
   onEdit(edit: Edit): void
   onGrow(): void
@@ -35,7 +37,7 @@ export interface StlCadPanelProps {
   looksScanned: boolean | null
 }
 
-export function StlCadPanel({ onOpenModel, onFind, onEdit, onGrow, onBuild, onSaveStep, onCompare, onGo, looksScanned }: StlCadPanelProps) {
+export function StlCadPanel({ onOpenModel, openings, onFind, onEdit, onGrow, onBuild, onSaveStep, onCompare, onGo, looksScanned }: StlCadPanelProps) {
   const t = useT()
   const len = useLength()
   const name = useStore((s) => s.fileName)
@@ -100,6 +102,8 @@ export function StlCadPanel({ onOpenModel, onFind, onEdit, onGrow, onBuild, onSa
         )}
       </div>
 
+      <Openings {...openings} busy={busy} />
+
       <div className="group">
         <div className="sec-head">
           {t('stl2cad.faces.title')}
@@ -126,7 +130,7 @@ export function StlCadPanel({ onOpenModel, onFind, onEdit, onGrow, onBuild, onSa
         {found && (
           <>
             <p className="hint" data-test="stl2cad-found">
-              {t('stl2cad.faces.found', { faces: t('stl2cad.faces.count', { n: found.faces.length }), triangles: ofTriangles(triangles), seconds: found.seconds.toFixed(1), tolerance: len.fmt(found.tolerance, 4) })}
+              {t('stl2cad.faces.found', { faces: t('stl2cad.faces.count', { n: found.faces.length }), triangles: ofTriangles(found.faceOf.length), seconds: found.seconds.toFixed(1), tolerance: len.fmt(found.tolerance, 4) })}
             </p>
             <table className="stl2cad-kinds">
               <tbody>
