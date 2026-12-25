@@ -12,9 +12,10 @@ import type { Pose } from '../../../src/core/systems'
 import type { ConstrainMode } from '../core/autoConstrain'
 import type { BodyFolder } from '../core/bodyFolders'
 import type { Diagnosis, EdgeInfo, FaceInfo, SurfaceReport, TrimReport } from '../core/build'
+import type { BuiltCurve } from '../core/curveBuild'
 import type { NetworkReport } from '../core/networkBody'
 import type { DimPick } from '../core/draw'
-import type { AxisRef, BodyOp, BooleanOp, ChamferMode, ExtendWay, ExtrudeExtent, FaceProfile, Feature, FillHold, HoleAxis, MirrorPlane, NetworkFeature, PlaneRef, RegionBox, RegionPick, SplitKeep, StepFileRef, SurfaceFitParams, SurfaceShape, ThickenSide, TrimTool } from '../core/features'
+import type { AxisRef, BodyOp, BooleanOp, ChamferMode, CurveSource, ExtendWay, ExtrudeExtent, FaceProfile, Feature, FillHold, HoleAxis, MirrorPlane, NetworkFeature, PlaneRef, RegionBox, RegionPick, SplitKeep, StepFileRef, SurfaceFitParams, SurfaceShape, ThickenSide, ThinWall, TrimTool } from '../core/features'
 import type { ExprMap, Parameter } from '../core/parameters'
 import type { Region } from '../core/regions'
 import type { PlacedSegment } from '../core/segment'
@@ -25,6 +26,7 @@ import type { SketchImage } from '../core/sketchImage'
 import type { SnapHold } from '../core/snap'
 import type { SnapReading } from '../core/snapFace'
 import type { SolveReport } from '../core/solver'
+import type { LoftSkinFields, SweepSkinFields } from './skinFields'
 import type { SweepRoute } from '../core/sweepRoute'
 import type { ThreadStandard } from '../core/thread'
 
@@ -191,7 +193,7 @@ export interface MapReport {
 export type PreviewInfo =
   | { status: 'idle' }
   | { status: 'building' }
-  | { status: 'ok'; volume: number; closed: boolean; surface?: SurfaceReport; trim?: TrimReport; network?: NetworkReport; sheetFaces?: number; failure?: Diagnosis }
+  | { status: 'ok'; volume: number; closed: boolean; surface?: SurfaceReport; trim?: TrimReport; network?: NetworkReport; curve?: BuiltCurve; sheetFaces?: number; failure?: Diagnosis }
   /** `where`: the edges or face outlines a round, a chamfer or a shell
    *  failed on, drawn red on the part — see Builder.diagnose. */
   | { status: 'failed'; message: string; where?: Float32Array[] }
@@ -329,6 +331,8 @@ export interface ExtrudeDraft {
   /** A flat face of a body as the profile, pulled as it stands, in place
    *  of a sketch's regions — see FaceProfile. */
   face?: FaceProfile
+  /** The sketch's lines given a wall, in place of its regions. */
+  thin?: ThinWall
   /** Set when the extrude was started from a flat face of a body: whether
    *  the result still follows the direction, joining outward and cutting
    *  inward, as a pulled face does. `sketchId` names the sketch of the
@@ -382,12 +386,12 @@ export type SymmetryFinding =
 /** The features that work on a body, or make one of an element, while
  *  they are set up — one editor box at a time, like the extrude's. */
 export type FeatureDraft = { exprs?: ExprMap; pose?: Pose } & (
-  | { kind: 'shell'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; thickness: number; thicknessFrom: 'map' | 'default' | 'typed' }
+  | { kind: 'shell'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; thickness: number; thicknessFrom: 'map' | 'default' | 'typed'; walls?: { faces: DraftFace[]; thickness: number }[]; exprs?: Record<string, string> }
   /** `variable`: edges at a radius running from the first to the second
    *  along each (FilletFeature.variable), from its start — the end the
    *  part marks. `mode` says which of the two an edge clicked goes into:
    *  `edges` at the one radius, or `variable` at a start and an end radius. */
-  | { kind: 'fillet'; featureId?: number; name?: string; body: number | null; edges: DraftEdge[]; radius: number; chain: boolean; skipFailing?: boolean; radiusTyped: boolean; estimate: FilletEstimate; variable?: { edge: DraftEdge; radius: [number, number] }[]; mode: 'constant' | 'variable' }
+  | { kind: 'fillet'; featureId?: number; name?: string; body: number | null; edges: DraftEdge[]; radius: number; chain: boolean; skipFailing?: boolean; radiusTyped: boolean; estimate: FilletEstimate; variable?: { edge: DraftEdge; radius: [number, number] }[]; mode: 'constant' | 'variable'; full?: DraftFace[]; between?: [DraftFace[], DraftFace[]] }
   /** `distance2` and `angleDeg` stand while their mode is not chosen, for
    *  the box to come back to — ChamferFeature keeps the one in use. */
   | { kind: 'chamfer'; featureId?: number; name?: string; body: number | null; edges: DraftEdge[]; distance: number; chain: boolean; skipFailing?: boolean; mode: ChamferMode; distance2: number; angleDeg: number; flip: boolean }
@@ -412,8 +416,10 @@ export type FeatureDraft = { exprs?: ExprMap; pose?: Pose } & (
   | { kind: 'boolean'; featureId?: number; name?: string; op: BooleanOp; body: number | null; tool: number | null; moreTools?: number[]; keep: boolean; tolerance?: number; solid?: boolean }
   | { kind: 'sheet'; featureId?: number; name?: string; sketchId: number | null; from: number; to: number }
   | { kind: 'split'; featureId?: number; name?: string; body: number | null; tools: number[]; keep: SplitKeep; tolerance: number; overlap: number; within?: number }
-  | { kind: 'loft'; featureId?: number; name?: string; sketches: number[]; ruled: boolean; op: BodyOp }
-  | { kind: 'sweep'; featureId?: number; name?: string; profile: number | null; path: number | null; route?: SweepRoute; exprs?: Record<string, string>; op: BodyOp }
+  | { kind: 'loft'; featureId?: number; name?: string; sketches: number[]; ruled: boolean; op: BodyOp } & LoftSkinFields
+  /** A place not clicked yet is NaN (state/reDrafts.ts curveReady). */
+  | { kind: 'curve'; featureId?: number; name?: string; source: CurveSource; tolerance?: number; smooth?: boolean; exprs?: Record<string, string> }
+  | { kind: 'sweep'; featureId?: number; name?: string; profile: number | null; path: number | null; route?: SweepRoute; exprs?: Record<string, string>; op: BodyOp } & SweepSkinFields
   /** A sketch wrapped onto a measured surface (WrapFeature): the sketch
    *  and its regions, the cylinder, cone or plane element, the depth, and
    *  whether it goes the other way (a bore's). */
@@ -423,7 +429,7 @@ export type FeatureDraft = { exprs?: ExprMap; pose?: Pose } & (
   | { kind: 'thicken'; featureId?: number; name?: string; sheet: number | null; thickness: number; side: ThickenSide; op: BodyOp }
   /** `axis2`, `count2`, `step2`: a linear pattern's second direction —
    *  a grid — none while `axis2` is null. */
-  | { kind: 'pattern'; featureId?: number; name?: string; body: number | null; mode: 'circular' | 'linear'; axis: AxisRef | null; count: number; step: number; axis2: AxisRef | null; count2: number; step2: number; features?: number[]; skip?: number[] }
+  | { kind: 'pattern'; featureId?: number; name?: string; body: number | null; mode: 'circular' | 'linear' | 'curve'; axis: AxisRef | null; path?: number; turn?: boolean; count: number; step: number; axis2: AxisRef | null; count2: number; step2: number; features?: number[]; skip?: number[] }
   /** A draft: the first flat face clicked (or a plane chosen) is the neutral
    *  plane, the faces clicked after it are the ones leaned. `groups`: more
    *  faces at angles of their own, as the commands set them — the panel
@@ -445,6 +451,7 @@ export type FeatureDraft = { exprs?: ExprMap; pose?: Pose } & (
   /** A face replaced by a surface, by the surface's body. */
   | { kind: 'replaceFace'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; sheet: number | null; keep: boolean }
   /** Faces split along one of three: a sketch, a sheet, a plane. */
+  | { kind: 'rib'; featureId?: number; name?: string; body: number | null; sketchId: number | null; thickness: number; side: 'both' | 'left' | 'right'; draftDeg: number; reverse?: boolean; exprs?: Record<string, string> }
   | { kind: 'splitFace'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; sketchId: number | null; sheet: number | null; plane: PlaneRef | null }
   | { kind: 'deleteFace'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; tangent: boolean }
   /** A body grown or shrunk all round; `keep` leaves the body as it was

@@ -14,7 +14,7 @@ import { addScaled, cross, dot, normalize } from '../../../src/core/vec'
 import { CommandError } from '../../../src/plugins/api'
 import { useStore } from '../../../src/state/store'
 import { evaluateFor } from '../core/expression'
-import { bodyMaker, type ExtrudeExtent, type Feature, type LoftFeature, type NetworkCurve, type NetworkNode, planeOffset, type PlaneRef, planeTakesOffset, revolveMaxDeg, type SketchFeature, type SketchInset, type TrimTool } from '../core/features'
+import { bodyMaker, type CurveFeature, type CurveSide, type CurveSource, type ExtrudeExtent, type Feature, type LoftFeature, type NetworkCurve, type NetworkNode, planeOffset, type PlaneRef, planeTakesOffset, revolveMaxDeg, type SketchFeature, type SketchInset, type TrimTool } from '../core/features'
 import { SPANS_MAX, SPANS_MIN } from '../core/networkCurve'
 import { DEFAULT_NETWORK_FIT } from '../state/reNetworkDraft'
 import { describePlaneRef, resolveHoleAxis, resolvePlaneFrame } from '../core/resolve'
@@ -164,9 +164,32 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
           throw new CommandError('not_found', `None of the ${asked.length} face picks names a face of ${bodyOf().name} — every one is optional and missed, and a shell that opens nothing is closed and hollow. Pick the faces to open again (reverse.body.describe { where } shows what there is), or give faces: [] for a closed hollow body.`)
       }
       if (has('thickness')) Object.assign(out, { thickness: input.thickness, thicknessFrom: 'typed' })
+      if (has('walls')) {
+        const walls = ((input.walls as Json[] | null) ?? []).map((w) => ({ faces: facesPicked(s, bodyOf(), w.faces as FacePickIn[]), thickness: w.thickness as number }))
+        // A face is opened, or has one wall.
+        const opened = (out.faces ?? (box as { faces?: unknown[] }).faces ?? []) as { hash: number }[]
+        const seen = new Set(opened.map((f) => f.hash).filter((h) => h >= 0))
+        walls.forEach((w, i) => {
+          for (const f of w.faces) {
+            if (f.hash >= 0 && seen.has(f.hash)) invalid(`walls[${i}]: a face is picked twice — each is opened (faces), or has one wall.`)
+            if (f.hash >= 0) seen.add(f.hash)
+          }
+        })
+        out.walls = walls.length > 0 ? walls : undefined
+      }
       break
     case 'fillet':
     case 'chamfer':
+      if (kind === 'fillet') {
+        const told = ['edges', 'full', 'between'].filter((k) => has(k))
+        if (told.length > 1 || (told.length === 0 && !editing)) invalid(`A fillet is told by one of edges, full and between — ${told.length === 0 ? 'none is given' : `${told.join(' and ')} are given`}.`)
+        if (told.length === 1) Object.assign(out, { full: undefined, between: undefined }, told[0] === 'edges' ? {} : { edges: [], variable: undefined, mode: 'constant' })
+        if (has('full')) out.full = facesPicked(s, bodyOf(), input.full as FacePickIn[])
+        if (has('between')) {
+          out.between = (input.between as FacePickIn[][]).map((x) => facesPicked(s, bodyOf(), x))
+          if (!has('radius') && !editing) invalid('radius: a round between two sets of faces needs one.')
+        }
+      }
       if (has('edges')) {
         // An edge at a varying radius is { edge, radius: [start, end] }.
         const all = input.edges as (EdgePickIn | { edge: EdgePickIn; radius: [number, number] })[]
@@ -283,20 +306,37 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
       for (const k of ['from', 'to']) if (has(k)) out[k] = input[k]
       break
     case 'split':
-      if (has('tools')) out.tools = (input.tools as Ref[]).map((t) => bodyNamed(t).id)
+      if (has('tools')) out.tools = (input.tools as Ref[]).map((t) => (curveIs(t) ?? bodyNamed(t)).id)
       for (const k of ['keep', 'tolerance', 'overlap']) if (has(k)) out[k] = input[k]
       // null takes within off: the whole sheet cuts again.
       if (has('within')) out.within = input.within ?? undefined
       break
+    case 'curve':
+      if (has('source')) out.source = curveSourceIn(s, input.source as Json)
+      for (const k of ['tolerance', 'smooth']) if (has(k)) out[k] = input[k] || undefined
+      break
     case 'loft':
       if (has('sketches')) out.sketches = (input.sketches as Ref[]).map((t) => sketchNamed(t).id)
       for (const k of ['ruled', 'op']) if (has(k)) out[k] = input[k]
+      if (LOFT_SKIN.some((k) => has(k) && input[k])) {
+        if (input.ruled === true) invalid(`ruled is straight from sketch to sketch: ${LOFT_SKIN.filter((k) => has(k) && input[k]).join(', ')} ${LOFT_SKIN.filter((k) => has(k) && input[k]).length === 1 ? 'is' : 'are'} for a smooth one (ruled: false).`)
+        out.ruled = false
+      }
+      if (has('guides')) out.guides = ((input.guides as Ref[] | null) ?? []).map((g) => pathNamed(g).id)
+      if (has('stretch')) out.stretch = input.stretch
+      for (const k of ['closed', 'even']) if (has(k)) out[k] = input[k] || undefined
+      for (const k of ['start', 'end']) if (has(k)) out[k] = typeof input[k] === 'string' ? { way: input[k] } : (input[k] ?? undefined)
       break
     case 'sweep':
+      if (has('sections')) out.sections = ((input.sections as Ref[] | null) ?? []).map((t) => sketchNamed(t).id)
+      if (has('guides')) out.guides = ((input.guides as Ref[] | null) ?? []).map((g) => pathNamed(g).id)
+      if (has('stretch')) out.stretch = input.stretch
+      if (has('stand')) out.stand = input.stand ?? undefined
+      if (has('twistDeg')) out.twistDeg = input.twistDeg || undefined
       if (has('profile')) out.profile = sketchNamed(input.profile as Ref).id
       if (has('path') && has('route')) invalid('A sweep follows path or route, not both.')
-      if (!editing && !has('path') && !has('route')) invalid('A sweep takes path — a sketch’s one chain — or route: points and a bend radius in 3D.')
-      if (has('path')) Object.assign(out, { path: sketchNamed(input.path as Ref).id, route: undefined })
+      if (!editing && !has('path') && !has('route')) invalid('A sweep takes path — a sketch’s one chain, or a curve — or route: points and a bend radius in 3D.')
+      if (has('path')) Object.assign(out, { path: pathNamed(input.path as Ref).id, route: undefined })
       if (has('route')) Object.assign(out, { route: input.route, path: null })
       if (has('op')) out.op = input.op
       break
@@ -342,8 +382,18 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
       if (has('target') && input.target !== null && !has('op')) out.op = 'join'
       break
     case 'pattern':
+      if (!editing && !has('mode') && !has('path')) invalid('Say how the copies stand: mode "circular", "linear" or "curve".')
       if (!editing && !has('body') && !has('features')) invalid('Name the body it copies (body), or the features it repeats (features).')
       if (has('axis')) out.axis = axisOf(input.axis as Json)
+      if (has('path')) {
+        out.path = pathNamed(input.path as Ref).id
+        if (!has('mode')) out.mode = 'curve'
+      }
+      if ((input.mode ?? out.mode ?? (box as { mode?: string }).mode) === 'curve') {
+        if (!editing && !has('path')) invalid('mode: "curve" stands the copies along a path: name a curve or a sketch (path).')
+        if (!editing && !has('step')) out.step = 0
+      } else if (!editing && (!has('axis') || !has('step'))) invalid('A pattern about an axis or along one takes axis and step.')
+      if (has('turn')) out.turn = input.turn
       if (has('axis2')) out.axis2 = input.axis2 === null ? null : axisOf(input.axis2 as Json)
       for (const k of ['mode', 'count', 'step', 'count2', 'step2']) if (has(k)) out[k] = input[k]
       if (has('features')) {
@@ -438,6 +488,11 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
       }
       if (has('keep')) out.keep = input.keep
       break
+    case 'rib':
+      if (has('sketchId')) out.sketchId = sketchNamed(input.sketchId as Ref).id
+      for (const k of ['thickness', 'side', 'draftDeg']) if (has(k)) out[k] = input[k]
+      if (has('reverse')) out.reverse = input.reverse ?? undefined
+      break
     case 'splitFace': {
       if (has('faces')) out.faces = facesPicked(s, bodyOf(), input.faces as FacePickIn[])
       const by = ['sketchId', 'sheet', 'plane'].filter((k) => has(k))
@@ -445,9 +500,10 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
       if (by.length === 1) Object.assign(out, { sketchId: null, sheet: null, plane: null })
       if (has('sketchId')) out.sketchId = sketchNamed(input.sketchId as Ref).id
       if (has('sheet')) {
-        const sheet = bodyNamed(input.sheet as Ref)
-        if (!sheet.surface) invalid(`sheet: ${sheet.name} is a solid — a face is split along where a sheet crosses it.`)
-        out.sheet = sheet.id
+        const curve = curveIs(input.sheet as Ref)
+        const sheet = curve ? null : bodyNamed(input.sheet as Ref)
+        if (sheet && !sheet.surface) invalid(`sheet: ${sheet.name} is a solid — a face is split along where a sheet crosses it, or along a curve.`)
+        out.sheet = (curve ?? sheet)!.id
       }
       if (has('plane')) out.plane = planeOf(s, input.plane as Json)
       break
@@ -532,6 +588,51 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
   return out
 }
 
+/** A curve's source as it was handed in, its sketches, bodies and curves by
+ *  id and its planes and faces picked. */
+function curveSourceIn(s: ReverseSession, input: Json): CurveSource {
+  const on = (ref: unknown): 'scan' | number => (ref === undefined || ref === 'scan' ? 'scan' : bodyNamed(ref as Ref).id)
+  switch (input.by) {
+    case 'points':
+      return { ...input, on: input.on === 'middle' || input.on === 'free' ? input.on : on(input.on) } as CurveSource
+    case 'rim':
+      return { ...input, on: on(input.on) } as CurveSource
+    case 'project':
+      return { ...input, sketchId: sketchNamed(input.sketchId as Ref).id, on: on(input.on) } as CurveSource
+    case 'offset':
+      return { ...input, curve: curveNamed(input.curve as Ref).id, on: on(input.on) } as CurveSource
+    case 'meet': {
+      const side = (x: Json): CurveSide => {
+        if ('at' in x) return x as unknown as CurveSide
+        if ('plane' in x) return { plane: planeOf(s, x.plane as Json) }
+        const body = bodyNamed(x.body as Ref)
+        return { body: body.id, ...(x.face !== undefined ? { face: facePicked(s, body, x.face as FacePickIn).fingerprint } : {}) }
+      }
+      const [a, b] = input.sides as Json[]
+      return { ...input, sides: [side(a), side(b)] } as CurveSource
+    }
+    default:
+      return input as unknown as CurveSource
+  }
+}
+
+/** What makes a loft a skin of the app's own (LoftFeature). */
+const LOFT_SKIN = ['guides', 'start', 'end', 'closed', 'even']
+
+/** What a sweep follows: a sketch, or a Curve. */
+const pathNamed = (ref: Ref) => (featureNamed(ref).kind === 'curve' ? curveNamed(ref) : sketchNamed(ref))
+
+/** A Curve feature by id or name. */
+/** The curve of that id or name, where there is one: a body is what else
+ *  it may name. */
+const curveIs = (ref: Ref) => re().features.find((f): f is CurveFeature => f.kind === 'curve' && (typeof ref === 'number' ? f.id === ref : f.name.toLowerCase() === String(ref).trim().toLowerCase()))
+
+export function curveNamed(ref: Ref): CurveFeature {
+  const f = featureNamed(ref)
+  if (f.kind !== 'curve') invalid(`${f.name} is a ${f.kind}, not a curve (reverse.feature.add { kind: "curve" }).`)
+  return f as CurveFeature
+}
+
 /** Why a feature's box will not make its feature. */
 export function notReady(d: FeatureDraft): string {
   if (d.kind === 'thread') return threadProblem(d) ?? (d.face === null ? 'Pick the round face to thread.' : 'The thread needs a length, starting on the face.')
@@ -603,15 +704,26 @@ function commitExtrude(s: ReverseSession, input: Json): number {
     else patch.direction = d
   }
   if (input.op !== undefined) patch.op = input.op as ExtrudeDraft['op']
+  if (input.thin) {
+    if (before.face && input.sketchId === undefined) invalid('thin gives a sketch’s lines a wall; this extrude is pulled from a body’s face. Give a sketch (sketchId).')
+    patch.thin = { side: 'both', ...before.thin, ...(input.thin as object) } as ExtrudeDraft['thin']
+    patch.regions = []
+  } else if (input.thin === null) patch.thin = undefined
+  const walled = input.thin !== undefined ? Boolean(input.thin) : Boolean(before.thin) && input.regions === undefined
+  if (walled && input.regions !== undefined) invalid('An extrude takes a sketch’s regions (regions) or gives its lines a wall (thin), not both.')
+  if (before.thin && !walled) {
+    patch.thin = undefined
+    if (input.sketchId === undefined && input.regions === undefined) patch.regions = regionKeys(s, sketchNamed(before.sketchId!), undefined)
+  }
   if (input.sketchId !== undefined) {
     const sketch = sketchNamed(input.sketchId as Ref)
-    Object.assign(patch, { sketchId: sketch.id, regions: regionKeys(s, sketch, input.regions) })
+    Object.assign(patch, { sketchId: sketch.id, regions: walled ? [] : regionKeys(s, sketch, input.regions) })
   } else if (input.regions !== undefined && before.sketchId === null) invalid('This extrude is pulled from a body’s face, which has no regions to pick — give a sketch with them (sketchId) to extrude that instead.')
   else if (input.regions !== undefined && before.sketchId !== null) patch.regions = regionKeys(s, sketchNamed(before.sketchId), input.regions)
   re().setExtrude(patch)
   const d = re().extrudeDraft!
   const next = withExpressions({ ...before, kind: 'extrude' }, { ...d, kind: 'extrude' }, input.exprs as Json | undefined, 'extrude', plainNumbers(input))
-  re().setExtrude({ extent: next.extent, draftDeg: next.draftDeg, exprs: next.exprs })
+  re().setExtrude({ extent: next.extent, draftDeg: next.draftDeg, ...(next.thin ? { thin: next.thin } : {}), exprs: next.exprs })
   if (!extrudeDraftReady(re().extrudeDraft!)) invalid('The extrude needs a profile — a sketch’s regions or a face — and an extent with everything it names.')
   const id = re().commitExtrude()
   if (id === null) throw new CommandError('failed', 'The extrude could not be made.')
@@ -887,11 +999,12 @@ export function addFeature(s: ReverseSession, input: Json, prepared?: PreparedFi
       } else if (input.sketchId === undefined) invalid('An extrude takes a sketch (sketchId) or a face of a body (face).')
       else {
         const sketch = sketchNamed(input.sketchId as Ref)
-        r.startExtrude(sketch.id, regionKeys(s, sketch, input.regions))
+        if (input.thin && input.regions !== undefined) invalid('An extrude takes a sketch’s regions (regions) or gives its lines a wall (thin), not both.')
+        r.startExtrude(sketch.id, input.thin ? [] : regionKeys(s, sketch, input.regions))
       }
       const id = commitExtrude(s, { ...input, sketchId: undefined, regions: undefined })
-      if (input.face === undefined) keepRegionPick(id, input.regions)
-      const hole = input.face === undefined ? largestInside(s, sketchNamed(input.sketchId as Ref), input.regions) : undefined
+      if (input.face === undefined && !input.thin) keepRegionPick(id, input.regions)
+      const hole = input.face === undefined && !input.thin ? largestInside(s, sketchNamed(input.sketchId as Ref), input.regions) : undefined
       return { id, ...(hole ? { largestInside: hole } : {}) }
     }
     case 'revolve': {

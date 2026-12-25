@@ -43,6 +43,7 @@ import { type Thickened, thickenSheet, type ThickenWay } from './kernelThicken'
 import { type Extended, extendSheet } from './kernelExtend'
 import { offsetSheet } from './kernelOffsetSheet'
 import { type Filled, fillOpenings } from './kernelFill'
+import { shellWalls, WallsApart } from './kernelShellWalls'
 import { facesAt, pointsOn } from './kernelFaceAt'
 import { type Cutters, type FaceReplaced, type FacesSplit, replaceFace, splitFaces } from './kernelReplace'
 import { type LoftFold, loftFold, type LoftFoldOptions } from './loftFold'
@@ -637,6 +638,17 @@ export class ReKernel {
     })
   }
 
+  /** A face over a B-spline surface given by its poles, `poles[i][j]` the
+   *  i-th along u and the j-th along v, each direction of its own degree,
+   *  its knots with how often each stands (skin.ts). */
+  nurbsFace(s: { degreeU: number; degreeV: number; poles: Vec3[][]; knotsU: number[]; knotsV: number[]; multsU: number[]; multsV: number[] }): Shape {
+    return run('Making the surface', () => {
+      const face = this.occt.nurbsSurface({ degreeU: s.degreeU, degreeV: s.degreeV, poles: s.poles.map((row) => row.map(xyz)), knotsU: s.knotsU, knotsV: s.knotsV, multiplicitiesU: s.multsU, multiplicitiesV: s.multsV })
+      if (this.occt.isNull(face)) throw new KernelError('the surface could not be made of its poles.')
+      return face as Shape
+    })
+  }
+
   /** A profile swept along a path of pieces end to end: the outer loop and
    *  each hole swept as wires, the section held square to the path and
    *  turned as little as it can, the holes cut out — as a coil's are. */
@@ -789,6 +801,28 @@ export class ReKernel {
       const solids = this.occt.getSubShapes(compound, 'solid') as Shape[]
       this.occt.release(compound)
       return solids
+    })
+  }
+
+  /** The normals, outward, of the faces that come within a distance of a
+   *  point, each read there. */
+  normalsAt(shape: Shape, point: Vec3, within: number): { normal: Vec3 }[] {
+    return run('Reading the faces at a point', () => {
+      const o = this.occt
+      const v = o.makeVertex(point[0], point[1], point[2])
+      const faces = o.getSubShapes(shape, 'face')
+      try {
+        return faces
+          .filter((f) => o.distanceBetween(v, f) <= within)
+          .flatMap((f) => {
+            const at = o.uvFromPoint(f, xyz(point))
+            const normal = normalize(vec(o.surfaceNormal(f, at.u, at.v)))
+            return normal ? [{ normal }] : []
+          })
+      } finally {
+        o.release(v)
+        for (const f of faces) o.release(f)
+      }
     })
   }
 
@@ -1435,6 +1469,23 @@ export class ReKernel {
       if (cut !== null) reasons.push({ why: `by offset and cut, ${cut}`, raw: false })
       throw new KernelError(mostSpecific(reasons))
     })
+  }
+
+  /** A solid hollowed with walls of their own under some faces — see
+   *  kernelShellWalls.ts. Throws WallsApart where one does not meet the
+   *  walls beside it. */
+  shellWallsTracked(solid: Shape, open: readonly number[], thickness: number, walls: readonly { faces: readonly number[]; thickness: number }[]): Tracked {
+    const done = run('Shelling', (): Tracked | WallsApart => {
+      try {
+        return shellWalls(this.occt, this, solid, open, thickness, walls)
+      } catch (e) {
+        // Handed out past the wrapping, which would make plain words of it.
+        if (e instanceof WallsApart) return e
+        throw e
+      }
+    })
+    if (done instanceof WallsApart) throw done
+    return done
   }
 
   /** The outside rounds of a solid that an inward offset of `distance`

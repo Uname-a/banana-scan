@@ -46,6 +46,12 @@ export const bodyRef = oneOf(
   'A body, by id or name.',
 )
 
+/** What a curve lies on: the scan, a body, or what else `more` names. */
+const curveOnIn = (more: string[], description: string): JsonSchema => oneOf([num('A body’s id.'), str(`${['scan', ...more].join(', ')} — or a body’s name.`, { minLength: 1 })], description)
+
+/** The branches of a union of objects told apart by `by`, titled by it. */
+const byBy = (branches: JsonSchema[], description: string): JsonSchema => oneOf(branches.map((b) => ({ ...b, title: String(b.properties?.by?.enum?.[0] ?? 'object') })), description)
+
 const faceFingerprint: JsonSchema = {
   ...obj(
     {
@@ -685,6 +691,16 @@ const targetIn = nullable(bodyRef, 'With op join or cut: join or cut this body a
 // ---- the features ------------------------------------------------------------------------
 
 /** Each kind of feature as it is handed in. */
+/** One or two guides beside a loft or a sweep, and how they stretch it. */
+const skinGuides = (what: string, touches: string): Record<string, JsonSchema> => ({
+  guides: arr({ ...featureRef('curve or sketch'), description: 'A curve ({ kind: "curve" }) or a sketch of one chain, by id or name.' }, `One or two lines beside it, running its whole length and touching ${touches}: the ${what} is stretched to them all along.`, { minItems: 0, maxItems: 2 }),
+  stretch: enumOf(['both', 'along'], 'Between two guides: along the line from one to the other alone (the default), or both, across it as much. One guide stretches both ways.'),
+})
+const loftEnd = (which: string): JsonSchema => nullable(
+  oneOf([enumOf(['square', 'tangent']), obj({ way: enumOf(['square', 'tangent']), weight: num('How far it keeps to that way; 1 (the default) leaves the end as fast as the loft goes.', { exclusiveMinimum: 0 }) }, ['way'])]),
+  `How the skin stands at the ${which} section: square to its sketch, or tangent, on from the faces of the bodies whose edges are the section’s outline. Free without; null frees it again.`,
+)
+
 export const FEATURE_IN: Record<string, JsonSchema> = {
   sketch: obj(
     {
@@ -706,6 +722,10 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
       sketchId: featureRef('sketch'),
       regions: regionsIn,
       face: obj({ body: bodyRef, face: facePick }, ['body', 'face'], 'Pull a flat face of a body instead of a sketch’s regions.'),
+      thin: oneOf(
+        [obj({ thickness: num('The wall, mm.', { exclusiveMinimum: 0 }), side: str('Where it stands: half to each side of the line (both, the default), or all to its left or right as it was drawn.', { enum: ['both', 'left', 'right'] }) }, ['thickness'], 'The wall.'), { type: 'null' }],
+        'In place of regions: every line, arc and spline drawn in the sketch gets this wall, following them as they change — an open chain a strip, a closed one a tube. null goes back to regions.',
+      ),
       extent: extentIn,
       draftDeg: num('Degrees the sides lean in as the solid goes away from the sketch plane; 0 (the default) for straight sides. The panel shows it as a taper the other way round.'),
       direction: oneOf(
@@ -714,7 +734,7 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
       ),
       op,
       target: targetIn,
-      exprs: exprsIn('extent.from, extent.to, extent.total, draftDeg'),
+      exprs: exprsIn('extent.from, extent.to, extent.total, draftDeg, thin.thickness'),
     },
     ['kind', 'extent'],
     'A sketch’s regions — or a body’s flat face — extruded along the sketch plane’s normal, or along a direction of its own.',
@@ -758,7 +778,7 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
     ['kind', 'body', 'face'],
     'A screw thread cut on a full round face: a bolt’s on a boss, a nut’s in a bore. The face may be drawn any size: along the thread a bore is filled in or bored out to its minor diameter and a boss built up or turned down to its major, so a Ø5 hole takes M5, M4 or M6. Without a size or a diameter it takes the standard’s size for the face, as the panel does: a boss’s by its diameter, a bore drawn at a size’s diameter (Ø5) that size, any other bore by its tap drill.',
   ),
-  shell: obj({ kind: kind('shell'), name: nameIn, body: bodyRef, faces: arr(facePick, 'The faces taken away to open it; none leaves it closed and hollow. A query is kept and run again at every rebuild.'), thickness: num('The wall, mm.', { exclusiveMinimum: 0 }), exprs: exprsIn('thickness') }, ['kind', 'body', 'thickness'], 'Hollow a body to a wall.'),
+  shell: obj({ kind: kind('shell'), name: nameIn, body: bodyRef, faces: arr(facePick, 'The faces taken away to open it; none leaves it closed and hollow. A query is kept and run again at every rebuild.'), thickness: num('The wall, mm.', { exclusiveMinimum: 0 }), walls: arr(obj({ faces: arr(facePick, 'The faces.', { minItems: 1 }), thickness: num('Their wall, mm.', { exclusiveMinimum: 0 }) }, ['faces', 'thickness']), 'Faces with walls of their own, the others thickness. A round that runs smoothly from one of them goes with it: walls meet at an edge. Replaces the list.', { minItems: 0 }), exprs: exprsIn('thickness, walls.<i>.thickness') }, ['kind', 'body', 'thickness'], 'Hollow a body to a wall, or to several.'),
   fillet: obj(
     {
       kind: kind('fillet'),
@@ -788,14 +808,16 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
         'The edges — by index, by fingerprint, or by a query; { edge, radius: [r1, r2] } for one at a varying radius. A query is kept and run again at every rebuild — an outline redrawn with more sides rounds them all — the fingerprints of what it found its fallback.',
         { minItems: 1 },
       ),
+      full: arr(facePick, 'In place of edges: the tops of walls, ribs or bosses, each closed by one round from side to side — its radius from its width and the lean of its sides (no radius is given), along it where it tapers.', { minItems: 1 }),
+      between: arr(arr(facePick, 'The faces of one set.', { minItems: 1 }), 'In place of edges: two sets of faces, rounded at radius wherever a face of the one meets a face of the other, found again at every rebuild. A narrow face lying between them — an old chamfer, a round — is taken off first.', { minItems: 2, maxItems: 2 }),
       radius: orFit(num('mm — the edges given plainly; needed when there are any.', { exclusiveMinimum: 0 }), 'the radius each edge reads across, the median'),
       reach: fitReachIn('round'),
       chain: bool('Round the edges tangent to them too (the default). The kernel rounds a tangent chain as one in any case.'),
       skipFailing: bool('Round what the kernel can: a tangent chain it cannot round at the radius is left out — the result’s note says which and where — in place of the whole round failing. For many edges read off a mesh, a few of which may not take it.'),
       exprs: exprsIn('radius, variable.0.start, variable.0.end — the two of each edge at a varying radius, counted from 0 among them as edges lists them (variable.1.start …); edges given again let those go'),
     },
-    ['kind', 'body', 'edges'],
-    'Round edges, at one radius or at radii that change along a chain of edges.',
+    ['kind', 'body'],
+    'Round edges, at one radius or at radii that change along a chain of edges; or a wall’s top from side to side (full); or between two sets of faces (between).',
   ),
   chamfer: obj(
     {
@@ -866,7 +888,7 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
   boolean: obj({ kind: kind('boolean'), name: nameIn, op: enumOf(['join', 'cut', 'intersect'], 'For a sheet as the body: intersect keeps the sheet inside a solid tool, cut keeps it outside, join sews it to a sheet tool where the two meet edge to edge.'), body: bodyRef, tool: oneOf([...bodyRef.oneOf!, arr(bodyRef, 'Several, each once.', { minItems: 1 })], 'A body by id or name, or a list of them: joined all at once, or cut or intersected by each in turn.'), keep: bool('Keep the tools as bodies of their own. With a sheet as the body, a solid tool stays a body whatever this says — one outline prism trims several sheets; a sheet joined goes into the result unless kept.'), tolerance: nullable(num('', { exclusiveMinimum: 0, maximum: 1 }), 'mm, sheets joined: how far apart two of their edges may lie and still be sewn. Left out (null takes it off): within 0.05, the closest that leaves one sheet.'), solid: nullable(bool(), 'Sheets joined: the solid they bound where they close; where they do not, the sheet stands and a warning says what is open. result.sewn: { joined, tolerance, widestGap, faces, solid, closed, openEdges, openLength, open: [{ length, line }] }.') }, ['kind', 'op', 'body', 'tool'], 'Combine two bodies, or a body with several tools (tool: [a, b]). A feature that made several bodies — a new extrude of four tabs — named as body or tool takes every piece. A sheet (a fitted surface, a sheet) as the body is trimmed before it is thickened: intersected with an outline prism, its ends stand square to the wall once thickened; two sheets trimmed to each other (split, keep scan) are joined into one, and thicken as one wall.'),
   sheet: obj({ kind: kind('sheet'), name: nameIn, sketchId: featureRef('sketch'), from: num(), to: num(), exprs: exprsIn('from, to') }, ['kind', 'sketchId', 'from', 'to'], 'A sketch’s pieces extruded as a surface, to split a body with.'),
   split: obj(
-    { kind: kind('split'), name: nameIn, body: bodyRef, tools: arr(bodyRef, 'The sheets or bodies cutting it.', { minItems: 1 }), keep: oneOf([enumOf(['scan', 'largest', 'smallest', 'between']), obj({ at: arr(vec3('[x, y, z] in the scan’s frame.'), 'A point on each piece kept.', { minItems: 1 }) }, ['at'])], 'Which pieces stay: { at: [[x, y, z], …] } the pieces those points lie on (the nearest, at every build; preview: true on reverse.feature.add answers a point on each piece) — or those on the scan (the default; largest and smallest say nothing of the part), the largest, the smallest — by volume, a sheet’s by area — or between: those with a face on every tool, on one side of each — the wall between two fitted skins (tools: [outer, inner]), refused where the skins meet inside the body, and for a sheet.'), tolerance: num('mm', { exclusiveMinimum: 0 }), overlap: num('', { exclusiveMinimum: 0, maximum: 1 }), within: nullable(num('', { minimum: 0 }), 'mm. Cut within the freeform fitted surfaces’ regions: each trimmed to its region’s outline grown by this much before it cuts, the body outside the outlines left as it was — only what was fitted cuts, not the margin or the carrying on. For a band or a swage across a face the rest of the part keeps. Left out (null takes it off): the whole sheet, carried on to the body’s sides.'), exprs: exprsIn('tolerance, overlap') },
+    { kind: kind('split'), name: nameIn, body: bodyRef, tools: arr(bodyRef, 'The sheets or bodies cutting it; for a sheet a curve on it too ({ kind: "curve" }), which cuts along itself.', { minItems: 1 }), keep: oneOf([enumOf(['scan', 'largest', 'smallest', 'between']), obj({ at: arr(vec3('[x, y, z] in the scan’s frame.'), 'A point on each piece kept.', { minItems: 1 }) }, ['at'])], 'Which pieces stay: { at: [[x, y, z], …] } the pieces those points lie on (the nearest, at every build; preview: true on reverse.feature.add answers a point on each piece) — or those on the scan (the default; largest and smallest say nothing of the part), the largest, the smallest — by volume, a sheet’s by area — or between: those with a face on every tool, on one side of each — the wall between two fitted skins (tools: [outer, inner]), refused where the skins meet inside the body, and for a sheet.'), tolerance: num('mm', { exclusiveMinimum: 0 }), overlap: num('', { exclusiveMinimum: 0, maximum: 1 }), within: nullable(num('', { minimum: 0 }), 'mm. Cut within the freeform fitted surfaces’ regions: each trimmed to its region’s outline grown by this much before it cuts, the body outside the outlines left as it was — only what was fitted cuts, not the margin or the carrying on. For a band or a swage across a face the rest of the part keeps. Left out (null takes it off): the whole sheet, carried on to the body’s sides.'), exprs: exprsIn('tolerance, overlap') },
     ['kind', 'body', 'tools'],
     'Split a body with sheets or bodies. A fitted surface that stops short of the body’s sides is carried on to them for the cut — a plane as itself, a freeform along its slope at its edge — so its expandPct need not reach; result.offScan says how much of the cut face then lies off the scan past each fitted surface’s region ({ tool, max, area, at }), and a warning past tolerance — split within the region where it does. A sheet as the body is trimmed: its pieces kept as a body’s fragments are, and sewn into one sheet for Thicken — a skin fitted past the part’s edge loses its overshoot with keep scan. The faces kept stay their makers’.',
   ),
@@ -883,19 +905,47 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
       fit: { ...fitIn, description: 'How each section given as a plane is fitted, as a sketch’s fit takes it: like is required — skin: "outer" (and within, to leave the rim out) keeps a thin shell’s form. accept is taken on each station.' },
       inner: num('reverse.feature.add only: also every station moved inward by this, mm (a sketch’s inset), into sketches “<name> inner k”, and a loft through them, “<name> inner” — a body of its own: a thin shell’s inside, to cut from the outer once that is joined to the rest.', { exclusiveMinimum: 0 }),
       ruled: bool('Straight between the profiles (the default) or smooth.'),
+      ...skinGuides('loft', 'every section'),
+      start: loftEnd('first'),
+      end: loftEnd('last'),
+      closed: bool('The last section joined to the first, smoothly round: three or more, standing round in a ring. No start, end or guides.'),
+      even: bool('Smooth, but no rail going past the sections it runs between: for sections close together, or unlike, between which a smooth loft swells or folds.'),
       op,
       target: targetIn,
       exprs: exprsIn('sections.<k>.offset, inner — sections.0.offset is the first station’s plane offset (k counts from 0, as sections and sketches list them), written onto that station’s sketch as its offset; inner is the inner stations’ wall, each moved in again from its station when it comes to another number. On reverse.feature.update they go to the loft’s sketches and its inner stations'),
     },
     ['kind'],
-    'A solid through two or more sketches — or, in one call, through stations fitted to the scan on planes (sections, fit.like), and with inner, a second loft through each station moved in by the wall.',
+    'A solid through two or more sketches — straight, smooth, or (guides, start, end, closed, even: these make it smooth) led by curves beside it — or, in one call, through stations fitted to the scan on planes (sections, fit.like), and with inner, a second loft through each station moved in by the wall.',
+  ),
+  curve: obj(
+    {
+      kind: kind('curve'),
+      name: nameIn,
+      source: byBy(
+        [
+          obj({ by: kind('points'), points: arr(vec3('[x, y, z] mm.'), 'The points, in order.', { minItems: 2 }), on: curveOnIn(['middle', 'free'], 'What each point is taken to: scan (the default) or a body, its nearest point; middle, the centre of the tube it lies on or in — clicks on a handle’s outside give its centreline; free, left where it is.'), follow: bool('Along the surface between the points as well — or, on the middle, down the tube, which is its default. Off, a smooth curve through the points alone.'), closed: bool('Round from the last point to the first.') }, ['by', 'points'], 'A smooth curve through points.'),
+          obj({ by: kind('crease'), points: arr(vec3('[x, y, z] mm.'), 'One point: the whole edge it lies on, on past where others meet it while it goes on straight. Several: the way along the edges from each to the next.', { minItems: 1 }), angleDeg: num('How sharply the scan turns across an edge to count, degrees; 25 by default.', { exclusiveMinimum: 0, maximum: 170 }) }, ['by', 'points'], 'Along a sharp edge the scan has (reverse.network.suggest_creases lists them).'),
+          obj({ by: kind('rim'), at: vec3('A point on the face — or, with open, near the rim.'), on: curveOnIn([], 'The scan (the default) or a body.'), angleDeg: num('The face ends where the surface has turned this far from the way it faces at the point, degrees; 25 by default.', { exclusiveMinimum: 0, maximum: 170 }), open: bool('The scan’s own open rim nearest the point, in place of a face’s.'), near: vec3('Of several rims, the one nearest this point; the longest without.') }, ['by', 'at'], 'Round the rim of a face.'),
+          obj({ by: kind('meet'), sides: arr(oneOf([obj({ at: vec3('A point in the middle of a face of the scan.'), angleDeg: num('How far the face goes, as a rim’s.', { exclusiveMinimum: 0, maximum: 170 }) }, ['at'], 'A face of the scan, carried on as the plane, the cylinder or the smooth surface it is.'), obj({ plane: planeIn }, ['plane']), obj({ body: bodyRef, face: facePick }, ['body'], 'A sheet or a fitted surface, or one face of a body.')]), 'The two faces.', { minItems: 2, maxItems: 2 }), reach: num('Kept where it is within this of both faces, mm. By default a little past the nearest it comes to them.', { exclusiveMinimum: 0 }), near: vec3('Of several stretches, the one nearest this point; the longest without.') }, ['by', 'sides'], 'Where two faces meet, each carried on past its edge: the sharp edge there would be under a round or a worn corner.'),
+          obj({ by: kind('project'), sketchId: { ...featureRef('sketch'), description: 'The sketch whose one chain is dropped, by id or name.' }, on: curveOnIn([], 'The scan (the default) or a body.'), way: enumOf(['both', 'along', 'against'], 'both (the default): along the sketch plane’s normal either way, the nearest surface taken. along or against it: that way only.') }, ['by', 'sketchId'], 'A sketch dropped onto the surface, square to its plane.'),
+          obj({ by: kind('tube'), start: vec3('A point inside the tube, near its centre.'), dir: vec3('Along the tube there, any length; within 20° will do.'), both: bool('Both ways from start.'), maxLength: num('Stop after this far, each way, mm.', { exclusiveMinimum: 0 }) }, ['by', 'start', 'dir'], 'Down the middle of a bent tube, as reverse.scan.tube_trace follows it: straights and round bends, or a smooth curve where it is none.'),
+          obj({ by: kind('offset'), curve: { ...featureRef('curve'), description: 'The curve carried sideways, by id or name.' }, distance: num('mm along the surface: to the curve’s left seen from outside the part, below zero to its right.'), on: curveOnIn([], 'The surface it runs over: the scan (the default) or a body.') }, ['by', 'curve', 'distance'], 'Another curve carried sideways along the surface.'),
+        ],
+        'Where the curve comes from.',
+      ),
+      tolerance: num('How near the scan’s edge, rim or tube the curve is held, mm; 0.02 by default (0.002 where two faces meet). A scan’s own scatter widens it.', { exclusiveMinimum: 0 }),
+      smooth: bool('One smooth spline: no corner cut, no straight or round stretch read into it.'),
+      exprs: exprsIn('source.distance (offset), source.reach (meet), source.maxLength (tube), tolerance'),
+    },
+    ['kind', 'source'],
+    'A curve in 3D, read off the scan again at every build. No body: a sweep takes it as its path, a loft as a guide, a pattern as its way, a split as the line a sheet is cut along. result.curve: { length, closed, pieces, start, end, fit (how near what it was read from it runs), offScan (how far off the scan it runs, and where the most), tubeSize }.',
   ),
   sweep: obj(
     {
       kind: kind('sweep'),
       name: nameIn,
       profile: { ...featureRef('sketch'), description: 'The sketch whose largest region is swept, by id or name — on a plane square to the path where it starts (within 1°).' },
-      path: { ...featureRef('sketch'), description: 'The sketch whose one chain of lines and arcs, end to end, the profile follows — from the end nearest the profile — by id or name. Or route.' },
+      path: { ...featureRef('sketch'), description: 'The sketch whose one chain of lines and arcs, end to end, the profile follows — from the end nearest the profile — by id or name. Or a curve ({ kind: "curve" }): the profile, near its start and within 15° of square to it there, is turned onto it (reverse.plane.along_path { path: { curve } } gives the plane to sketch it on). Or route.' },
       route: obj(
         {
           points: arr(vec3('[x, y, z] mm in the part’s frame.'), 'The centreline’s corners in order: the two ends, and between them where the straights either side of each bend would meet. Repeated points and corners with no turn are passed over.', { minItems: 2 }),
@@ -905,12 +955,16 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
         ['points', 'bendRadius'],
         'A centreline in 3D in place of path, for bends in more than one plane — a bent tube: straight lines and tangent arcs, from the end nearest the profile. Its profile stands square to it at the start with the start on it, within 0.05 mm of the plane. It moves with the part and is edited here, by reverse.feature.update.',
       ),
+      sections: arr(featureRef('sketch'), 'Further profiles along the path, in any order, each a sketch standing square to it (to 1°, to 15° on a curve) where it lies: the section goes from one into the next.', { minItems: 0 }),
+      ...skinGuides('section', 'the profile'),
+      stand: oneOf([enumOf(['square', 'parallel']), obj({ up: vec3('A direction.') }, ['up'])], 'How the section stands: square to the path, turning as little as it can (the default); parallel, its own way kept all along; { up }, square to the path with one side of it kept towards a direction, so that it does not roll.'),
+      twistDeg: num('Turned evenly by this much from the start to the end, degrees, the right-hand way about the path. Not with guides or sections that turn, nor on a closed path.'),
       op,
       target: targetIn,
-      exprs: exprsIn('route.bendRadius'),
+      exprs: exprsIn('route.bendRadius, twistDeg'),
     },
     ['kind', 'profile'],
-    'A profile swept along a path — a bent bar, a handle, a rim that follows a curve; the section held square to the path. Give path, a sketch, or route, a centreline in 3D.',
+    'A profile swept along a path — a bent bar, a handle, a rim that follows a curve; the section held square to the path, or as stand says. Give path, a sketch or a curve, or route, a centreline in 3D. sections, guides, stand and twistDeg change the section on its way.',
   ),
   wrap: obj(
     {
@@ -963,10 +1017,12 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
       kind: kind('pattern'),
       name: nameIn,
       body: bodyRef,
-      mode: enumOf(['circular', 'linear']),
-      axis: axisIn,
+      mode: enumOf(['circular', 'linear', 'curve'], 'curve: along path, from where the original lies nearest it, the way more of it is left.'),
+      axis: { ...axisIn, description: 'Circular: the axis turned about. Linear: the direction.' },
+      path: { ...featureRef(), description: 'curve: a curve ({ kind: "curve" }) or a sketch of one chain, by id or name.' },
+      turn: bool('curve: each copy turned as the path’s way has turned, with no roll of its own; else only moved (the default).'),
       count: int('Copies in all, the body itself counted.', { minimum: 2 }),
-      step: num('Circular: the whole angle the copies span, degrees. Linear: the spacing, mm.', { exclusiveMinimum: 0 }),
+      step: num('Circular: the whole angle the copies span, degrees. Linear: the spacing, mm. curve: the spacing measured along it, mm; 0 or left out, evenly to its end — round a closed one, evenly round.', { minimum: 0 }),
       axis2: nullable(axisIn, 'Linear only: a second direction the row is repeated along — a grid; null for none.'),
       count2: int('Rows along axis2, the first counted.', { minimum: 1 }),
       step2: num('The spacing along axis2, mm.', { exclusiveMinimum: 0 }),
@@ -974,8 +1030,8 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
       skip: nullable(arr(int('', { minimum: 1 }), ''), 'Copies left out, by number: 0 is the original, then 1, 2, … along axis; row j of a grid goes on from j × count. null: none.'),
       exprs: exprsIn('count, step, count2, step2'),
     },
-    ['kind', 'mode', 'axis', 'count', 'step'],
-    'Copies of a body, or of features on it, about an axis or along it — or, linear with a second direction, in a grid. Copies apart from one another are bodies of their own.',
+    ['kind', 'count'],
+    'Copies of a body, or of features on it, about an axis or along it — or, linear with a second direction, in a grid — or along a curve. Copies apart from one another are bodies of their own.',
   ),
   draft: obj(
     {
@@ -1043,6 +1099,21 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
     ['kind', 'body', 'faces', 'sheet'],
     'Replace a face of a solid by a surface: the faces round it are carried on, or cut back, each on its own surface, to meet it — a flat roof made the dome the scan shows. At a rebuild the neighbours meet it wherever they then stand. What stands on the face is made after it. Refused where more than the face would go, where the surface does not reach across, and where the solid is not valid or does not come back whole from a STEP file.',
   ),
+  rib: obj(
+    {
+      kind: kind('rib'),
+      name: nameIn,
+      body: { ...bodyRef, description: 'The body it goes into, by id or name; the last solid by default.' },
+      sketchId: { ...featureRef('sketch'), description: 'The sketch with the open line, in the plane of the rib — not on the face it stands on. Each open chain is a rib.' },
+      thickness: num('Square to the sketch plane, mm; with a draft, at the line.', { exclusiveMinimum: 0 }),
+      side: str('Half to each side of the sketch plane (both, the default), or all to the side its normal points to (left) or the other (right).', { enum: ['both', 'left', 'right'] }),
+      draftDeg: num('Degrees each side leans out from the line towards the part (default 0).', { minimum: 0, maximum: 30 }),
+      reverse: oneOf([bool('true: to the line’s right as it was drawn; false: to its left.'), { type: 'null' }], 'Which side of the line is filled; left out, the one the part closes.'),
+      exprs: exprsIn('thickness, draftDeg'),
+    },
+    ['kind', 'sketchId', 'thickness'],
+    'A rib or a gusset: an open line filled in its own plane as far as the part’s next faces, and joined to it. The ends of the line are run on to the part. Refused where the part does not close it.',
+  ),
   splitFace: obj(
     {
       kind: kind('splitFace'),
@@ -1050,7 +1121,7 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
       body: bodyRef,
       faces: arr(facePick, 'The faces split; no other is. A query is kept and run again at every rebuild.', { minItems: 1 }),
       sketchId: { ...featureRef('sketch'), description: 'Along a sketch’s pieces, carried along its plane’s normal through the body: an open line across the face, or a closed outline on it.' },
-      sheet: { ...bodyRef, description: 'Along where a sheet crosses them, by id or name; it stays a body.' },
+      sheet: { ...bodyRef, description: 'Along where a sheet crosses them, by id or name; it stays a body. Or along a curve on them (kind curve).' },
       plane: { ...planeIn, description: 'Along where a plane crosses them.' },
     },
     ['kind', 'body', 'faces'],
@@ -1360,6 +1431,7 @@ export const FEATURE_EXAMPLES: Record<string, Record<string, unknown>> = {
   hole: { kind: 'hole', body: 'Solid 1', axis: { kind: 'point', face: 5 }, insert: 'M3' },
   gear: { kind: 'gear', name: 'Gear', teeth: 34, module: 2.25, pressureDeg: 20, helixDeg: 15, shift: 0, tipDiameter: 83.7, rootDiameter: 73.6, origin: [0, 0, 0], dir: [0, 0, 1], zeroDir: [1, 0, 0], from: 0, to: 12, phaseDeg: 0, bore: 20, op: 'new' },
   replaceFace: { kind: 'replaceFace', name: 'Crowned roof', body: 'Housing', faces: [{ near: { at: [0, 0, 30], radius: 1 } }], sheet: 'Roof fit' },
+  rib: { kind: 'rib', name: 'Gusset', body: 'Bracket', sketchId: 'Gusset line', thickness: 3, draftDeg: 1 },
   splitFace: { kind: 'splitFace', name: 'Parting line', body: 'Housing', faces: [{ near: { at: [40, 0, 12], radius: 1 } }], plane: { kind: 'world', axis: 'z', offset: 12 } },
   fill: { kind: 'fill', name: 'Window closed', body: 'Flange skin', edges: [{ open: true, near: { at: [40, 0, 12], radius: 8 } }], hold: 'tangent' },
   extend: { kind: 'extend', name: 'Skin carried on', body: 'Flange skin', edges: [{ open: true }], distance: 3, way: 'curved' },
@@ -1373,10 +1445,12 @@ export const FEATURE_EXAMPLES: Record<string, Record<string, unknown>> = {
     inner: 2,
     ruled: false,
   },
+  curve: { kind: 'curve', name: 'Handle middle', source: { by: 'points', points: [[0, 6, 5], [0, 6, 30], [15, 6, 44], [55, 6, 44], [70, 6, 30], [70, 6, 5]], on: 'middle' } },
 }
 
 /** What each example shows, read with it. */
 export const EXAMPLE_NOTES: Record<string, string> = {
+  curve: 'The centreline of a bent handle, by six points clicked on its outside: each is taken to the middle of the tube there. A sweep takes it as its path, its profile sketched on the plane reverse.plane.along_path { path: { curve: "Handle middle" }, stations: { at: [0] } } gives.',
   sketch: 'Half a pin’s profile on the YZ plane (u = Y, v = Z): a rectangle, its sides 1 to 4 the bottom, right, top and left, joined and held level and upright as drawn; the left side on the Z axis (collinear with the XZ plane’s line), the bottom on the XY plane, the radius 1.5 mm and the length the parameter l1 — fully defined. Revolve it about side 4. A grid of holes would be one circle and a pattern: patterns: [{ kind: "rectangular", pieces: [5], step: [10, 0], count: 4 }].',
   extrude: 'Every closed region of the sketch "Plate outline", 0 to 5 mm along its normal as a body of its own, the 5 driven by the parameter "thickness".',
   revolve: 'The sketch above turned a whole turn about its line 4, the Z axis. Give pitch to coil it instead.',
@@ -1386,6 +1460,7 @@ export const EXAMPLE_NOTES: Record<string, string> = {
   shell: 'Solid 1 hollowed to a 1.2 mm wall, open at its face 2.',
   wrap: 'Every closed region of the sketch “Label text” — drawn on a plane tangent to the measured “Cylinder 1”, its v along the axis — wrapped round it with their lengths kept and stood 0.6 mm out of it, joined to the body they meet: raised lettering. op "cut" sinks them in instead.',
   replaceFace: 'The flat roof of “Housing” made the surface fitted to the scan there; its walls are carried on, or cut back, to meet it.',
+  rib: 'A line drawn slantwise from the wall to the floor of “Bracket”, on the plane through its middle, filled down into the corner 3 mm thick and joined.',
   splitFace: 'The wall of “Housing” at x = 40 split at z = 12, so that what lies above can be drafted alone.',
   fill: 'The hole in “Flange skin” about (40, 0, 12) closed with a patch that runs on smoothly from the skin all round it, where the scan shows nothing.',
   extend: 'The fitted surface “Flange skin” carried on 3 mm past every open edge, bending on as it bends there — then split it by the sheets it now crosses and sew them (boolean join).',

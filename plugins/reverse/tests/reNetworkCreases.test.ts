@@ -12,9 +12,24 @@
 import { describe, expect, it } from 'vitest'
 import { ScanPaths } from '../../../src/core/geometry/scanPath'
 import type { Vec3 } from '../../../src/core/types'
-import { type CreaseSuggestion, suggestCreases } from '../core/networkCreases'
-import { traceCurve } from '../core/networkCurve'
+import { chainCurve, type CreaseSuggestion, suggestCreases } from '../core/networkCreases'
+import { sampleCurve, traceCurve } from '../core/networkCurve'
 import { gridScan } from './networkMeshes'
+
+describe('a chain of a worn edge', () => {
+  it('is fitted along its few points and over its gaps, not off into the air', () => {
+    // As a worn part's scan leaves them, edges of 0.2 mm: a few points, the
+    // gaps between them where a chain was bridged and taken to its node.
+    for (const xs of [[0, 0.17, 0.31, 0.42, 1.8, 1.86, 2, 2.15, 4.1, 4.2], [0, 1.7, 1.8, 1.95, 2.1, 2.66, 2.8, 2.95, 3.1, 3.3, 3.45, 3.6, 3.8], [0, 0.4, 3.53, 3.7, 3.9, 4.2, 4.5, 4.9, 5.3]]) {
+      const pts = xs.flatMap((x, i) => [x, 0.05 * x * x + (i % 2 ? 0.06 : -0.06), i % 3 ? 0.04 : -0.04])
+      const line = sampleCurve(chainCurve(pts, 0.2)!.fit, 400)
+      let off = 0
+      for (let i = 0; i < line.length; i += 3) off = Math.max(off, Math.hypot(line[i + 1] - 0.05 * line[i] ** 2, line[i + 2]))
+      expect(off).toBeLessThan(0.3)
+      expect(Math.max(...Array.from({ length: line.length / 3 }, (_, i) => line[i * 3]))).toBeLessThan(xs[xs.length - 1] + 0.05)
+    }
+  })
+})
 
 /** A rectangle of half-sides a, b with corners rounded to r, in the plane:
  *  its point at a share u of the way round, counter-clockwise from the

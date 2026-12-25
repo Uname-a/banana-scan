@@ -16,6 +16,17 @@ import { addScaled, cross, dot, len, normalize, scale, sub } from '../../../src/
 import { routePieces, type SweepRoute } from './sweepRoute'
 
 export type TubeCutter = (origin: Vec3, normal: Vec3) => SectionCut | Promise<SectionCut>
+/** The same, answered at once — in the kernel's worker, which has the scan;
+ *  `near` is how big a tube is looked for, none known yet Infinity. */
+export type TubeCutterNow = (origin: Vec3, normal: Vec3, near: number) => SectionCut
+
+/** A cut the trace asks for. */
+interface CutAsk {
+  origin: Vec3
+  normal: Vec3
+  near: number
+}
+type Tracing<T> = Generator<CutAsk, T, SectionCut>
 
 export interface TubeStation {
   /** How far along the centres from the first, mm. */
@@ -101,7 +112,7 @@ interface Round {
 /** The tube's loop on a cut through `at`: the smallest closed chain round it
  *  with its material on the inside — a scanned bore has it outside — or why
  *  there is none: an open chain near it, or nothing. */
-function roundAt(cut: SectionCut, at: Vec3, normal: Vec3, near: number): Round | 'open' | 'none' {
+export function tubeRoundAt(cut: SectionCut, at: Vec3, normal: Vec3, near: number): Round | 'open' | 'none' {
   const frame = sketchFrameOn({ origin: at, normal })
   if (!frame) return 'none'
   const { basisU: u, basisV: v } = frame
@@ -519,17 +530,40 @@ const atWords = (p: Vec3) => `(${p.map(r3).join(', ')})`
  * too, until it ends or stops being one: see the top of the file. `stepMm` by
  * default an eighth of its size.
  */
-export async function traceTube(cut: TubeCutter, input: { start: Vec3; dir: Vec3; both?: boolean; stepMm?: number; maxLengthMm?: number }): Promise<TubeTrace> {
+export async function traceTube(cut: TubeCutter, input: TubeAsk): Promise<TubeTrace> {
+  const run = tracing(input)
+  let step = run.next()
+  while (!step.done) step = run.next(await cut(step.value.origin, step.value.normal))
+  return step.value
+}
+
+/** The same with every cut answered at once. */
+export function traceTubeNow(cut: TubeCutterNow, input: TubeAsk): TubeTrace {
+  const run = tracing(input)
+  let step = run.next()
+  while (!step.done) step = run.next(cut(step.value.origin, step.value.normal, step.value.near))
+  return step.value
+}
+
+export interface TubeAsk {
+  start: Vec3
+  dir: Vec3
+  both?: boolean
+  stepMm?: number
+  maxLengthMm?: number
+}
+
+function* tracing(input: TubeAsk): Tracing<TubeTrace> {
   const way = normalize(input.dir)
   const warnings: string[] = []
   let cuts = 0
-  const cutAt = async (origin: Vec3, normal: Vec3, near: number) => {
+  const cutAt = function* (origin: Vec3, normal: Vec3, near: number): Tracing<ReturnType<typeof tubeRoundAt>> {
     cuts++
-    return roundAt(await cut(origin, normal), origin, normal, near)
+    return tubeRoundAt(yield { origin, normal, near }, origin, normal, near)
   }
   const empty = (kind: TubeStopKind, says: string, at: Vec3): TubeTrace => ({ stations: [], stops: [{ kind, s: 0, at, says }], route: null, runs: [], residual: null, warnings, cuts })
   if (!way) return empty('lost', 'dir has no length.', input.start)
-  const first = await cutAt(input.start, way, Infinity)
+  const first = yield* cutAt(input.start, way, Infinity)
   if (typeof first === 'string') return empty(first === 'open' ? 'open' : 'lost', first === 'open' ? `The scan cut square to dir at start ${atWords(input.start)} has an open chain and no closed loop round start: the tube's wall has a hole there. Start where it is whole.` : `No closed loop round start ${atWords(input.start)} on a plane square to dir: start has to lie inside the tube, dir along it.`, input.start)
   const step = input.stepMm ?? Math.max(0.25, first.size / 8)
   const maxLength = input.maxLengthMm ?? 3000
@@ -537,7 +571,7 @@ export async function traceTube(cut: TubeCutter, input: { start: Vec3; dir: Vec3
 
   /** One way along the tube from the first station: the stations, it first,
    *  and where and why it stopped. */
-  const march = async (going: Vec3): Promise<{ stations: TubeStation[]; stop: TubeStop }> => {
+  const march = function* (going: Vec3): Tracing<{ stations: TubeStation[]; stop: TubeStop }> {
     const stations: TubeStation[] = [{ ...station0, dir: going }]
     let lastStep = -Infinity
     let dir = going
@@ -547,7 +581,7 @@ export async function traceTube(cut: TubeCutter, input: { start: Vec3; dir: Vec3
       if (last.s + step > maxLength) return { stations, stop: { kind: 'length', s: last.s, at: last.at, says: `maxLengthMm: ${r1(maxLength)} mm followed and the tube goes on.` } }
       const ahead = reckon(stations, dir, step)
       const running = median(stations.slice(-RUNNING).map((x) => x.size))
-      const found = await cutAt(ahead.at, ahead.dir, running)
+      const found = yield* cutAt(ahead.at, ahead.dir, running)
       const s = last.s + step
       // units-ok: the agent's answer, in the part's millimetres
       const place = `${r1(s)} mm from the start, at ${atWords(ahead.at)}`
@@ -569,8 +603,8 @@ export async function traceTube(cut: TubeCutter, input: { start: Vec3; dir: Vec3
     }
   }
 
-  const on = await march(way)
-  const back = input.both ? await march(scale(way, -1)) : null
+  const on = yield* march(way)
+  const back = input.both ? yield* march(scale(way, -1)) : null
   // Run the whole of it one way: from the far end of the way back.
   const stations = back ? [...back.stations.slice(1).reverse().map((x) => ({ ...x, dir: scale(x.dir, -1) })), ...on.stations] : on.stations
   const stops = back ? [back.stop, on.stop] : [on.stop]
@@ -591,7 +625,7 @@ export async function traceTube(cut: TubeCutter, input: { start: Vec3; dir: Vec3
     const chain = chainOf(points, radii)
     for (let i = 0; i < stations.length; i++) {
       const there = nearestOn(stations[i].at, chain)
-      const found = await cutAt(there.at, there.dir, size)
+      const found = yield* cutAt(there.at, there.dir, size)
       if (typeof found === 'string' || Math.abs(found.size / size - 1) > SIZE_JUMP) continue
       stations[i] = { ...stations[i], at: found.at, dir: there.dir, major: found.major, minor: found.minor, majorDir: found.majorDir, size: found.size }
     }

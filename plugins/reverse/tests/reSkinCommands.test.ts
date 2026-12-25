@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Sweeps and lofts with sections, guides, ends, a stand and a twist, through
+// the commands: a duct from a rectangle to a circle round a bend and a wing,
+// each one feature held against its scan and read back from STEP; the
+// numbers of each option; undo, a parameter and a project's round trip; and
+// what does not go, refused in words.
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Vec3 } from '../../../src/core/types'
+import { refused, run, soupOf, startHeadless, stlBytes, type Headless } from '../../../tests/commandKit'
+import { applyReversePart, collectReversePart, validateReversePart } from '../app/projectSection'
+import { createReverseSession, installReverseSession, type ReverseSession } from '../app/reSession'
+import { ReClient } from '../core/reClient'
+import plugin from '../plugin'
+import { type Mesh, scatter } from './curveScans'
+import { localKernel } from './reLocal'
+import { resetReverse } from './reReset'
+
+vi.setConfig({ testTimeout: 240_000 })
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type A = any
+
+let headless: Headless
+let session: ReverseSession
+const stops: (() => void)[] = []
+
+beforeAll(async () => {
+  plugin.install?.()
+  headless = await startHeadless()
+  session = createReverseSession({ sceneRef: { current: null }, kernel: () => new ReClient(localKernel()) })
+  stops.push(installReverseSession(session), session.watch())
+}, 120_000)
+afterAll(() => {
+  for (const stop of stops) stop()
+  headless.stop()
+})
+beforeEach(resetReverse)
+
+const tried = async (feature: Record<string, unknown>) => (await run<A>('reverse.feature.add', { feature })).result as A
+const add = async (feature: Record<string, unknown>) => {
+  const r = await tried(feature)
+  if (feature.kind !== 'sketch') expect(r.status, r.message).toBe('ok')
+  return r
+}
+const sets = async (feature: string, set: Record<string, unknown>) => {
+  const r = (await run<A>('reverse.feature.update', { feature, set })).result
+  expect(r.status, r.message).toBe('ok')
+  return r
+}
+const world = (axis: 'x' | 'y' | 'z', offset = 0) => ({ kind: 'world', axis, offset })
+const sketch = (name: string, plane: unknown, shapes: unknown[], entities: unknown[] = []) => add({ kind: 'sketch', name, plane, sketch: { shapes, entities } })
+const box = (w: number, h: number, u = 0, v = 0) => ({ kind: 'rectangle', from: [u - w / 2, v - h / 2], to: [u + w / 2, v + h / 2] })
+const circle = (r: number, u = 0, v = 0) => ({ id: 1, kind: 'circle', c: [u, v], r })
+const line = (...points: [number, number][]) => points.slice(1).map((b, i) => ({ id: i + 1, kind: 'line', a: points[i], b, fixed: true }))
+const volume = async () => {
+  const c = await run<A>('reverse.body.check')
+  expect(c.bodies.every((b: A) => b.closed !== false)).toBe(true)
+  return c.bodies.reduce((n: number, b: A) => n + b.volume, 0) as number
+}
+/** A closed mesh through rings of as many points each, its ends fanned. */
+function skinned(rings: Vec3[][], noise = 0): Mesh {
+  const jitter = scatter(7)
+  const n = rings[0].length
+  const positions = rings.flat().flatMap((p) => p.map((x) => x + noise * jitter()))
+  const indices: number[] = []
+  for (let i = 0; i + 1 < rings.length; i++)
+    for (let j = 0; j < n; j++) {
+      const [a, b, c, d] = [i * n + j, i * n + ((j + 1) % n), (i + 1) * n + j, (i + 1) * n + ((j + 1) % n)]
+      indices.push(a, b, d, a, d, c)
+    }
+  for (const [ring, flip] of [[0, true], [rings.length - 1, false]] as const) {
+    const m = positions.length / 3
+    for (let k = 0; k < 3; k++) positions.push(rings[ring].reduce((s, p) => s + p[k], 0) / n)
+    for (let j = 0; j < n; j++) {
+      const [a, b] = [ring * n + j, ring * n + ((j + 1) % n)]
+      indices.push(...(flip ? [m, b, a] : [m, a, b]))
+    }
+  }
+  return { positions: Float32Array.from(positions), indices: Uint32Array.from(indices) } as Mesh
+}
+const open = (mesh: Mesh, name: string) => run('scan.open', { bytes: stlBytes(soupOf(mesh)), name: `${name}.stl`, discard: true })
+/** Written to STEP and read back as it was. */
+const stepBack = async () => expect((await run<A>('reverse.export.step', { verify: true })).verify).toMatchObject({ ok: true })
+
+describe('a duct round a bend', () => {
+  const R = 60
+  // From a 40 × 30 rectangle on the ground to a circle of 18 a quarter turn
+  // on, the one becoming the other evenly.
+  const rings = Array.from({ length: 61 }, (_, i) => {
+    const t = i / 60
+    const a = (t * Math.PI) / 2
+    return Array.from({ length: 160 }, (_, j): Vec3 => {
+      const side = Math.floor(j / 40)
+      const u = (j % 40) / 20 - 1
+      const corner = Math.atan2(15, 20)
+      const spans = [2 * corner, Math.PI - 2 * corner]
+      const [x, y] = [[20, 15 * u], [-20 * u, 15], [-20, -15 * u], [20 * u, -15]][side]
+      const from = [-corner, corner, Math.PI - corner, Math.PI + corner][side]
+      const th = from + ((u + 1) / 2) * spans[side % 2]
+      const [p, q] = [x + t * (18 * Math.cos(th) - x), y + t * (18 * Math.sin(th) - y)]
+      return [R - (R - p) * Math.cos(a), q, (R - p) * Math.sin(a)]
+    })
+  })
+  it('is one sweep with two sections, on its scan and through STEP', async () => {
+    await open(skinned(rings, 0.02), 'duct')
+    await sketch('Inlet', world('z'), [box(40, 30)])
+    await sketch('Way', world('y'), [], [{ id: 1, kind: 'arc', c: [0, R], r: R, start: -Math.PI / 2, sweep: Math.PI / 2, fixed: true }])
+    // Its far end lies on the plane x = 60, 60 up.
+    await sketch('Outlet', world('x', R), [], [circle(18, 0, R)])
+    const r = await add({ kind: 'sweep', name: 'Duct', profile: 'Inlet', path: 'Way', sections: ['Outlet'], op: 'new' })
+    expect(r.status).toBe('ok')
+    const c = await run<A>('reverse.body.compare', { bodies: ['Duct'] })
+    // No further off it than its scatter: 0.02 either way.
+    expect(c.rms).toBeLessThan(0.025)
+    expect(c.p95).toBeLessThan(0.05)
+    await stepBack()
+  })
+})
+
+describe('options by numbers', () => {
+  it('sweeps twisted, its own way, led by a guide', async () => {
+    await sketch('S', world('z'), [box(10, 6)])
+    await sketch('P', world('y'), [], line([0, 0], [50, 0]))
+    await sketch('G', world('y'), [], line([0, 5], [50, 10]))
+    await add({ kind: 'sweep', name: 'Twisted', profile: 'S', path: 'P', twistDeg: 90, op: 'new' })
+    expect(await volume()).toBeCloseTo(3000, 0)
+    await run('reverse.feature.update', { feature: 'Twisted', set: { exprs: { twistDeg: '45 * 1' } } })
+    expect(await volume()).toBeCloseTo(3000, 0)
+    await run('history.undo')
+    expect((await run<A>('reverse.feature.list', { feature: 'Twisted' })).twistDeg).toBe(90)
+    await sets('Twisted', { twistDeg: 0, guides: ['G'] })
+    // From 10 × 6 to 20 × 12: a slice of a pyramid.
+    expect(await volume()).toBeCloseTo((50 / 3) * (60 + 240 + 120), 0)
+    const part = JSON.parse(JSON.stringify(collectReversePart()!))
+    resetReverse()
+    validateReversePart(part)
+    applyReversePart(part)
+    await run('reverse.build')
+    expect(await volume()).toBeCloseTo(7000, 0)
+  })
+  it('lofts square to its ends, on from a body, and round', async () => {
+    await sketch('Low', world('z'), [box(40, 30)])
+    await add({ kind: 'extrude', name: 'Foot', sketchId: 'Low', extent: { kind: 'distance', from: 0, to: 10 }, op: 'new' })
+    await sketch('Mid', world('z', 10), [box(40, 30)])
+    await sketch('Top', world('z', 50), [box(20, 15)])
+    await add({ kind: 'loft', name: 'Neck', sketches: ['Mid', 'Top'], start: 'tangent', end: { way: 'square', weight: 1 }, op: 'join' })
+    // Its sides a cubic of f level at both ends: w = 1 − (3f² − 2f³)/2.
+    let v = 0
+    for (let i = 0; i < 2000; i++) {
+      const f = (i + 0.5) / 2000
+      v += (1200 * (1 - (3 * f * f - 2 * f * f * f) / 2) ** 2 * 40) / 2000
+    }
+    expect(await volume()).toBeCloseTo(12000 + v, -1)
+    await sketch('Off', world('z', 60), [box(20, 15, 100)])
+    await sketch('Off2', world('z', 90), [box(20, 15, 100)])
+    const alone = await tried({ kind: 'loft', name: 'Alone', sketches: ['Off', 'Off2'], start: 'tangent', op: 'new' })
+    expect(alone.message).toMatch(/No face of a body lies at Off’s outline/)
+    await refused('reverse.feature.add', { feature: { kind: 'loft', sketches: ['Off', 'Off2'], ruled: true, even: true } })
+  })
+})
+
+describe('a wing', () => {
+  // A thick aerofoil of 90 at the root, 40 at the tip, swept back and set
+  // down, its trailing edge blunt.
+  const half = (x: number) => 0.6 * (0.2969 * Math.sqrt(x) - 0.126 * x - 0.3516 * x * x + 0.2843 * x ** 3 - 0.1015 * x ** 4)
+  const at = (s: number) => ({ chord: 90 - 50 * s, back: 30 * s * s, drop: -6 * s })
+  const outline = (s: number, n: number): [number, number][] => {
+    const { chord, back, drop } = at(s)
+    const xs = Array.from({ length: n + 1 }, (_, i) => (1 - Math.cos((i / n) * Math.PI)) / 2)
+    const p = (x: number, side: number): [number, number] => [back + chord * x, drop + side * chord * half(x)]
+    return [...xs.slice().reverse().map((x) => p(x, 1)), ...xs.slice(1).map((x) => p(x, -1))]
+  }
+  it('is one smooth loft, on its scan and through STEP', async () => {
+    const SPAN = 200
+    await open(skinned(Array.from({ length: 101 }, (_, i) => outline(i / 100, 80).map(([x, y]): Vec3 => [x, y, (SPAN * i) / 100])), 0.02), 'wing')
+    const names: string[] = []
+    for (const s of [0, 0.25, 0.5, 0.75, 1]) {
+      const points = outline(s, 24)
+      const name = `Rib ${names.length + 1}`
+      await sketch(name, world('z', SPAN * s), [], [{ id: 1, kind: 'spline', pts: points, fixed: true }, { id: 2, kind: 'line', a: points[points.length - 1], b: points[0], fixed: true }])
+      names.push(name)
+    }
+    const r = await tried({ kind: 'loft', name: 'Wing', sketches: names, even: true, op: 'new' })
+    expect(r.status, r.message).toBe('ok')
+    const c = await run<A>('reverse.body.compare', { bodies: ['Wing'] })
+    expect(c.rms).toBeLessThan(0.035)
+    expect(c.p95).toBeLessThan(0.07)
+    // Leaving its root square to the ground, as it does.
+    await sets('Wing', { even: false, start: { way: 'square', weight: 1 } })
+    await stepBack()
+  })
+})

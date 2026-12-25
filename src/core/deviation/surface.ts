@@ -358,6 +358,16 @@ export class NominalSurface {
     return this.bvh.raycast(this.normalRay, THREE.DoubleSide, 0, 2 * tolerance).some((hit) => hit.faceIndex != null && aligned(hit.faceIndex))
   }
 
+  /** Where a ray from `p` along the unit way `d` meets the surface: how far
+   *  along, the nearest first, whichever way the triangles face. A hit on
+   *  the edge two triangles share is one. */
+  rayHits(p: ArrayLike<number>, d: ArrayLike<number>): number[] {
+    this.normalRay.origin.set(p[0], p[1], p[2])
+    this.normalRay.direction.set(d[0], d[1], d[2])
+    const at = this.bvh.raycast(this.normalRay, THREE.DoubleSide).map((hit) => hit.distance).sort((a, b) => a - b)
+    return at.filter((t, i) => i === 0 || t - at[i - 1] > 1e-6)
+  }
+
   /** The signed reading off one triangle already known to be the nearest —
    *  the face a GPU search found (see gpuNearest.ts) — resolved here in
    *  doubles, with the same pseudonormal sign `closest` gives. */

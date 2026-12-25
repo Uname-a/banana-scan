@@ -351,6 +351,10 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
               <KeyIcon name="splitFace" />
               <span>Split face</span>
             </button>
+            <button data-test="feature-rib" disabled={!hasBody || !features.some((f) => f.kind === 'sketch')} title="A rib along an open line of a sketch, filled in its plane as far as the part’s next faces" onClick={() => re.getState().startFeature('rib')}>
+              <Icon name="extrude" />
+              <span>Rib</span>
+            </button>
             <button data-test="feature-hole" disabled={!hasBody} title="A hole through the body along a cylinder or circle element, or a round face of the body" onClick={() => re.getState().startFeature('hole')}>
               <Icon name="hole" />
               <span>Hole</span>
@@ -383,7 +387,11 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
               <Icon name="loft" />
               <span>Loft</span>
             </button>
-            <button data-test="feature-sweep" disabled={!ready || sketches.length < 2} title="A sketch's region swept along a chain of lines and arcs in another sketch — a bent bar, a handle, a rim that follows a curve" onClick={() => re.getState().startFeature('sweep')}>
+            <button data-test="feature-curve" disabled={!ready || !fileName} title="A curve in 3D read off the scan: through points clicked on it, along a sharp edge, round a face’s rim, where two faces would meet under a round, down a tube’s middle — for a sweep to follow, a pattern, a loft" onClick={() => re.getState().startFeature('curve')}>
+              <Icon name="spline" />
+              <span>Curve</span>
+            </button>
+            <button data-test="feature-sweep" disabled={!ready || sketches.length < 1 || (sketches.length < 2 && !features.some((f) => f.kind === 'curve'))} title="A sketch's region swept along a chain of lines and arcs in another sketch, or a curve read off the scan — a bent bar, a handle, a rim that follows a curve" onClick={() => re.getState().startFeature('sweep')}>
               <SweepIcon />
               <span>Sweep</span>
             </button>
@@ -391,7 +399,7 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
               <Icon name="extrude" />
               <span>Wrap</span>
             </button>
-            <button data-test="path-planes-open" disabled={!ready || (sketches.length === 0 && !elements.some((e) => e.fit && (e.fit.kind === 'line' || e.fit.kind === 'circle' || e.fit.kind === 'cylinder' || e.fit.kind === 'cone')))} title="Planes square to a curve — a sketch's chain, a measured line, circle or axis — every so far or so many along it, made plane elements: for sections across a bent part, or a sweep's profile" onClick={() => setPathPlanesOpen((v) => !v)}>
+            <button data-test="path-planes-open" disabled={!ready || (sketches.length === 0 && !features.some((f) => f.kind === 'curve') && !elements.some((e) => e.fit && (e.fit.kind === 'line' || e.fit.kind === 'circle' || e.fit.kind === 'cylinder' || e.fit.kind === 'cone')))} title="Planes square to a curve — a sketch's chain, a measured line, circle or axis — every so far or so many along it, made plane elements: for sections across a bent part, or a sweep's profile" onClick={() => setPathPlanesOpen((v) => !v)}>
               <Icon name="sheet" />
               <span>Planes on path</span>
             </button>
@@ -528,7 +536,7 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
               ) : null
             const blocked = dependentsOf(f.id, [...features, ...rolledBack]).length > 0
             const bodyOf =
-              f.kind === 'sketch'
+              f.kind === 'sketch' || f.kind === 'curve'
                 ? null
                 : f.kind === 'extrude' || f.kind === 'revolve' || f.kind === 'extract' || f.kind === 'gear' || f.kind === 'loft' || f.kind === 'sweep' || f.kind === 'wrap' || f.kind === 'thicken'
                   ? (r?.bodies?.[0] ?? f.target ?? f.id)
@@ -549,8 +557,8 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
                 // A sketch's eye shows it on the part or hides it; any other
                 // feature's row has the suppress key there — hiding its tool
                 // hid nothing, the body it made being the body list's.
-                visible={f.kind !== 'sketch' || f.visible}
-                eyeKey={f.kind === 'sketch' ? undefined : <SuppressKey feature={f} locked={editorOpen || playback !== null} />}
+                visible={(f.kind !== 'sketch' && f.kind !== 'curve') || f.visible}
+                eyeKey={f.kind === 'sketch' || f.kind === 'curve' ? undefined : <SuppressKey feature={f} locked={editorOpen || playback !== null} />}
                 reading={reading}
                 tone={r?.status === 'failed' ? 'error' : warned ? 'warn' : undefined}
                 selected={editingId === f.id || playedId === f.id || drivenLit.has(f.id)}

@@ -354,7 +354,10 @@ the Move or takes it out.
    the box turns the map off.
 7. The **features on a body**, picked on the part the way CAD picks them:
    with a box open the body's faces or edges light under the cursor and a
-   click takes one, the bodies not in play dimmed. **Shell** hollows the
+   click takes one, the bodies not in play dimmed. **Rib** fills an open line of
+   a sketch in its own plane down to the part's next faces, and an Extrude
+   can give a sketch's lines a wall in place of their regions. **Shell**
+   (faces picked can be given walls of their own) hollows the
    body to a wall — click the faces to take away, the ends of a channel
    say, or none for a closed hollow body — with the wall the Thickness map's reading of the part when one
    was measured (2 mm otherwise), and an arrow on the opened face to drag
@@ -450,13 +453,21 @@ the Move or takes it out.
    tolerance, over an overlap share — the plug of a window has its walls
    on the scan and its roof and floor on nothing, and falls out), or the
    largest or the smallest; **Loft** runs a solid through the profiles of
-   two or more sketches, straight or smooth; **Sweep** carries one sketch's
+   two or more sketches, straight or smooth — smooth, it can be led by one
+   or two curves beside it, leave its ends square to their sketches or on
+   from the faces beside them, close on itself, or be held even, no rail
+   going past the sections it runs between; **Sweep** carries one sketch's
    largest region along another sketch's chain of lines and arcs — a bent
    bar, a handle, a rim that follows a curve — its section square to the
    path, the profile sketched on a plane square to the path where it
-   starts; **Pattern** copies a body
-   about an axis or along a direction, and along a second direction for a
-   grid — a sheet too, the one feature a sheet takes: one window's outline
+   starts; **Curve** reads a line in 3D off the scan — through points
+   clicked on it, along a sharp edge, round a face's rim, where two faces
+   would meet under a round, down a tube's middle, a sketch dropped onto the
+   surface, or beside another curve — for a sweep to follow, a pattern, or a
+   sheet to be split along, and says how far off the scan it runs; its
+   points are dragged along the scan while its box is open; **Pattern** copies a body
+   about an axis or along a direction, along a second direction for a
+   grid, or along a curve — a sheet too, the one feature a sheet takes: one window's outline
    patterned four times round a wheel is one sheet of four cutters to split
    with. **Offset body** grows a body all round by a distance, or shrinks
    it — kept beside it as a body of its own, a keep-out round a bought-in

@@ -3,6 +3,9 @@
 // a pick toggled on and off, the feature a draft becomes, and an edit that
 // reopens it with its fingerprints.
 import { beforeEach, describe, expect, it } from 'vitest'
+import type { Feature } from '../core/features'
+import { wallRemoved } from '../state/shellDraft'
+import type { FeatureDraft } from '../state/reTypes'
 import type { EdgeInfo, FaceInfo } from '../core/build'
 import { findRegions } from '../core/regions'
 import { addRectangle, emptySketch } from '../core/sketch'
@@ -79,6 +82,40 @@ describe('the feature drafts', () => {
     useReverse.getState().toggleDraftFace(9, face(8, [0, 0, -1]))
     d = useReverse.getState().featureDraft!
     expect(d.kind === 'shell' && d.body === 9 && d.faces.length === 1).toBe(true)
+  })
+
+  it('lets a wall go with the expression behind it, and a face be opened or walled, not both', () => {
+    useReverse.getState().startFeature('shell')
+    const wall = (hash: number, thickness: number) => ({ faces: [face(hash, [0, 0, 1])], thickness })
+    const shell = () => useReverse.getState().featureDraft as Extract<FeatureDraft, { kind: 'shell' }>
+    const begin = () => useReverse.getState().setFeatureDraft({ body: 2, faces: [], walls: [wall(1, 4), wall(2, 6)], exprs: { thickness: '2 mm', 'walls.0.thickness': '4 mm', 'walls.1.thickness': '6 mm' } })
+    begin()
+    useReverse.getState().setFeatureDraft(wallRemoved(shell(), 0))
+    expect(shell().walls).toMatchObject([{ thickness: 6, faces: [{ hash: 2 }] }])
+    expect(shell().exprs).toEqual({ thickness: '2 mm', 'walls.0.thickness': '6 mm' })
+    // A click on a face that has a wall lets it go of it; the next opens it.
+    begin()
+    useReverse.getState().toggleDraftFace(2, face(1, [0, 0, 1]))
+    expect([shell().walls?.length, shell().faces.length, shell().exprs?.['walls.0.thickness']]).toEqual([1, 0, '6 mm'])
+    useReverse.getState().toggleDraftFace(2, face(1, [0, 0, 1]))
+    expect([shell().walls?.length, shell().faces.length]).toEqual([1, 1])
+    // A window over the faces leaves the walled one; another body starts over.
+    useReverse.getState().addDraftFaces(2, [face(2, [0, 0, 1]), face(3, [1, 0, 0])])
+    expect(shell().faces.map((f) => f.hash)).toEqual([1, 3])
+    useReverse.getState().toggleDraftFace(9, face(8, [0, 0, -1]))
+    expect(shell()).toMatchObject({ body: 9, faces: [{ hash: 8 }], exprs: { thickness: '2 mm' } })
+    expect(shell().walls).toBeUndefined()
+  })
+
+  it('follows a curve where the last two sketches are both profiles', () => {
+    const plane = { kind: 'world', axis: 'z', offset: 0 } as const
+    const profile = emptySketch()
+    addRectangle(profile, [0, 0], [4, 4])
+    const closed = (id: number) => ({ id, kind: 'sketch', name: `Sketch ${id}`, plane, sketch: profile }) as unknown as Feature
+    const curve = { id: 21, kind: 'curve', name: 'Curve 1', source: { by: 'points', points: [[0, 0, 0], [0, 0, 9]], on: 'free' } } as unknown as Feature
+    useReverse.setState({ features: [curve, closed(22), closed(23)] })
+    useReverse.getState().startFeature('sweep')
+    expect(useReverse.getState().featureDraft).toMatchObject({ profile: 23, path: 21 })
   })
 
   it('commits a fillet as a feature carrying fingerprints, named in order, and reopens it', () => {

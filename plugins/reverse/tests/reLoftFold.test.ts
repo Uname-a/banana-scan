@@ -81,13 +81,13 @@ describe('a smooth loft that folds', () => {
     const out = await build(new Builder(await kernelPromise), [...humps, loft(6, [1, 2, 3, 4, 5])])
     const r = out.results.find((x) => x.id === 6)!
     expect(r.status).toBe('failed')
-    expect(r.message).toMatch(/^The smooth loft crosses itself at z 9\.\d near \(-?0(\.\d)?, 1\d\.\d\), between Hump z8 and Hump z21 \(folded over z 9\.\d–1\d\.\d and 3\d\.\d–3\d\.\d\): Hump z21 and Hump z24 are 3 mm apart and differ — drop or move one, or make the loft ruled\.$/)
+    expect(r.message).toMatch(/^The smooth loft crosses itself at z 9\.\d near \(-?0(\.\d)?, 1\d\.\d\), between Hump z8 and Hump z21 \(folded over z 9\.\d–1\d\.\d and 3\d\.\d–3\d\.\d\): Hump z21 and Hump z24 are 3 mm apart and differ — hold it even \(even: true: no rail past its sections\), drop or move one, or make the loft ruled\.$/)
   })
 
-  it('builds ruled, and without the z 24 section, and each intersects a block with volume', async () => {
+  it('builds ruled, held even, and without the z 24 section, and each intersects a block with volume', async () => {
     const k = await kernelPromise
     const humps = HUMP.map(([z, w], i) => humpAt(i + 1, z, w))
-    for (const [what, made] of [['ruled', loft(6, [1, 2, 3, 4, 5], true)], ['4 sections', loft(6, [1, 2, 4, 5])]] as const) {
+    for (const [what, made] of [['ruled', loft(6, [1, 2, 3, 4, 5], true)], ['4 sections', loft(6, [1, 2, 4, 5])], ['even', { ...loft(6, [1, 2, 3, 4, 5]), even: true }]] as const) {
       const builder = new Builder(k)
       const out = await build(builder, [...humps, made, ...block(7, 8), intersect(9, 6, 8)])
       expect(out.results.filter((x) => x.status === 'failed'), what).toEqual([])

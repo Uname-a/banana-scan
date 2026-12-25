@@ -164,6 +164,8 @@ export function PreviewLine({ preview, testPrefix }: { preview: PreviewInfo; tes
   const vol = preview.status === 'ok' ? len.vol(preview.volume, 1) : ''
   const trim = preview.status === 'ok' ? preview.trim : undefined
   const trimIssues = trim && !trim.closed ? trimJoinText(trim) : ''
+  // A curve is no body: its own fields say how long it is and how near the scan.
+  if (testPrefix === 'curve' && (preview.status === 'idle' || preview.status === 'ok')) return null
   return (
     <p className={'hint' + (preview.status === 'failed' || (trim && !trim.closed) ? ' warn' : '')} data-test={`${testPrefix}-preview`}>
       {preview.status === 'idle' &&
