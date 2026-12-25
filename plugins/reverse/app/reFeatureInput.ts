@@ -418,6 +418,8 @@ function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json, box: 
         if (net && (net.u > NET_MAX || net.v > NET_MAX)) invalid(`fit.net: ${net.u} × ${net.v} — a surface's net is ${NET_MAX} × ${NET_MAX} at most; leave net out for one chosen from the region's size and noise.`)
         const normal = (input.fit as Json).normal as number[] | undefined
         if (normal && !(Math.hypot(...normal) > 0)) invalid('fit.normal: give the way the region faces, not a zero vector.')
+        const along = (input.fit as Json).along as number[] | undefined
+        if (along && !(Math.hypot(...along) > 0)) invalid('fit.along: give the way the net’s u lines run, not a zero vector.')
         out.fit = { ...DEFAULT_SURFACE_FIT, ...(input.fit as Json) }
       }
       for (const k of ['shape', 'constrain']) if (has(k)) out[k] = input[k]

@@ -105,7 +105,14 @@ export function validateFeatureJson(e: Record<string, unknown>): void {
     object(e.plane, 'sketch.plane')
     object(e.frame, 'sketch.frame')
   }
-  if (e.kind === 'surface') indices(e.region, 'surface.region')
+  if (e.kind === 'surface') {
+    indices(e.region, 'surface.region')
+    const along = (e.fit as { along?: unknown } | undefined)?.along
+    if (along !== undefined) {
+      const v = array(along, 'surface.fit.along')
+      if (v.length !== 3 || v.some((x) => typeof x !== 'number' || !Number.isFinite(x))) throw new Error('surface.fit.along must be three numbers.')
+    }
+  }
   if (e.kind === 'gear') {
     fields(e, 'teeth module pressureDeg helixDeg shift tipDiameter rootDiameter from to phaseDeg', 'number', 'gear')
     if (e.rootFillet !== undefined && (typeof e.rootFillet !== 'number' || !Number.isFinite(e.rootFillet))) throw new Error('gear.rootFillet must be a number.')

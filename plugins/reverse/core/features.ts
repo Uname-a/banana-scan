@@ -1036,6 +1036,9 @@ export interface SurfaceFitParams {
   /** The height direction the surface is fitted along, any length — the
    *  way the region faces. Absent: the region's own principal normal. */
   normal?: Vec3
+  /** The way the net's u lines run, any length, laid square to the height
+   *  direction. Absent: along the region's longest way. */
+  along?: Vec3
 }
 
 /** The box a surface's region was read in off the scan, with what else

@@ -46,6 +46,25 @@ describe('a height direction of the fit’s own', () => {
   })
 })
 
+describe('the way the net’s u lines run', () => {
+  it('lays them along the direction given, flat on the fit’s plane', () => {
+    const xyz = patch((x, y) => 0.002 * x * x - 0.004 * x * y, 40, 30, 1)
+    const own = fitSurface(xyz, net(8), 0.01)
+    const turned = fitSurface(xyz, { ...net(8), normal: [0, 0, 1], along: [3, 3, 7] }, 0.01)
+    expect(Math.abs(own.axisU[0])).toBeGreaterThan(0.99)
+    expect(turned.axisU).toEqual([expect.closeTo(Math.SQRT1_2, 12), expect.closeTo(Math.SQRT1_2, 12), expect.closeTo(0, 12)])
+    expect(dot(turned.axisU, turned.axisV)).toBeCloseTo(0, 12)
+    // A quadratic is itself whichever way its net lies.
+    expect(turned.max).toBeLessThan(0.02)
+    // On the region's own normal as well, left out.
+    const leaning = fitSurface(xyz, { ...net(8), along: [0, 1, 0] }, 0.01)
+    expect(dot(leaning.axisU, leaning.normal)).toBeCloseTo(0, 12)
+    expect(leaning.axisU[1]).toBeGreaterThan(0.99)
+    expect(() => fitSurface(xyz, { ...net(8), normal: [0, 0, 1], along: [0, 0, 2] })).toThrow(/fit\.along/)
+    expect(validate(featureOf('surface'), { kind: 'surface', region: { box: { min: [0, 0, 0], max: [1, 1, 1] } }, fit: { along: [1, 0, 0] } }, 'feature')).toEqual([])
+  })
+})
+
 describe('a fit that runs away says what it was fitted along', () => {
   it('names the direction and the spread, and on a gentle region asks for a net or a direction', () => {
     const xyz = patch(() => 0, 20, 20, 0.5)

@@ -21,6 +21,11 @@ the same number as `appVersion`. How a release is cut is in
   a net `closed`, `valid` and `follows`, how the body lies on the scan. A
   project that holds one does not open in an earlier version.
 
+- **The way a fitted surface’s lines run** (Reverse engineer, for an agent,
+  2026-12-24). `fit.along` of a `surface` lays the net’s u lines along a
+  direction — a wall, a crease, the part’s own axis — in place of the
+  region’s longest way.
+
 - **A cylinder, a cone and a sphere of numbers you type** (3D Measure and
   Reverse engineer, 2026-12-24). Beside **Fit to scan**, each can be made **By
   size and place**: the diameter, the length, the way the axis runs and the

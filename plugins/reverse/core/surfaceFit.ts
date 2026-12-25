@@ -162,13 +162,18 @@ export function autoNet(extentU: number, extentV: number, scatter: number): { u:
   return { u: per(extentU), v: per(extentV) }
 }
 
+/** `along` has to lie this share of its length in the plane at the least: 1°. */
+const ALONG_LEAST = 0.0175
+
 /** The plane a surface is fitted over: the region's principal frame, or —
  *  given a height direction — that direction as its normal, the in-plane
- *  axes the principal ones laid square to it. */
-export function heightFrame(axes: readonly Vec3[], normal?: Vec3): [Vec3, Vec3, Vec3] {
+ *  axes the principal ones laid square to it, or u the way `along` runs
+ *  when it is laid square to the normal. */
+export function heightFrame(axes: readonly Vec3[], normal?: Vec3, along?: Vec3): [Vec3, Vec3, Vec3] {
   const len = normal ? Math.hypot(normal[0], normal[1], normal[2]) : 0
-  if (!normal || !(len > 1e-12)) return [axes[0], axes[1], axes[2]]
-  const n: Vec3 = [normal[0] / len, normal[1] / len, normal[2] / len]
+  const own = !normal || !(len > 1e-12)
+  if (own && !along) return [axes[0], axes[1], axes[2]]
+  const n: Vec3 = own ? [...axes[2]] : [normal[0] / len, normal[1] / len, normal[2] / len]
   const square = (a: Vec3): Vec3 => {
     const d = a[0] * n[0] + a[1] * n[1] + a[2] * n[2]
     return [a[0] - d * n[0], a[1] - d * n[1], a[2] - d * n[2]]
@@ -176,6 +181,11 @@ export function heightFrame(axes: readonly Vec3[], normal?: Vec3): [Vec3, Vec3, 
   // The longer principal axis, unless it runs nearly along the normal.
   let u = square(axes[0])
   if (Math.hypot(...u) < 0.3) u = square(axes[1])
+  if (along) {
+    const l = Math.hypot(...along)
+    u = square(along)
+    if (!(Math.hypot(...u) > ALONG_LEAST * l)) throw new Error('The way the surface’s lines are to run (fit.along) is its height direction: give one that lies in the region.')
+  }
   const lu = Math.hypot(...u)
   u = [u[0] / lu, u[1] / lu, u[2] / lu]
   const v: Vec3 = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]]
@@ -190,7 +200,7 @@ export function fitSurface(xyz: Float32Array | Float64Array, params: SurfaceFitP
   const n = Math.floor(xyz.length / 3)
   if (n < 4) throw new Error('Too few points to fit a surface through.')
   const frame = principalFrame(xyz)
-  const [au, av, an] = heightFrame(frame.axes, params.normal)
+  const [au, av, an] = heightFrame(frame.axes, params.normal, params.along)
   const c = frame.centroid
   const p = Math.max(1, Math.min(5, Math.round(params.degree)))
 
