@@ -264,11 +264,12 @@ function strayOf(fit: CurveFit, points: readonly Vec3[], at: Float64Array, slack
   for (let k = 0; k <= looks; k++) {
     curvePoint(fit.poles, fit.spans, k / looks, q)
     let from = on
-    while (from > 0 && at[on] - at[from] < reach) from--
+    while (from > 0 && (from === on || at[on] - at[from] < reach)) from--
     let best = Infinity
     let over = Infinity
     let where = on
-    for (let i = from; i < points.length - 1 && at[i] - at[on] <= reach; i++) {
+    // The next step always: one longer than the reach is no end of the run.
+    for (let i = from; i < points.length - 1 && (i <= on + 1 || at[i] - at[on] <= reach); i++) {
       const [a, b] = [points[i], points[i + 1]]
       const [x, y, z] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
       const [u, v, w] = [q[0] - a[0], q[1] - a[1], q[2] - a[2]]

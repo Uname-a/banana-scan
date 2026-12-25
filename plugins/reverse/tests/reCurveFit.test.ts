@@ -132,6 +132,14 @@ describe('a run read as what it is', () => {
     expect(near).toBeLessThan(s.max + 0.01)
   })
 
+  it('says how far off it runs over a run of few points too', () => {
+    // Twelve a millimetre apart, the last put a quarter aside: no step of the
+    // spline is further off than that, wherever it is looked at.
+    const run = Array.from({ length: 12 }, (_, i): Vec3 => [i, i === 11 ? 0.25 : 0, 0])
+    const s = shapeOf(run, { tolerance: 0.02 })!
+    expect(s.max).toBeLessThan(0.25)
+  })
+
   it('goes round a bend where a stretch of a tube’s middles is missing', () => {
     const at = (i: number): Vec3 => [50 * Math.cos(i * 0.03), 50 * Math.sin(i * 0.03), 0]
     const run = Array.from({ length: 50 }, (_, i) => i).filter((i) => i < 20 || i > 27).map(at)
