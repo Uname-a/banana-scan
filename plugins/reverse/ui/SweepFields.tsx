@@ -60,7 +60,7 @@ export function SweepFields({ profile, path, route, sketches, curves, onChange }
         <InfoDot title="A sweep">
           <p>The section is held square to the path and turns as little as it can along it. Sketch the profile on a plane square to the path where it starts — one more than a degree off square is refused, saying by how much.</p>
           <p>A Curve read off the scan is a path too, however it bends: a profile sketched near its start is turned square to it there and set on it.</p>
-          <p>A sketched path is lines and arcs end to end — one chain, no branch; a closed path is drawn as arcs, a circle having no end to start from. Holes in the profile are swept with it.</p>
+          <p>A sketched path is lines and arcs end to end — one chain, no branch; a closed path is drawn as arcs, a circle having no end to start from. A sharp corner is mitred, as a picture frame's. Holes in the profile are swept with it.</p>
         </InfoDot>
       </p>
     </>

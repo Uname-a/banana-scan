@@ -203,19 +203,47 @@ export function PreviewLine({ preview, testPrefix }: { preview: PreviewInfo; tes
   )
 }
 
+/** A feature's last result, held from when its box opened. */
+function useHeldResult(featureId: number | undefined): FeatureResult | undefined {
+  const live = useReverse((s) => (featureId !== undefined ? s.results[featureId] : undefined))
+  const held = useRef<{ id: number | undefined; result: FeatureResult | undefined }>({ id: undefined, result: undefined })
+  if (held.current.id !== featureId) held.current = { id: featureId, result: live }
+  else if (live) held.current.result = live
+  return held.current.result
+}
+
+/** What a refit did to each face, in its box once it is built: how far it
+ *  went, how much of it is scanned, and how far the scan lay off it and
+ *  lies off it now. */
+export function RefitSays({ featureId }: { featureId: number | undefined }) {
+  const said = useHeldResult(featureId)?.refit
+  const len = useLength()
+  if (!said) return null
+  return (
+    <div className="hint checklist" data-test="refit-body-said">
+      <ul>
+        {said.faces.map((f, i) => (
+          <li key={i}>
+            {f.face}: {f.moved ? `${lenShort(f.shift, len.units, 3)}, ${f.turn.toFixed(2)}°` : 'stayed'} · {Math.round(f.coverPct)} % scanned
+            {f.before && f.after ? ` · scan off by ${lenShort(f.before.rms, len.units, 3)}, now ${lenShort(f.after.rms, len.units, 3)}` : ''}
+            {f.unlike ? ' · the scan is of another shape' : ''}
+            {f.why ? ` · ${f.why}` : ''}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 /** What the last build said was wrong with the feature in the box — why it
  *  failed, or what it built with a warning, the steps a join left a short
  *  line each (their full sentence on hover). Its row only marks it. Held
  *  from when the box opened: the part is built without the feature while
  *  it is open, and its result goes with that build. */
 export function BuildSays({ featureId }: { featureId: number | undefined }) {
-  const live = useReverse((s) => (featureId !== undefined ? s.results[featureId] : undefined))
   const features = useReverse((s) => s.features)
   const len = useLength()
-  const held = useRef<{ id: number | undefined; result: FeatureResult | undefined }>({ id: undefined, result: undefined })
-  if (held.current.id !== featureId) held.current = { id: featureId, result: live }
-  else if (live) held.current.result = live
-  const r = held.current.result
+  const r = useHeldResult(featureId)
   const steps = useMemo(
     () => (r?.status === 'ok' && r.stepsBetween?.length ? stepLines(r.stepsBetween, features, { len: (mm, places) => lenShort(mm, len.units, places), bare: (mm, places) => lenBare(mm, len.units, places) }) : null),
     [r, features, len.units],

@@ -27,6 +27,19 @@ export class WallsApart extends KernelError {
   }
 }
 
+/** Faces the body has none of any more once a wall is laid under others: the
+ *  wall is thicker there than they reach. Which wall took them, the faces by
+ *  hash on the body given, and whether they were to be opened. */
+export class WallOver extends KernelError {
+  constructor(
+    readonly wall: number,
+    readonly faces: number[],
+    readonly opens: boolean,
+  ) {
+    super('Shelling: a wall takes up faces picked.')
+  }
+}
+
 /** Whether a face is a bore's: a cylinder whose outside looks at its axis. */
 function hollow(occt: OcctLike, handle: number): boolean {
   const f = readFace(occt, handle)
@@ -69,10 +82,13 @@ export function shellWalls(occt: OcctLike, kernel: ReKernel, solid: Shape, open:
         const stands = new Set(kernel.faceHashes(moved.shape))
         for (const [h, l] of now) now.set(h, l.flatMap((x) => moved.history.get(x) ?? (stands.has(x) ? [x] : [])))
         current = moved.shape
+        const gone = (faces: readonly number[]) => faces.filter((h) => now.get(h)?.length === 0)
+        if (gone(open).length > 0) throw new WallOver(i, gone(open), true)
+        const under = gone(walls.flatMap((x, j) => (j === i ? [] : x.faces)))
+        if (under.length > 0) throw new WallOver(i, under, false)
       }
     })
     const opened = open.flatMap((h) => now.get(h) ?? [])
-    if (open.length > 0 && opened.length === 0) throw new KernelError('the walls leave nothing of the faces it opens.')
     const wall = kernel.shellTracked(current, opened, thickness)
     made.push(wall.shape)
     const inside = kernel.cut(current, wall.shape)

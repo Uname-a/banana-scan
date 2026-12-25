@@ -24,6 +24,7 @@ import { DATUM_PLANES } from './datums'
 import { type ThreadStandard } from './thread'
 import type { SketchImage } from './sketchImage'
 import type { SweepRoute } from './sweepRoute'
+import type { RefitHold } from './refitBody'
 import type { NetworkRegion } from './regionMesh'
 import { type ResolveContext } from './buildSteps'
 import type { GearSpec } from '../../../src/core/geometry/gear'
@@ -751,6 +752,57 @@ export interface ReplaceFaceFeature extends FeatureFlags {
   visible: boolean
 }
 
+/** A face of a body as a surface of its own without the edges it is cut
+ *  by, a sheet beside the body: the whole of the surface the face lies on,
+ *  or the face with some of its boundaries — a hole, an outer edge — taken
+ *  off and the rest kept. */
+export interface UntrimFeature extends FeatureFlags {
+  id: number
+  kind: 'untrim'
+  name: string
+  body: number
+  /** The one face. */
+  faces: FaceRef[]
+  facesWhere?: StoredPick<FaceRef>[]
+  /** The boundaries taken off, each by an edge of it; none for the whole. */
+  edges?: EdgeRef[]
+  /** How far a surface with no end of its own — a plane, a cylinder, a cone
+   *  — goes on past the face, mm; a tenth of the face's longest side where
+   *  absent. */
+  by?: number
+  /** As an extend's. */
+  exprs?: Record<string, string>
+  visible: boolean
+}
+
+/** The faces of a solid — one brought in from a STEP file, most often —
+ *  moved onto the scan (refitBody.ts): planes, cylinders, cones and spheres
+ *  fitted to what of it lies under them, the body made again on them and its
+ *  rounds put back. Read off the scan again at every build. */
+export interface RefitBodyFeature extends FeatureFlags {
+  id: number
+  kind: 'refitBody'
+  name: string
+  body: number
+  /** How its faces are held: tight, on the scan in place, direction and
+   *  size; loose, in place alone; left, not moved. */
+  hold: RefitHold
+  /** Faces held otherwise. */
+  holds?: { faces: FaceRef[]; hold: RefitHold }[]
+  /** What two faces parallel, square, on one axis, in one plane or of one
+   *  radius on the body may be off by on the scan and be kept so, mm and
+   *  degrees. */
+  tolerance?: number
+  toleranceDeg?: number
+  /** How far off a face its scan is looked for, mm. */
+  reach?: number
+  /** The least of a face the scan has to lie under for it to be moved, %. */
+  minCover?: number
+  /** As an extend's. */
+  exprs?: Record<string, string>
+  visible: boolean
+}
+
 /** Faces of a body come apart along a line, each piece a face of its own to
  *  draft, move or pick; the body stays the solid it was. The line is where
  *  one thing crosses them: a sketch's pieces carried along its plane's
@@ -1101,7 +1153,8 @@ export type CurveSource<P = PlaneRef> =
   /** Down the middle of a bent tube from a point inside it. */
   | { by: 'tube'; start: Vec3; dir: Vec3; both?: boolean; maxLength?: number }
   /** Another curve carried `distance` sideways along the surface, to its
-   *  left seen from outside, below zero to its right. */
+   *  left seen from outside, below zero to its right; each sharp corner a
+   *  corner again, or rounded where the sides meet too far out. */
   | { by: 'offset'; curve: number; distance: number; on: CurveOn }
 
 /** A curve in 3D: no body, but what others are made along — a sweep's path,
@@ -1448,7 +1501,7 @@ export type TrimPrimitive = {
   footprint?: Vec3[]
 } | Exclude<Primitive, { kind: 'slab' | 'prism' | 'gear' }>
 
-export type BodyFeature = ShellFeature | FilletFeature | ChamferFeature | HoleFeature | ThreadFeature | CutPlaneFeature | MirrorFeature | BooleanFeature | SplitFeature | PatternFeature | DraftFeature | MoveFaceFeature | DeleteFaceFeature | OffsetBodyFeature | ExtendFeature | FillFeature | ReplaceFaceFeature | SplitFaceFeature | RibFeature
+export type BodyFeature = ShellFeature | FilletFeature | ChamferFeature | HoleFeature | ThreadFeature | CutPlaneFeature | MirrorFeature | BooleanFeature | SplitFeature | PatternFeature | DraftFeature | MoveFaceFeature | DeleteFaceFeature | OffsetBodyFeature | ExtendFeature | FillFeature | ReplaceFaceFeature | SplitFaceFeature | RibFeature | UntrimFeature | RefitBodyFeature
 export type Feature = SketchFeature | CurveFeature | ExtrudeFeature | RevolveFeature | ExtractFeature | GearFeature | SheetFeature | LoftFeature | SweepFeature | WrapFeature | ThickenFeature | SurfaceFeature | NetworkFeature | TrimFeature | ImportFeature | MoveBodyFeature | BodyFeature
 
 /** The solid an extracted element or shadow becomes, resolved to plain

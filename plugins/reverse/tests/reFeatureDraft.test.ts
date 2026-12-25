@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Feature } from '../core/features'
 import { wallRemoved } from '../state/shellDraft'
+import { takenOut } from '../state/skinFields'
 import type { FeatureDraft } from '../state/reTypes'
 import type { EdgeInfo, FaceInfo } from '../core/build'
 import { findRegions } from '../core/regions'
@@ -105,6 +106,32 @@ describe('the feature drafts', () => {
     useReverse.getState().toggleDraftFace(9, face(8, [0, 0, -1]))
     expect(shell()).toMatchObject({ body: 9, faces: [{ hash: 8 }], exprs: { thickness: '2 mm' } })
     expect(shell().walls).toBeUndefined()
+  })
+
+  it('takes a sketch or a curve now the profile or the path out of the sections and the guides', () => {
+    const d = { profile: 1, path: 2, sections: [3, 4], guides: [5, 6] }
+    expect(takenOut(d, { path: 5 })).toEqual({ path: 5, guides: [6] })
+    expect(takenOut(d, { profile: 3 })).toEqual({ profile: 3, sections: [4] })
+    // The last let go leaves no list; one ticked for a section is no guide.
+    expect(takenOut({ ...d, sections: [3] }, { profile: 3 })).toEqual({ profile: 3, sections: undefined })
+    expect(takenOut(d, { sections: [3, 4, 6] })).toEqual({ sections: [3, 4, 6], guides: [5] })
+    // Swapped, and a loft's.
+    expect(takenOut(d, { profile: 2, path: 1 })).toEqual({ profile: 2, path: 1 })
+    expect(takenOut({ sketches: [1, 2], guides: [3] }, { sketches: [1, 2, 3] })).toEqual({ sketches: [1, 2, 3], guides: undefined })
+  })
+
+  it('makes a round told by faces one of the edge picked in its box', () => {
+    const re = () => useReverse.getState()
+    const box = () => re().featureDraft as Extract<FeatureDraft, { kind: 'fillet' }>
+    for (const faces of [{ full: [face(1, [0, 0, 1])] }, { between: [[face(1, [0, 0, 1])], [face(2, [1, 0, 0])]] as [FaceInfo[], FaceInfo[]] }])
+      for (const [mode, pick] of [['constant', () => re().toggleDraftEdge(2, edge(7))], ['constant', () => re().addDraftEdges(2, [edge(7)])], ['variable', () => re().toggleDraftEdge(2, edge(7))], ['variable', () => re().addDraftEdges(2, [edge(7)])]] as const) {
+        re().startFeature('fillet')
+        re().setFeatureDraft({ ...faces, mode })
+        pick()
+        expect([box().full, box().between]).toEqual([undefined, undefined])
+        const f = featureOfDraft(box(), 9, 'Round')!
+        expect(f.kind === 'fillet' && [f.edges.length + (f.variable?.length ?? 0), f.full, f.between]).toEqual([1, undefined, undefined])
+      }
   })
 
   it('follows a curve where the last two sketches are both profiles', () => {

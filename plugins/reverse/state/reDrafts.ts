@@ -16,6 +16,7 @@ import { resolveAxis } from '../core/resolve'
 import { movesNothing, pivotOf } from '../core/move'
 import { nominalStep } from '../core/nominal'
 import { type ExtrudeEnd, type FeatureGripSide, isMoveGripSide, moveGripSlot } from '../core/preview'
+import { REFIT_HOLDS } from '../core/refitBody'
 import { findRegions } from '../core/regions'
 import { planMoves, type SnapPlan } from '../core/snapEdit'
 import { threadProblem } from '../core/thread'
@@ -45,7 +46,7 @@ export function mostOn(items: readonly { bodyId: number }[]): number | null {
  *  its first edges are any sheet's, as its first click is, and only those it
  *  can go on past are taken. */
 export function windowEdges(d: FeatureDraft, hits: readonly { bodyId: number; edge: EdgeInfo }[]): { body: number; edges: EdgeInfo[] } | null {
-  if (d.kind !== 'fillet' && d.kind !== 'chamfer' && d.kind !== 'extend' && d.kind !== 'fill') return null
+  if (d.kind !== 'fillet' && d.kind !== 'chamfer' && d.kind !== 'extend' && d.kind !== 'fill' && d.kind !== 'untrim') return null
   const open = d.kind === 'extend' || d.kind === 'fill'
   const within = open ? hits.filter((e) => isOpenEdge(e.edge)) : hits
   const body = open && d.edges.length === 0 ? mostOn(within) : (d.body ?? mostOn(within))
@@ -149,6 +150,10 @@ export function featureDraftReady(d: FeatureDraft): boolean {
       return d.body !== null && d.faces.length > 0
     case 'replaceFace':
       return d.body !== null && d.faces.length > 0 && d.sheet !== null && d.sheet !== d.body
+    case 'untrim':
+      return d.body !== null && d.faces.length === 1 && (!d.part || d.edges.length > 0) && (d.by === null || d.by >= 0)
+    case 'refitBody':
+      return d.body !== null && d.tolerance >= 0 && d.toleranceDeg >= 0 && (d.reach === null || d.reach > 0) && d.minCover > 0 && d.minCover <= 100
     case 'rib':
       return d.body !== null && d.sketchId !== null && d.thickness > 0
     case 'splitFace':
@@ -355,6 +360,17 @@ function drafted(d: FeatureDraft, id: number, name: string): Feature | null {
       return { id, kind: 'moveFace', name, body: d.body!, faces: d.faces.map((f) => f.fingerprint), offset: d.offset, visible: true }
     case 'replaceFace':
       return { id, kind: 'replaceFace', name, body: d.body!, faces: d.faces.map((f) => f.fingerprint), sheet: d.sheet!, ...(d.keep ? { keep: true } : {}), visible: true }
+    case 'untrim':
+      return { id, kind: 'untrim', name, body: d.body!, faces: d.faces.map((f) => f.fingerprint), ...(d.part && d.edges.length > 0 ? { edges: d.edges.map((e) => e.fingerprint) } : {}), ...(d.by !== null ? { by: d.by } : {}), visible: true }
+    case 'refitBody': {
+      // One entry for each way of holding, and none for the way the rest is.
+      const groups = [{ faces: d.faces, hold: d.facesHold }, ...d.others].filter((g) => g.hold !== d.hold && g.faces.length > 0)
+      const holds = REFIT_HOLDS.flatMap((hold) => {
+        const faces = groups.filter((g) => g.hold === hold).flatMap((g) => g.faces.map((f) => f.fingerprint))
+        return faces.length > 0 ? [{ faces, hold }] : []
+      })
+      return { id, kind: 'refitBody', name, body: d.body!, hold: d.hold, ...(holds.length > 0 ? { holds } : {}), tolerance: d.tolerance, toleranceDeg: d.toleranceDeg, ...(d.reach !== null ? { reach: d.reach } : {}), minCover: d.minCover, visible: true }
+    }
     case 'rib':
       return { id, kind: 'rib', name, body: d.body!, sketchId: d.sketchId!, thickness: d.thickness, ...(d.side !== 'both' ? { side: d.side } : {}), ...(d.draftDeg ? { draftDeg: d.draftDeg } : {}), ...(d.reverse !== undefined ? { reverse: d.reverse } : {}), visible: true }
     case 'splitFace':

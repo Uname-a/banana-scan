@@ -13,8 +13,9 @@ import type { ScanPaths } from '../../../src/core/geometry/scanPath'
 import { triangleAdjacency } from '../../../src/core/geometry/triangleAdjacency'
 import { type SectionCut, sliceMesh } from '../../../src/core/section/slice'
 import type { Vec3 } from '../../../src/core/types'
-import { addScaled, cross, dot, len, normalize, scale, sub } from '../../../src/core/vec'
-import { curveThrough, lengthsAlong } from './curveFit'
+import { addScaled, dot, len, normalize, scale, sub } from '../../../src/core/vec'
+import type { BodyEdge } from './curveEdges'
+import { bridgedRun, curveThrough, evenRun, filledRun, lengthsAlong } from './curveFit'
 import type { LoopPiece } from './kernelTypes'
 import { piecePoints } from './loops'
 import type { CreaseSuggestion } from './networkCreases'
@@ -30,6 +31,8 @@ export interface CurveGround {
   name: string
   /** A body's mesh: its facets are its shape, not a scan's scatter. */
   exact: boolean
+  /** A body's own edges, which its mesh draws by a few points each. */
+  edges?: () => readonly BodyEdge[]
 }
 
 const r3 = (x: number) => Math.round(x * 1000) / 1000 || 0
@@ -83,8 +86,10 @@ const CREASE_ON_DEG = 40
  * crease it lies on, followed on through the places others meet it while it
  * goes on straight enough; of several, the shortest way along the creases
  * from each to the next. Null with why where the creases do not lead there.
+ * `traced` is what was found along it: the run is a curve fitted to that, and
+ * how true a curve through the run is, is measured by it.
  */
-export function creaseRun(found: CreaseSuggestion, points: readonly Vec3[], within: number): { run: Vec3[]; closed: boolean } | string {
+export function creaseRun(found: CreaseSuggestion, points: readonly Vec3[], within: number): { run: Vec3[]; closed: boolean; traced: Vec3[] } | string {
   if (found.curves.length === 0) return 'The scan has no crease here: nothing turns sharply enough across an edge.'
   const curves = found.curves.map((c) => {
     const run = runOf(c.points)
@@ -102,6 +107,19 @@ export function creaseRun(found: CreaseSuggestion, points: readonly Vec3[], with
   const far = on.findIndex((o) => o.off > within)
   // units-ok: build message, also the agent's answer
   if (far >= 0) return `No crease lies within ${r3(within)} mm of point ${far + 1} ${atWords(points[far])}: the nearest is ${r3(on[far].off)} mm off. A point goes on the edge itself; an edge the scan shows round is where its two faces would meet (by meet).`
+  const clicked = new Set(on.map((o) => o.curve))
+  /** What was found of the creases a run goes along, over that stretch. */
+  const tracedOn = (run: readonly Vec3[]): Vec3[] => {
+    const at = lengthsAlong(run)
+    const lies = (p: Vec3) => nearestOnRun(p, run, at).off < 1e-4
+    return curves.flatMap((c, i) => {
+      if (!clicked.has(i) && !lies(c.run[c.run.length >> 1])) return []
+      return runOf(found.curves[i].traced ?? []).filter((q) => {
+        const { s } = nearestOnRun(q, c.run, c.at)
+        return s > 0 && s < c.length && lies(stretch(c.run, c.at, s, s)[0])
+      })
+    })
+  }
   if (points.length === 1) {
     const used = new Set([on[0].curve])
     let run = curves[on[0].curve].run
@@ -130,7 +148,7 @@ export function creaseRun(found: CreaseSuggestion, points: readonly Vec3[], with
     }
     goOn('b')
     goOn('a')
-    return { run, closed: ends.a === ends.b && run.length > 3 }
+    return { run, closed: ends.a === ends.b && run.length > 3, traced: tracedOn(run) }
   }
   let run: Vec3[] = []
   for (let k = 0; k + 1 < on.length; k++) {
@@ -139,7 +157,13 @@ export function creaseRun(found: CreaseSuggestion, points: readonly Vec3[], with
     run = run.length > 0 ? [...run, ...way.slice(1)] : way
   }
   const closed = run.length > 3 && len(sub(run[0], run[run.length - 1])) < within / 4 && len(sub(points[0], points[points.length - 1])) < within
-  return { run, closed }
+  return { run, closed, traced: tracedOn(run) }
+}
+
+/** How far points lie from a run at most. */
+export function mostOffRun(points: readonly Vec3[], run: readonly Vec3[]): number {
+  const at = lengthsAlong(run)
+  return points.reduce((most, p) => Math.max(most, nearestOnRun(p, run, at).off), 0)
 }
 
 /** The shortest way along the creases between two places on them. */
@@ -205,17 +229,20 @@ function rimsOf(g: CurveGround, triangles?: Uint32Array): { run: Vec3[]; closed:
 /** The rim of the face round a point — the outermost loop, or the one
  *  nearest `near` — or, `open`, the scan's own open rim nearest the point.
  *  A rim along the triangles' sides steps in and out by half an edge: it is
- *  taken through the middles of those sides. */
-export function rimRun(g: CurveGround, opts: { at: Vec3; angleDeg: number; open?: boolean; near?: Vec3; across?: Int32Array }): { run: Vec3[]; closed: boolean; loops: number } | string {
+ *  taken through the middles of those sides. `rim` is the rim itself. */
+export function rimRun(g: CurveGround, opts: { at: Vec3; angleDeg: number; open?: boolean; near?: Vec3; across?: Int32Array }): { run: Vec3[]; closed: boolean; loops: number; rim: Vec3[] } | string {
   const rims = rimsOf(g, opts.open ? undefined : faceRound(g, opts.at, opts.angleDeg, opts.across)).filter((r) => r.run.length > 3)
   if (rims.length === 0) return opts.open ? `${g.name} has no open rim: it is closed all round.` : `The face at ${atWords(opts.at)} has no rim: nothing round it turns ${r3(opts.angleDeg)}° away.`
   const near = opts.near ?? (opts.open ? opts.at : undefined)
   const rim = near ? rims.map((r) => ({ r, off: nearestOnRun(near, r.run, lengthsAlong(r.run)).off })).sort((a, b) => a.off - b.off)[0].r : rims[0]
   // A body's own drawing has its corners on the rim's edges, not beside them.
-  if (g.exact) return { run: rim.run, closed: rim.closed, loops: rims.length }
-  const middles = rim.run.slice(1).map((p, i) => scale([p[0] + rim.run[i][0], p[1] + rim.run[i][1], p[2] + rim.run[i][2]], 0.5))
-  const run = rim.closed ? [...middles, middles[0]] : [rim.run[0], ...middles, rim.run[rim.run.length - 1]]
-  return { run, closed: rim.closed, loops: rims.length }
+  if (g.exact) return { run: rim.run, closed: rim.closed, loops: rims.length, rim: rim.run }
+  // A long side is many short ones first, or its one middle would stand for
+  // it and cut the rounds at its two ends.
+  const sides = evenRun(rim.run).run
+  const middles = sides.slice(1).map((p, i) => scale([p[0] + sides[i][0], p[1] + sides[i][1], p[2] + sides[i][2]], 0.5))
+  const run = rim.closed ? [...middles, middles[0]] : [sides[0], ...middles, sides[sides.length - 1]]
+  return { run, closed: rim.closed, loops: rims.length, rim: sides }
 }
 
 /** How far apart the middles of a tube are read, as a share of its size. */
@@ -292,7 +319,7 @@ export function middleRun(g: CurveGround, points: readonly Vec3[], follow: boole
       read++
     }
     if (out.length < Math.max(3, n / 2)) return `Only ${out.length} of ${n + 1} cuts between the points found the tube whole: put more points along it, or draw the curve through free points.`
-    run = out
+    run = bridgedRun(out, false)
     size = sizes.sort((a, b) => a - b)[sizes.length >> 1]
   }
   return { run: closed ? [...run, run[0]] : run, size, read }
@@ -347,7 +374,10 @@ function stationsOf(points: readonly Vec3[], path: Exclude<ReturnType<typeof cur
 export function droppedRuns(g: CurveGround, pieces: readonly LoopPiece[], dir: Vec3, way: 'both' | 'along' | 'against'): Vec3[][] | string {
   const d = normalize(dir)
   if (!d) return 'The way the sketch is dropped has no length.'
-  const step = Math.max(g.paths.edge / 2, 1e-3)
+  // A body's mesh has its flat faces in a few large triangles: how large says
+  // nothing of what else the sketch falls on.
+  const whole = pieces.reduce((s, p) => s + lengthsAlong(piecePoints(p, Math.PI / 180)).at(-1)!, 0)
+  const step = Math.max(g.exact ? Math.min(g.paths.edge / 2, whole / 400) : g.paths.edge / 2, 1e-3)
   let before: number | null = null
   let missed = 0
   let count = 0
@@ -379,44 +409,5 @@ export function droppedRuns(g: CurveGround, pieces: readonly LoopPiece[], dir: V
 
 /** A run with no step longer than `step`. */
 export function densified(points: readonly Vec3[], step: number): Vec3[] {
-  const out: Vec3[] = [points[0]]
-  for (let i = 1; i < points.length; i++) {
-    const d = sub(points[i], points[i - 1])
-    const n = Math.min(5000, Math.max(1, Math.ceil(len(d) / step)))
-    for (let k = 1; k <= n; k++) out.push(k === n ? points[i] : addScaled(points[i - 1], d, k / n))
-  }
-  return out
-}
-
-/** A run carried `distance` sideways along the surface: each point walked
- *  square to the run, on the ground all the way — to the run's left seen
- *  from outside, to its right for a distance below zero. Points that would
- *  fold over the ones before, on the inside of a bend tighter than the
- *  distance, are refused. */
-export function besideRun(g: CurveGround, run: readonly Vec3[], tangents: readonly Vec3[], distance: number): Vec3[] | string {
-  const way = distance < 0 ? -1 : 1
-  const far = Math.abs(distance)
-  const steps = Math.max(4, Math.min(400, Math.ceil(far / Math.max(g.exact ? far / 64 : g.paths.edge, 1e-3))))
-  const h = far / steps
-  const out: Vec3[] = []
-  for (let i = 0; i < run.length; i++) {
-    checkTime()
-    let here = groundAt(g, run[i])
-    let p = here.point
-    let d = normalize(scale(cross(here.normal, tangents[i]), way))
-    if (!d) return `The curve stands square to the surface at ${atWords(run[i])}: it has no side to be offset to.`
-    for (let k = 0; k < steps; k++) {
-      const ahead = addScaled(p, d, h)
-      here = groundAt(g, ahead)
-      if (here.distance > 2 * h) return `The surface ends ${r3(k * h)} mm from the curve at ${atWords(run[i])}: there is nothing to carry it on over.` // units-ok: build message, also the agent's answer
-      p = here.point
-      d = normalize(addScaled(d, here.normal, -dot(d, here.normal))) ?? d
-    }
-    out.push(p)
-  }
-  for (let i = 1; i < out.length; i++) {
-    const went = sub(out[i], out[i - 1])
-    if (len(went) > 1e-9 && dot(went, tangents[i]) < 0 && dot(went, tangents[i - 1]) < 0) return `Offset ${r3(far)} mm the curve folds over itself near ${atWords(run[i])}, where it bends tighter than that: a smaller distance, or the other side.` // units-ok: build message, also the agent's answer
-  }
-  return out
+  return filledRun(points, step, Math.max(step, lengthsAlong(points)[points.length - 1] / 20000)).run
 }
