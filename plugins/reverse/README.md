@@ -1107,14 +1107,27 @@ or cell may stand off the scan by more than a round its size does, nor a corner
 leave the scan behind it — a thin sheet's rim, a rib's top: without
 that a net spanned the mouths of blind bores, and a body closed, valid and
 99 % within 0.1 mm still stood out 3 to 5 mm there, on the bolt 142 mm — so
-both ways are answered, `follows.max` and `follows.bodyToScan`. A side gets
+both ways are answered, `follows.max` and `follows.bodyToScan`. A net a few
+hundred triangles coarse goes past a pin of 1 mm altogether, and the body is
+closed and valid without it: every point of the scan is measured to the net,
+and where one lies over twice the limit off, the scan is coarsened again
+with triangles no longer there than the pin is wide, three of the scan's
+edges and then two, kept while that finds more of it. What a body still lacks
+is read when it is built (`core/bodyCheck.ts`), by the scan against the body
+and the body against the scan: past 0.5 % of the part's diagonal (0.5 mm at
+most, no less than the scan's own spacing) it is said with the place, past
+twice that, or with over 1 % of it closing over what the scan does not show,
+the network is not the part (`complete: false`), and nothing says it is. A side gets
 8 spans at most (a strip runs right round the part, and unknowns doubled every
 round past a million on a flange), and a patch whose fit runs further from its
 points than the one without tangency is put back as that (`takenBack`).
 Where the kernel sews no solid — two corners on one spot, at a slit of no
 width — the command lays the net out again in 1.4 and 0.7 times as many. It takes the
 even net too where the creases' own closes and is another shape: over 5 % of
-the scan further than 0.25 mm off it (the wedge, six patches, 27 mm out).
+the scan further than half the limit off it (the wedge, six patches, 27 mm
+out), or a piece of the scan missing from it. Half the time a limit gives is
+kept for it, and the one it is tried in place of is put back where it does no
+better.
 
 Held against real scans, every one closed, valid and closed again when read
 back from STEP; the share of the scan within 0.1 mm of the body, how far the

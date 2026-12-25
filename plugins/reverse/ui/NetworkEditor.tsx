@@ -24,8 +24,13 @@ import { TimeUp } from '../core/timeLimit'
 import { describeFaceIn, matchEdge, matchTolerance } from '../core/topo'
 import { BUILD_LIMIT_MS, reverseSession } from '../app/reSession'
 import { useNetworkReport, useNetworkReportCurrent } from '../app/useNetworkLayer'
+import { bodyWords, isWholePart } from '../core/bodyCheck'
 import { type FeatureDraft, useReverse } from '../state/reStore'
 import { Num } from './featureFields'
+
+/** The time the layout by the creases has, the button held down meanwhile;
+ *  an even net takes seconds here, and is laid out by the kernel. */
+const CREASES_MS = BUILD_LIMIT_MS / 2
 
 type NetworkDraftOpen = Extract<FeatureDraft, { kind: 'network' }>
 
@@ -49,9 +54,20 @@ export function networkStatus(report: NetworkReport | undefined, d: NetworkDraft
     // A corner of three, five or six patches is held near tangent, not
     // tangent: its worst angle stands beside the edges'.
     if (report.corners.length > 0) parts.push(`worst corner ${Math.max(...report.corners.map((c) => c.angle)).toFixed(1)}°`)
-    if (report.closed) parts.push('closed — a solid')
+    // Closed is not yet the part: a pin the patches went past, a side the
+    // scan does not show (networkWarnings says which).
+    if (report.closed) parts.push(!report.check || isWholePart(report.check) ? 'closed — a solid' : 'closed, but not the part as scanned')
   }
   return parts.join(' · ')
+}
+
+/** What is wrong with the body beside the scan, a sentence each. */
+export function networkWarnings(report: NetworkReport | undefined, units: DisplayUnits = 'mm'): string[] {
+  if (!report?.check) return []
+  return bodyWords(report.check, report.patches.length, {
+    len: (mm) => fmtLen(mm, units, mm < 0.1 ? 3 : 2),
+    at: (p) => p.map((x) => fmtLen(x, units, 1, { bare: true })).join(', '),
+  })
 }
 
 /** The strip a curve is in, by the report. */
@@ -119,7 +135,7 @@ export function NetworkFields({ d }: { d: NetworkDraftOpen }) {
         // What the creases leave out, or a net of its own closes: the even
         // one, of a scan of a whole part.
         const got: { instead: string | null } = { instead: null }
-        const l = networkLayerIf(sceneOf())?.autoLayout(BUILD_LIMIT_MS, (x) => {
+        const l = networkLayerIf(sceneOf())?.autoLayout(CREASES_MS, (x) => {
           const lost = x.left.length + x.buildRefused
           if (lost > 0) got.instead = layEven('whole', `laid out by its creases ${lost} region${lost === 1 ? '' : 's'} would be left out`)
           return got.instead === null
@@ -134,7 +150,9 @@ export function NetworkFields({ d }: { d: NetworkDraftOpen }) {
         }
       } catch (e) {
         if (!(e instanceof TimeUp)) throw e
-        setLaid(`Auto layout did not finish in ${e.limitMs / 60_000} minutes and was stopped; the curves drawn are as they were. Reduce the scan, or lay the network out by hand.`)
+        // Out of time by the creases, an even net may still do.
+        const even = mode === 'mechanical' ? layEven('whole', `laid out by its creases it was still not done after ${e.limitMs / 60_000} minutes`) : null
+        setLaid(even ?? `Auto layout did not finish in ${e.limitMs / 60_000} minutes and was stopped; the curves drawn are as they were. Reduce the scan, or lay the network out by hand.`)
       } finally {
         setLaying(false)
       }
@@ -215,7 +233,7 @@ export function NetworkFields({ d }: { d: NetworkDraftOpen }) {
               <b>Mechanical</b> keeps the scan's sharp edges. Of a scan of a whole part it always closes: where
               the creases leave a region out, an even net of patches with the edges kept is laid over the whole
               scan instead, holes closed. <b>Organic</b> lays that net with no edges, for a shape without any.
-              Patches says about how many, once Auto is off. Such a net has no curves to drag: draw on it and
+              Patches says about how many, once Auto is off. Such a net has no curves to drag, and none of its patches goes alone: draw on it and
               your own take its place.
             </p>
           </InfoDot>
@@ -307,6 +325,11 @@ export function NetworkFields({ d }: { d: NetworkDraftOpen }) {
           {networkStatus(report, d, len.units)}
         </p>
       )}
+      {networkWarnings(report, len.units).map((w) => (
+        <p key={w} className="hint warn" data-test="network-warning">
+          ⚠ {w}
+        </p>
+      ))}
       {!d.placing && d.tool === 'draw' && report && report.patches.length > 0 && (
         <p className="hint" data-test="network-editing">
           Drag a corner or an edge to change a patch; click a patch to pick it.
@@ -326,7 +349,7 @@ export function NetworkFields({ d }: { d: NetworkDraftOpen }) {
           {stripField('Spans along', picked.sides[0]?.[0], 'network-spans-u')}
           {stripField('Spans across', picked.sides[1]?.[0], 'network-spans-v')}
           <div className="toolrow">
-            <button data-test="network-delete-patch" disabled={!current} title={current ? 'Take the patch out, with the edges no other patch has (Delete)' : 'Wait for the build: the patches are numbered as they were before your last change'} onClick={() => edit((x) => removeReportedPatch(x, report, d.picked!))}>
+            <button data-test="network-delete-patch" disabled={!current || d.region?.laid !== undefined} title={d.region?.laid ? 'This network is laid out by itself, all its patches at once: none can be taken out alone. Lay it out again with another count of patches, or remove the network' : current ? 'Take the patch out, with the edges no other patch has (Delete)' : 'Wait for the build: the patches are numbered as they were before your last change'} onClick={() => edit((x) => removeReportedPatch(x, report, d.picked!))}>
               Delete patch {d.picked + 1}
             </button>
           </div>

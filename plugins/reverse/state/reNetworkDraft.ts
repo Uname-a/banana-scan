@@ -501,8 +501,11 @@ export function removePatch<D extends NetworkDraft>(d: D, index: number, own: re
 
 /** The patch a report names deleted (removePatch): the cell it is of — a
  *  split cell's patches go together — with those of the curves round it
- *  that are the draft's and no other patch of the report runs along. */
+ *  that are the draft's and no other patch of the report runs along. One
+ *  of a network laid out by itself stays: its patches are no part of the
+ *  draft, which would be left with nothing. */
 export function removeReportedPatch<D extends NetworkDraft>(d: D, report: Pick<NetworkReport, 'patches' | 'cells'>, patch: number): D {
+  if (d.region?.laid) return d
   const cell = report.cells.findIndex((c) => 'patches' in c && c.patches.includes(patch))
   const outcome = report.cells[cell]
   if (!outcome || !('patches' in outcome)) return d

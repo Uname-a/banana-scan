@@ -752,6 +752,8 @@ export class NetworkLayer {
     // A report of the draft before a change still building numbers its
     // patches as they were: deleting by it takes the wrong one (issue 34).
     if (patch === null || !this.reportCurrent || !report?.patches[patch]) return false
+    // Of a network laid out by itself none goes alone: the key does nothing.
+    if (this.draft?.region?.laid) return true
     this.edit((x) => removeReportedPatch(x, report, patch))
     this.hovered = null
     return true

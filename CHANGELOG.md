@@ -30,6 +30,17 @@ the same number as `appVersion`. How a release is cut is in
   many patches, how much of the area and where, apart from a sharp edge that no
   curve goes along, where two patches rightly meet at some 90°.
 
+- **Auto layout says when the body is not the whole part** (Reverse engineer,
+  2026-12-25). A thin pin or a blind hole the net went past was dropped with
+  nothing said. The net is laid out again finer there now, and every closed
+  network is read against the scan both ways when it is built: where a piece
+  of the scan is missing, or over 1 % of the body closes over what the scan
+  does not show, its line reads “closed, but not the part as scanned”, with
+  what is wrong and where in its box, on its row and in an agent’s answer
+  (`complete: false`, `warnings`, `follows.missed`). The limits go by the
+  part’s size. A network that stands is given up only for a better one: where
+  the net tried in its place fails or runs out of time, it is put back.
+
 - **A sheet’s triangles, for an agent** (Reverse engineer, 2026-12-24).
   `surfaces: true` of `reverse.export.stl` takes the surface bodies too —
   sheets, fitted surfaces, open networks — so that another program can draw
@@ -43,7 +54,10 @@ the same number as `appVersion`. How a release is cut is in
   agent, 2026-12-24). `fit.sides` of a `surface` holds an edge of its net on
   a face of a body made before it, or tangent to it: a skin that runs into a
   wall’s round without a step or a fold. The answer says how near each came,
-  `result.surface.sides`: the gap and the angle.
+  `result.surface.sides`: the gap and the angle — and how much of the edge
+  runs past the face’s own end. An edge that cannot be held, or two that
+  meet on faces that do not, are refused. A project that holds one, or a
+  direction given with `fit.along`, does not open in an earlier version.
 
 - **The way a fitted surface’s lines run** (Reverse engineer, for an agent,
   2026-12-24). `fit.along` of a `surface` lays the net’s u lines along a
