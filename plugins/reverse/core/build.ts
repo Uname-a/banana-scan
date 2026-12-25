@@ -56,7 +56,7 @@ import { flatChains, thinProfiles } from './thinWall'
 import { facesBeside } from './loftBeside'
 import { loftedSkin, type LoftEnd } from './loftSkin'
 import { sweptSkin } from './sweepSkin'
-import { hasCorners, mitredSweep, sectionArea } from './sweepCorners'
+import { cornersOn, mitredSweep, mostLean } from './sweepCorners'
 import { profileOnCurve, runFrom } from './sweepCurve'
 import { buildCurve, type BuiltCurve, type CurveHost, planeFace } from './curveBuild'
 import type { BodyEdge } from './curveEdges'
@@ -193,6 +193,10 @@ const SHEET_JOIN_MM = [SHEET_SEW_MM, 0.01, 0.05]
 
 /** The most a join's tolerance is worth widening to, mm (reSchemas). */
 const SEW_MOST_MM = 1
+/** A sweep whose corners come to no mitre is the kernel's own where that
+ *  keeps its section this near square to the path, degrees: a bar is thinner
+ *  by no more than 0.4 % then. */
+const SLIGHT_LEAN_DEG = 5
 
 /** An area in words: whole mm², or in powers of ten past a million — what
  *  a surface swung wild comes to. */
@@ -2455,22 +2459,20 @@ export class Builder {
   }
 
   /** A profile swept along lines and arcs by the kernel — or, where the path
-   *  turns sharp corners and the kernel's skin comes open there, side by
-   *  side with each corner mitred (sweepCorners.ts). */
+   *  turns corners, side by side with each corner mitred (sweepCorners.ts).
+   *  The kernel turns the section round no corner: past one it carries it on
+   *  as it stood, a bar thinner by the cosine of the turn, and closed. */
   private sweptPieces(profile: Profile, path: readonly LoopPiece[]): Shape {
     const run = curveOfPieces(path)
-    const cornered = typeof run !== 'string' && run.spans.length === path.length && hasCorners(run) && path.every((p) => p.kind !== 'spline')
-    if (!cornered) return this.kernel.sweep(profile, path)
+    if (typeof run === 'string' || run.spans.length !== path.length || path.some((p) => p.kind === 'spline') || cornersOn(run, path).every((t) => t === 0)) return this.kernel.sweep(profile, path)
     try {
-      const plain = this.kernel.sweep(profile, path)
-      // Closed, it can still be next to nothing: round a sharp turn the skin
-      // is folded flat and says so by its volume alone.
-      if (this.kernel.isClosedSolid(plain) && this.kernel.volume(plain) > 0.5 * sectionArea(this.kernel, profile) * curveLength(run)) return plain
-      this.kernel.release(plain)
+      return mitredSweep(this.kernel, profile, path)
     } catch (e) {
-      if (!(e instanceof KernelError)) throw e
+      if (isTrap(e) || this.kernel.trapped !== null || mostLean(run) > SLIGHT_LEAN_DEG) throw e
     }
-    return mitredSweep(this.kernel, profile, path)
+    // An arc a hair off the line beside it, as one fitted to a scan is, has
+    // no straight to cut a mitre from, and needs none.
+    return this.kernel.sweep(profile, path)
   }
 
   /** A sweep's profile set onto the Curve it follows, as this build made it. */

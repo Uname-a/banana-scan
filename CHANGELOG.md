@@ -46,8 +46,10 @@ the same number as `appVersion`. How a release is cut is in
 - **A sweep goes round sharp corners** (Reverse engineer, 2026-12-25). Along
   a path of lines and arcs with corners in it — a rectangle, the rim of a
   square face — the sides are mitred, as a picture frame's are; such a sweep
-  was refused as no closed solid. Where the inside of a corner needs more of
-  the side than there is, the refusal says how much.
+  was refused as no closed solid. Past a corner of less than a right angle it
+  came out as a solid, but thinner than its profile — by 7 % at 30°, a quarter
+  at 60° — and is as thick all along now. Where the inside of a corner needs
+  more of the side than there is, the refusal says how much.
 
 - **A shell with several walls** (Reverse engineer, 2026-12-24). Faces picked
   in the **Shell** box can be given a wall of their own, thicker or thinner

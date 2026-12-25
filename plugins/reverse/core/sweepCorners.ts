@@ -17,6 +17,9 @@ import { moveProfiles, profileMiddle } from './profiles'
 
 /** The path turns a corner from this on, degrees: under it, it runs on. */
 const CORNER_DEG = 1
+/** Between two lines from this on: a round drawn as many short lines turns
+ *  by less than a degree at each, and by all of it in the end. */
+const LINES_CORNER_DEG = 0.05
 /** A corner turning back by more than this comes to no mitre, degrees. */
 const MOST_DEG = 150
 /** Round a closed path the section comes back this near itself, mm. */
@@ -32,26 +35,32 @@ type Span = PathCurve['spans'][number]
 const leaves = (s: Span) => s.at(0).tangent
 const comes = (s: Span) => s.at(s.length).tangent
 
-/** Whether a path has a corner, at its own start too where it is closed. */
-export const hasCorners = (path: PathCurve): boolean => path.spans.some((s, i) => (i > 0 || path.closed) && turnOf(comes(path.spans[(i || path.spans.length) - 1]), leaves(s)) > CORNER_DEG)
-
-/** The area of a profile, its holes off. */
-export function sectionArea(k: ReKernel, profile: Profile): number {
-  const face = k.face(profile)
-  const slab = k.extrude(face, planeNormal(profile), 0, 1)
-  const area = k.volume(slab)
-  k.release(face, slab)
-  return area
+/** How far a path turns where each of its pieces starts, degrees — its first
+ *  too where it is closed; 0 where it runs on. */
+export function cornersOn(path: PathCurve, pieces: readonly LoopPiece[]): number[] {
+  return path.spans.map((s, i) => {
+    if (i === 0 && !path.closed) return 0
+    const before = (i || path.spans.length) - 1
+    const turn = turnOf(comes(path.spans[before]), leaves(s))
+    return turn > (pieces[before].kind === 'line' && pieces[i].kind === 'line' ? LINES_CORNER_DEG : CORNER_DEG) ? turn : 0
+  })
 }
 
-/** A profile's normal, by three of its points far apart. */
-function planeNormal(profile: Profile): Vec3 {
-  const points = profile.outer.flatMap((x) => piecePoints(x))
-  const a = points[0]
-  const far = (from: (p: Vec3) => number) => points.reduce((best, p) => (from(p) > from(best) ? p : best))
-  const b = far((p) => len(sub(p, a)))
-  const c = far((p) => len(cross(sub(b, a), sub(p, a))))
-  return normalize(cross(sub(b, a), sub(c, a)))!
+/** How far off square to the path the kernel's own sweep lets a section get
+ *  at most, degrees: it turns with every round, and at no corner. */
+export function mostLean(path: PathCurve): number {
+  let way = leaves(path.spans[0])
+  let most = 0
+  for (const s of path.spans) {
+    most = Math.max(most, turnOf(way, leaves(s)))
+    let was = leaves(s)
+    for (const f of [0.25, 0.5, 0.75, 1]) {
+      const next = s.at(s.length * f).tangent
+      way = turnedOnto(was, next, s.start, s.start).dir(way)
+      was = next
+    }
+  }
+  return most
 }
 
 /** The profile swept along lines and arcs with corners among them, each
@@ -61,7 +70,8 @@ export function mitredSweep(k: ReKernel, profile: Profile, pieces: readonly Loop
   if (typeof path === 'string') throw new Error(path)
   const n = pieces.length
   const spans = path.spans
-  const cornerAt = (i: number) => (i > 0 || path.closed) && turnOf(comes(spans[(i || n) - 1]), leaves(spans[i])) > CORNER_DEG
+  const turns = cornersOn(path, pieces)
+  const cornerAt = (i: number) => turns[i] > 0
   // The profile in the plane square to the path where it starts, wherever
   // along the first side it was drawn.
   const start = spans[0].start

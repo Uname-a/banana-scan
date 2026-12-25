@@ -218,6 +218,32 @@ describe('a sweep round sharp corners', () => {
     expect((await swept(drop, pipe(3))).status).toBe('ok')
     expect(await volume()).toBeCloseTo(9 * Math.PI * (80 + 20 * (Math.PI + turn)), 1)
   })
+  it('is as thick past a slight corner as before it, however slight, and on short sides', async () => {
+    // The kernel's own skin is closed there, and thinner by the cosine of the turn.
+    const bar = async (path: unknown[]) => {
+      resetReverse()
+      await sketch('Path', world('z'), [], path)
+      await sketch('Section', world('x'), [box(4, 4)])
+      return tried({ kind: 'sweep', name: 'Bar', profile: 'Section', path: 'Path', op: 'new' })
+    }
+    for (const deg of [0.5, 5, 30, 60]) {
+      const a = (deg * Math.PI) / 180
+      expect((await bar(line([0, 0], [60, 0], [60 + 60 * Math.cos(a), 60 * Math.sin(a)]))).status, `${deg}°`).toBe('ok')
+      expect(await volume(), `${deg}°`).toBeCloseTo(16 * 120, 3)
+    }
+    expect((await swept(line([0, 0], [2.1, 0], [2.1, 2.1]), pipe(2), 0)).status).toBe('ok')
+    expect(await volume()).toBeCloseTo(4 * Math.PI * 4.2, 3)
+    // A round drawn as many short lines, 20 of 0.9° each — the section
+    // half of that off square to the first.
+    const round = Array.from({ length: 21 }, (_, i): [number, number] => [100 * Math.sin((i * Math.PI) / 200), 100 - 100 * Math.cos((i * Math.PI) / 200)])
+    expect((await swept(line(...round), pipe(2), 0)).status).toBe('ok')
+    expect(await volume()).toBeCloseTo(4 * Math.PI * Math.cos(Math.PI / 400) * 20 * 200 * Math.sin(Math.PI / 400), 2)
+    // An arc 3° off its line has no straight to cut a mitre from, and needs none.
+    const off = (3 * Math.PI) / 180
+    const kinked = [...line([0, 0], [40, 0]), { id: 8, kind: 'arc', c: [40 - 30 * Math.sin(off), 30 * Math.cos(off)], r: 30, start: off - Math.PI / 2, sweep: Math.PI / 2, fixed: true }]
+    expect((await swept(kinked, pipe(2), 0)).status).toBe('ok')
+    expect(Math.abs((await volume()) / (4 * Math.PI * (40 + 15 * Math.PI)) - 1)).toBeLessThan(0.004)
+  })
   it('says which corner does not go, and what it would take', async () => {
     const low = await swept(line([0, 0], [40, 0], [40, 8], [0, 8], [0, 0]), pipe(5))
     expect(low.status).toBe('failed')
