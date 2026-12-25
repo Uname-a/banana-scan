@@ -342,6 +342,14 @@ export function slotsOf<T extends Slotted>(x: T, kind: string | undefined = x.ki
       return [field('distance', 'Distance', 'length')]
     case 'extend':
       return [field('distance', 'Distance', 'length', positive)]
+    case 'untrim':
+      return typeof f.by === 'number' ? [field('by', 'Past the face', 'length', (v) => Math.abs(v))] : []
+    case 'refitBody':
+      return [
+        ...(f.tolerance !== undefined ? [field('tolerance', 'Relations within', 'length', positive) as Slot<T>] : []),
+        ...(f.toleranceDeg !== undefined ? [field('toleranceDeg', 'Relations within, angle', 'angle', positive) as Slot<T>] : []),
+        ...(typeof f.reach === 'number' ? [field('reach', 'Reach', 'length', positive) as Slot<T>] : []),
+      ]
     case 'moveBody': {
       // Each of the six numbers on its own: `translate.x`, `rotate.z`.
       const axis = (key: 'translate' | 'rotate', i: number): Slot<T> => ({

@@ -385,6 +385,18 @@ the Move or takes it out.
    meet it, the round at its edge, picked with it, healed over first.
    **Split face** takes a face apart along a sketch, a sheet or a plane, to
    lean, move or pick one part of it alone.
+   **Untrim** takes a face as a surface of its own without its edges, a
+   sheet beside the body: the whole of it, or with a hole closed or a side
+   carried on. A plane, a cylinder and a cone, which have no end, go on past
+   the face by a tenth of its longest side, or by a length given.
+   **Refit body** moves the faces of a body — a STEP file brought in and
+   lying where the scan does — onto the scan: planes, cylinders, cones and
+   spheres fitted to what lies under them, the faces beside them carried on
+   or cut back, the rounds put back at their radius. Faces are held tightly,
+   loosely or left; what is parallel, square, on one axis, in one plane or of
+   one radius stays so where the scan is off it by no more than the
+   tolerance. A freeform face stays, and so does one with too little scan
+   under it; the row names them.
    **Hole** drills along a cylinder or circle element, or a round face of
    the body, through or to a depth — or into a flat face at its centre, a
    standoff's top, its **Insert** list sizing it for a heat-set insert (CNC

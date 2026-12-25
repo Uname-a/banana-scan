@@ -75,6 +75,8 @@ export const FEATURE_ICONS: Record<Feature['kind'], KeyIconName> = {
   moveFace: 'moveFace',
   deleteFace: 'deleteFace',
   replaceFace: 'replaceFace',
+  untrim: 'untrim',
+  refitBody: 'refitBody',
   splitFace: 'splitFace',
   // A wall stood on a line: an extrude's picture is the nearest.
   rib: 'extrude',
@@ -198,6 +200,16 @@ export function bodyFeatureReading(f: Exclude<Feature, { kind: 'sketch' | 'extru
     }
     case 'replaceFace':
       return { text: `by ${names(f.sheet)}`, title: `${f.faces.map(faceText).join('; ')} of ${names(f.body)} replaced by ${names(f.sheet)}, the faces round it carried on or cut back to meet it` }
+    case 'untrim': {
+      const n = f.edges?.length ?? 0
+      const past = f.by !== undefined ? `, carried on ${len(f.by)} past it` : ''
+      return { text: n === 0 ? 'whole' : `${n} edge${n === 1 ? '' : 's'} off`, title: `${f.faces.map(faceText).join('; ')} of ${names(f.body)} as a surface of its own${n === 0 ? ', the whole of it' : `, without the boundaries of ${f.edges!.map(edgeText).join('; ')}`}${past}` }
+    }
+    case 'refitBody': {
+      const held = { tight: 'tightly', loose: 'loosely', left: 'left' }
+      const others = (f.holds ?? []).map((h) => `${h.faces.length} ${held[h.hold]}`)
+      return { text: ['to the scan', ...others].join(' · '), title: `The faces of ${names(f.body)} moved onto the scan, held ${f.hold === 'left' ? 'where they are' : held[f.hold]}${others.length > 0 ? `, but for ${others.join(' and ')}` : ''}; the rounds put back at their radius` }
+    }
     case 'rib':
       return { text: `${len(f.thickness)} thick`, title: `A rib ${len(f.thickness)} thick along ${names(f.sketchId)}, filled to the faces of ${names(f.body)}${f.draftDeg ? `, its sides leaning ${Math.round(f.draftDeg * 100) / 100}°` : ''}` }
     case 'splitFace':

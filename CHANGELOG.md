@@ -10,6 +10,25 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **A STEP body moved onto the scan, and a face taken without its edges**
+  (Reverse engineer, 2026-12-25). A new feature, **Refit body**, makes a body
+  that was brought in the part that was scanned: its planes, cylinders, cones
+  and spheres are fitted to the scan under each, the faces beside them are
+  carried on or cut back to meet them, and the rounds are put back at their
+  radius. Faces are held tightly, loosely — moved, not turned or resized — or
+  left where they are. What is parallel, square, on one axis, in one plane or
+  of one radius on the body is kept so where the scan is off it by no more
+  than a tolerance, and let go where it is off by more. Each face is told
+  with how far it went and turned, how much of it is scanned, and how the
+  scan lay and lies off it; a freeform face, and one with too little scan
+  under it, stays and is named. A result that is not a valid closed solid is
+  refused with the face that broke it. **Untrim** takes a face as a surface
+  of its own, a sheet beside the body: the whole of it, or with a hole closed
+  or a side carried on. Both are made again after a change above them. A
+  project with one does not open in an earlier version. For an agent:
+  `{ kind: "refitBody", body, hold, holds }` and `result.refit`;
+  `{ kind: "untrim", body, faces, edges, by }` and `result.untrimmed`.
+
 - **Curves in 3D, read off the scan** (Reverse engineer, 2026-12-24). A new
   feature, **Curve**: smoothly through points clicked on the scan, or down
   the middle of the tube they lie on; along a sharp edge; round a face's rim;

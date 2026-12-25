@@ -265,6 +265,8 @@ export const KIND_LABELS: Record<Feature['kind'] | 'coil', string> = {
   deleteFace: 'Delete face',
   replaceFace: 'Replace face',
   splitFace: 'Split face',
+  untrim: 'Untrim',
+  refitBody: 'Refit',
   rib: 'Rib',
   surface: 'Surface',
   network: 'Patch network',

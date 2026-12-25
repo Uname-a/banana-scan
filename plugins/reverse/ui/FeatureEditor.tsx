@@ -21,6 +21,7 @@ import { WRAP_REGION_MAX_STRETCH_PCT } from '../core/wrapRegion'
 import { type AxisRef, type ChamferMode, constrainRefs, type CurveFeature, type ExtendWay, type FillHold, type SketchFeature, type SplitKeep, type SurfaceShape, type ThickenSide, type TrimTool } from '../core/features'
 import { INSERT_SIZES, insertHole, insertSize } from '../core/inserts'
 import { copiesOf, notRepeated } from '../core/patternFeatures'
+import { REFIT_HOLDS, type RefitHold } from '../core/refitBody'
 import { snapFitKind } from '../core/snapFace'
 import { symmetryPlaneRef } from '../core/symmetryPlane'
 import { chamferRadius, faceAgainstThread, maxThreadOffset, minorDiameter, sizeForFace, sizeOf, THREAD_STANDARDS, threadDepth, threadDesignation, threadName, threadProblem, threadSizes, threadsPerInch, type ThreadStandard } from '../core/thread'
@@ -31,7 +32,7 @@ import { DEFAULT_SPLIT_TOLERANCE_MM } from '../state/reDrafts'
 import { DEFAULT_FLOOD_DEG } from '../state/reTypes'
 import { nameFor } from '../state/reFeatureHelpers'
 import { DEFAULT_WALL_MM, type FeatureDraft, type FeatureDraftKind, featureDraftReady, filletModeSwitch, historyEditOf, snapDraftOf, snapPlanOf, useFeatureDraftInputs, useReverse } from '../state/reStore'
-import { AnalysisRow, BuildSays, ClearPicks, Num, OpFields, PreviewLine, StepFileKey, XyzField } from './featureFields'
+import { AnalysisRow, BuildSays, ClearPicks, Num, OpFields, PreviewLine, RefitSays, StepFileKey, XyzField } from './featureFields'
 import { fileSize } from './featureReading'
 import { lenBare, lenShort } from './reLength'
 import { PlaneSelect } from './PlaneSelect'
@@ -87,10 +88,10 @@ export function FeatureEditor() {
   const describeEdge = describeEdgeIn(len.units)
   const set = (patch: Partial<FeatureDraft>) => re.getState().setFeatureDraft(patch)
   const ready = featureDraftReady(d)
-  const title: Record<FeatureDraftKind, string> = { network: 'Patch network', import: 'Import STEP', moveBody: 'Move body', offsetBody: 'Offset body', draft: 'Draft', moveFace: 'Move face', deleteFace: 'Delete face', replaceFace: 'Replace face', splitFace: 'Split face', rib: 'Rib', shell: 'Shell', fillet: 'Fillet', chamfer: 'Chamfer', hole: 'Hole', thread: 'Thread', extract: 'Extract', gear: 'Gear', cutPlane: 'Cut by plane', mirror: 'Mirror', boolean: 'Combine bodies', sheet: 'Sheet', split: 'Split', curve: 'Curve', loft: 'Loft', sweep: 'Sweep', wrap: 'Wrap onto surface', thicken: 'Thicken', extend: 'Extend sheet', fill: 'Fill opening', pattern: 'Pattern', surface: 'Fit surface', trim: 'Trim' }
+  const title: Record<FeatureDraftKind, string> = { network: 'Patch network', import: 'Import STEP', moveBody: 'Move body', offsetBody: 'Offset body', draft: 'Draft', moveFace: 'Move face', deleteFace: 'Delete face', replaceFace: 'Replace face', splitFace: 'Split face', untrim: 'Untrim', refitBody: 'Refit body', rib: 'Rib', shell: 'Shell', fillet: 'Fillet', chamfer: 'Chamfer', hole: 'Hole', thread: 'Thread', extract: 'Extract', gear: 'Gear', cutPlane: 'Cut by plane', mirror: 'Mirror', boolean: 'Combine bodies', sheet: 'Sheet', split: 'Split', curve: 'Curve', loft: 'Loft', sweep: 'Sweep', wrap: 'Wrap onto surface', thicken: 'Thicken', extend: 'Extend sheet', fill: 'Fill opening', pattern: 'Pattern', surface: 'Fit surface', trim: 'Trim' }
   const sketches = features.filter((f): f is SketchFeature => f.kind === 'sketch')
   const curves = features.filter((f) => f.kind === 'curve' && f.id !== d?.featureId)
-  const testKind = d.kind === 'cutPlane' ? 'cut-plane' : d.kind === 'moveFace' ? 'move-face' : d.kind === 'deleteFace' ? 'delete-face' : d.kind === 'replaceFace' ? 'replace-face' : d.kind === 'splitFace' ? 'split-face' : d.kind === 'offsetBody' ? 'offset-body' : d.kind === 'moveBody' ? 'move-body' : d.kind
+  const testKind = d.kind === 'cutPlane' ? 'cut-plane' : d.kind === 'moveFace' ? 'move-face' : d.kind === 'deleteFace' ? 'delete-face' : d.kind === 'replaceFace' ? 'replace-face' : d.kind === 'splitFace' ? 'split-face' : d.kind === 'refitBody' ? 'refit-body' : d.kind === 'offsetBody' ? 'offset-body' : d.kind === 'moveBody' ? 'move-body' : d.kind
   const bodySelect = (value: number | null, onChange: (id: number | null) => void, label = 'Body', testId = `${testKind}-body`) => (
     <label className="field">
       <span>{label}</span>
@@ -353,6 +354,95 @@ export function FeatureEditor() {
         </>
       )
       break
+    case 'untrim':
+      fields = (
+        <>
+          {bodySelect(d.body, (body) => set({ body, faces: [], edges: [] }))}
+          <div className="field">
+            <span>Face</span>
+            <span className="picked" data-test="untrim-faces">
+              {d.faces.length === 0 ? 'Click the face' : describeFace(d.faces[0].fingerprint)}
+              {d.faces.length > 0 && d.edges.length === 0 && <ClearPicks kind={d.kind} />}
+            </span>
+          </div>
+          <label className="field">
+            <span>Take off</span>
+            <select data-test="untrim-part" value={d.part ? 'part' : 'whole'} onChange={(e) => set({ part: e.target.value === 'part', edges: [] })}>
+              <option value="whole">Every boundary</option>
+              <option value="part">The ones picked</option>
+            </select>
+          </label>
+          {d.part && (
+            <div className="field">
+              <span>Edges</span>
+              <span className="picked" data-test="untrim-edges">
+                {d.edges.length === 0 ? 'Click an edge of a hole to close it, or a side to go on past' : `${d.edges.length} edge${d.edges.length === 1 ? '' : 's'} picked`}
+                {d.edges.length > 0 && <ClearPicks kind={d.kind} />}
+              </span>
+            </div>
+          )}
+          <label className="checkrow">
+            <input type="checkbox" data-test="untrim-own-by" checked={d.by !== null} onChange={(e) => set({ by: e.target.checked ? 5 : null, exprs: undefined })} />
+            <span>Set how far it goes on</span>
+          </label>
+          {d.by !== null && <Num label="Past the face" testId="untrim-by" slot="by" value={d.by} nominal="length" onCommit={(v) => set({ by: Math.abs(v) })} hint="A plane, a cylinder and a cone have no end of their own" />}
+          <p className="hint">The surface the face lies on, a sheet beside the body, which stays as it is.{d.by === null ? ' It goes on past the face by a tenth of the face’s longest side.' : ''}</p>
+        </>
+      )
+      break
+    case 'refitBody': {
+      const holdWords: Record<RefitHold, string> = { tight: 'Tightly: place, direction and size', loose: 'Loosely: place alone', left: 'Left where they are' }
+      const picked = d.faces.length + d.others.reduce((n, g) => n + g.faces.length, 0)
+      /** The faces of the other way of holding brought to hand. */
+      const turnTo = (hold: RefitHold) => {
+        const others = [...d.others, { faces: d.faces, hold: d.facesHold }].filter((g) => g.faces.length > 0)
+        set({ facesHold: hold, faces: others.filter((g) => g.hold === hold).flatMap((g) => g.faces), others: others.filter((g) => g.hold !== hold) })
+      }
+      fields = (
+        <>
+          {bodySelect(d.body, (body) => set({ body, faces: [], others: [] }))}
+          <label className="field">
+            <span>Faces held</span>
+            <select data-test="refit-body-hold" value={d.hold} onChange={(e) => set({ hold: e.target.value as RefitHold })}>
+              {REFIT_HOLDS.map((h) => (
+                <option key={h} value={h}>
+                  {holdWords[h]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Those clicked</span>
+            <select data-test="refit-body-faces-hold" value={d.facesHold} onChange={(e) => turnTo(e.target.value as RefitHold)}>
+              {REFIT_HOLDS.map((h) => (
+                <option key={h} value={h}>
+                  {holdWords[h]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="field">
+            <span>Faces</span>
+            <span className="picked" data-test="refit-body-faces">
+              {d.faces.length === 0 ? 'Click the faces to hold otherwise' : `${d.faces.length} face${d.faces.length === 1 ? '' : 's'} picked`}
+              {picked > d.faces.length ? `, ${picked - d.faces.length} held another way` : ''}
+              {d.faces.length > 0 && <ClearPicks kind={d.kind} />}
+            </span>
+          </div>
+          <Num label="Relations within" testId="refit-body-tolerance" slot="tolerance" value={d.tolerance} onCommit={(v) => set({ tolerance: Math.abs(v) })} hint="Faces on one axis, in one plane or of one radius on the body are kept so where the scan is off that by no more" />
+          <Num label="And within" unit="°" testId="refit-body-tolerance-deg" slot="toleranceDeg" value={d.toleranceDeg} onCommit={(v) => set({ toleranceDeg: Math.abs(v) })} hint="The same for faces parallel or square" />
+          <Num label="Least scanned" unit="%" testId="refit-body-min-cover" value={d.minCover} onCommit={(v) => set({ minCover: Math.min(100, Math.max(1, Math.abs(v))) })} hint="A face with less scan under it stays where it is" />
+          <label className="checkrow">
+            <input type="checkbox" data-test="refit-body-own-reach" checked={d.reach !== null} onChange={(e) => set({ reach: e.target.checked ? 3 : null, exprs: undefined })} />
+            <span>Set how far off the scan may lie</span>
+          </label>
+          {d.reach !== null && <Num label="Reach" testId="refit-body-reach" slot="reach" value={d.reach} nominal="length" onCommit={(v) => set({ reach: Math.abs(v) })} hint="Scan further off a face than this is not taken for its own" />}
+          <RefitSays featureId={d.featureId} />
+          <p className="hint">Planes, cylinders, cones and spheres are fitted to the scan under them and their neighbours carried on or cut back to meet them; rounds are put back at their radius. A freeform face stays.</p>
+        </>
+      )
+      break
+    }
     case 'rib':
       fields = (
         <>

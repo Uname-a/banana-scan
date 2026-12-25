@@ -508,10 +508,10 @@ function setTarget(id: number, target: number | undefined): void {
 function besideOut(id: number): Json {
   const f = allFeatures().find((x) => x.id === id)
   const r = re().results[id]
-  if (f?.kind !== 'offsetBody' || f.keep === false || r?.status !== 'ok' || !r.bodies?.length) return {}
+  if ((f?.kind !== 'offsetBody' && f?.kind !== 'untrim') || (f.kind === 'offsetBody' && f.keep === false) || r?.status !== 'ok' || !r.bodies?.length) return {}
   const source = bodyAt(f.body)
   const made = r.bodies.map((b) => `${b} (${bodyAt(b).name})`).join(', ')
-  return { note: `new body ${made} beside ${source.name} (${source.id}); ${source.name} unchanged (keep: false replaces it)` }
+  return { note: `new body ${made} beside ${source.name} (${source.id}); ${source.name} unchanged${f.kind === 'offsetBody' ? ' (keep: false replaces it)' : ''}` }
 }
 
 /** The most characters a schema is answered whole in; past it, its fields

@@ -1099,6 +1099,40 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
     ['kind', 'body', 'faces', 'sheet'],
     'Replace a face of a solid by a surface: the faces round it are carried on, or cut back, each on its own surface, to meet it — a flat roof made the dome the scan shows. At a rebuild the neighbours meet it wherever they then stand. What stands on the face is made after it. Refused where more than the face would go, where the surface does not reach across, and where the solid is not valid or does not come back whole from a STEP file.',
   ),
+  untrim: obj(
+    {
+      kind: kind('untrim'),
+      name: nameIn,
+      body: { ...bodyRef, description: 'The body the face is of, a solid or a sheet, by id or name. It stays as it is.' },
+      faces: arr(facePick, 'The one face. A query is kept and run again at every rebuild.', { minItems: 1 }),
+      edges: nullable(arr(edgePick), 'An edge of each boundary taken off, the rest kept: any edge of a hole closes the hole; an outer edge has the surface go on past that side. Left out: every boundary, the whole surface.'),
+      by: nullable(num(undefined, { minimum: 0 }), 'How far a surface with no end of its own — a plane, a cylinder, a cone — goes on past the face, mm; 0 to its box. Left out (or null): a tenth of the face’s longest side. A freeform surface goes on past its own end by it, as it bends there.'),
+      exprs: exprsIn('by'),
+    },
+    ['kind', 'body', 'faces'],
+    'A face of a body as a surface of its own, a sheet beside the body: the whole surface it lies on, or the face with some of its boundaries taken off — to split or sew with, or to replace a face by. untrimmed gives its area and the face’s, the holes closed and how far it was carried on.',
+  ),
+  refitBody: obj(
+    {
+      kind: kind('refitBody'),
+      name: nameIn,
+      body: { ...bodyRef, description: 'The solid, by id or name — one brought in from a STEP file, lying where the scan does.' },
+      hold: str('How its faces are held to the scan: tight, moved, turned and resized onto it; loose, moved onto it alone, direction and size kept; left, not moved. Default tight.', { enum: ['tight', 'loose', 'left'] }),
+      holds: nullable(
+        arr(
+          obj({ faces: arr(facePick, 'The faces.', { minItems: 1 }), hold: str('How they are held.', { enum: ['tight', 'loose', 'left'] }) }, ['faces', 'hold']),
+        ),
+        'Faces held otherwise than hold says, each once.',
+      ),
+      tolerance: num('What two faces square, parallel, on one axis, in one plane, tangent or of one radius on the body may be off by on the scan and still be kept so, mm (default 0.05).', { minimum: 0 }),
+      toleranceDeg: num('The same in degrees (default 0.1).', { minimum: 0 }),
+      reach: nullable(num(undefined, { exclusiveMinimum: 0 }), 'How far off a face its scan is looked for, mm. Left out (or null): 2 % of the body’s diagonal, 1.5 to 5.'),
+      minCover: num('The least of a face the scan has to lie under for it to be moved, percent (default 25).', { exclusiveMinimum: 0, maximum: 100 }),
+      exprs: exprsIn('tolerance, toleranceDeg, reach'),
+    },
+    ['kind', 'body'],
+    'Move the faces of a solid onto the scan: planes, cylinders, cones and spheres fitted to the scan under each, the faces beside them carried on or cut back to meet them, the rounds taken off and put back at their radius. A freeform face, and one with too little scan under it, stays where it was and is named in the warning. refit gives each face’s shift and turn, how much of it is scanned, its fit before and after, and each relation kept or let go. Read off the scan again at every rebuild. Refused, naming the face, where the result would not be a valid closed solid.',
+  ),
   rib: obj(
     {
       kind: kind('rib'),
@@ -1431,6 +1465,8 @@ export const FEATURE_EXAMPLES: Record<string, Record<string, unknown>> = {
   hole: { kind: 'hole', body: 'Solid 1', axis: { kind: 'point', face: 5 }, insert: 'M3' },
   gear: { kind: 'gear', name: 'Gear', teeth: 34, module: 2.25, pressureDeg: 20, helixDeg: 15, shift: 0, tipDiameter: 83.7, rootDiameter: 73.6, origin: [0, 0, 0], dir: [0, 0, 1], zeroDir: [1, 0, 0], from: 0, to: 12, phaseDeg: 0, bore: 20, op: 'new' },
   replaceFace: { kind: 'replaceFace', name: 'Crowned roof', body: 'Housing', faces: [{ near: { at: [0, 0, 30], radius: 1 } }], sheet: 'Roof fit' },
+  untrim: { kind: 'untrim', name: 'Lid plane', body: 'Housing', faces: [{ near: { at: [0, 0, 30], radius: 1 } }], by: 5 },
+  refitBody: { kind: 'refitBody', name: 'Housing as made', body: 'Housing', hold: 'tight', holds: [{ faces: [{ near: { at: [0, 0, 0], radius: 1 } }], hold: 'left' }] },
   rib: { kind: 'rib', name: 'Gusset', body: 'Bracket', sketchId: 'Gusset line', thickness: 3, draftDeg: 1 },
   splitFace: { kind: 'splitFace', name: 'Parting line', body: 'Housing', faces: [{ near: { at: [40, 0, 12], radius: 1 } }], plane: { kind: 'world', axis: 'z', offset: 12 } },
   fill: { kind: 'fill', name: 'Window closed', body: 'Flange skin', edges: [{ open: true, near: { at: [40, 0, 12], radius: 8 } }], hold: 'tangent' },
@@ -1460,6 +1496,8 @@ export const EXAMPLE_NOTES: Record<string, string> = {
   shell: 'Solid 1 hollowed to a 1.2 mm wall, open at its face 2.',
   wrap: 'Every closed region of the sketch “Label text” — drawn on a plane tangent to the measured “Cylinder 1”, its v along the axis — wrapped round it with their lengths kept and stood 0.6 mm out of it, joined to the body they meet: raised lettering. op "cut" sinks them in instead.',
   replaceFace: 'The flat roof of “Housing” made the surface fitted to the scan there; its walls are carried on, or cut back, to meet it.',
+  untrim: 'The flat top of “Housing” as a whole plane, its holes closed, 5 mm past it all round — a sheet beside the housing.',
+  refitBody: 'A STEP file’s “Housing” made the part that was scanned: every face moved onto the scan but the bottom, which stays where it is.',
   rib: 'A line drawn slantwise from the wall to the floor of “Bracket”, on the plane through its middle, filled down into the corner 3 mm thick and joined.',
   splitFace: 'The wall of “Housing” at x = 40 split at z = 12, so that what lies above can be drafted alone.',
   fill: 'The hole in “Flange skin” about (40, 0, 12) closed with a patch that runs on smoothly from the skin all round it, where the scan shows nothing.',
