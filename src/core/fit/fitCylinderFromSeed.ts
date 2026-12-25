@@ -18,6 +18,7 @@ import {
 } from './cylinder'
 import { english, msg, type Message } from '../../i18n'
 import { FitError } from './errors'
+import { flatAbout } from './flatPlace'
 import { heldRadius, heldRefusal, heldTooFar } from './held'
 import { solveLinear } from './linalg'
 import { axialExtents } from './extents'
@@ -189,6 +190,12 @@ function turnedDownAs(s: TurnedDown): string {
   return 'out of scale with the part — a flat, not a round' // i18n-ok: what was seen, in figures and an agent's terms
 }
 
+/** A radius over this share of the part's diagonal is out of scale with it. */
+const SCALE_OF_PART = 0.8
+/** A place is called flat, and the search ended there, only when it bends to
+ *  no radius under this many times the one out of scale. */
+const FLAT_BEYOND = 4
+
 /** The best fit on a grown region with the checks every surface passes, or
  *  what was seen when it is turned down; null when nothing could be fitted. */
 function judgeCylinder(g: MeshGraph, settings: FitSettings, region: Uint32Array, model: Cylinder): { result: CylinderResult; fin: ClippedCylinderFit } | TurnedDown | null {
@@ -204,7 +211,7 @@ function judgeCylinder(g: MeshGraph, settings: FitSettings, region: Uint32Array,
   if (off) return { ...seenAs('held'), heldOff: off }
   // Out of scale with the model, or noisier than 3% of the radius: this was
   // a flat patch or a junk region, not a cylinder.
-  if (c.r > 0.8 * g.bboxDiag) return seenAs('scale')
+  if (c.r > SCALE_OF_PART * g.bboxDiag) return seenAs('scale')
   if (fin.sigma > 0.03 * c.r) return seenAs('noise')
   const result = cylinderResult(g.positions, fin, region, region)
   // Under ~30° of arc the circle through the points is barely curved, so
@@ -289,7 +296,12 @@ export function readAgainInSlices(
  *  sizes and the axis, and slices agreeing on one circle but for an end
  *  that cut something else give the cylinder on the part they agree on,
  *  told `from: 'slices'`. What is turned down on the way is listed in the
- *  refusal when nothing stands. */
+ *  refusal when nothing stands.
+ *
+ *  Without a guide, the first fit that comes out of scale with the part has
+ *  the place looked at (see flatPlace): on a flat the search ends there with
+ *  the refusal it would come to. A guide can lead it to a round beside the
+ *  click, so with one it runs on. */
 export function fitCylinderFromSeed(
   g: MeshGraph,
   seeds: number[],
@@ -345,6 +357,33 @@ export function fitCylinderFromSeed(
     return null
   }
 
+  /** The refusal, with what was turned down on the way. */
+  const nothingStands = (): FitError => {
+    const heldDown = turned.find((t) => t.why === 'held')
+    if (heldDown?.heldOff) return new FitError(heldDown.heldOff)
+    if (guided) return new FitError(guideRefusal('cylinder', guided, seen))
+    // The rounds first, then the flats; one line per size.
+    const found = [...new Map(turned.map((t) => [t.radius.toFixed(2), t])).values()]
+      .sort((a, b) => Number(a.why === 'scale') - Number(b.why === 'scale'))
+      .slice(0, 3)
+    if (!found.length) return new FitError(msg('fit.cylinder.atPoint'))
+    // What was seen there, in figures: the same list an agent's refusal carries.
+    const list = found.map((t) => `R${t.radius.toFixed(2)} (${turnedDownAs(t)})`).join(', ')
+    // A prism or a cone was found where clicked; a click elsewhere would find it again.
+    const another = found.some((t) => t.why === 'flats' || t.why === 'taper')
+    return new FitError(msg(another ? 'fit.cylinder.atPoint.other' : 'fit.cylinder.atPoint.found', { found: list }))
+  }
+
+  let flat: boolean | null = null
+  /** Ends the search on a flat place, once a fit is out of scale. */
+  const refuseFlat = (c: Cylinder, near: Uint32Array): false => {
+    if (guided || !(c.r > SCALE_OF_PART * g.bboxDiag)) return false
+    flat ??= flatAbout(g, seeds, near, FLAT_BEYOND * SCALE_OF_PART * g.bboxDiag)
+    if (!flat) return false
+    turned.push({ radius: c.r, sigma: 0, length: 0, coverage: 0, why: 'scale' })
+    throw nothingStands()
+  }
+
   const sliced = (wide: Uint32Array, model: Cylinder, first: TurnedDown) =>
     readAgainInSlices(g, settings, wide, model, first, (r, c, region) => guideSays(r, c, region) !== null)
 
@@ -369,8 +408,9 @@ export function fitCylinderFromSeed(
           )
         : ransacCylinder(g.positions, g.normals, patch, { seed }),
     grow: (cand) => {
+      refuseFlat(cand.cylinder, cand.inliers)
       const from = guided ? guidedSeeds(g, cand.inliers, guided, radial(cand.cylinder)) : seeds
-      return from.length ? growCylinderRegion(g, from, cand.cylinder, cand.sigma, cand.inliers.length, guided ?? undefined) : null
+      return from.length ? growCylinderRegion(g, from, cand.cylinder, cand.sigma, cand.inliers.length, guided ?? undefined, refuseFlat) : null
     },
     finish: (grown) => {
       const j = judge(grown.region, grown.model)
@@ -407,19 +447,7 @@ export function fitCylinderFromSeed(
     },
   })
   if (fit) return fit
-  const heldDown = turned.find((t) => t.why === 'held')
-  if (heldDown?.heldOff) throw new FitError(heldDown.heldOff)
-  if (guided) throw new FitError(guideRefusal('cylinder', guided, seen))
-  // The rounds first, then the flats; one line per size.
-  const found = [...new Map(turned.map((t) => [t.radius.toFixed(2), t])).values()]
-    .sort((a, b) => Number(a.why === 'scale') - Number(b.why === 'scale'))
-    .slice(0, 3)
-  if (!found.length) throw new FitError(msg('fit.cylinder.atPoint'))
-  // What was seen there, in figures: the same list an agent's refusal carries.
-  const list = found.map((t) => `R${t.radius.toFixed(2)} (${turnedDownAs(t)})`).join(', ')
-  // A prism or a cone was found where clicked; a click elsewhere would find it again.
-  const another = found.some((t) => t.why === 'flats' || t.why === 'taper')
-  throw new FitError(msg(another ? 'fit.cylinder.atPoint.other' : 'fit.cylinder.atPoint.found', { found: list }))
+  throw nothingStands()
 }
 
 /** Slices whose radius changes along the axis by more than this many of

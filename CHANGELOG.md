@@ -30,6 +30,9 @@ the same number as `appVersion`. How a release is cut is in
     waited on for the tree its places are picked by, which is built behind it.
     The triangles of a binary PLY are read straight off, and the sharp edges
     are parted quicker.
+  - **A cylinder asked for on a flat** is refused at once: when a fit comes
+    out of scale with the part, the place itself is looked at, and on a flat
+    the search ends there instead of growing over the whole face three times.
 
 - **Curves in 3D, read off the scan** (Reverse engineer, 2026-12-24). A new
   feature, **Curve**: smoothly through points clicked on the scan, or down
