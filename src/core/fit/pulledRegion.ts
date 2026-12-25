@@ -54,7 +54,11 @@ export function pulledWay(g: MeshGraph, vertices: Uint32Array, starts: readonly 
   let best: (Settled & { mid: number }) | null = null
   for (const w of [...starts.map((dir) => ({ dir, lean: 0 })), ...waysByNormals(few)]) {
     const s = settle(few, cellFor(few), w, false, 6)
-    const mid = spreadOf(s.solved.off, s.all) + (s.good < LEAST_SHARE * few.n ? 1e6 : 0)
+    // Along one wall's own facing the others may agree as well as on the way
+    // they are pulled: of ways as thin, the one more of the walls stand on,
+    // and one that leaves them facing one way and back only if there is no
+    // other.
+    const mid = (spreadOf(s.solved.off, s.all) * few.n) / Math.max(1, s.good) + (s.good < LEAST_SHARE * few.n ? 1e6 : across(s) < TWO_WAYS ? 1e3 : 0)
     if (!best || mid < best.mid) best = { ...s, mid }
   }
   if (!best || best.mid >= 1e6) return { why: oneWay(r) ?? 'none' }
@@ -81,10 +85,7 @@ export function pulledWay(g: MeshGraph, vertices: Uint32Array, starts: readonly 
       ;[s, t, assumed] = [upright, u, true]
     }
   }
-  const [xx, xy, yy] = s.solved.facing
-  const total = xx + yy
-  const across = total > 0 ? ((xx + yy) / 2 - Math.hypot((xx - yy) / 2, xy)) / total : 0
-  if (across < TWO_WAYS) return { why: oneWay(r) ?? 'opposite' }
+  if (across(s) < TWO_WAYS) return { why: oneWay(r) ?? 'opposite' }
   if (t.n < LEAST_SHARE * r.n || !(t.errorDeg < NONE_DEG)) return { why: 'none' }
 
   const { dir, lean } = s.way
@@ -136,6 +137,13 @@ interface Settled {
   good: number
   f: Folded
   use: Uint8Array
+}
+
+/** How far the facings of the walls spread off one line, as a share. */
+function across({ solved }: Settled): number {
+  const [xx, xy, yy] = solved.facing
+  const total = xx + yy
+  return total > 0 ? ((xx + yy) / 2 - Math.hypot((xx - yy) / 2, xy)) / total : 0
 }
 
 /** The direction, and with `free` the lean, moved until the outline is as

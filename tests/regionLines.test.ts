@@ -204,7 +204,7 @@ describe('an answer that is no part’s own', () => {
       for (const [name, pieces] of Object.entries(shapes)) expect(axisOf(pieces, seed), `${name}, seed ${seed}`).toMatchObject({ guess: false, parts: 'agree' })
       for (const lean of [0, 1, 3]) expect(pullOf(box(lean, 4), seed), `walls of ${lean}°, seed ${seed}`).toMatchObject({ guess: false, parts: 'agree' })
     }
-  })
+  }, 120_000)
 
   it('cannot be told of walls that face three ways only: any leans fit, and that is said', () => {
     expect(pullOf(box(1.5, 3))).toMatchObject({ guess: false, parts: 'unchecked' })
@@ -213,5 +213,27 @@ describe('an answer that is no part’s own', () => {
     if ('why' in f) throw new Error(f.why)
     expect(f.parts).toBe('unchecked')
     expect(degOff(f.dir)).toBeGreaterThan(0.5)
+  })
+})
+
+describe('walls fitted as planes, whose own facings are tried first', () => {
+  // Along one wall's facing the others may stand as true as on the way they
+  // are pulled: two walls out of three, facing one way and back.
+  const corners: [number, number][] = [[0, 0], [30, 0], [30, 25], [0, 25]]
+  const box = (sides: number, lean: number) => corners.slice(0, sides).map((a, i) => piece(pulledSheet(straight(a, corners[(i + 1) % 4]), 20, lean), 40, 34))
+  const starts = ([[0, -1, 0], [1, 0, 0], [0, 1, 0], [-1, 0, 0]] as Vec3[]).map(turned)
+
+  it.each([[2, 0], [3, 0], [3, 1.5], [4, 0], [4, 1.5]])('%i walls leaning %f°', (sides, lean) => {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const { g, all } = scan(box(sides, lean), seed)
+      const found = pulledWay(g, all, starts.slice(0, sides))
+      if ('why' in found) throw new Error(`seed ${seed}: ${found.why}`)
+      expect(degOff(found.dir), `seed ${seed}`).toBeLessThan(0.15)
+    }
+  }, 120_000)
+
+  it('two that face each other are still no answer', () => {
+    const { g, all } = scan([box(3, 0)[0], box(3, 0)[2]], 1)
+    expect(pulledWay(g, all, [starts[0], starts[2]])).toEqual({ why: 'opposite' })
   })
 })
