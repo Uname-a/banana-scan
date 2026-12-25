@@ -2,7 +2,7 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # `mesh.*` commands
 
-42 commands, from the [`mesh-tools`](../../../plugins/mesh-tools/) plugin, Banana Scan 0.15.11. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
+47 commands, from the [`mesh-tools`](../../../plugins/mesh-tools/) plugin, Banana Scan 0.15.11. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
 
 - [`mesh.apply_reduced`](#mesh_apply_reduced) — Apply the reduced mesh
 - [`mesh.apply_wrap`](#mesh_apply_wrap) — Apply the wrap
@@ -10,10 +10,12 @@
 - [`mesh.bridge_hole`](#mesh_bridge_hole) — Bridge a hole
 - [`mesh.cut`](#mesh_cut) — Cut the mesh
 - [`mesh.cut_preview`](#mesh_cut_preview) — Preview a cut
+- [`mesh.defeature`](#mesh_defeature) — Take a feature off the mesh
 - [`mesh.delete_marked`](#mesh_delete_marked) — Delete surface
 - [`mesh.densify`](#mesh_densify) — Densify the mesh
 - [`mesh.discard_edited`](#mesh_discard_edited) — Discard the edits
 - [`mesh.doctor`](#mesh_doctor) — Find the mesh’s faults
+- [`mesh.edit_rim`](#mesh_edit_rim) — Put an open rim right
 - [`mesh.export`](#mesh_export) — Export a part as a mesh
 - [`mesh.export_pattern`](#mesh_export_pattern) — Export the flat pattern
 - [`mesh.fill_holes`](#mesh_fill_holes) — Fill holes
@@ -34,13 +36,16 @@
 - [`mesh.parts`](#mesh_parts) — List the parts
 - [`mesh.pattern_points`](#mesh_pattern_points) — Place points on the flat pattern
 - [`mesh.reduce`](#mesh_reduce) — Reduce the mesh
+- [`mesh.remesh`](#mesh_remesh) — Remesh evenly
 - [`mesh.remove_islands`](#mesh_remove_islands) — Remove islands
 - [`mesh.repair`](#mesh_repair) — Repair the mesh
 - [`mesh.resize_bore`](#mesh_resize_bore) — Resize a hole or boss
+- [`mesh.sharpen`](#mesh_sharpen) — Make a rounded-over edge sharp
 - [`mesh.shell`](#mesh_shell) — Hollow or thicken
 - [`mesh.show`](#mesh_show) — Show or hide parts
 - [`mesh.smart_scale`](#mesh_smart_scale) — Scale, walls kept printable
 - [`mesh.smooth`](#mesh_smooth) — Smooth the mesh
+- [`mesh.split`](#mesh_split) — Part the mesh along a curve
 - [`mesh.stretch`](#mesh_stretch) — Stretch the mesh at a cut
 - [`mesh.trim`](#mesh_trim) — Trim a body to the scan
 - [`mesh.unroll`](#mesh_unroll) — Unroll a cylinder or cone
@@ -122,6 +127,33 @@ What mesh.cut at this plane would do, without cutting: whether the plane has mes
 | `offset` | number | ✓ | Where the plane lies, mm: for a coordinate plane its coordinate along the axis square to it (Z for XY — 0.5 is half a millimetre above the face a datum alignment set the part on); for an element, how far along its direction from it. |
 | `keep` | "plus" \| "minus" |  | Which side stays: plus the side the plane’s direction points to — above XY (Z past the offset), +X of YZ, +Y of XZ, along an element’s direction — minus the other. |
 
+<a id="mesh_defeature"></a>
+### `mesh.defeature`
+
+**Take a feature off the mesh** · change — one undo step  
+MCP tool `mesh_defeature` — adds `wait`, `timings`
+
+Take a boss, lettering, a marker dot’s scar or a dent off the mesh and carry the surface round it across the place — a deletion and a tangent fill in one step: the patch lies on the plane, bore, cone or ball the scan round the region lies on, and meets it at its slope. Name the whole feature with its foot and any fillet there (margin widens a region that is a little small); what the region shuts in — a boss marked round its foot — goes with it. The mesh outside does not move. Refused at an open rim, and where the part would come in two. The report: removed (triangles, shutIn of them not marked), patches, triangles laid, stood — how far, mm, the feature stood off the surface now there. preview shows it first. Edits the copy. One undo step.
+
+| Field | Type | Req. | Description |
+|---|---|:-:|---|
+| `region` | "marked" \| { box, sphere, vertices, skin, facing, angleDeg } | ✓ | The feature, foot and all. |
+| `region.box` | object |  | The vertices inside an axis-aligned box, its sides included. (form 2: { box, sphere, vertices, skin, facing, angleDeg }) |
+| `region.box.min` | number[3] | ✓ | The low corner, mm. |
+| `region.box.max` | number[3] | ✓ | The high corner, mm. |
+| `region.sphere` | object |  | The vertices within a radius of a point. (form 2: { box, sphere, vertices, skin, facing, angleDeg }) |
+| `region.sphere.center` | number[3] | ✓ | The centre, mm. |
+| `region.sphere.radius` | number | ✓ | mm. (*> 0*) |
+| `region.vertices` | integer[] |  | The vertices by number — the edited copy’s while there is one, else the scan’s. (form 2: { box, sphere, vertices, skin, facing, angleDeg }, *at least 1 item*) |
+| `region.skin` | object |  | One skin of a bent sheet: the surface grown from a point on it across its bends, as long as it bends no tighter than minRadius, and no further — a sheet’s edge is a corner, so the other skin is never reached. What mesh.flatten wants, which a box round a bent part cannot name. Not with facing. (form 2: { box, sphere, vertices, skin, facing, angleDeg }) |
+| `region.skin.at` | number[3] | ✓ | A point on the skin, mm — the middle of a flange, not near its edge; the vertex nearest it is where the skin grows from. |
+| `region.skin.minRadius` | number |  | The tightest bend the skin is followed round, mm — 0.6 to start: pick the outer skin, whose bends are the inside radius and the thickness, and lower it for a tight bend on the inner one. (*> 0*) |
+| `region.skin.thickness` | number |  | The sheet’s thickness, mm — with it, a vertex facing against the skin and behind it within 1.5 times this is the far skin, kept out where an edge was scanned soft. (*> 0*) |
+| `region.facing` | number[3] |  | Of those, only the vertices whose normal points within angleDeg of this direction — [0, 0, 1] for the faces looking up. Narrows a box to one face of the part. (form 2: { box, sphere, vertices, skin, facing, angleDeg }) |
+| `region.angleDeg` | number |  | How far a normal may turn from facing and still face it, degrees — 30 to start. (form 2: { box, sphere, vertices, skin, facing, angleDeg }, *> 0*, *≤ 180*) |
+| `margin` | number |  | Widen the region by this much along the surface, mm. (*> 0*) |
+| `preview` | boolean \| "brief" |  | Only look: the answer is { preview: true, report, triangles (the mesh would have), changed: { count, positions } } — positions nine numbers a triangle, left out past 20 000 of them. |
+
 <a id="mesh_delete_marked"></a>
 ### `mesh.delete_marked`
 
@@ -182,6 +214,24 @@ Mesh Doctor: what is wrong with the mesh the workspace works on as a surface, ki
 | `holePerimeter` | number |  | An open rim shorter round than this is a small hole, mm. Left out: π times the panel’s hole size, read and not kept. (*> 0*) |
 | `pieceSize` | number |  | A connected piece smaller across (its bounding box’s diagonal) than this is a small piece, mm. Left out: the panel’s island size, read and not kept. (*> 0*) |
 | `limit` | integer |  | Places listed a kind, at the most (50 to start). (*≥ 0*, *≤ 10000*) |
+
+<a id="mesh_edit_rim"></a>
+### `mesh.edit_rim`
+
+**Put an open rim right** · change — one undo step  
+MCP tool `mesh_edit_rim` — adds `wait`, `timings`
+
+Put an open rim of the mesh right. to: "smooth" takes the wiggles shorter than size out of it; "circle" makes it the circle it stands for, or one of diameter; "line" makes the stretch between two points a straight line; "extend" carries the surface straight on past it by distance. For the first three the mesh past the curve is trimmed and joined to it, so the rim lies on the curve itself; the rest of the mesh does not move. The report: lengthBefore, length, max and rms (how far the old rim stood off the new, mm), trimmed and added triangles, circle { center, normal, diameter } or line { from, to }. Edits the copy. One undo step.
+
+| Field | Type | Req. | Description |
+|---|---|:-:|---|
+| `rim` | number[3] \| integer | ✓ | Which rim. |
+| `to` | "smooth" \| "extend" \| "circle" \| "line" | ✓ | What it is to be. |
+| `size` | number |  | smooth: wiggles shorter than this along the rim go, mm; twelve of its edges to start. A corner is rounded over about this much. (*> 0*) |
+| `distance` | number |  | extend: how far, mm. (*> 0*) |
+| `diameter` | number |  | circle: the diameter it is to have, mm; the fitted one when absent. (*> 0*) |
+| `between` | number[3][2] |  | line (needed) or smooth: only the stretch of the rim between these two points, the shorter way round. |
+| `preview` | boolean \| "brief" |  | Only look: the answer is { preview: true, report, triangles (the mesh would have), changed: { count, positions } } — positions nine numbers a triangle, left out past 20 000 of them. |
 
 <a id="mesh_export"></a>
 ### `mesh.export`
@@ -488,6 +538,20 @@ Reduce the mesh the workspace works on to a light one for CAD, held within toler
 | `tolerance` | number |  | How far the reduced mesh may stray from the scan, either side, mm. (*> 0*) |
 | `maxTriangles` | integer |  | Never more triangles than this — what the CAD system takes. (*≥ 4*) |
 
+<a id="mesh_remesh"></a>
+### `mesh.remesh`
+
+**Remesh evenly** · change — one undo step  
+MCP tool `mesh_remesh` — adds `wait`, `timings`
+
+Lay the whole surface anew in even triangles of one size, for a scan crowded here and thin there or a CAD export’s slivers. Edges sharper than edgesDeg and open rims are followed, their corners kept; every point lies on the mesh as it was, so the surface moves only by what the new triangles cut across a curve (report.maxOff). Unlike mesh.reduce it evens the triangles out rather than spending them where the shape needs them, and unlike mesh.densify it makes them larger too. The report: trianglesBefore, triangles, meanEdge, shortest, longest, kept (length of the edges followed), maxOff. Slow on millions of triangles. Refused while an edge has more than two triangles (mesh.repair). Edits the copy. One undo step.
+
+| Field | Type | Req. | Description |
+|---|---|:-:|---|
+| `size` | number | ✓ | The triangles’ edge length, mm. (*> 0*) |
+| `edgesDeg` | number \| "none" |  | Two triangles turned by more than this keep the edge between them. Raise it for a noisy scan. |
+| `preview` | boolean \| "brief" |  | Only look: the answer is { preview: true, report, triangles (the mesh would have), changed: { count, positions } } — positions nine numbers a triangle, left out past 20 000 of them. |
+
 <a id="mesh_remove_islands"></a>
 ### `mesh.remove_islands`
 
@@ -529,6 +593,47 @@ Make a round hole or boss another diameter: a hole printed too tight opened up, 
 | `diameter` | number | ✓ | The diameter it is to have, mm. (*> 0*) |
 | `current` | number |  | Its diameter now, mm, to tell two bores on one axis apart. (*> 0*) |
 | `mode` | "move" \| "boolean" |  | move moves the wall; boolean cuts or adds material. |
+
+<a id="mesh_sharpen"></a>
+### `mesh.sharpen`
+
+**Make a rounded-over edge sharp** · change — one undo step  
+MCP tool `mesh_sharpen` — adds `wait`, `timings`
+
+Make an edge the scanner rounded over sharp: the surfaces on either side of it are carried on until they meet. a and b name some of each side — a box on each face, clear of the rounding; facing helps. A plane, bore, cone or ball is fitted to either, the band between them that stands off both is put onto them, and the mesh gets edges of its own along the line where they meet: an outside edge or an inside corner, straight or round. Points within the scan’s scatter of their surface stay as scanned. One edge at a time; where three edges meet the corner itself stays a little round. The report: length, closed, ends, turnDeg (90 for a square edge), convex, stood (how far, mm, the rounding stood off the edge), scatter of the two sides, moved, maxMove. Not for a fillet that is meant. Edits the copy. One undo step.
+
+| Field | Type | Req. | Description |
+|---|---|:-:|---|
+| `a` | "marked" \| { box, sphere, vertices, skin, facing, angleDeg } | ✓ | Some of the surface on one side, clear of the rounding. |
+| `a.box` | object |  | The vertices inside an axis-aligned box, its sides included. (form 2: { box, sphere, vertices, skin, facing, angleDeg }) |
+| `a.box.min` | number[3] | ✓ | The low corner, mm. |
+| `a.box.max` | number[3] | ✓ | The high corner, mm. |
+| `a.sphere` | object |  | The vertices within a radius of a point. (form 2: { box, sphere, vertices, skin, facing, angleDeg }) |
+| `a.sphere.center` | number[3] | ✓ | The centre, mm. |
+| `a.sphere.radius` | number | ✓ | mm. (*> 0*) |
+| `a.vertices` | integer[] |  | The vertices by number — the edited copy’s while there is one, else the scan’s. (form 2: { box, sphere, vertices, skin, facing, angleDeg }, *at least 1 item*) |
+| `a.skin` | object |  | One skin of a bent sheet: the surface grown from a point on it across its bends, as long as it bends no tighter than minRadius, and no further — a sheet’s edge is a corner, so the other skin is never reached. What mesh.flatten wants, which a box round a bent part cannot name. Not with facing. (form 2: { box, sphere, vertices, skin, facing, angleDeg }) |
+| `a.skin.at` | number[3] | ✓ | A point on the skin, mm — the middle of a flange, not near its edge; the vertex nearest it is where the skin grows from. |
+| `a.skin.minRadius` | number |  | The tightest bend the skin is followed round, mm — 0.6 to start: pick the outer skin, whose bends are the inside radius and the thickness, and lower it for a tight bend on the inner one. (*> 0*) |
+| `a.skin.thickness` | number |  | The sheet’s thickness, mm — with it, a vertex facing against the skin and behind it within 1.5 times this is the far skin, kept out where an edge was scanned soft. (*> 0*) |
+| `a.facing` | number[3] |  | Of those, only the vertices whose normal points within angleDeg of this direction — [0, 0, 1] for the faces looking up. Narrows a box to one face of the part. (form 2: { box, sphere, vertices, skin, facing, angleDeg }) |
+| `a.angleDeg` | number |  | How far a normal may turn from facing and still face it, degrees — 30 to start. (form 2: { box, sphere, vertices, skin, facing, angleDeg }, *> 0*, *≤ 180*) |
+| `b` | "marked" \| { box, sphere, vertices, skin, facing, angleDeg } | ✓ | Some of the surface on the other side. |
+| `b.box` | object |  | The vertices inside an axis-aligned box, its sides included. (form 2: { box, sphere, vertices, skin, facing, angleDeg }) |
+| `b.box.min` | number[3] | ✓ | The low corner, mm. |
+| `b.box.max` | number[3] | ✓ | The high corner, mm. |
+| `b.sphere` | object |  | The vertices within a radius of a point. (form 2: { box, sphere, vertices, skin, facing, angleDeg }) |
+| `b.sphere.center` | number[3] | ✓ | The centre, mm. |
+| `b.sphere.radius` | number | ✓ | mm. (*> 0*) |
+| `b.vertices` | integer[] |  | The vertices by number — the edited copy’s while there is one, else the scan’s. (form 2: { box, sphere, vertices, skin, facing, angleDeg }, *at least 1 item*) |
+| `b.skin` | object |  | One skin of a bent sheet: the surface grown from a point on it across its bends, as long as it bends no tighter than minRadius, and no further — a sheet’s edge is a corner, so the other skin is never reached. What mesh.flatten wants, which a box round a bent part cannot name. Not with facing. (form 2: { box, sphere, vertices, skin, facing, angleDeg }) |
+| `b.skin.at` | number[3] | ✓ | A point on the skin, mm — the middle of a flange, not near its edge; the vertex nearest it is where the skin grows from. |
+| `b.skin.minRadius` | number |  | The tightest bend the skin is followed round, mm — 0.6 to start: pick the outer skin, whose bends are the inside radius and the thickness, and lower it for a tight bend on the inner one. (*> 0*) |
+| `b.skin.thickness` | number |  | The sheet’s thickness, mm — with it, a vertex facing against the skin and behind it within 1.5 times this is the far skin, kept out where an edge was scanned soft. (*> 0*) |
+| `b.facing` | number[3] |  | Of those, only the vertices whose normal points within angleDeg of this direction — [0, 0, 1] for the faces looking up. Narrows a box to one face of the part. (form 2: { box, sphere, vertices, skin, facing, angleDeg }) |
+| `b.angleDeg` | number |  | How far a normal may turn from facing and still face it, degrees — 30 to start. (form 2: { box, sphere, vertices, skin, facing, angleDeg }, *> 0*, *≤ 180*) |
+| `reach` | number |  | How far off either surface the band may stand, mm. Read off the rounding when absent; give it where the rounding is uneven or something else lies close by. (*> 0*) |
+| `preview` | boolean \| "brief" |  | Only look: the answer is { preview: true, report, triangles (the mesh would have), changed: { count, positions } } — positions nine numbers a triangle, left out past 20 000 of them. |
 
 <a id="mesh_shell"></a>
 ### `mesh.shell`
@@ -604,6 +709,23 @@ Smooth a scan’s scatter out: each point moved along its normal onto a surface 
 | `region.skin.thickness` | number |  | The sheet’s thickness, mm — with it, a vertex facing against the skin and behind it within 1.5 times this is the far skin, kept out where an edge was scanned soft. (*> 0*) |
 | `region.facing` | number[3] |  | Of those, only the vertices whose normal points within angleDeg of this direction — [0, 0, 1] for the faces looking up. Narrows a box to one face of the part. (form 2: { box, sphere, vertices, skin, facing, angleDeg }) |
 | `region.angleDeg` | number |  | How far a normal may turn from facing and still face it, degrees — 30 to start. (form 2: { box, sphere, vertices, skin, facing, angleDeg }, *> 0*, *≤ 180*) |
+
+<a id="mesh_split"></a>
+### `mesh.split`
+
+**Part the mesh along a curve** · change — one undo step  
+MCP tool `mesh_split` — adds `wait`, `timings`
+
+Part the mesh along a curve drawn on it, or by a plane: each side becomes a piece of its own, open along the cut, whose edges run on the curve. curve is points on the surface, joined by the shortest way over it — closed, or from one open rim to another. keep, a point on one of the pieces, takes the other sides off; without it all stay, in one mesh (for each as a file of its own: split with keep, mesh.export, history.undo, and again). A plane that is to leave a closed part is mesh.cut’s. The report: length of the cut, pieces { triangles, area, at (a point on it), kept }, largest first. Refused where the curve leaves the mesh in one piece. Edits the copy. One undo step.
+
+| Field | Type | Req. | Description |
+|---|---|:-:|---|
+| `curve` | number[3][] |  | The curve, two points at least. (*at least 2 items*) |
+| `closed` | boolean |  | The curve runs on from its last point to its first. |
+| `plane` | string \| integer |  | What to cut across: a coordinate plane — after a datum alignment, the datum’s — or an element with a direction (a plane’s normal, a cylinder’s, cone’s or line’s axis, a circle’s normal). |
+| `offset` | number |  | Where the plane lies, mm: for a coordinate plane its coordinate along the axis square to it (Z for XY — 0.5 is half a millimetre above the face a datum alignment set the part on); for an element, how far along its direction from it. |
+| `keep` | number[3] |  | Keep only the piece this point lies on, of those the cut parts. |
+| `preview` | boolean \| "brief" |  | Only look: the answer is { preview: true, report, triangles (the mesh would have), changed: { count, positions } } — positions nine numbers a triangle, left out past 20 000 of them. |
 
 <a id="mesh_stretch"></a>
 ### `mesh.stretch`

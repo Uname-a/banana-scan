@@ -8,6 +8,13 @@ import type { Translation } from '../../../../src/i18n'
 // Scans zusammenführen und Abwickeln / Abflachen.
 // rebrand:on
 export default {
+  'mesh.copy.edit.shape.defeature': 'Merkmal entfernt, die Fläche darüber fortgeführt',
+  'mesh.copy.edit.shape.sharpen': 'Kante geschärft',
+  'mesh.copy.edit.shape.remesh': 'Gleichmäßig neu vernetzt',
+  'mesh.copy.edit.shape.rim': 'Rand bereinigt',
+  'mesh.copy.edit.shape.split': 'Netz geteilt',
+  'mesh.status.shaping': 'Das Netz wird bearbeitet …',
+
   // ---- Das Panel ---------------------------------------------------------------
   'mesh.panel.tool.merge': 'Scans zusammenführen',
   'mesh.panel.tool.merge.title': 'Einen weiteren Scan des Bauteils hinzufügen — seine Unterseite, für sich gescannt —, dort platziert, wo sich die beiden Oberfläche teilen, sodass das Bauteil vollständig ist',

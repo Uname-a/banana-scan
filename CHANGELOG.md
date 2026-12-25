@@ -10,6 +10,20 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **Mesh Tools: a feature taken off, an edge sharpened, a rim put right,
+  even triangles, the mesh parted** (2026-12-24). A boss, lettering or a
+  marker dot's scar comes off and the surface round it is carried across the
+  place. An edge the scanner rounded over is made sharp by carrying the
+  surfaces on either side on until they meet. The whole surface can be laid
+  anew in even triangles of one size, its sharp edges kept. An open rim is
+  smoothed, carried on by a distance, or made the circle or the straight line
+  it stands for. And the mesh comes apart along a curve drawn on it or by a
+  plane, each side a piece of its own. They are an agent's so far, with no
+  tool in the panel; each is one undo step and can be looked at first. A
+  project whose copy holds one does not open right in an earlier version. For
+  an agent: `mesh.defeature`, `mesh.sharpen`, `mesh.remesh`,
+  `mesh.edit_rim` and `mesh.split`, each with `preview`.
+
 - **Replace face: a face made the surface the scan shows** (Reverse engineer,
   2026-12-24). Pick a face of a body and a surface fitted there: the faces
   round it are carried on, or cut back, to meet it — a flat roof becomes the

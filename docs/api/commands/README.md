@@ -2,7 +2,7 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # Command reference
 
-Every command of Banana Scan 0.15.11 with the plugins in this repository: 182 in all, 76 read-only. An MCP tool's name is the command's with dots as underscores (`element.fit` → `element_fit`). How commands are called, and what answers and refusals look like: [the API overview](../README.md).
+Every command of Banana Scan 0.15.11 with the plugins in this repository: 187 in all, 76 read-only. An MCP tool's name is the command's with dots as underscores (`element.fit` → `element_fit`). How commands are called, and what answers and refusals look like: [the API overview](../README.md).
 
 Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture, **F** returns a file, **L** long (an MCP server runs it as a job), **H** runs headless.
 
@@ -16,7 +16,7 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`flat`](flat.md) | the app | 15 |
 | [`guide`](guide.md) | the app | 1 |
 | [`history`](history.md) | the app | 4 |
-| [`mesh`](mesh.md) | the [`mesh-tools`](../../../plugins/mesh-tools/) plugin | 42 |
+| [`mesh`](mesh.md) | the [`mesh-tools`](../../../plugins/mesh-tools/) plugin | 47 |
 | [`project`](project.md) | the app | 3 |
 | [`report`](report.md) | the app | 1 |
 | [`reverse`](reverse.md) | the [`reverse`](../../../plugins/reverse/) plugin | 55 |
@@ -134,10 +134,12 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`mesh.bridge_hole`](mesh.md#mesh_bridge_hole) | Bridge a hole | C |
 | [`mesh.cut`](mesh.md#mesh_cut) | Cut the mesh | C |
 | [`mesh.cut_preview`](mesh.md#mesh_cut_preview) | Preview a cut | R |
+| [`mesh.defeature`](mesh.md#mesh_defeature) | Take a feature off the mesh | C |
 | [`mesh.delete_marked`](mesh.md#mesh_delete_marked) | Delete surface | C |
 | [`mesh.densify`](mesh.md#mesh_densify) | Densify the mesh | C |
 | [`mesh.discard_edited`](mesh.md#mesh_discard_edited) | Discard the edits | C |
 | [`mesh.doctor`](mesh.md#mesh_doctor) | Find the mesh’s faults | R L |
+| [`mesh.edit_rim`](mesh.md#mesh_edit_rim) | Put an open rim right | C |
 | [`mesh.export`](mesh.md#mesh_export) | Export a part as a mesh | R F |
 | [`mesh.export_pattern`](mesh.md#mesh_export_pattern) | Export the flat pattern | R F |
 | [`mesh.fill_holes`](mesh.md#mesh_fill_holes) | Fill holes | C |
@@ -158,13 +160,16 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`mesh.parts`](mesh.md#mesh_parts) | List the parts | R |
 | [`mesh.pattern_points`](mesh.md#mesh_pattern_points) | Place points on the flat pattern | R |
 | [`mesh.reduce`](mesh.md#mesh_reduce) | Reduce the mesh | C |
+| [`mesh.remesh`](mesh.md#mesh_remesh) | Remesh evenly | C |
 | [`mesh.remove_islands`](mesh.md#mesh_remove_islands) | Remove islands | C |
 | [`mesh.repair`](mesh.md#mesh_repair) | Repair the mesh | C |
 | [`mesh.resize_bore`](mesh.md#mesh_resize_bore) | Resize a hole or boss | C |
+| [`mesh.sharpen`](mesh.md#mesh_sharpen) | Make a rounded-over edge sharp | C |
 | [`mesh.shell`](mesh.md#mesh_shell) | Hollow or thicken | C |
 | [`mesh.show`](mesh.md#mesh_show) | Show or hide parts | R |
 | [`mesh.smart_scale`](mesh.md#mesh_smart_scale) | Scale, walls kept printable | C |
 | [`mesh.smooth`](mesh.md#mesh_smooth) | Smooth the mesh | C |
+| [`mesh.split`](mesh.md#mesh_split) | Part the mesh along a curve | C |
 | [`mesh.stretch`](mesh.md#mesh_stretch) | Stretch the mesh at a cut | C |
 | [`mesh.trim`](mesh.md#mesh_trim) | Trim a body to the scan | C |
 | [`mesh.unroll`](mesh.md#mesh_unroll) | Unroll a cylinder or cone | C |

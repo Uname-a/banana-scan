@@ -35,6 +35,7 @@ import type { BooleanTool } from '../core/boolean'
 import type { RimPlace } from '../core/fillHoles'
 import { DEFECT_KINDS, type RepairSettings } from '../core/meshDoctor'
 import type { BorePick } from '../core/bores'
+import type { ShapeRequest } from '../core/shapeEdits'
 import type { TrimReport } from '../core/trimToScan'
 import { buildBinaryPly } from '../core/plyWriter'
 import { cutPlaneOf } from '../core/cutPlane'
@@ -924,6 +925,24 @@ export function createMeshToolsSession({
     )
   }
 
+  // ---- The edits that change the scan's shape -------------------------------------------
+
+  /** A feature taken off, an edge made sharp, even triangles, a rim put
+   *  right, the mesh parted (core/shapeEdits) — each named whole by its
+   *  caller, a command so far. */
+  const shapeScan = (shape: ShapeRequest, run?: EditRun): Promise<EditLanded | null> => {
+    const what = msg(`mesh.copy.edit.shape.${shape.tool}`)
+    return editCopy(
+      step(what),
+      msg('mesh.status.shaping'),
+      async () => {
+        const { positions, indices, vertexMap, report } = await tools().editScan({ type: 'shape', shape })
+        return { positions, indices, vertexMap, report, edit: { kind: 'shape', tool: shape.tool, triangles: indices.length / 3 }, status: sentences([what, UNDO_IT]) }
+      },
+      run,
+    )
+  }
+
   // ---- Densify -----------------------------------------------------------------------
 
   /** Cut the copy's triangles until no edge is longer than the panel's
@@ -1522,6 +1541,7 @@ export function createMeshToolsSession({
     resizeBore,
     smoothScan,
     densifyScan,
+    shapeScan,
     offsetScan,
     shellScan,
     smartScaleScan,
