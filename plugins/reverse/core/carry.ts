@@ -97,6 +97,8 @@ function framed(f: Feature, by: Rigid, carried: boolean): Feature {
       return { ...f, plane: movedPlane(f.plane, by, carried) }
     case 'curve':
       return { ...f, source: movedCurve(f.source, by, carried) }
+    case 'splitFace':
+      return f.plane ? { ...f, plane: movedPlane(f.plane, by, carried) } : f
     case 'sweep':
       return f.route ? { ...f, route: { ...f.route, points: f.route.points.map((p) => applied(by, p)) } } : f
     case 'revolve':

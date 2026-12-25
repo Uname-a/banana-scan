@@ -160,6 +160,8 @@ export function resultOut(r: FeatureResult | undefined) {
     ...(r.sewn ? { sewn: sewnOut(r.sewn) } : {}),
     ...(r.copied ? { copied: { made: r.copied.made, ...(r.copied.skipped.length > 0 ? { skipped: r.copied.skipped } : {}), ...(r.copied.idle.length > 0 ? { idle: r.copied.idle } : {}) } } : {}),
     ...(r.curve ? { curve: curveOut(r.curve) } : {}),
+    ...(r.replaced ? { replaced: { off: r.replaced.off.map(shown), area: shown(r.replaced.area), ...(r.replaced.healed > 0 ? { healed: r.replaced.healed } : {}), ...(r.replaced.carried ? { carriedOn: true } : {}) } } : {}),
+    ...(r.parted ? { parted: { faces: r.parted.faces, length: shown(r.parted.length), pieces: r.parted.pieces.map((p) => ({ at: p.at.map(shown), area: shown(p.area) })) } } : {}),
     ...(r.filled ? { filled: { patches: r.filled.patches, gap: Math.round(r.filled.gap * 1e4) / 1e4, ...(r.filled.angle !== null ? { offTangentDeg: Math.round(r.filled.angle * 1e2) / 1e2 } : {}) } } : {}),
     ...(r.trim ? { trim: { faces: r.trim.faces, kept: r.trim.kept, closed: r.trim.closed, openEdges: r.trim.openEdges.length, nonManifoldEdges: r.trim.nonManifoldEdges.length } } : {}),
   }

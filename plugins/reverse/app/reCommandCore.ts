@@ -514,7 +514,7 @@ function wherePicks(w: Where, t: Topology, what: 'face' | 'edge', body: BodyInfo
 }
 
 /** What a feature does to a body's faces, as a refusal names it. */
-const REMADE_BY: Partial<Record<Feature['kind'], string>> = { split: 'the split', boolean: 'the combine', offsetBody: 'the offset', cutPlane: 'the cut', shell: 'the shell', deleteFace: 'the faces deleted', moveFace: 'the faces moved', draft: 'the draft' }
+const REMADE_BY: Partial<Record<Feature['kind'], string>> = { split: 'the split', boolean: 'the combine', offsetBody: 'the offset', cutPlane: 'the cut', shell: 'the shell', deleteFace: 'the faces deleted', replaceFace: 'the face replaced', splitFace: 'the faces split', moveFace: 'the faces moved', draft: 'the draft' }
 
 /** For a query whose madeBy names a feature that made none of the body's
  *  faces (or edges) as it stands: the makers there are, and the later

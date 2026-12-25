@@ -39,6 +39,7 @@ import type { SectionRef } from '../../../src/core/section/frame'
 import type { Rigid } from '../../../src/core/deviation/rigid'
 import type { OverlapSource } from '../../../src/core/deviation/overlap'
 import type { PieceCount } from '../core/protocol'
+import type { ShapeTool } from '../core/shapeEdits'
 import { fmtLen, fmtVol, type DisplayUnits } from '../../../src/core/units'
 import { typedLen } from '../ui/meshFormat'
 import type { Words } from '../../../src/i18n'
@@ -167,6 +168,9 @@ export type ScanEdit =
   /** The triangles cut until no edge was longer than maxEdge, mm; the
    *  vertices it added and the triangles there are now. */
   | { kind: 'densify'; maxEdge: number; added: number; triangles: number }
+  /** A shape edit (core/shapeEdits): the tool, and the triangles there are
+   *  now. */
+  | { kind: 'shape'; tool: ShapeTool; triangles: number }
   /** Another scan of the part merged in, by its file's name: its triangles
    *  added, those left out where it doubled the mesh, and how it lay on it
    *  — the share of it that overlapped, and the residual there, mm. */
@@ -1301,6 +1305,8 @@ export function scanEditText(e: ScanEdit, units: DisplayUnits = 'mm'): Words {
       return msg(e.region ? 'mesh.copy.edit.smooth.region' : 'mesh.copy.edit.smooth', { size: len(e.size), limit: len(e.limit) })
     case 'densify':
       return msg('mesh.copy.edit.densify', { size: len(e.maxEdge) })
+    case 'shape':
+      return msg(`mesh.copy.edit.shape.${e.tool}`)
     case 'bore':
       return msg(
         e.mode === 'boolean' ? (e.bore === 'hole' ? 'mesh.copy.edit.bore.hole.boolean' : 'mesh.copy.edit.bore.boss.boolean') : e.bore === 'hole' ? 'mesh.copy.edit.bore.hole' : 'mesh.copy.edit.bore.boss',
@@ -1354,6 +1360,7 @@ export function scanEditFigure(e: ScanEdit, units: DisplayUnits = 'mm'): string 
     case 'smooth':
       return `≤ ${fmtLen(e.maxMove, units, 3)}`
     case 'densify':
+    case 'shape':
       return `${count(e.triangles)} △`
     case 'bore':
       return `Ø ${e.to >= e.from ? '+' : '−'}${fmtLen(Math.abs(e.to - e.from), units, 2)}`

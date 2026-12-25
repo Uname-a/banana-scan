@@ -85,9 +85,9 @@ export function FeatureEditor() {
   const describeEdge = describeEdgeIn(len.units)
   const set = (patch: Partial<FeatureDraft>) => re.getState().setFeatureDraft(patch)
   const ready = featureDraftReady(d)
-  const title: Record<FeatureDraftKind, string> = { network: 'Patch network', import: 'Import STEP', moveBody: 'Move body', offsetBody: 'Offset body', draft: 'Draft', moveFace: 'Move face', deleteFace: 'Delete face', shell: 'Shell', fillet: 'Fillet', chamfer: 'Chamfer', hole: 'Hole', thread: 'Thread', extract: 'Extract', gear: 'Gear', cutPlane: 'Cut by plane', mirror: 'Mirror', boolean: 'Combine bodies', sheet: 'Sheet', split: 'Split', curve: 'Curve', loft: 'Loft', sweep: 'Sweep', wrap: 'Wrap onto surface', thicken: 'Thicken', extend: 'Extend sheet', fill: 'Fill opening', pattern: 'Pattern', surface: 'Fit surface', trim: 'Trim' }
+  const title: Record<FeatureDraftKind, string> = { network: 'Patch network', import: 'Import STEP', moveBody: 'Move body', offsetBody: 'Offset body', draft: 'Draft', moveFace: 'Move face', deleteFace: 'Delete face', replaceFace: 'Replace face', splitFace: 'Split face', shell: 'Shell', fillet: 'Fillet', chamfer: 'Chamfer', hole: 'Hole', thread: 'Thread', extract: 'Extract', gear: 'Gear', cutPlane: 'Cut by plane', mirror: 'Mirror', boolean: 'Combine bodies', sheet: 'Sheet', split: 'Split', curve: 'Curve', loft: 'Loft', sweep: 'Sweep', wrap: 'Wrap onto surface', thicken: 'Thicken', extend: 'Extend sheet', fill: 'Fill opening', pattern: 'Pattern', surface: 'Fit surface', trim: 'Trim' }
   const sketches = features.filter((f): f is SketchFeature => f.kind === 'sketch')
-  const testKind = d.kind === 'cutPlane' ? 'cut-plane' : d.kind === 'moveFace' ? 'move-face' : d.kind === 'deleteFace' ? 'delete-face' : d.kind === 'offsetBody' ? 'offset-body' : d.kind === 'moveBody' ? 'move-body' : d.kind
+  const testKind = d.kind === 'cutPlane' ? 'cut-plane' : d.kind === 'moveFace' ? 'move-face' : d.kind === 'deleteFace' ? 'delete-face' : d.kind === 'replaceFace' ? 'replace-face' : d.kind === 'splitFace' ? 'split-face' : d.kind === 'offsetBody' ? 'offset-body' : d.kind === 'moveBody' ? 'move-body' : d.kind
   const bodySelect = (value: number | null, onChange: (id: number | null) => void, label = 'Body', testId = `${testKind}-body`) => (
     <label className="field">
       <span>{label}</span>
@@ -290,6 +290,85 @@ export function FeatureEditor() {
               </span>
             </label>
           )}
+        </>
+      )
+      break
+    }
+    case 'replaceFace':
+      fields = (
+        <>
+          {bodySelect(d.body, (body) => set({ body, faces: [] }))}
+          <div className="field">
+            <span>Face</span>
+            <span className="picked" data-test="replace-face-faces">
+              {d.faces.length === 0 ? 'Click the face to replace, and the round at its edge if it has one' : `${d.faces.length} face${d.faces.length === 1 ? '' : 's'} picked`}
+              {d.faces.length > 0 && <ClearPicks kind={d.kind} />}
+            </span>
+          </div>
+          <label className="field">
+            <span>By the surface</span>
+            <select data-test="replace-face-sheet" value={d.sheet ?? ''} onChange={(e) => set({ sheet: e.target.value === '' ? null : Number(e.target.value) })}>
+              <option value="">Select…</option>
+              {bodies
+                .filter((b) => b.surface)
+                .map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label className="checkrow">
+            <input type="checkbox" data-test="replace-face-keep" checked={d.keep} onChange={(e) => set({ keep: e.target.checked })} />
+            <span>Keep the surface</span>
+          </label>
+          <p className="hint">The faces round it are carried on or cut back to meet the surface. Of several faces the largest is replaced, the others healed over first.</p>
+        </>
+      )
+      break
+    case 'splitFace': {
+      const along = d.sketchId !== null ? 'sketch' : d.sheet !== null ? 'sheet' : 'plane'
+      const sheets = bodies.filter((b) => b.surface)
+      fields = (
+        <>
+          {bodySelect(d.body, (body) => set({ body, faces: [] }))}
+          <div className="field">
+            <span>Faces</span>
+            <span className="picked" data-test="split-face-faces">
+              {d.faces.length === 0 ? 'Click the faces to split' : `${d.faces.length} face${d.faces.length === 1 ? '' : 's'} picked`}
+              {d.faces.length > 0 && <ClearPicks kind={d.kind} />}
+            </span>
+          </div>
+          <label className="field">
+            <span>Along</span>
+            <select
+              data-test="split-face-by"
+              value={d.sketchId !== null ? `sketch:${d.sketchId}` : d.sheet !== null ? `sheet:${d.sheet}` : ''}
+              onChange={(e) => {
+                const [kind, id] = e.target.value.split(':')
+                set({ sketchId: kind === 'sketch' ? Number(id) : null, sheet: kind === 'sheet' ? Number(id) : null, plane: null })
+              }}
+            >
+              <option value="">{d.plane ? 'A plane' : 'Select…'}</option>
+              {sketches.map((f) => (
+                <option key={f.id} value={`sketch:${f.id}`}>
+                  {f.name}
+                </option>
+              ))}
+              {sheets.map((b) => (
+                <option key={`b${b.id}`} value={`sheet:${b.id}`}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {along === 'plane' && (
+            <label className="field">
+              <span>Or a plane</span>
+              <PlaneSelect value={d.plane} testId="split-face-plane" placeholder="Select…" onChange={(plane) => set({ plane, sketchId: null, sheet: null })} />
+            </label>
+          )}
+          <p className="hint">The line runs where the sketch, carried straight through the body, the sheet or the plane crosses the faces. It has to go across a face from edge to edge, or close on it.</p>
         </>
       )
       break

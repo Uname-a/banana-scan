@@ -124,6 +124,9 @@ export type BuildStep =
   | { kind: 'offsetBody'; id: number; name: string; body: number; distance: number; keep: boolean }
   | { kind: 'extend'; id: number; name: string; body: number; edges: EdgeRef[]; edgesWhere?: StoredPick<EdgeRef>[]; distance: number; way: ExtendWay }
   | { kind: 'fill'; id: number; name: string; body: number; edges: EdgeRef[]; edgesWhere?: StoredPick<EdgeRef>[]; hold: FillHold; except?: EdgeRef[] }
+  | { kind: 'replaceFace'; id: number; name: string; body: number; faces: FaceRef[]; facesWhere?: StoredPick<FaceRef>[]; sheet: number; keep?: boolean }
+  /** `chains` and `dir` a sketch's, as a sheet's. */
+  | { kind: 'splitFace'; id: number; name: string; body: number; faces: FaceRef[]; facesWhere?: StoredPick<FaceRef>[]; by: { sketchId: number; chains: LoopPiece[][]; dir: Vec3 } | { sheet: number } | { plane: PlaneGeometry } }
   /** A STEP file's bodies, by the key its text was handed to the builder
    *  under (Builder.addStepFiles). */
   | { kind: 'import'; id: number; name: string; file: string; pose?: Pose }

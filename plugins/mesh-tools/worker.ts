@@ -24,6 +24,7 @@ import { bridgeHole, fillHoles, listRims, surveyHoles } from './core/fillHoles'
 import { smoothMesh } from './core/smooth'
 import { diagnoseMesh, repairMesh } from './core/meshDoctor'
 import { densifyMesh } from './core/densify'
+import { shapeEdit } from './core/shapeEdits'
 import { findBores, resizeBore, type BoresFound } from './core/bores'
 import { resizeBoreBoolean } from './core/boreBoolean'
 import { booleanMesh, closedness } from './core/boolean'
@@ -247,6 +248,15 @@ const ops: { [K in keyof MeshToolsOps]: (payload: Payload<K>, ctx: WorkerContext
     return { result: { positions, indices, rim, report: r.report }, transfer: [positions.buffer, indices.buffer, rim.buffer] }
   },
 
+  'shape-preview'({ shape }, ctx) {
+    const { positions, indices, report, changed } = shapeEdit(subjectOf(ctx), shape, ctx.progress)
+    const mask = new Uint8Array(indices.length / 3)
+    if (changed) for (const t of changed) mask[t] = 1
+    else mask.fill(1)
+    const soup = maskedTriangles(positions, indices, mask)
+    return { result: { report, triangles: indices.length / 3, changed: soup }, transfer: [soup.buffer] }
+  },
+
   closedness(_payload, ctx) {
     const g = subjectOf(ctx)
     return { result: closedness(g.indices, g.vertexCount) }
@@ -347,6 +357,10 @@ const ops: { [K in keyof MeshToolsOps]: (payload: Payload<K>, ctx: WorkerContext
       const dense = densifyMesh(g.positions, g.indices, g.vertexCount, edit.maxEdge, ctx.progress)
       result = dense
       report = { kind: 'densify', report: dense.report }
+    } else if (edit.type === 'shape') {
+      const shaped = shapeEdit(g, edit.shape, ctx.progress)
+      result = shaped
+      report = { kind: 'shape', report: shaped.report }
     } else if (edit.type === 'resize-bore') {
       const found = boresOf(g, ctx)
       if (edit.mode === 'boolean') {

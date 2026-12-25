@@ -952,7 +952,7 @@ function onQuadric(
 /** A quadric fitted to scan points: how far they stand off it (RMS, mm),
  *  and the nearest point on it to any other, with its unit normal there —
  *  null where the walk to it does not settle. */
-interface QuadricFit {
+export interface QuadricFit {
   rms: number
   project(p: Vec3): { foot: Vec3; normal: Vec3 } | null
 }
@@ -964,9 +964,9 @@ interface QuadricFit {
  * fit is the same wherever the part lies). A plane is a quadric too, but
  * a scatter that is flat leaves the fit free to add any second plane to
  * it; so a plane is fitted first and taken whenever the quadric does not
- * stand closer to the points.
+ * stand closer to the points — or `flat` asks for it.
  */
-function fitQuadric(positions: Float32Array, sample: number[]): QuadricFit | null {
+export function fitQuadric(positions: Float32Array, sample: number[], flat = false): QuadricFit | null {
   const n = sample.length
   let cx = 0, cy = 0, cz = 0
   for (const v of sample) {
@@ -1036,9 +1036,9 @@ function fitQuadric(positions: Float32Array, sample: number[]): QuadricFit | nul
   const quadricRms = rmsOf(quadric)
   // The quadric only where it fits clearly better than the plane: a flat
   // scatter's noise is all it would bend to.
-  const best = quadricRms < 0.8 * planeRms ? quadric : planeC
+  const best = !flat && quadricRms < 0.8 * planeRms ? quadric : planeC
   return {
-    rms: Math.min(planeRms, quadricRms),
+    rms: flat ? planeRms : Math.min(planeRms, quadricRms),
     project(p) {
       const hit = walk(best, [(p[0] - cx) / s, (p[1] - cy) / s, (p[2] - cz) / s])
       if (!hit) return null

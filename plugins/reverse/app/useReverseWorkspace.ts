@@ -249,6 +249,8 @@ export function useReverseWorkspace({
       case 'mirror':
       case 'draft':
       case 'deleteFace':
+      case 'replaceFace':
+      case 'splitFace':
         return { mode: 'faces', bodies }
       // A thread's round face may be on any body: clicking one on another
       // moves the thread there.
@@ -704,7 +706,7 @@ export function useReverseWorkspace({
     const d = featureDraft
     if (onReverse && d && 'body' in d && d.body !== null) {
       const body = d.body
-      if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace') for (const f of d.faces) if (f.hash >= 0) faces.push({ bodyId: body, hash: f.hash })
+      if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace' || d.kind === 'replaceFace' || d.kind === 'splitFace') for (const f of d.faces) if (f.hash >= 0) faces.push({ bodyId: body, hash: f.hash })
       if (d.kind === 'thread' && d.face && d.face.hash >= 0) faces.push({ bodyId: body, hash: d.face.hash })
       if (d.kind === 'extend' || d.kind === 'fill') for (const e of d.edges) if (e.hash >= 0) edges.push({ bodyId: body, hash: e.hash })
       if (d.kind === 'fillet' || d.kind === 'chamfer') {
@@ -990,7 +992,7 @@ export function useReverseWorkspace({
       const i = matchFace(f.fingerprint, topology.faces.map((x) => x.fingerprint), tol)
       return i === null ? f : topology.faces[i]
     }
-    if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace') {
+    if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace' || d.kind === 'replaceFace' || d.kind === 'splitFace') {
       if (d.faces.some((f) => f.hash < 0)) re.setFeatureDraft({ faces: d.faces.map(faceOf) })
     } else if (d.kind === 'thread') {
       if (d.face && d.face.hash < 0) re.setFeatureDraft({ face: faceOf(d.face) })

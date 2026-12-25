@@ -24,6 +24,35 @@ the same number as `appVersion`. How a release is cut is in
   `{ kind: "curve", source }`, `path` on a sweep, a pattern
   (`mode: "curve"`) and `reverse.plane.along_path`, and `result.curve`.
 
+- **Mesh Tools: a feature taken off, an edge sharpened, a rim put right,
+  even triangles, the mesh parted** (2026-12-24). A boss, lettering or a
+  marker dot's scar comes off and the surface round it is carried across the
+  place. An edge the scanner rounded over is made sharp by carrying the
+  surfaces on either side on until they meet. The whole surface can be laid
+  anew in even triangles of one size, its sharp edges kept. An open rim is
+  smoothed, carried on by a distance, or made the circle or the straight line
+  it stands for. And the mesh comes apart along a curve drawn on it or by a
+  plane, each side a piece of its own. They are an agent's so far, with no
+  tool in the panel; each is one undo step and can be looked at first. A
+  project whose copy holds one does not open right in an earlier version. For
+  an agent: `mesh.defeature`, `mesh.sharpen`, `mesh.remesh`,
+  `mesh.edit_rim` and `mesh.split`, each with `preview`.
+
+- **Replace face: a face made the surface the scan shows** (Reverse engineer,
+  2026-12-24). Pick a face of a body and a surface fitted there: the faces
+  round it are carried on, or cut back, to meet it — a flat roof becomes the
+  dome it is, in one feature that holds when the walls are made higher. The
+  round at its edge is picked with it and healed over first. Refused, with
+  why, where more than the face would go or the surface does not reach across.
+  A project with one does not open right in an earlier version. For an agent:
+  a feature of kind `replaceFace`, and `replaced` in its result.
+
+- **Split face** (Reverse engineer, 2026-12-24). A face comes apart along a
+  sketch, a sheet or a plane, so that one part of it can be drafted, moved or
+  picked alone; the body stays the solid it was. A project with one does not
+  open right in an earlier version. For an agent: a feature of kind
+  `splitFace`, and `parted` in its result, with a point on each piece.
+
 - **An alignment that takes the model along** (3D Measure, Reverse engineer,
   2026-12-24). A part modelled on its scan can be aligned anew without a
   feature made again: asked to carry the model, any alignment moves every

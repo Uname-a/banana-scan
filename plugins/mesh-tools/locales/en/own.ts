@@ -8,6 +8,15 @@
 // rebrand:on
 
 export default {
+  // ---- The edits that change the scan's shape: a line of the list of edits,
+  // and the undo step's name --------------------------------------------------
+  'mesh.copy.edit.shape.defeature': 'Feature taken off, the surface carried across',
+  'mesh.copy.edit.shape.sharpen': 'Edge made sharp',
+  'mesh.copy.edit.shape.remesh': 'Remeshed evenly',
+  'mesh.copy.edit.shape.rim': 'Rim put right',
+  'mesh.copy.edit.shape.split': 'Mesh parted',
+  'mesh.status.shaping': 'Working on the mesh…',
+
   // ---- The panel -------------------------------------------------------------
   'mesh.panel.tool.merge': 'Merge scans',
   'mesh.panel.tool.merge.title': 'Add another scan of the part — its underside, scanned on its own — placed where the two share surface, so the part is whole',

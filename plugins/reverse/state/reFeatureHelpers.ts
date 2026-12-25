@@ -171,7 +171,7 @@ export function sketchesUsedBy(f: { kind: string; sketchId?: number | null; sket
   if (f.kind === 'loft') return [...(f.sketches ?? [])]
   if (f.kind === 'pattern') return typeof f.path === 'number' ? [f.path] : []
   if (f.kind === 'sweep') return [f.profile, f.path].filter((id): id is number => id !== null && id !== undefined)
-  if (f.kind === 'extrude' || f.kind === 'revolve' || f.kind === 'sheet' || f.kind === 'wrap') return f.sketchId != null ? [f.sketchId] : []
+  if (f.kind === 'extrude' || f.kind === 'revolve' || f.kind === 'sheet' || f.kind === 'wrap' || f.kind === 'splitFace') return f.sketchId != null ? [f.sketchId] : []
   return []
 }
 
@@ -263,6 +263,8 @@ export const KIND_LABELS: Record<Feature['kind'] | 'coil', string> = {
   draft: 'Draft',
   moveFace: 'Move face',
   deleteFace: 'Delete face',
+  replaceFace: 'Replace face',
+  splitFace: 'Split face',
   surface: 'Surface',
   network: 'Patch network',
   trim: 'Trim',

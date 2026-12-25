@@ -28,6 +28,8 @@ const KIND_WORDS: Partial<Record<Feature['kind'], string>> = {
   thread: 'thread',
   draft: 'draft',
   deleteFace: 'delete face',
+  replaceFace: 'replace face',
+  splitFace: 'split face',
   pattern: 'pattern',
   shell: 'shell',
   mirror: 'mirror',

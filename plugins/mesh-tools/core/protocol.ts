@@ -31,6 +31,7 @@ import type { OverlapResult } from '../../../src/core/deviation/overlap'
 import type { UnrollReport, UnrollSurface } from './unroll'
 import type { FlattenReport } from './flatten'
 import type { SkinSettings } from './skin'
+import type { ShapeReport, ShapeRequest } from './shapeEdits'
 
 /** The plugin's id, which its worker part answers to. */
 export const MESH_TOOLS = 'mesh-tools'
@@ -63,7 +64,9 @@ export type PieceCount = Omit<PieceSurvey, 'islandMask' | 'islandCentres'>
  *  (core/smartScale); Hole size makes the bore `pick` names `diameter`
  *  across — its wall moved, saying what does fit in `units` when it does
  *  not (core/bores), or by `mode` 'boolean' material cut away or added
- *  (core/boreBoolean).
+ *  (core/boreBoolean); Shape is one of the edits core/shapeEdits names —
+ *  a feature taken off, an edge made sharp, even triangles, a rim put
+ *  right, the mesh parted.
  *  Delete and Flip take the triangles with all three
  *  corners in `vertices`, or — `triangles` given, three vertices each — just
  *  those: the marking on screen tells the sides of a sharp edge apart, which
@@ -78,6 +81,7 @@ export type ScanEditRequest =
   | { type: 'repair'; settings: RepairSettings }
   | { type: 'smooth'; settings: SmoothSettings }
   | { type: 'densify'; maxEdge: number }
+  | { type: 'shape'; shape: ShapeRequest }
   | { type: 'boolean'; op: BooleanOp; tools: BooleanTool[] }
   | { type: 'offset'; settings: OffsetSettings }
   | { type: 'hollow'; thickness: number }
@@ -99,6 +103,7 @@ export type MeshEditReport =
   | { kind: 'repair'; report: RepairReport }
   | { kind: 'smooth'; report: SmoothReport }
   | { kind: 'densify'; report: DensifyReport }
+  | { kind: 'shape'; report: ShapeReport }
   | { kind: 'boolean'; report: BooleanReport }
   | { kind: 'offset'; report: OffsetReport }
   | { kind: 'hollow'; report: HollowReport }
@@ -233,6 +238,10 @@ export interface MeshToolsOps {
     payload: { settings: PatternSettings }
     result: { positions: Float32Array; indices: Uint32Array; rim: Float32Array; report: PatternReport }
   }
+  /** What a shape edit (core/shapeEdits) would do, and the triangles it
+   *  would make or move, nine floats each — every one, for a remesh.
+   *  Nothing changes. */
+  'shape-preview': { payload: { shape: ShapeRequest }; result: { report: ShapeReport; triangles: number; changed: Float32Array } }
   /** How far the mesh is from closed, which a boolean needs it to be.
    *  Nothing changes. */
   closedness: { payload: Record<string, never>; result: Closedness }

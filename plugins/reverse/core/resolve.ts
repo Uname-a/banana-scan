@@ -439,6 +439,28 @@ export function resolveFeatures(
       else steps.push({ kind: 'deleteFace', id: f.id, name: f.name, body: f.body, faces: f.faces, ...queriesOf(f) })
       continue
     }
+    if (f.kind === 'replaceFace') {
+      if (f.faces.length === 0) failed(f, 'Pick the face to replace.')
+      else steps.push({ kind: 'replaceFace', id: f.id, name: f.name, body: f.body, faces: f.faces, ...queriesOf(f), sheet: f.sheet, ...(f.keep ? { keep: true } : {}) })
+      continue
+    }
+    if (f.kind === 'splitFace') {
+      const base = { kind: 'splitFace' as const, id: f.id, name: f.name, body: f.body, faces: f.faces, ...queriesOf(f) }
+      if (f.faces.length === 0) failed(f, 'Pick the face to split.')
+      else if (f.sketchId !== undefined) {
+        const sketch = sketches.get(f.sketchId)
+        const chains = sketch ? sketchChains(sketch) : []
+        if (!sketch) failed(f, absent(f, f.sketchId, 'The sketch this face is split along is gone.'))
+        else if (chains.length === 0) failed(f, 'The sketch has no pieces to split a face along.')
+        else steps.push({ ...base, by: { sketchId: f.sketchId, chains, dir: sketch.frame.normal } })
+      } else if (f.plane) {
+        const plane = resolvePlane(f.plane, ctx)
+        if (!plane) failed(f, `The plane this face is split at is gone (${describePlaneRef(f.plane, { sections: [], elements: [] })}).`)
+        else steps.push({ ...base, by: { plane } })
+      } else if (f.sheet !== undefined) steps.push({ ...base, by: { sheet: f.sheet } })
+      else failed(f, 'Nothing is given to split the face along — a sketch, a sheet or a plane.')
+      continue
+    }
     if (f.kind === 'import') {
       steps.push({ kind: 'import', id: f.id, name: f.name, file: f.file.key, ...(f.pose ? { pose: f.pose } : {}) })
       continue

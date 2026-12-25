@@ -38,6 +38,8 @@ import type { BoreMode } from '../core/bores'
 import type { ThickenSide } from '../core/offset'
 import type { GrowSide } from '../core/smartScale'
 import type { WrapEdges } from '../core/wrap'
+import type { ShapeRequest } from '../core/shapeEdits'
+import { RIM_SHAPES, type RimShape } from '../core/rimEdit'
 import { DEFAULT_FACING_DEG } from '../../../src/core/mesh/select'
 import { SKIN_MIN_RADIUS } from '../core/skin'
 import {
@@ -964,6 +966,143 @@ const densify: Command<{ maxEdge?: number }> = {
     ),
 }
 
+// ---- the edits that change the scan's shape ---------------------------------------------
+
+type Look = boolean | 'brief'
+/** The most triangles a preview hands over to be drawn. */
+const PREVIEW_TRIANGLES = 20_000
+const previewIn = oneOf(
+  [bool('true: say what it would do, and give the triangles it would make or move; nothing changes and there is no step.'), enumOf(['brief'], '"brief": the same without the triangles.')],
+  'Only look: the answer is { preview: true, report, triangles (the mesh would have), changed: { count, positions } } — positions nine numbers a triangle, left out past 20 000 of them.',
+)
+
+async function shapeAnswer(label: string, shape: ShapeRequest, preview: Look | undefined): Promise<Json> {
+  requireScan()
+  if (preview) {
+    let p
+    try {
+      p = await client().shapePreview(shape)
+    } catch (e) {
+      throw new CommandError('failed', errorMessage(e))
+    }
+    const count = p.changed.length / 9
+    return {
+      preview: true,
+      report: p.report,
+      triangles: p.triangles,
+      changed: { count, ...(preview !== 'brief' && count <= PREVIEW_TRIANGLES ? { positions: Array.from(p.changed, round6) } : {}) },
+    }
+  }
+  return editAnswer(
+    await step(label, 'The edit', async () => {
+      inHand(null)
+      return session().shapeScan(shape, { inStep: true })
+    }, true),
+  )
+}
+
+const defeature: Command<{ region: RegionIn; margin?: number; preview?: Look }> = {
+  name: 'defeature',
+  title: 'Take a feature off the mesh',
+  description:
+    'Take a boss, lettering, a marker dot’s scar or a dent off the mesh and carry the surface round it across the place — a deletion and a tangent fill in one step: the patch lies on the plane, bore, cone or ball the scan round the region lies on, and meets it at its slope. Name the whole feature with its foot and any fillet there (margin widens a region that is a little small); what the region shuts in — a boss marked round its foot — goes with it. The mesh outside does not move. Refused at an open rim, and where the part would come in two. The report: removed (triangles, shutIn of them not marked), patches, triangles laid, stood — how far, mm, the feature stood off the surface now there. preview shows it first. Edits the copy. One undo step.',
+  input: obj({ region: regionSchema('The feature, foot and all.'), margin: sizeIn('Widen the region by this much along the surface, mm.'), preview: previewIn }, ['region']),
+  history: false,
+  run: async ({ region, margin, preview }) => {
+    requireScan()
+    const named = withTriangles(region, await regionVertices(region))
+    return shapeAnswer('defeature', { tool: 'defeature', ...(named instanceof Uint32Array ? { vertices: named } : named), ...(margin !== undefined ? { margin } : {}) }, preview)
+  },
+}
+
+const sharpen: Command<{ a: RegionIn; b: RegionIn; reach?: number; preview?: Look }> = {
+  name: 'sharpen',
+  title: 'Make a rounded-over edge sharp',
+  description:
+    'Make an edge the scanner rounded over sharp: the surfaces on either side of it are carried on until they meet. a and b name some of each side — a box on each face, clear of the rounding; facing helps. A plane, bore, cone or ball is fitted to either, the band between them that stands off both is put onto them, and the mesh gets edges of its own along the line where they meet: an outside edge or an inside corner, straight or round. Points within the scan’s scatter of their surface stay as scanned. One edge at a time; where three edges meet the corner itself stays a little round. The report: length, closed, ends, turnDeg (90 for a square edge), convex, stood (how far, mm, the rounding stood off the edge), scatter of the two sides, moved, maxMove. Not for a fillet that is meant. Edits the copy. One undo step.',
+  input: obj(
+    {
+      a: regionSchema('Some of the surface on one side, clear of the rounding.'),
+      b: regionSchema('Some of the surface on the other side.'),
+      reach: sizeIn('How far off either surface the band may stand, mm. Read off the rounding when absent; give it where the rounding is uneven or something else lies close by.'),
+      preview: previewIn,
+    },
+    ['a', 'b'],
+  ),
+  history: false,
+  run: async ({ a, b, reach, preview }) => {
+    requireScan()
+    if (a === 'marked' && b === 'marked') invalid('One of the two sides can be the marked surface, not both.')
+    return shapeAnswer('sharpen an edge', { tool: 'sharpen', a: await regionVertices(a), b: await regionVertices(b), ...(reach !== undefined ? { reach } : {}) }, preview)
+  },
+}
+
+const remesh: Command<{ size: number; edgesDeg?: number | 'none'; preview?: Look }> = {
+  name: 'remesh',
+  title: 'Remesh evenly',
+  description:
+    'Lay the whole surface anew in even triangles of one size, for a scan crowded here and thin there or a CAD export’s slivers. Edges sharper than edgesDeg and open rims are followed, their corners kept; every point lies on the mesh as it was, so the surface moves only by what the new triangles cut across a curve (report.maxOff). Unlike mesh.reduce it evens the triangles out rather than spending them where the shape needs them, and unlike mesh.densify it makes them larger too. The report: trianglesBefore, triangles, meanEdge, shortest, longest, kept (length of the edges followed), maxOff. Slow on millions of triangles. Refused while an edge has more than two triangles (mesh.repair). Edits the copy. One undo step.',
+  input: obj(
+    {
+      size: sizeIn('The triangles’ edge length, mm.'),
+      edgesDeg: oneOf([num('Degrees; 30 to start.', { exclusiveMinimum: 0, maximum: 180 }), enumOf(['none'], 'Keep only the open rims.')], 'Two triangles turned by more than this keep the edge between them. Raise it for a noisy scan.'),
+      preview: previewIn,
+    },
+    ['size'],
+  ),
+  history: false,
+  run: ({ size, edgesDeg, preview }) => shapeAnswer('remesh', { tool: 'remesh', size, sharpDeg: edgesDeg === 'none' ? null : (edgesDeg ?? 30) }, preview),
+}
+
+const editRimCommand: Command<{ rim: Vec3 | number; to: RimShape; size?: number; distance?: number; diameter?: number; between?: [Vec3, Vec3]; preview?: Look }> = {
+  name: 'edit_rim',
+  title: 'Put an open rim right',
+  description:
+    'Put an open rim of the mesh right. to: "smooth" takes the wiggles shorter than size out of it; "circle" makes it the circle it stands for, or one of diameter; "line" makes the stretch between two points a straight line; "extend" carries the surface straight on past it by distance. For the first three the mesh past the curve is trimmed and joined to it, so the rim lies on the curve itself; the rest of the mesh does not move. The report: lengthBefore, length, max and rms (how far the old rim stood off the new, mm), trimmed and added triangles, circle { center, normal, diameter } or line { from, to }. Edits the copy. One undo step.',
+  input: obj(
+    {
+      rim: oneOf([vec3('The rim nearest this point, mm.'), int('The rim by the number mesh.fill_holes_preview gives it.', { minimum: 1 })], 'Which rim.'),
+      to: enumOf(RIM_SHAPES, 'What it is to be.'),
+      size: sizeIn('smooth: wiggles shorter than this along the rim go, mm; twelve of its edges to start. A corner is rounded over about this much.'),
+      distance: sizeIn('extend: how far, mm.'),
+      diameter: sizeIn('circle: the diameter it is to have, mm; the fitted one when absent.'),
+      between: arr(vec3('mm.'), 'line (needed) or smooth: only the stretch of the rim between these two points, the shorter way round.', { minItems: 2, maxItems: 2 }),
+      preview: previewIn,
+    },
+    ['rim', 'to'],
+  ),
+  history: false,
+  run: ({ preview, ...settings }) => {
+    const takes: Record<RimShape, string[]> = { smooth: ['size', 'between'], extend: ['distance'], circle: ['diameter'], line: ['between'] }
+    for (const key of ['size', 'distance', 'diameter', 'between'] as const) {
+      if (settings[key] !== undefined && !takes[settings.to].includes(key)) invalid(`${key} does not go with to: "${settings.to}".`)
+    }
+    return shapeAnswer('put a rim right', { tool: 'rim', ...settings }, preview)
+  },
+}
+
+const splitCommand: Command<{ curve?: Vec3[]; closed?: boolean; plane?: Ref; offset?: number; keep?: Vec3; preview?: Look }> = {
+  name: 'split',
+  title: 'Part the mesh along a curve',
+  description:
+    'Part the mesh along a curve drawn on it, or by a plane: each side becomes a piece of its own, open along the cut, whose edges run on the curve. curve is points on the surface, joined by the shortest way over it — closed, or from one open rim to another. keep, a point on one of the pieces, takes the other sides off; without it all stay, in one mesh (for each as a file of its own: split with keep, mesh.export, history.undo, and again). A plane that is to leave a closed part is mesh.cut’s. The report: length of the cut, pieces { triangles, area, at (a point on it), kept }, largest first. Refused where the curve leaves the mesh in one piece. Edits the copy. One undo step.',
+  input: obj({
+    curve: arr(vec3('A point on the surface, mm.'), 'The curve, two points at least.', { minItems: 2 }),
+    closed: bool('The curve runs on from its last point to its first.'),
+    plane: planeSchema,
+    offset: offsetSchema,
+    keep: vec3('Keep only the piece this point lies on, of those the cut parts.'),
+    preview: previewIn,
+  }),
+  history: false,
+  run: ({ curve, closed, plane, offset, keep, preview }) => {
+    if ((curve === undefined) === (plane === undefined)) invalid('Give the curve or the plane to part the mesh by, one of the two.')
+    if (plane === undefined ? offset !== undefined : closed !== undefined) invalid(plane === undefined ? 'offset goes with a plane.' : 'closed goes with a curve.')
+    const at = plane !== undefined ? planeAt(cutRefOf(plane), offset ?? 0, 'plus').frame : null
+    return shapeAnswer('part the mesh', { tool: 'split', line: at ? { origin: at.origin, normal: at.normal } : { curve: curve!, closed: closed ?? false }, ...(keep ? { keep } : {}) }, preview)
+  },
+}
+
 const offset: Command<{ direction: OffsetDirection; distance: number; region?: RegionIn }> = {
   name: 'offset',
   title: 'Shrink or expand',
@@ -1540,7 +1679,8 @@ const exportPart: Command<{ part: 'edited' | 'reduced' | 'piece'; format?: MeshF
 
 /** The workspace's commands, in the order a cleanup goes: what is there,
  *  islands and marked surface off, the normals the right way, the cut, a
- *  mirror, a stretch, units of a repeating part, the holes, smoothing, densifying, a shrink
+ *  mirror, a stretch, units of a repeating part, the holes, smoothing, densifying, a feature
+ *  taken off, an edge sharpened, a remesh, a rim put right, the mesh parted, a shrink
  *  or an expansion, a boolean, the shell, a smart scale, a wrap, and the reduction last. */
 export const meshCommands = [
   parts,
@@ -1565,6 +1705,11 @@ export const meshCommands = [
   resizeBore,
   smooth,
   densify,
+  defeature,
+  sharpen,
+  remesh,
+  editRimCommand,
+  splitCommand,
   offset,
   boolean,
   mergeOpen,

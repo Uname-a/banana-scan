@@ -29,7 +29,7 @@ import { type FaceHistory, type KernelBounds, type KernelMesh, type LoopPiece, t
 import { type OcctLike, type StepSchema, type XcafReader, type XYZ } from './occtTypes'
 import { circleThrough, distinctKnots, edgeKindOf, faceKindOf, finePath, parseHistory, partName, sameFace, stepColor, vec, xyz } from './kernelMath'
 import { loopMiddle, rectangleLoop } from './loops'
-import { draftFaces, offsetFacesTracked } from './kernelFaces'
+import { DraggedFaces, draftFaces, offsetFacesTracked } from './kernelFaces'
 import { asSolid, booleanFuzz, bothFaceHashes, FUZZY_COARSE_MM, fuzzyBooleans, HASH_BOUND, isTrap, keepingSplits, KernelError, readFace, run, tracked, tracedHistory, withSubShapes } from './kernelOps'
 import { fullWidth } from './kernelRounds'
 import { collapsesInward, type FaceOffsetLimit, faceOffsetLimits, mostSpecific, offsetFault, onCopy, rawRefusal, shellByOffsetCut, shellPlain, shellSharpInside } from './kernelShell'
@@ -43,6 +43,7 @@ import { type Thickened, thickenSheet, type ThickenWay } from './kernelThicken'
 import { type Extended, extendSheet } from './kernelExtend'
 import { offsetSheet } from './kernelOffsetSheet'
 import { type Filled, fillOpenings } from './kernelFill'
+import { type Cutters, type FaceReplaced, type FacesSplit, replaceFace, splitFaces } from './kernelReplace'
 import { type LoftFold, loftFold, type LoftFoldOptions } from './loftFold'
 export { arcPiece, loopMiddle, piecePoints, rectangleLoop } from './loops'
 export { composeHistory } from './kernelMath'
@@ -1510,6 +1511,32 @@ export class ReKernel {
    *  a patch, tangent to it along those in `tangent`; see kernelFill.ts. */
   fillOpenings(sheet: Shape, picked: readonly number[], tangent: ReadonlySet<number>, chord: number): Filled {
     return run('Filling the opening', () => fillOpenings(this.occt, this, sheet, picked, tangent, chord))
+  }
+
+  /** The given faces (by hash) come apart along the lines in which the
+   *  cutters — sheets — cross them; every other face, and the body, stays
+   *  what it was. Lines that end inside a face are refused. */
+  splitFacesTracked(shape: Shape, faceHashes: readonly number[], cutters: readonly Shape[]): FacesSplit {
+    return run('Splitting the face', () => splitFaces(this.occt, shape, faceHashes, cutters))
+  }
+
+  /** A face of a solid replaced by a surface: the faces round it carried on
+   *  or cut back to meet the surface, which is the body's skin there after.
+   *  `ways` give the surface to cut with over a body, one tried after the
+   *  other until one goes across it: as it is, then carried on. */
+  replaceFaceTracked(solid: Shape, faceHash: number, sheet: Shape, ways: readonly ((over: Shape) => Cutters | null)[]): FaceReplaced {
+    let dragged: DraggedFaces | null = null
+    const made = run('Replacing the face', () => {
+      try {
+        return replaceFace(this.occt, this, solid, faceHash, sheet, ways)
+      } catch (e) {
+        if (!(e instanceof DraggedFaces)) throw e
+        dragged = e
+        return null
+      }
+    })
+    if (made === null) throw dragged!
+    return made
   }
 
   /** A sheet offset along its faces' normals by `distance`, against them by
