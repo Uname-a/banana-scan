@@ -44,8 +44,16 @@ export const UPSTREAM_PROJECT_APP = 'ScanRuler' // rebrand:keep
  *
  *  2 (after 0.10.2): the first builds to refuse names they do not know. Raised so
  *  that 0.10.2 and older, which only read this number, turn away projects
- *  from the constructions added since and do not open them half-built. */
-export const PROJECT_SCHEMA = 2
+ *  from the constructions added since and do not open them half-built.
+ *
+ *  3: a surface with its net's direction given or its edges held to faces,
+ *  and a patch network laid out evenly over the scan, which an older build
+ *  passes over and builds another part from. Only a project with one of
+ *  these is saved as 3 (ProjectSection.schema): any other still opens in the
+ *  builds that opened it. */
+export const PROJECT_SCHEMA = 3
+/** The version of a project no part of which asks for a later one. */
+export const PLAIN_SCHEMA = 2
 export const PROJECT_EXTENSION = 'bananascan'
 /** The extension that app saves projects with, opened as a project too
  *  (UPSTREAM_PROJECT_APP). */

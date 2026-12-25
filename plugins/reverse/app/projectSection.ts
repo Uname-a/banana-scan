@@ -92,6 +92,15 @@ export interface ReversePart {
   stepFiles?: string
 }
 
+/** The project schema that knows of a surface's net direction and held
+ *  edges and of an even network (PROJECT_SCHEMA): an older build would leave
+ *  them out and build another part. */
+const HELD_SCHEMA = 3
+function schemaOf(part: ReversePart): number {
+  const needs = part.features.some((f) => (f.kind === 'surface' && Boolean(f.fit?.along || f.fit?.sides?.length)) || (f.kind === 'network' && f.region?.laid !== undefined && 'even' in f.region.laid))
+  return needs ? HELD_SCHEMA : 0
+}
+
 /** The member the imported STEP files travel in. */
 export const STEP_MEMBER = 'reverse-steps.json'
 
@@ -472,6 +481,7 @@ const DRAFTS = ['sketchDraft', 'extrudeDraft', 'revolveDraft', 'featureDraft'] a
 export const reverseSection: ProjectSection<ReversePart> = {
   key: 'reverse',
   collect: (ctx) => collectReversePart(ctx),
+  schema: schemaOf,
   members: (value) => (value.stepFiles !== undefined ? [value.stepFiles] : []),
   prepare(value, ctx) {
     const part = value === undefined ? undefined : validateReversePart(value)
