@@ -51,6 +51,19 @@ describe('picked points on a thin wall', () => {
   }
 })
 
+describe('the local fine fit', () => {
+  it('takes a scan wound inside-out as the fit before it did', () => {
+    const part = bracketMesh()
+    const g = graphOf(scanOf(part, POSE, 0.01))
+    const inside = g.normals.map((n) => -n)
+    const from = alignFromPairs(surfaceOf(part), g.positions, inside, pairs([0.5, 0.5, 0.5]))
+    const all = Uint32Array.from({ length: g.vertexCount }, (_, v) => v)
+    const r = alignLocal(surfaceOf(part), g.positions, inside, all, from.transform, { maxDistance: 1 })
+    expect(r.matched / r.sampled).toBeGreaterThan(0.8)
+    expect(apart(r.transform, TRUTH)).toBeLessThan(0.02)
+  })
+})
+
 describe('a mesh whose vertices do not tile it', () => {
   // The bracket's twelve corners, and a rod's end with three hundred.
   const rim = 300

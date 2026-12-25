@@ -12,7 +12,7 @@ import { symmetricEigen3 } from '../fit/linalg'
 import type { Vec3 } from '../types'
 import { absoluteOrientation } from './absoluteOrientation'
 import { scanSampler, trianglesOn, type ScanMesh } from './coarseScan'
-import { icpSteps, type IcpPool, type IcpResult, type ScanSamples } from './icp'
+import { icp, icpSteps, type IcpPool, type IcpResult, type ScanSamples } from './icp'
 import { preAlignCandidates, principalFrame } from './prealign'
 import { identityRigid, rigidDisagreement, type Rigid } from './rigid'
 import { runSteps, type Steps } from './steps'
@@ -472,6 +472,19 @@ export function alignLocal(
   )
 }
 
+/** The marked samples wound as they lie on the reference at `start`: as they
+ *  come, unless hardly any finds surface facing its way there and four times
+ *  as many do turned over. The other fits try both ways, so a scan wound
+ *  inside-out arrives here well placed, and was then fitted on the strays. */
+function woundAt(surface: NominalSurface, samples: ScanSamples, start: Rigid, gate: number): ScanSamples {
+  if (!samples.normals) return samples
+  const found = (s: ScanSamples) => icp(surface, s, start, { maxIterations: 1, rejectMedianFactor: Infinity, minNormalDot: 0.5, facingSearch: true, maxPairDistance: gate }).matched
+  const asIs = found(samples)
+  if (asIs > samples.count / 4) return samples
+  const turned = flipped(samples)
+  return found(turned) > 4 * asIs ? turned : samples
+}
+
 /** The fine fit, a pass at a time — see steps.ts. */
 export function* alignLocalSteps(
   surface: NominalSurface,
@@ -489,7 +502,7 @@ export function* alignLocalSteps(
   }
 
   options.onProgress?.(msg('deviation.progress.fine.reading'))
-  const samples = scanSampler(gatherVertices(scanPositions, scanNormals, vertices, options.indices))(options.fineSamples ?? 25_000)
+  const samples = woundAt(surface, scanSampler(gatherVertices(scanPositions, scanNormals, vertices, options.indices))(options.fineSamples ?? 25_000), start, options.maxDistance)
 
   options.onProgress?.(msg('deviation.progress.fine.refining'))
   const r = yield* icpSteps(surface, samples, start, {
