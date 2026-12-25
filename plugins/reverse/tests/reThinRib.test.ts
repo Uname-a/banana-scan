@@ -144,6 +144,22 @@ describe('a rib', () => {
     expect(await volume()).toBeCloseTo(TRAY + 56 * 18 * 4, 4)
   })
 
+  it('fills a tray under an arc, with a draft as thick as asked where the arc stands highest', async () => {
+    await tray()
+    // Up 6 over a chord of 56, u is z and v is x.
+    const r = (28 * 28 + 36) / 12
+    const half = Math.asin(28 / r)
+    await sketch('Bow', 'y', 20, [{ id: 1, kind: 'arc', c: [16 - r, 30], r, start: -half, sweep: 2 * half, fixed: true }])
+    await add({ kind: 'rib', name: 'Rib', body: 'Tray', sketchId: 'Bow', thickness: 2 })
+    // Down to the floor at 2, by slices across.
+    const deep = (x: number) => Math.sqrt(r * r - x * x) + 16 - r - 2
+    const over = (f: (x: number) => number) => Array.from({ length: 4000 }, (_, i) => f(-28 + (56 * (i + 0.5)) / 4000)).reduce((s, v) => s + v, 0) * (56 / 4000)
+    expect(await volume()).toBeCloseTo(TRAY + over((x) => 2 * deep(x)), 2)
+    await set('Rib', { draftDeg: 2 })
+    const lean = Math.tan(Math.PI / 90)
+    expect(await volume()).toBeCloseTo(TRAY + over((x) => 2 * deep(x) + lean * (14 * 14 - (14 - deep(x)) ** 2)), 2)
+  })
+
   it('fills a corner under a slanting line, and a T of ribs', async () => {
     await box('Floor', [0, 0], [60, 40], [0, 5])
     await box('Upright', [0, 0], [5, 40], [0, 50], 'join')

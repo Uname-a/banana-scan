@@ -18,6 +18,23 @@ export const loftSkinFields = (f: LoftSkinFields): LoftSkinFields => ({
   ...(f.even ? { even: true } : {}),
 })
 
+/** A change of a sweep's or a loft's box, and with it what the change takes
+ *  out of its sections and guides: a sketch or a curve that is now its
+ *  profile, its path or one of its sketches — or, for a guide, one of its
+ *  sections — is no longer on offer there, and left in the list it would be
+ *  out of sight and the feature refused for it. */
+export function takenOut<P extends object>(d: { profile?: number | null; path?: number | null; sketches?: readonly number[]; sections?: number[]; guides?: number[] }, patch: P): P & { sections?: number[]; guides?: number[] } {
+  const next = { ...d, ...patch } as typeof d
+  const of = [next.profile, next.path, ...(next.sketches ?? [])]
+  const rest = (ids: number[] | undefined, taken: readonly unknown[]) => {
+    const left = ids?.filter((id) => !taken.includes(id))
+    return left && left.length < ids!.length ? { ids: left.length > 0 ? left : undefined } : null
+  }
+  const sections = rest(next.sections, of)
+  const guides = rest(next.guides, [...of, ...((sections ? sections.ids : next.sections) ?? [])])
+  return { ...patch, ...(sections ? { sections: sections.ids } : {}), ...(guides ? { guides: guides.ids } : {}) }
+}
+
 export const sweepSkinFields = (f: SweepSkinFields): SweepSkinFields => ({
   ...(f.sections?.length ? { sections: [...f.sections] } : {}),
   ...guided(f),

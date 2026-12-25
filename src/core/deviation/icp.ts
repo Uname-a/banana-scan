@@ -59,6 +59,12 @@ export interface IcpOptions {
   scoreCap?: number
   /** Stop once a step moves the part less than this many millimetres. */
   tolerance?: number
+  /** Answer the pose the passes settled at, rather than the best scored of
+   *  them, where it lies as close on as many samples, to a fiftieth. The
+   *  score charges the cap for a sample that faces the wrong way, and on a
+   *  noisy scan the few on its edges that do or do not decide it: an early
+   *  pass can score best a few hundredths of a millimetre off. */
+  settle?: boolean
   onIteration?: (iteration: number, meanDistance: number, transform: Rigid) => void
   /** Helper workers that pair the samples a pass at a time (icpPool.ts). */
   pool?: IcpPool
@@ -471,6 +477,8 @@ export function* icpSteps(
   let bestMatched = 0
   let iterations = 0
   let converged = false
+  /** The last pass that was measured, for `settle`. */
+  let last: { transform: Rigid; rms: number; mean: number; matched: number; score: number } | null = null
 
   const n = samples.count
   const session = options.pool?.session(samples) ?? null
@@ -584,6 +592,8 @@ export function* icpSteps(
       best = cloneRigid(transform)
     }
 
+    last = { transform: cloneRigid(transform), rms, mean: meanDistance, matched, score }
+
     // A touch of Levenberg damping on the diagonal. Point-to-plane goes
     // singular on a part with an unconstrained direction — a plate free to
     // slide in its own plane — and without this the solve would answer with an
@@ -639,6 +649,13 @@ export function* icpSteps(
       converged = true
       break
     }
+  }
+  if (options.settle && last && last.mean <= bestMean * 1.02 && last.matched >= bestMatched * 0.98) {
+    best = last.transform
+    bestRms = last.rms
+    bestMean = last.mean
+    bestMatched = last.matched
+    bestScore = last.score
   }
 
   return {

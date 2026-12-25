@@ -112,6 +112,27 @@ export function barOf(outline: readonly [number, number][], mid: [number, number
   return volumeOf(made) < 0 ? flipped(made) : made
 }
 
+/** The end of a bar as barOf's, from x = 0 up its walls to `length` and over
+ *  its face there, the face meshed in rings towards `mid` as evenly as a
+ *  scan's; open at x = 0. */
+export function cupOf(outline: readonly [number, number][], mid: [number, number], length: number, each = 1): Mesh {
+  const m = outline.length
+  const reach = Math.max(...outline.map(([y, z]) => Math.hypot(y - mid[0], z - mid[1])))
+  const [up, rings] = [Math.round(length / each), Math.round(reach / each)]
+  const rows: Vec3[][] = [
+    ...Array.from({ length: up + 1 }, (_, i) => outline.map(([y, z]): Vec3 => [(length * i) / up, y, z])),
+    ...Array.from({ length: rings - 1 }, (_, i) => outline.map(([y, z]): Vec3 => [length, y + ((mid[0] - y) * (i + 1)) / rings, z + ((mid[1] - z) * (i + 1)) / rings])),
+  ]
+  const indices = rows.slice(1).flatMap((_, i) => outline.flatMap((_, k) => {
+    const [a, b] = [i * m + k, i * m + ((k + 1) % m)]
+    return [a, b, b + m, a, b + m, a + m]
+  }))
+  const last = (rows.length - 1) * m
+  indices.push(...outline.flatMap((_, k) => [last + k, last + ((k + 1) % m), rows.length * m]))
+  const made = { positions: new Float32Array([...rows.flat(2), length, ...mid]), indices: new Uint32Array(indices) }
+  return volumeOf(made) < 0 ? flipped(made) : made
+}
+
 /** A rectangle from (0, 0) to (w, h) with its top corners rounded by `r`
  *  (0: sharp), sampled every `each`. */
 export function roundedTop(w: number, h: number, r: number, each = 1): [number, number][] {
@@ -132,6 +153,20 @@ export function roundedTop(w: number, h: number, r: number, each = 1): [number, 
   arc([r, h - r], Math.PI / 2)
   line([0, h - r], [0, 0])
   return out
+}
+
+/** The rim of a rectangle with each corner its own round, from its lower
+ *  left corner round against the clock: what it is, as arcs and lines, laid
+ *  by `at`. */
+export function roundedRim(w: number, h: number, radii: readonly [number, number, number, number], at: (u: number, v: number) => Vec3): LoopPiece[] {
+  const corners = [[0, 0, 180], [w, 0, 270], [w, h, 0], [0, h, 90]] as const
+  const arcs = corners.map(([x, y, from], i) => {
+    const r = radii[i]
+    const [cx, cy] = [x === 0 ? r : x - r, y === 0 ? r : y - r]
+    const on = (deg: number) => at(cx + r * Math.cos((deg * Math.PI) / 180), cy + r * Math.sin((deg * Math.PI) / 180))
+    return { a: on(from), m: on(from + 45), b: on(from + 90) }
+  })
+  return arcs.flatMap((x, i): LoopPiece[] => [{ kind: 'arc', ...x }, { kind: 'line', a: x.b, b: arcs[(i + 1) % 4].a }])
 }
 
 /** How far a path lies off another at worst, sampled along it. */

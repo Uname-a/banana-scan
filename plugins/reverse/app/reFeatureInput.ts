@@ -20,7 +20,7 @@ import { DEFAULT_NETWORK_FIT } from '../state/reNetworkDraft'
 import { describePlaneRef, resolveHoleAxis, resolvePlaneFrame } from '../core/resolve'
 import { cloneSketch, emptySketch, type SketchEntity } from '../core/sketch'
 import { INSERT_SIZES, insertHole, insertSize } from '../core/inserts'
-import { applySlots, type ExprMap, exprsFollowingEdges, exprsFromCommand, slotAt, slotsOf, unlinkSlot } from '../core/parameters'
+import { applySlots, type ExprMap, exprsFollowingEdges, exprsFollowingWalls, exprsFromCommand, slotAt, slotsOf, unlinkSlot, withoutStep } from '../core/parameters'
 import { copiesOf, notRepeated } from '../core/patternFeatures'
 import { shadowSketch } from '../core/shadowPieces'
 import { DEFAULT_SURFACE_FIT, NET_MAX } from '../core/surfaceFit'
@@ -30,6 +30,7 @@ import { sizeOf, threadFaceReading, threadProblem, threadSizes, type ThreadStand
 import { gearProblem } from '../../../src/core/geometry/gear'
 import { bodiesOfFeature } from '../state/reFeatureHelpers'
 import { settle } from '../state/reSketchDraft'
+import type { DraftFace } from '../state/reTypes'
 import { type BodyInfo, type ExtrudeDraft, extrudeDraftReady, type FeatureDraft, type FeatureDraftKind, featureDraftReady, type RevolveDraft, revolveDraftReady, roundFaceLength, trimToleranceFor, useReverse } from '../state/reStore'
 import { allFeatures, axisOf, bodyAt, bodyFamilyNamed, bodyNamed, edgePicked, type EdgePickIn, edgesPicked, elementNamed, facePicked, type FacePickIn, facesPicked, featureNamed, type Json, largestInside, mirrorPlaneOf, planeOf, re, type Ref, regionKeys, regionPickOf, sketchNamed, storedPicks } from './reCommandCore'
 import type { ReverseSession } from './reSession'
@@ -45,6 +46,9 @@ function withExpressions<T extends { kind?: string; exprs?: ExprMap }>(before: T
   // A number typed over a field's expression lets the expression go.
   for (const path of Object.keys(before.exprs ?? {})) {
     if (given && (path in given || (path === 'taper' && kind === 'extrude' && 'draftDeg' in given))) continue
+    // A shell's walls given anew had theirs put with the walls they are of
+    // (boxFields): the wall at that place before is another.
+    if (plain.walls !== undefined && path.startsWith('walls.')) continue
     const slot = slotAt(before, path, kind)
     const moved = slot && slotAt(next, path, kind) && Math.abs(slot.get(before) - slotAt(next, path, kind)!.get(next)) > 1e-12
     if (moved && Object.keys(plain).length > 0) next = unlinkSlot(next, path)
@@ -140,6 +144,9 @@ function threadSize(standard: ThreadStandard, input: Json): { diameter: number; 
  *  `editing` whether it was opened on a feature. */
 export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json, box: FeatureDraft, editing: boolean): Json {
   const has = (k: string) => input[k] !== undefined
+  // An empty list names nothing: it takes what was there away, and asks for
+  // nothing.
+  const some = (k: string) => Boolean(input[k]) && !(Array.isArray(input[k]) && (input[k] as unknown[]).length === 0)
   const out: Json = {}
   const d = editing ? box : null
   // A boolean takes a feature that made several bodies by its name: every
@@ -176,16 +183,25 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
           }
         })
         out.walls = walls.length > 0 ? walls : undefined
+        // The expression behind a wall stays with that wall — the same
+        // faces, as thick as it was — wherever it stands in the list now; a
+        // wall given another thickness lets it go, as a number typed over
+        // one does.
+        const was = box.kind === 'shell' ? (box.walls ?? []) : []
+        out.exprs = exprsFollowingWalls(
+          (box as { exprs?: ExprMap }).exprs,
+          walls.map((w) => was.findIndex((x) => Math.abs(x.thickness - w.thickness) < 1e-9 && x.faces.length === w.faces.length && x.faces.every((f) => w.faces.some((g) => sameFace(f, g))))),
+        )
       }
       break
     case 'fillet':
     case 'chamfer':
       if (kind === 'fillet') {
-        const told = ['edges', 'full', 'between'].filter((k) => has(k))
+        const told = ['edges', 'full', 'between'].filter((k) => (k === 'edges' ? has(k) : some(k)))
         if (told.length > 1 || (told.length === 0 && !editing)) invalid(`A fillet is told by one of edges, full and between — ${told.length === 0 ? 'none is given' : `${told.join(' and ')} are given`}.`)
         if (told.length === 1) Object.assign(out, { full: undefined, between: undefined }, told[0] === 'edges' ? {} : { edges: [], variable: undefined, mode: 'constant' })
-        if (has('full')) out.full = facesPicked(s, bodyOf(), input.full as FacePickIn[])
-        if (has('between')) {
+        if (some('full')) out.full = facesPicked(s, bodyOf(), input.full as FacePickIn[])
+        if (some('between')) {
           out.between = (input.between as FacePickIn[][]).map((x) => facesPicked(s, bodyOf(), x))
           if (!has('radius') && !editing) invalid('radius: a round between two sets of faces needs one.')
         }
@@ -318,8 +334,8 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
     case 'loft':
       if (has('sketches')) out.sketches = (input.sketches as Ref[]).map((t) => sketchNamed(t).id)
       for (const k of ['ruled', 'op']) if (has(k)) out[k] = input[k]
-      if (LOFT_SKIN.some((k) => has(k) && input[k])) {
-        if (input.ruled === true) invalid(`ruled is straight from sketch to sketch: ${LOFT_SKIN.filter((k) => has(k) && input[k]).join(', ')} ${LOFT_SKIN.filter((k) => has(k) && input[k]).length === 1 ? 'is' : 'are'} for a smooth one (ruled: false).`)
+      if (LOFT_SKIN.some(some)) {
+        if (input.ruled === true) invalid(`ruled is straight from sketch to sketch: ${LOFT_SKIN.filter(some).join(', ')} ${LOFT_SKIN.filter(some).length === 1 ? 'is' : 'are'} for a smooth one (ruled: false).`)
         out.ruled = false
       }
       if (has('guides')) out.guides = ((input.guides as Ref[] | null) ?? []).map((g) => pathNamed(g).id)
@@ -391,7 +407,20 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
       }
       if ((input.mode ?? out.mode ?? (box as { mode?: string }).mode) === 'curve') {
         if (!editing && !has('path')) invalid('mode: "curve" stands the copies along a path: name a curve or a sketch (path).')
-        if (!editing && !has('step')) out.step = 0
+        // From an axis or a line to a curve the step given for the other says
+        // nothing: spread to the curve's end. One to come from an expression
+        // is a spacing, whatever it is until then.
+        const turned = editing && (box as { mode?: string }).mode !== 'curve'
+        if (turned) out.exprs = withoutStep((box as { exprs?: ExprMap }).exprs)
+        if (!has('step') && typeof (input.exprs as Json | undefined)?.step === 'string') out.step = 1
+        else if ((!editing || turned) && !has('step')) out.step = 0
+      } else if (editing && has('mode') && (box as { mode?: string }).mode !== input.mode) {
+        // A step is an angle about an axis and a length along one or a curve:
+        // the number of the one says nothing of the other.
+        const { mode } = box as { mode?: string }
+        const stood = mode === 'curve' ? 'the copies stood along a curve' : mode === 'circular' ? 'the copies stood about an axis, their step an angle' : 'the copies stood along an axis, their step a length'
+        if (!has('step') && typeof (input.exprs as Json | undefined)?.step !== 'string') invalid(`step: ${stood} — give ${input.mode === 'circular' ? 'the whole angle they span about the axis, degrees' : 'their spacing along the axis, mm'}.`) // units-ok: the agent's input refused — the commands speak millimetres always.
+        out.exprs = withoutStep((box as { exprs?: ExprMap }).exprs)
       } else if (!editing && (!has('axis') || !has('step'))) invalid('A pattern about an axis or along one takes axis and step.')
       if (has('turn')) out.turn = input.turn
       if (has('axis2')) out.axis2 = input.axis2 === null ? null : axisOf(input.axis2 as Json)
@@ -614,6 +643,15 @@ function curveSourceIn(s: ReverseSession, input: Json): CurveSource {
     default:
       return input as unknown as CurveSource
   }
+}
+
+/** Whether two picks are the one face of the body: by its hash, or — the box
+ *  opened from the feature, its faces not placed on the body yet — by what
+ *  it is and where. */
+function sameFace(a: DraftFace, b: DraftFace): boolean {
+  if (a.hash >= 0 && b.hash >= 0) return a.hash === b.hash
+  const [x, y] = [a.fingerprint, b.fingerprint]
+  return x.kind === y.kind && Math.hypot(...x.centroid.map((c, i) => c - y.centroid[i])) < 1e-3 && Math.abs(x.area - y.area) <= 1e-3 * x.area
 }
 
 /** What makes a loft a skin of the app's own (LoftFeature). */

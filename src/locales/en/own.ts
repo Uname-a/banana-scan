@@ -250,6 +250,34 @@ export default {
   'status.furthest.found': 'The furthest point of the scan, one vertex: on a rough or spiky scan, mark a clean surface to look on.',
   'status.furthest.marked': 'The furthest of the {n} marked points.',
   'status.furthest.failed': 'The furthest point could not be found.',
+  // ---- The reference beside the part (app/besideWorkspace) ------------------------
+  'beside.step.open': 'Open the reference beside the part',
+  'beside.step.remove': 'Remove the reference beside the part',
+  'beside.step.shown': 'show or hide the reference beside the part',
+  'beside.status.opened': { one: '{name} opened beside the part: {n} triangle.', other: '{name} opened beside the part: {n} triangles.' },
+  'beside.status.removed': '{name} is no longer beside the part.',
+  'beside.status.fitting': 'Fitting the scan onto {name}…',
+  /** {rms} is a length with its unit, {n} how many points of the scan matched. */
+  'beside.status.aligned': { one: 'Scan aligned onto {name}: RMS {rms} over {n} matched point.', other: 'Scan aligned onto {name}: RMS {rms} over {n} matched points.' },
+  'beside.status.measured.scan': 'Scan measured against {name}.',
+  'beside.status.measured.part': 'Part measured against {name}.',
+  'beside.error.none': 'There is no reference beside the part.',
+  'beside.error.noPart': 'There is no part to measure: nothing is modelled, or no solid of it is shown.',
+  'beside.error.changed': 'The scan or the reference beside the part changed while the fit ran.',
+  'beside.error.notOpened': 'The reference beside the part, {name}, could not be opened: {why}',
+  // Its row in the panel, under the reference's.
+  'beside.none': 'No reference beside the part',
+  'beside.none.detail': 'A second one, compared without touching the first',
+  'beside.detail': { one: 'Beside the part · {n} triangle', other: 'Beside the part · {n} triangles' },
+  'beside.open.title': 'Open a second reference beside the part — mesh or STEP. The reference and its map stay as they are.',
+  'beside.show': 'Show the reference beside the part',
+  'beside.hide': 'Hide the reference beside the part',
+  'beside.remove': 'Remove the reference beside the part',
+  'beside.map.off': 'Show the reference’s map again',
+  // Over the scale while its colours are shown.
+  'beside.legend.scan': 'Scan against {name}',
+  'beside.legend.part': 'Part against {name}',
+
   /** Names in a row: "Plane 1, Plane 2 and Plane 3". */
   'list.more': '{a}, {b}',
   'list.last': '{a} and {b}',
