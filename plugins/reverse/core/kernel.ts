@@ -36,7 +36,7 @@ import { collapsesInward, type FaceOffsetLimit, faceOffsetLimits, mostSpecific, 
 import { checkVolume, meshEveryFace, meshVolume } from './kernelMesh'
 import { filesOpenEdges, hasLeftHandedTorus, mendTorusLoops, type SmallConic, smallConics, snapCurveEnds, straightConics } from './kernelStep'
 import { narrowFaces, nearestEdges, nearestFaces, type OddEdge, oddEdges, type OddKind, type Poles, type ShortEdge, shortEdges, shellSpots, strayEdges } from './kernelEdges'
-import { type CutPiece, cutPieces, type PointReading, probePoints, probeRay, type RayHit } from './kernelProbe'
+import { type CutPiece, cutPieces, nearestOnFace, type PointReading, probePoints, probeRay, type RayHit } from './kernelProbe'
 import { faceLoops, type LoopSummary, loopSummary } from './stepLoops'
 import { threadTracked } from './kernelThread'
 import { type Thickened, thickenSheet, type ThickenWay } from './kernelThicken'
@@ -1786,6 +1786,11 @@ export class ReKernel {
         }),
       ),
     )
+  }
+
+  /** The nearest points of a face as it is trimmed, by its hash. */
+  nearestOnFace(shape: Shape, faceHash: number, points: readonly Vec3[]): Vec3[] {
+    return run('Reading the face', () => withSubShapes(this.occt, shape, 'face', [faceHash], ([f]) => points.map((p) => nearestOnFace(this.occt, f, p))))
   }
 
   /** The faces of a shape a point lies within `within` mm of, by hash: one

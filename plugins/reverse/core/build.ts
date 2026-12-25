@@ -754,7 +754,7 @@ export class Builder {
       const i = t && matchFace(face, t.topology.faces.map((f) => f.fingerprint), t.tol)
       if (!t || i === null) throw new Error(`The face edge ${edge} is held to is not on ${t ? t.body.name : 'any body before it'} any more: name another (fit.sides), or leave the edge free.`)
       const { hash } = t.topology.faces[i]
-      return { edge, mode, closest: (points) => this.kernel.onFace(t.body.shape, hash, points), off: (points) => this.kernel.offFace(t.body.shape, hash, points) }
+      return { edge, mode, closest: (points) => this.kernel.onFace(t.body.shape, hash, points), off: (points) => this.kernel.offFace(t.body.shape, hash, points), trimmed: (points) => this.kernel.nearestOnFace(t.body.shape, hash, points) }
     })
   }
 
