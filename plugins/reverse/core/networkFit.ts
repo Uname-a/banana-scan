@@ -215,8 +215,10 @@ export interface SharedCurve {
    *  share its poles; a T-junction's side, made of more than one curve,
    *  does not. */
   gap: number
-  /** The largest angle between the two patches' normals along it, deg. */
+  /** The largest angle between the two patches' normals along it, deg, and
+   *  where it is. */
   angle: number
+  at?: Vec3
   crease: boolean
   /** The curve is the whole side of the first patch and a piece of the
    *  second's: a T-junction's, whose two edges do not share poles — held
@@ -1681,6 +1683,7 @@ function edgeReading(s: { curve: number; patches: [number, number]; crease: bool
   // finer there, where it changes fastest.
   let nearFrom = 0
   let nearTo = 0
+  let at: Vec3 | undefined
   const np: Vec3 = [0, 0, 0]
   const nq: Vec3 = [0, 0, 0]
   const pp: Vec3 = [0, 0, 0]
@@ -1705,6 +1708,7 @@ function edgeReading(s: { curve: number; patches: [number, number]; crease: bool
     // not at all: that is the corner's reading.
     if (k === 0 || k === EDGE_SAMPLES || t < skipFrom || t > 1 - skipTo) continue
     const a = angleAt(t)
+    if (a > angle || !at) at = [pp[0], pp[1], pp[2]]
     angle = Math.max(angle, a)
     sum += a
     count++
@@ -1747,7 +1751,7 @@ function edgeReading(s: { curve: number; patches: [number, number]; crease: bool
     }
     curvature = { jump, share, g2 }
   }
-  return { curve: s.curve, patches: s.patches, gap, angle, crease: s.crease, nearFrom, nearTo, ...(curvature ? { curvature } : {}) }
+  return { curve: s.curve, patches: s.patches, gap, angle, ...(at ? { at } : {}), crease: s.crease, nearFrom, nearTo, ...(curvature ? { curvature } : {}) }
 }
 
 /** A patch's normal curvature, 1/mm, at f along its side k, in the

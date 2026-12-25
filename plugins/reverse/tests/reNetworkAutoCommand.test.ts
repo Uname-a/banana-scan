@@ -67,6 +67,8 @@ interface Even {
   valid: boolean
   layout: { even: string; instead?: string; patchesAsked?: number; handles: number; patches: number }
   follows: { within: { mm: number; pct: number }[] }
+  folded: { patches: number; pct: number; worst?: unknown[]; sides: number; elsewhere: { angle: number; scan: number; at: number[] } }
+  continuity: { tangent: number }
   warnings?: string[]
 }
 
@@ -139,6 +141,11 @@ describe('reverse.network.auto', () => {
     expect(made.layout.patches).toBeGreaterThan(50)
     expect(made.follows.within.find((w) => w.mm === 0.1)!.pct).toBeGreaterThan(99)
     expect(made.warnings).toBeUndefined()
+    // No patch lies folded over, and the worst angle is where it is said.
+    expect(made.folded).toMatchObject({ patches: 0, pct: 0, sides: 0 })
+    expect(made.folded.worst).toBeUndefined()
+    expect(made.folded.elsewhere.angle).toBe(made.continuity.tangent)
+    expect(made.folded.elsewhere.at).toHaveLength(3)
     expect(undoLabels().length).toBe(steps + 1)
     const f = useReverse.getState().features[0]
     expect(f.kind === 'network' && f.region?.laid).toEqual({ even: 'organic', patches: 80 })

@@ -21,6 +21,15 @@ the same number as `appVersion`. How a release is cut is in
   a net `closed`, `valid` and `follows`, how the body lies on the scan. A
   project that holds one does not open in an earlier version.
 
+- **Auto layout’s net folds over in fewer places, and says where it does**
+  (Reverse engineer, 2026-12-25). A patch reached for the walls of a groove or
+  a step narrower than itself, which no patch faces, and folded over on the
+  way, two sheets of the body one on the other, in a body the kernel called
+  valid. Those walls are given to no patch now. Where one still folds, in thin
+  and sharp places, `folded` of `reverse.network.auto` and a warning say how
+  many patches, how much of the area and where, apart from a sharp edge that no
+  curve goes along, where two patches rightly meet at some 90°.
+
 - **A sheet’s triangles, for an agent** (Reverse engineer, 2026-12-24).
   `surfaces: true` of `reverse.export.stl` takes the surface bodies too —
   sheets, fitted surfaces, open networks — so that another program can draw

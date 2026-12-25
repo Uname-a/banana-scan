@@ -20,7 +20,8 @@
 //    between its corners.
 // 4. Each cell's surface over its four sides (Coons) is put on the scan, and
 //    every point of the scan goes to the place of these surfaces nearest it
-//    that faces its way — so a thin wall's two faces are never taken for one.
+//    that faces its way — so a thin wall's two faces are never taken for one
+//    — and to none where that is far off: a wall no cell faces.
 //
 // Through all of it no triangle or cell may come to stand off the scan by
 // more than a round its size does (OnScan.off): the coarse mesh else spans a
@@ -1179,6 +1180,11 @@ function drawn(q: Quads, c: CoarseMesh, full: { positions: Float32Array; indices
   const near = new OnScan(gp, gt, on.edge)
   const xyz: number[][] = raw.map(() => [])
   const uv: number[][] = raw.map(() => [])
+  // A point further off its cell than a round the cell's size stands off its
+  // chords is on a wall no cell faces — a groove's, narrower than a patch —
+  // and is no cell's: held to it, the patch folded over to reach it, two
+  // sheets of the body one on the other.
+  const reach = raw.map((r) => OFF_SHARE * Math.max(...r.corners.map((n, k) => dist(nodes[n - 1].at, nodes[r.corners[(k + 1) % 4] - 1].at))) + 2 * on.edge)
   const count = points.length / 3
   const step = Math.max(1, Math.ceil(count / MOST_POINTS))
   const faces = facings(points, indices)
@@ -1188,6 +1194,7 @@ function drawn(q: Quads, c: CoarseMesh, full: { positions: Float32Array; indices
     const got = near.at(p, faces(i), Infinity)
     if (!got) continue
     const cell = Math.floor(near.index[got.triangle * 3] / (row * row))
+    if (dist(got.point, p) > reach[cell]) continue
     const [u, v] = uvOf(got.triangle, got.point, gp, near.index, row)
     xyz[cell].push(p[0], p[1], p[2])
     uv[cell].push(u, v)
