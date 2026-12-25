@@ -325,6 +325,9 @@ export interface EdgeInfo {
   /** The faces on either side, by hash — what says which edges bound a
    *  face, for a sketch that starts from the face's outline. */
   faces: number[]
+  /** An edge of a sheet with one face, and that on both its sides: where a
+   *  round one closes on itself, or a pole. No end of the sheet. */
+  seam?: true
   /** The two ends and the unit tangent at each — what a tangent chain is
    *  walked by (topo.ts tangentChain), here so the viewport can light the
    *  chain a fillet will run along before the kernel is asked. */

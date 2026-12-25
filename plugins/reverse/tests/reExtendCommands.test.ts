@@ -104,6 +104,17 @@ describe('a sheet carried on through the commands', () => {
     expect(asked.facesLeftOut).toMatch(/open picks edges/)
   })
 
+  it('carries a round tube on by its open edges, its seam none of them', async () => {
+    await add({ kind: 'sketch', name: 'Ring', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { entities: [{ id: 1, kind: 'circle', c: [0, 0], r: 8, fixed: true }] } })
+    await add({ kind: 'sheet', name: 'Tube', sketchId: 'Ring', from: 0, to: 10 })
+    const seen = async (open: boolean) => (await run<Described>('reverse.body.describe', { body: 'Tube', edges: true, where: { open } })).bodies[0].edgeList.length
+    expect(await seen(true)).toBe(2)
+    expect(await seen(false)).toBe(1)
+    const on = await add({ kind: 'extend', name: 'On', body: 'Tube', edges: [{ open: true }], distance: 3 })
+    expect(on.result!.edges).toHaveLength(2)
+    expect(await areaOf('Tube')).toBeCloseTo(2 * Math.PI * 8 * 16, 4)
+  })
+
   it('refuses a solid, an edge between two faces, and what is no edge of the sheet', async () => {
     await add({ kind: 'sketch', name: 'Plan', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { shapes: [{ kind: 'rectangle', id: 1, center: [0, 0], size: [20, 20], fixed: true }] } })
     await add({ kind: 'extrude', name: 'Raw', sketchId: 'Plan', regions: 'all', extent: { kind: 'distance', from: 0, to: 10 }, op: 'new' })

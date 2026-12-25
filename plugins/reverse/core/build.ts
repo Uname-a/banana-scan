@@ -1629,14 +1629,18 @@ export class Builder {
       return { hash: f.hash, fingerprint, ...(f.fullTurn !== undefined ? { fullTurn: f.fullTurn } : {}), ...(copy ? { copy } : {}) }
     })
     const byHash = new Map(faces.map((f) => [f.hash, f.fingerprint]))
-    const edges: EdgeInfo[] = k.edges(body.shape, deflection).map((e) => {
+    const read = k.edges(body.shape, deflection)
+    // A sheet's edges with one face, told from the seams by the kernel, as
+    // an Extend tells them.
+    const free = body.surface && read.some((e) => e.faceHashes.length === 1) ? new Set(k.oddEdges(body.shape).edges.filter((e) => e.kind === 'free').map((e) => e.hash)) : null
+    const edges: EdgeInfo[] = read.map((e) => {
       const sides = e.faceHashes.map((h) => byHash.get(h)).filter((f): f is FaceFingerprint => f !== undefined)
       // The edge belongs to the newest of its faces: a fillet's edge on a
       // face the fillet made is the fillet's, not the extrude's.
       const origin = sides.reduce((o, f) => Math.max(o, f.origin), -1)
       const fingerprint: EdgeFingerprint = { kind: e.kind, mid: e.mid, dir: e.dir, length: e.length, faces: sides.map((f) => ({ kind: f.kind, dir: f.dir })), origin }
       if (e.radius !== undefined) fingerprint.radius = e.radius
-      return { hash: e.hash, fingerprint, faces: e.faceHashes, ends: e.ends, endTangents: e.endTangents, polyline: e.polyline, ...(e.path ? { path: e.path } : {}) }
+      return { hash: e.hash, fingerprint, faces: e.faceHashes, ...(free && e.faceHashes.length === 1 && !free.has(e.hash) ? { seam: true as const } : {}), ends: e.ends, endTangents: e.endTangents, polyline: e.polyline, ...(e.path ? { path: e.path } : {}) }
     })
     return { faces, edges }
   }

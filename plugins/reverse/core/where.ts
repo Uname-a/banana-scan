@@ -376,8 +376,9 @@ export function facePasses(f: FaceInfo, w: Where, madeBy: number | null, sides: 
   return true
 }
 
-/** Whether an edge has one face to it: a sheet's rim, a hole's in it. */
-export const isOpenEdge = (e: Pick<EdgeInfo, 'faces'>): boolean => e.faces.length === 1
+/** Whether an edge has one face to it, on one side: a sheet's rim, a hole's
+ *  in it — not the seam a round one closes on itself by. */
+export const isOpenEdge = (e: Pick<EdgeInfo, 'faces' | 'seam'>): boolean => e.faces.length === 1 && !e.seam
 
 export function edgePasses(e: EdgeInfo, w: Where, madeBy: number | null, sides: readonly number[] | null = null, rounds?: ReadonlySet<number>): boolean {
   const fp = e.fingerprint

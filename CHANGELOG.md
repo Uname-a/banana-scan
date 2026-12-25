@@ -21,6 +21,10 @@ the same number as `appVersion`. How a release is cut is in
   a net `closed`, `valid` and `follows`, how the body lies on the scan. A
   project that holds one does not open in an earlier version.
 
+- **A round tube goes on past its ends** (Reverse engineer, 2026-12-24). A
+  sheet closed on itself had its seam taken for an open edge, so **Extend**
+  by all its open edges was refused.
+
 - **A fitted surface held to the faces beside it** (Reverse engineer, for an
   agent, 2026-12-24). `fit.sides` of a `surface` holds an edge of its net on
   a face of a body made before it, or tangent to it: a skin that runs into a
