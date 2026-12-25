@@ -15,6 +15,7 @@ import { runCommand } from '../src/commands/registry'
 import { CommandError } from '../src/commands/types'
 import { buildBinaryStl } from '../src/core/exportStl'
 import { MeshWorkerClient } from '../src/core/workerClient'
+import { useBeside } from '../src/state/besideStore'
 import { useDeviation } from '../src/state/deviationStore'
 import { useFlat } from '../src/state/flatStore'
 import { clearHistory, useHistory } from '../src/state/historyStore'
@@ -58,6 +59,7 @@ export function resetStores(): void {
   useStore.setState(useStore.getInitialState(), true)
   useFlat.setState(useFlat.getInitialState(), true)
   useDeviation.setState(useDeviation.getInitialState(), true)
+  useBeside.setState(useBeside.getInitialState(), true)
   useThickness.setState(useThickness.getInitialState(), true)
   useMark.setState(useMark.getInitialState(), true)
   useCurvature.setState(useCurvature.getInitialState(), true)

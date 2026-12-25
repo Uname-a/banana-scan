@@ -113,6 +113,7 @@ export function CurveFields({ source: s, smooth, sketches, curves, curve, onChan
         <>
           {pickOf('Beside', 'curve-of', s.curve, curves, (curve) => onChange({ ...s, curve }))}
           <Num label="Distance" testId="curve-distance" slot="source.distance" value={s.distance} nominal="length" onCommit={(distance) => onChange({ ...s, distance })} hint="Along the surface, to the curve's left seen from outside; below zero, to its right" />
+          <p className="hint" data-test="curve-offset-corners">A corner stays a corner: outside, its two sides run on to where they meet; inside, they are cut back to where they cross. A very sharp one is rounded outside.</p>
         </>
       )}
       {s.by === 'tube' && check('Both ways', 'curve-both', s.both === true, (both) => onChange({ ...s, both }), 'Followed from where it was clicked to both its ends, or only the way the second click lies.')}

@@ -10,6 +10,7 @@ import type { RefObject } from 'react'
 import type { MeshWorkerClient, ReferenceDeviationResult } from '../core/workerClient'
 import type { ScanMaps } from '../plugins/api'
 import type { SceneManager } from '../viewer/SceneManager'
+import { besideWorkspace } from './besideWorkspace'
 import { deviationWorkspace } from './deviationWorkspace'
 import { ImportQueue } from './importQueue'
 import { measureWorkspace } from './measureWorkspace'
@@ -74,7 +75,9 @@ export function createSession({
 
   const measure = measureWorkspace({ clientRef, sceneRef })
   const scan = scanImport({ clientRef, sceneRef, sources, imports, maps, clearPreview: measure.clearPreview })
-  const alignment = partAlignment({ clientRef, sceneRef, imports, maps, clearPreview: measure.clearPreview })
+  const alignment = partAlignment({ clientRef, sceneRef, imports, maps, fieldDirections, clearPreview: measure.clearPreview })
+  // A second reference beside the part, whose comparison it leaves alone.
+  const beside = besideWorkspace({ clientRef, sceneRef, imports, alignment })
   const deviation = deviationWorkspace({
     clientRef,
     sceneRef,
@@ -107,9 +110,9 @@ export function createSession({
   /** Start what keeps itself in step with the stores — a centroid measuring
    *  itself, the sections' cuts. The returned function stops it. */
   const watch = () => {
-    const stops = [measure.watch(), sections.watch(), deviation.watch()]
+    const stops = [measure.watch(), sections.watch(), deviation.watch(), beside.watch()]
     return () => stops.forEach((stop) => stop())
   }
 
-  return { clientRef, sceneRef, imports, sources, maps, fieldDirections, measure, scan, alignment, scale, deviation, thickness, sections, swap, watch }
+  return { clientRef, sceneRef, imports, sources, maps, fieldDirections, measure, scan, alignment, scale, deviation, beside, thickness, sections, swap, watch }
 }

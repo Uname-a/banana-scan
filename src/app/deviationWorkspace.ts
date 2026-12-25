@@ -741,6 +741,7 @@ export function deviationWorkspace({
     setMapFacing,
     runLocalAlign,
     runElementAlign,
+    surfaceOfElements,
     takePlaced,
     selectTarget,
     handleStartMarking,

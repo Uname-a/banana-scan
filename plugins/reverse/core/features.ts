@@ -1101,7 +1101,8 @@ export type CurveSource<P = PlaneRef> =
   /** Down the middle of a bent tube from a point inside it. */
   | { by: 'tube'; start: Vec3; dir: Vec3; both?: boolean; maxLength?: number }
   /** Another curve carried `distance` sideways along the surface, to its
-   *  left seen from outside, below zero to its right. */
+   *  left seen from outside, below zero to its right; each sharp corner a
+   *  corner again, or rounded where the sides meet too far out. */
   | { by: 'offset'; curve: number; distance: number; on: CurveOn }
 
 /** A curve in 3D: no body, but what others are made along — a sweep's path,

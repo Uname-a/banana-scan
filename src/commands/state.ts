@@ -22,6 +22,7 @@ import type { Vec3 } from '../core/types'
 import { isWorldAxis, worldPlaneName } from '../core/section/frame'
 import { cutoffLabel } from '../core/summary'
 import { foundOf, foundWords } from '../core/elements/found'
+import { useBeside } from '../state/besideStore'
 import { useDeviation } from '../state/deviationStore'
 import { usePrefs } from '../state/prefsStore'
 import { colormapById, rampColor, UNMEASURED_RGB } from '../core/field/colormap'
@@ -342,8 +343,30 @@ export function thicknessFigures(): ThicknessStats | null {
   return thicknessStats(values, t.limit)
 }
 
+/** The reference beside the part: its file, where it stands in the scan's
+ *  frame, how the scan was fitted onto it while the two lie so, and what was
+ *  read against it. Null with none open. */
+export function describeBeside() {
+  const { beside, shown, painted } = useBeside.getState()
+  if (!beside) return null
+  const read = commandHost().session.beside
+  const scan = read.figures('scan')
+  const part = read.figures('part')
+  return {
+    fileName: beside.source.name,
+    triangles: beside.triangles,
+    ...(beside.step ? { step: beside.step } : {}),
+    shown,
+    pose: rigidJson(beside.pose),
+    fit: beside.fit,
+    readings: { ...(scan ? { scan } : {}), ...(part ? { part } : {}) },
+    painted,
+  }
+}
+
 export function describeDeviation() {
   const d = useDeviation.getState()
+  const beside = describeBeside()
   return {
     source: d.source,
     reference: d.nominalName
@@ -353,6 +376,7 @@ export function describeDeviation() {
           ...(d.nominalStep ? { step: d.nominalStep } : {}),
         }
       : null,
+    ...(beside ? { beside } : {}),
     align: d.align
       ? {
           source: d.align.source,

@@ -17,8 +17,10 @@ import { bezierChainToBSpline } from './sketchSpline'
 
 /** How near its outline a row's curve runs, mm. */
 const ROW_MM = 1e-4
-/** The most spans a stretch of an outline takes. */
-const ROW_SPANS = 128
+/** The most spans a stretch of an outline takes, and how near it the curve
+ *  has to run with that many, mm. */
+const ROW_SPANS = 512
+const ROW_MOST_MM = 0.01
 /** Corners of different outlines within this of one another are one, degrees. */
 const SAME_CORNER_DEG = 8
 
@@ -193,6 +195,8 @@ export function stretchesOf(loops: readonly (readonly LoopPiece[])[]): RowStretc
         return beziers
       })
       if (off > ROW_MM && spans < ROW_SPANS) continue
+      // units-ok: build message, also the agent's answer
+      if (off > ROW_MOST_MM) return `An outline of the skin bends too often to be followed: laid as finely as it can be, the skin would still run ${Math.ceil(off * 100) / 100} mm off it. Draw it with fewer bends, or with a corner between them.`
       const splines = made.map((b) => bezierChainToBSpline(b, Array<number>(spans).fill(1 / spans)))
       if (splines.some((s) => s.mults.length !== splines[0].mults.length || s.mults.some((m, i) => m !== splines[0].mults[i]))) return 'The outlines could not be brought onto the same poles.'
       out.push({ degree: 3, knots: splines[0].knots, mults: splines[0].mults, poles: splines.map((s) => s.poles as Vec3[]) })

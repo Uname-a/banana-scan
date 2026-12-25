@@ -1650,6 +1650,19 @@ wants vertices to fit on and triangles to cut, where the reference's flat
 faces stay a few large triangles. A STEP file dropped in the Deviation
 workspace while a reference is still wanted goes to the reference.
 
+### A reference beside the part
+
+The row under the reference opens a **second reference beside the part**: the
+file a part was made from, say, next to the part modelled on its scan. It is
+drawn as a green ghost where its own coordinates put it, and the first
+reference, its best fit and its map stay as they are. The eye hides it, the bin
+takes it away — each a step undo takes back — and it is saved with the project.
+It goes along when the scan is aligned with its model carried; aligned without,
+the scan moves and it stays. An agent aligns the scan onto it and reads the scan
+or the part against it (`deviation.align`, `deviation.measure`); while those
+colours are shown, *Show the reference’s map again* under the row brings the
+first map back.
+
 ### The best fit
 
 The fit is **rigid — rotation and translation only, no scale**. That is

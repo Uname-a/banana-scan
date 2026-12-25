@@ -5,7 +5,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Vec3 } from '../../../src/core/types'
 import { dot, len, sub } from '../../../src/core/vec'
-import { curveThrough, shapeOf } from '../core/curveFit'
+import { buildCurve, type CurveHost } from '../core/curveBuild'
+import { bridgedRun, curveThrough, shapeOf } from '../core/curveFit'
 import { curveOfPieces, type PathCurve } from '../core/pathPlanes'
 
 const pathOf = (pieces: Parameters<typeof curveOfPieces>[0]): PathCurve => {
@@ -83,6 +84,69 @@ describe('a run read as what it is', () => {
     expect(s.corners).toBe(2)
     expect(s.max).toBeLessThan(0.05)
     expect(lengthOf(s.pieces)).toBeCloseTo(100 - 6 * (2 - Math.PI / 2), 1)
+  })
+
+  it('stays on a long side drawn by its two ends alone', () => {
+    // A 60 by 40 outline with corners of R2, 4, 8 and 15, as a flat face's
+    // rim is in a mesh: 33 points to a round, none along a side.
+    const corners = [[2, 2, 2, 180], [56, 4, 4, 270], [52, 32, 8, 0], [15, 25, 15, 90]]
+    const run = corners.flatMap(([x, y, r, from]) => Array.from({ length: 33 }, (_, i): Vec3 => [x + r * Math.cos(((from + (90 * i) / 32) * Math.PI) / 180), y + r * Math.sin(((from + (90 * i) / 32) * Math.PI) / 180), 0]))
+    const s = shapeOf(run, { closed: true, tolerance: 0.02 })!
+    const path = pathOf(s.pieces)
+    // How far any place of the curve lies off the outline drawn point to point.
+    let off = 0
+    for (const span of path.spans)
+      for (let k = 0; k <= 4000; k++) {
+        const p = span.at((span.length * k) / 4000).point
+        off = Math.max(off, Math.min(...run.map((a, i) => {
+          const b = run[(i + 1) % run.length]
+          const d = sub(b, a)
+          const f = Math.max(0, Math.min(1, dot(sub(p, a), d) / dot(d, d)))
+          return len(sub(p, [a[0] + f * d[0], a[1] + f * d[1], 0]))
+        })))
+      }
+    // It swung 7.4 mm off and said 0.007.
+    expect(off).toBeLessThan(0.1)
+    expect(s.max).toBeGreaterThan(off - 0.01)
+  })
+
+  it('lets go of the faces two sides are told by when the kernel throws on them', () => {
+    const released: number[] = []
+    const mesh = () => {
+      throw new Error('no mesh')
+    }
+    const host = { kernel: { mesh, release: (...s: number[]) => released.push(...s) }, side: () => ({ own: 7, shape: 8, made: [7, 8], name: 'a face' }) }
+    const plane = { plane: { origin: [0, 0, 0], normal: [0, 0, 1] } }
+    const step = { kind: 'curve', id: 3, name: 'Edge', source: { by: 'meet', sides: [{ body: 1 }, plane] } }
+    expect(() => buildCurve(step as unknown as Parameters<typeof buildCurve>[0], host as unknown as CurveHost)).toThrow('no mesh')
+    expect(released).toEqual([7, 8])
+  })
+
+  it('takes no round for a circle with a flat on it', () => {
+    // Every point on the one circle, the flat's two ends among them.
+    const run = Array.from({ length: 101 }, (_, i): Vec3 => [10 * Math.cos(i * 0.05), 10 * Math.sin(i * 0.05), 0])
+    const s = shapeOf(run, { closed: true, tolerance: 0.02 })!
+    expect(s.pieces.map((p) => p.kind)).not.toContain('circle')
+    const flat = (10 * (Math.cos(5) + 1)) / 2
+    const near = Math.min(...pathOf(s.pieces).spans.flatMap((x) => Array.from({ length: 2001 }, (_, k) => len(sub(x.at((x.length * k) / 2000).point, [flat, 5 * Math.sin(5), 0])))))
+    expect(near).toBeLessThan(s.max + 0.01)
+  })
+
+  it('says how far off it runs over a run of few points too', () => {
+    // Twelve a millimetre apart, the last put a quarter aside: no step of the
+    // spline is further off than that, wherever it is looked at.
+    const run = Array.from({ length: 12 }, (_, i): Vec3 => [i, i === 11 ? 0.25 : 0, 0])
+    const s = shapeOf(run, { tolerance: 0.02 })!
+    expect(s.max).toBeLessThan(0.25)
+  })
+
+  it('goes round a bend where a stretch of a tube’s middles is missing', () => {
+    const at = (i: number): Vec3 => [50 * Math.cos(i * 0.03), 50 * Math.sin(i * 0.03), 0]
+    const run = Array.from({ length: 50 }, (_, i) => i).filter((i) => i < 20 || i > 27).map(at)
+    for (const p of bridgedRun(run)) expect(Math.abs(Math.hypot(p[0], p[1]) - 50)).toBeLessThan(1e-3)
+    expect(bridgedRun(run).length).toBeGreaterThan(48)
+    // Read evenly, nothing is put in.
+    expect(bridgedRun(Array.from({ length: 50 }, (_, i) => at(i)))).toHaveLength(50)
   })
 
   it('follows a bent run within the tolerance, and one smooth spline when asked', () => {

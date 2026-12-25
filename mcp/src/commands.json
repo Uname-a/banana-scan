@@ -1,6 +1,6 @@
 {
   "app": "0.15.11",
-  "saved": "2026-12-25T09:16:57.047Z",
+  "saved": "2026-12-25T07:55:12.558Z",
   "commands": [
     {
       "name": "align.auto",
@@ -800,10 +800,22 @@
     {
       "name": "deviation.align",
       "title": "Best-fit the scan onto the reference",
-      "description": "Rigid best fit (no scale) of the scan onto the reference part, then the deviation map under it. mode auto (the default) finds the pose on its own; points starts from three or more pairs of corresponding points (scan and reference, mm) then refines; local refines the fit in hand on part of the scan only — vertices, or elements: the surface the named planes, cylinders, cones, spheres and tori were fitted on — within searchDistance mm. placed runs no fit: the part is compared where its own alignment put it (align.references, align.frame, align.datum), for a reference drawn in those coordinates; local can refine from there. Elements that leave the part free are refused, naming the freedom. Returns the alignment (RMS, points matched, transform; after elements fittedOn: how far each stands off the reference, mean and rms) and the map’s statistics. One undo step.",
+      "description": "Rigid best fit (no scale) of the scan onto the reference part, then the deviation map under it. mode auto (the default) finds the pose on its own; points starts from three or more pairs of corresponding points (scan and reference, mm) then refines; local refines the fit in hand on part of the scan only — vertices, or elements: the surface the named planes, cylinders, cones, spheres and tori were fitted on — within searchDistance mm. placed runs no fit: the part is compared where its own alignment put it (align.references, align.frame, align.datum), for a reference drawn in those coordinates; local can refine from there. Elements that leave the part free are refused, naming the freedom. Returns the alignment (RMS, points matched, transform; after elements fittedOn: how far each stands off the reference, mean and rms) and the map’s statistics. onto: \"beside\" fits the scan onto the reference opened beside the part instead (mode auto, points or local; pairs in that file’s coordinates) and bakes the move into the scan, as align.datum does: elements and sections go along, the model too with carry: true, and the comparison with the reference part keeps its numbers. Returns applied, carried, beside with its fit, and the deviation. One undo step.",
       "input": {
         "type": "object",
         "properties": {
+          "onto": {
+            "type": "string",
+            "enum": [
+              "reference",
+              "beside"
+            ],
+            "description": "What the scan is fitted onto: the reference part (the default), or the reference beside the part."
+          },
+          "carry": {
+            "type": "boolean",
+            "description": "onto \"beside\": Carry the model with the scan: every feature goes, so that the bodies are the same, moved, and fit the scan as before — what is told on the axes (a coordinate plane, an axis, a Move’s numbers, an imported STEP) keeps its numbers, on the axes it was made on. Without it only the sketches and what they hold go. Off by default."
+          },
           "mode": {
             "type": "string",
             "enum": [
@@ -960,10 +972,31 @@
     {
       "name": "deviation.measure",
       "title": "Measure the deviation map",
-      "description": "Measure the deviation map again under the alignment in hand — after a change of facing limit or search distance, say. deviation.align measures it already. Returns the map’s statistics (min, max, mean, RMS, sigma, share within the tolerance, points matched). One undo step.",
+      "description": "Measure the deviation map again under the alignment in hand — after a change of facing limit or search distance, say. deviation.align measures it already. Returns the map’s statistics (min, max, mean, RMS, sigma, share within the tolerance, points matched). One undo step. against: \"beside\" reads the scan — or, of: \"part\", the solids modelled — against the reference beside the part where they stand, positive outside it, the main map untouched and no undo step taken; the scale and search distance are deviation.settings’, or its own while those are automatic. Returns stats, range, maxDistance and, of the part, spacing, areaMm2 and withinTolerancePct of that area. show: true paints it in the Deviation workspace in the main map’s place, show: false gives that back.",
       "input": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "against": {
+            "type": "string",
+            "enum": [
+              "reference",
+              "beside"
+            ],
+            "description": "What is read against: the reference part (the default), or the reference beside the part."
+          },
+          "of": {
+            "type": "string",
+            "enum": [
+              "scan",
+              "part"
+            ],
+            "description": "against \"beside\": what is read, the scan (the default) or the part modelled — its visible solids."
+          },
+          "show": {
+            "type": "boolean",
+            "description": "against \"beside\": paint its colours (true), or put them away and show the main map again (false)."
+          }
+        },
         "additionalProperties": false
       },
       "readOnly": false,
@@ -973,7 +1006,7 @@
     {
       "name": "deviation.open_reference",
       "title": "Open the reference part",
-      "description": "Open the nominal part the scan is compared with — STEP from CAD, or STL, PLY, OBJ, 3MF or GLB — in place of the one there is; any alignment and map against the old one go, the elements measured on the scan stay. Returns the deviation state. Not undoable: a new reference starts a new history.",
+      "description": "Open the nominal part the scan is compared with — STEP from CAD, or STL, PLY, OBJ, 3MF or GLB — in place of the one there is; any alignment and map against the old one go, the elements measured on the scan stay. Returns the deviation state. Not undoable: a new reference starts a new history. beside: true opens it beside the part instead — a second reference, in the scan’s own frame at its file’s coordinates, in place of one already beside: the reference part, its alignment and its maps stay, as does the history, and it is one undo step. deviation.align { onto: \"beside\" } then fits the scan onto it, deviation.measure { against: \"beside\" } reads the scan or the part against it, deviation.remove_beside takes it away; an alignment with carry: true takes it along. Returns beside { fileName, triangles, shown, pose, fit, readings }.",
       "input": {
         "type": "object",
         "properties": {
@@ -996,6 +1029,10 @@
               "in"
             ],
             "description": "The file’s units: mm (the default), cm, m or in. Everything is measured in mm once read."
+          },
+          "beside": {
+            "type": "boolean",
+            "description": "Open it beside the part, leaving the reference part and its comparison as they are."
           }
         },
         "required": [
@@ -1036,6 +1073,19 @@
       },
       "readOnly": true,
       "returnsFile": true,
+      "returnsImage": false
+    },
+    {
+      "name": "deviation.remove_beside",
+      "title": "Take the reference beside the part away",
+      "description": "Close the reference opened beside the part (deviation.open_reference { beside: true }) with its readings. The scan stays where it is aligned, and the reference part and its comparison as they are. Refused with none open. Returns the deviation state. One undo step.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "readOnly": false,
+      "returnsFile": false,
       "returnsImage": false
     },
     {
@@ -6035,12 +6085,15 @@
           },
           "show": {
             "type": "object",
-            "description": "Keys to show (true) or put away (false): scan, reference, sections, elements (with dimensions), labels, axes and planes (the X Y Z arrows and the X = 0, Y = 0, Z = 0 planes at the zero point), comb (the curvature comb), curvature (curvature shading, in Measure), map (the deviation map, in Deviation and in Reverse engineer), and a workspace’s own (view.set lists every key standing now).",
+            "description": "Keys to show (true) or put away (false): scan, reference, beside (the reference opened beside the part, while there is one), sections, elements (with dimensions), labels, axes and planes (the X Y Z arrows and the X = 0, Y = 0, Z = 0 planes at the zero point), comb (the curvature comb), curvature (curvature shading, in Measure), map (the deviation map, in Deviation and in Reverse engineer), and a workspace’s own (view.set lists every key standing now).",
             "properties": {
               "scan": {
                 "type": "boolean"
               },
               "reference": {
+                "type": "boolean"
+              },
+              "beside": {
                 "type": "boolean"
               },
               "sections": {
@@ -6243,12 +6296,15 @@
           },
           "show": {
             "type": "object",
-            "description": "Keys to show (true) or put away (false): scan, reference, sections, elements (with dimensions), labels, axes and planes (the X Y Z arrows and the X = 0, Y = 0, Z = 0 planes at the zero point), comb (the curvature comb), curvature (curvature shading, in Measure), map (the deviation map, in Deviation and in Reverse engineer), and a workspace’s own (view.set lists every key standing now).",
+            "description": "Keys to show (true) or put away (false): scan, reference, beside (the reference opened beside the part, while there is one), sections, elements (with dimensions), labels, axes and planes (the X Y Z arrows and the X = 0, Y = 0, Z = 0 planes at the zero point), comb (the curvature comb), curvature (curvature shading, in Measure), map (the deviation map, in Deviation and in Reverse engineer), and a workspace’s own (view.set lists every key standing now).",
             "properties": {
               "scan": {
                 "type": "boolean"
               },
               "reference": {
+                "type": "boolean"
+              },
+              "beside": {
                 "type": "boolean"
               },
               "sections": {

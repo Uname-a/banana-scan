@@ -78,6 +78,23 @@ describe('a shell with several walls', () => {
     expect(await volume()).toBeCloseTo(72000 - 56 * 36 * 28, 4)
   })
 
+  it('keeps a parameter with the wall it is of when the list is given anew', async () => {
+    await block()
+    await run('reverse.parameter.add', { name: 'base', expression: '5' })
+    const floor = { faces: [FLOOR], thickness: 5 }
+    const side = { faces: [SIDE], thickness: 4 }
+    await add({ kind: 'shell', name: 'Hollow', body: 'Block', faces: [TOP], thickness: 2, walls: [floor, side], exprs: { 'walls.0.thickness': 'base' } })
+    const set = async (walls: unknown[], base: string) => {
+      await run('reverse.feature.update', { feature: 'Hollow', set: { walls } })
+      await run('reverse.parameter.set', { parameter: 'base', expression: base })
+      return volume()
+    }
+    // The floor second now: 7 by the parameter, the side 4 as given.
+    expect(await set([side, floor], '7')).toBeCloseTo(72000 - 54 * 36 * 23, 4)
+    // The side alone: the parameter was the floor's, and goes with it.
+    expect(await set([side], '9')).toBeCloseTo(72000 - 54 * 36 * 28, 4)
+  })
+
   it('gives a bore the wall round it, and a closed body its own', async () => {
     await block(5)
     await add({ kind: 'shell', name: 'Hollow', body: 'Block', faces: [TOP], thickness: 2, walls: [{ faces: [{ kind: 'cylinder' }], thickness: 3 }] })

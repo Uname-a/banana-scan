@@ -34,16 +34,36 @@ the same number as `appVersion`. How a release is cut is in
   a cylinder's axis, a cut at a plane or a hole on a line waited for the next
   change of the model. A sketch stays on the plane it was drawn on.
 
+- **A reference beside the part** (Deviation, 2026-12-25). A second file, mesh
+  or STEP, opens next to the reference the part is read against, whose
+  comparison it leaves as it is: a green ghost with a row of its own, an eye
+  and a bin. The scan is aligned onto it with what is modelled carried where
+  asked, the part's own comparison keeping its numbers; any other alignment
+  that carries the model takes it along. The scan, or the part, is read
+  against it and its colours shown on request. Every step is undone as others
+  are, and the project keeps it; an earlier version opens such a project
+  without it. For an agent: `deviation.open_reference { beside: true }`,
+  `deviation.align { onto: "beside", carry }`,
+  `deviation.measure { against: "beside", of, show }` and
+  `deviation.remove_beside`.
+
 - **Curves in 3D, read off the scan** (Reverse engineer, 2026-12-24). A new
   feature, **Curve**: smoothly through points clicked on the scan, or down
   the middle of the tube they lie on; along a sharp edge; round a face's rim;
   the sharp edge two faces would meet in under a round; a sketch dropped onto
   the surface; a tube's middle; or beside another curve along the surface. It
   is read again at every build, says how far off the scan it runs, and its
-  points are dragged along the scan. A **Sweep** follows it — a freely bent
+  points are dragged along the scan. The rim of a body's face comes as the
+  body's own lines and arcs. One beside another keeps its corners: its sides
+  run on to where they meet outside and are cut back inside, and a corner
+  sharper than reaches 4 times the distance out is rounded. How far off a
+  curve is said to run is read all along it, between the points it was laid
+  through too. A **Sweep** follows it — a freely bent
   one by a skin of the app's own, held to the path within a micron, where the
   kernel's strayed by up to a millimetre — a **Pattern** stands its copies
   along it, turned with it or not, and a sheet is **Split** along it. A
+  pattern taken from about an axis to along one, or back, asks for its step
+  anew: degrees are never read as millimetres. A
   project with one does not open in an earlier version. For an agent:
   `{ kind: "curve", source }`, `path` on a sweep, a pattern
   (`mode: "curve"`) and `reverse.plane.along_path`, and `result.curve`.
@@ -61,6 +81,14 @@ the same number as `appVersion`. How a release is cut is in
   does not open right in an earlier version. For an agent: `sections`,
   `guides`, `stretch`, `stand` and `twistDeg` on a sweep; `guides`,
   `stretch`, `start`, `end`, `closed` and `even` on a loft.
+
+- **A sweep goes round sharp corners** (Reverse engineer, 2026-12-25). Along
+  a path of lines and arcs with corners in it — a rectangle, the rim of a
+  square face — the sides are mitred, as a picture frame's are; such a sweep
+  was refused as no closed solid. Past a corner of less than a right angle it
+  came out as a solid, but thinner than its profile — by 7 % at 30°, a quarter
+  at 60° — and is as thick all along now. Where the inside of a corner needs
+  more of the side than there is, the refusal says how much.
 
 - **A shell with several walls** (Reverse engineer, 2026-12-24). Faces picked
   in the **Shell** box can be given a wall of their own, thicker or thinner

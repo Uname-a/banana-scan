@@ -3668,6 +3668,14 @@ button:disabled:has(> .spinner) {
   font-family: var(--mono);
 }
 
+.devlegend-title {
+  max-width: 190px;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
 .devlegend-unit {
   font-family: var(--cond);
   font-size: 10px;
@@ -4226,6 +4234,22 @@ button:disabled:has(> .spinner) {
   flex: none;
   padding: 4px 9px;
   font-size: 11.5px;
+}
+
+.slot button.x {
+  padding: 2px;
+}
+
+.slot button.x + button.x {
+  margin-left: -6px;
+}
+
+/* A word under a slot on what stands in the viewport for it. */
+.slot-note {
+  align-self: flex-start;
+  margin-left: 18px;
+  padding: 3px 8px;
+  font-size: 11px;
 }
 
 /* The unit belongs to the number, not to the label — a field that does not say

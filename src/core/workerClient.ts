@@ -21,6 +21,7 @@ import type { AutoAlignResult } from './autoAlign'
 import type { AlignResult, PointPair } from './deviation/align'
 import type { Rigid } from './deviation/rigid'
 import type { VolumeDeviation } from './deviation/volume'
+import type { ReferenceSamples } from './deviation/onReference'
 import type { ElementTarget, MaterialSide } from './deviation/elementField'
 import { fileScale, type MeshUnits } from './meshUnits'
 import type { StepInfo } from './parsers/step'
@@ -143,6 +144,7 @@ export class MeshWorkerClient {
   restoreState: (() => {
     scan: { name: string; file: Blob; crease: CreaseSetting; transform: Rigid | null; units?: MeshUnits; scale?: number } | null
     nominal: { name: string; file: Blob; units?: MeshUnits } | null
+    beside?: { name: string; file: Blob; units?: MeshUnits } | null
   }) | null = null
   /** What the plugins put back after a restart, once the scan and the
    *  reference are back — see onRestore. */
@@ -151,6 +153,7 @@ export class MeshWorkerClient {
   /** Async callers must not apply a result to a different imported session. */
   scanVersion = 0
   nominalVersion = 0
+  besideVersion = 0
   /** Moves on whenever the worker's scan vertices do — another scan put in
    *  place, a datum baked in — at the moment it is asked for, so an answer
    *  about them asked before can be told from one asked after. */
@@ -191,6 +194,13 @@ export class MeshWorkerClient {
         const { name, file, units } = state.nominal
         const buffer = await readSourceFile(file, name)
         await this.rpc.request({ type: 'load-nominal', requestId: this.nextId++, name, buffer, scale: fileScale(name, units ?? 'mm') } as Request, [buffer]) // units-ok: the file's own units, an id
+      }
+      if (state?.beside) {
+        const { name, file, units } = state.beside
+        const buffer = await readSourceFile(file, name)
+        const id = this.nextId++
+        await this.rpc.request({ type: 'load-nominal', requestId: id, name, buffer, staged: true, scale: fileScale(name, units ?? 'mm') } as Request, [buffer]) // units-ok: the file's own units, an id
+        await this.rpc.request({ type: 'commit-import', requestId: this.nextId++, beside: id } as Request)
       }
       const channel: RestoreChannel = {
         loadStaged: async (name, bytes, crease, transform, units) => {
@@ -237,7 +247,7 @@ export class MeshWorkerClient {
     return { id, mesh }
   }
 
-  async commitImport(slots: { scan?: number | null; nominal?: number | null }): Promise<void> {
+  async commitImport(slots: { scan?: number | null; nominal?: number | null; beside?: number | null }): Promise<void> {
     // Before the commit is sent, so an answer asked ahead of it is told from
     // one asked behind it.
     if (slots.scan !== undefined) this.scanToken++
@@ -248,6 +258,7 @@ export class MeshWorkerClient {
       this.renderParity = true
     }
     if (slots.nominal !== undefined) this.nominalVersion++
+    if (slots.beside !== undefined) this.besideVersion++
   }
 
   /** Ask a plugin's part of the worker — see workerPluginApi.ts. The buffers
@@ -338,15 +349,17 @@ export class MeshWorkerClient {
 
   /** The best fit. With no pairs this is the automatic search; with pairs it
    *  starts from them, and `vertices` narrows what the refinement is measured
-   *  on. Null back means the user stopped it — see abortAlign. */
+   *  on. Null back means the user stopped it — see abortAlign. `onto` fits
+   *  onto the second reference, beside the part, in the reference's place. */
   async align(
     pairs: PointPair[] | null,
     vertices?: Uint32Array | null,
+    onto?: 'beside',
   ): Promise<(AlignResult & { search?: DeviationSearch }) | null> {
     const requestId = this.nextId++
     const msg: Request = pairs
-      ? { type: 'align', requestId, mode: 'points', pairs, vertices: vertices ?? undefined }
-      : { type: 'align', requestId, mode: 'auto' }
+      ? { type: 'align', requestId, mode: 'points', pairs, vertices: vertices ?? undefined, ...(onto ? { onto } : {}) }
+      : { type: 'align', requestId, mode: 'auto', ...(onto ? { onto } : {}) }
     return this.settleAlign(msg)
   }
 
@@ -373,6 +386,7 @@ export class MeshWorkerClient {
     vertices: Uint32Array,
     start: Rigid,
     maxDistance: number,
+    onto?: 'beside',
   ): Promise<AlignResult | null> {
     const requestId = this.nextId++
     return this.settleAlign({
@@ -382,6 +396,7 @@ export class MeshWorkerClient {
       vertices,
       start,
       maxDistance,
+      ...(onto ? { onto } : {}),
     })
   }
 
@@ -391,6 +406,15 @@ export class MeshWorkerClient {
   async deviate(transform: Rigid, facingDeg: number | null): Promise<DeviationResult> {
     const requestId = this.nextId++
     return this.request<DeviationResult>({ type: 'deviate', requestId, transform, facingDeg })
+  }
+
+  /** The scan read against the second reference, beside the part —
+   *  `transform` takes the scan's frame into that reference's — or a mesh
+   *  of the part in the scan's place, cut into readings `spacing` mm apart,
+   *  which come back with it. */
+  async deviateBeside(transform: Rigid, facingDeg: number | null, mesh?: ReferenceMesh & { spacing: number }): Promise<DeviationResult & { samples?: ReferenceSamples }> {
+    const requestId = this.nextId++
+    return this.request({ type: 'deviate', requestId, transform, facingDeg, onto: 'beside', ...(mesh ? { mesh } : {}) })
   }
 
   /** The reference read against the scan under this alignment — or `mesh`,
