@@ -99,5 +99,23 @@ describe('a face untrimmed', () => {
     const whole = k.untrimFace(low, top.hash, [], null)
     expect(whole.area).toBeCloseTo(k.surfaceArea(wave), 4)
     expect(whole.by).toBeUndefined()
+    // Asked to go on past its own end it does.
+    const on = k.untrimFace(low, top.hash, [], 3)
+    expect(on.area).toBeGreaterThan(1.1 * whole.area)
+    expect(on.by).toBe(3)
+  })
+
+  it('closes a hole bored in a ring, whose own boundaries go round its tube', async () => {
+    const k = await kernelPromise
+    const ring = k.revolve(k.face({ outer: [{ kind: 'circle', center: [10, 0, 0], normal: [0, 1, 0], radius: 2 }], holes: [] }), [0, 0, 0], up, 2 * PI)
+    // Half of it, an end each side; and the whole, which has none.
+    for (const body of [k.cut(ring, k.box([-20, -20, -20], [20, 0, 20])), ring]) {
+      const bored = k.cut(body, k.extrude(k.face({ outer: circle([0, 10, 0], 0.7), holes: [] }), up, 0, 9))
+      const skin = k.faces(bored).filter((f) => f.kind === 'torus').sort((a, b) => b.area - a.area)[0]
+      const rim = edgesOf(k, bored, skin.hash, (e) => new Set(e.faceHashes).size === 2 && Math.hypot(e.mid[0], e.mid[1] - 10) < 1)
+      const made = k.untrimFace(bored, skin.hash, rim, null)
+      expect(made.area).toBeCloseTo((body === ring ? 4 : 2) * PI * PI * 20, 2)
+      if (body !== ring) expect(made).toMatchObject({ holes: 1, outer: 'kept' })
+    }
   })
 })

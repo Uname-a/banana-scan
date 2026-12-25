@@ -143,7 +143,7 @@ function wholeSurface(occt: OcctLike, kernel: ReKernel, face: number, outline: r
   }
   const data = occt.surfaceData(face)
   if (!data.bspline) throw new KernelError('the face’s surface has no form the whole of it can be laid out by.')
-  if (/^(bspline|bezier)$/.test(occt.surfaceType(face)) && !wide) return { shape: occt.nurbsSurface(data.bspline) as Shape }
+  if (/^(bspline|bezier)$/.test(occt.surfaceType(face)) && !wide && !(by !== null && by > 0)) return { shape: occt.nurbsSurface(data.bspline) as Shape }
   // One swept along a line or offset from another is told as far as the
   // face goes, and carried on from there; so is one to be cut back.
   const box = occt.getBoundingBox(face)
@@ -227,6 +227,11 @@ function outerOf(occt: OcctLike, face: number, kind: FaceKind, loops: readonly R
     // Its ends: the lowest and the highest that go the whole way round.
     const turns = loops.map((_, i) => boxes[i].right - boxes[i].left > 1.8 * Math.PI && len(sub(...endsOf(loops[i]))) < 1e-3)
     const own = loops.filter((_, i) => turns[i] && (Math.abs(boxes[i].lo - vMin) < 1e-3 * (vMax - vMin) + 1e-6 || Math.abs(boxes[i].hi - vMax) < 1e-3 * (vMax - vMin) + 1e-6))
+    if (own.length > 0) return own
+  }
+  // A torus's: those that go round it or round its tube.
+  if (kind === 'torus') {
+    const own = loops.filter((_, i) => boxes[i].right - boxes[i].left > 1.8 * Math.PI || boxes[i].hi - boxes[i].lo > 1.8 * Math.PI)
     if (own.length > 0) return own
   }
   let best = 0
