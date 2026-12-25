@@ -386,6 +386,13 @@ export function refitBody(occt: OcctLike, kernel: ReKernel, solid: Shape, ask: R
         if (made) kernel.release(made.shape)
       }
     }
+    // Those a sliver hangs together with, which come off with it or not at
+    // all: a chamfer that runs out, and its end.
+    const together = (h: number): number[] => {
+      const all = [h]
+      for (let i = 0; i < all.length; i++) for (const x of beside(all[i])) if (small.has(x) && !all.includes(x)) all.push(x)
+      return all
+    }
     for (const takes of [true, false]) {
       const off = new Set<number>()
       const left = new Set<number>()
@@ -397,7 +404,13 @@ export function refitBody(occt: OcctLike, kernel: ReKernel, solid: Shape, ask: R
         const by = named.length > 0 ? named : open.filter((h) => near(h).some((x) => at.includes(x)))
         // One already left that it breaks at still: nothing more to do.
         if (by.length === 0) break
-        for (const h of by) (takes && comesOff([...off, h]) ? off : left).add(h)
+        for (const h of by) {
+          if (off.has(h)) continue
+          const group = [...new Set([...off, ...together(h).filter((x) => !left.has(x))])]
+          if (takes && comesOff([...off, h])) off.add(h)
+          else if (takes && group.length > off.size + 1 && comesOff(group)) for (const x of group) off.add(x)
+          else left.add(h)
+        }
         const leave = new Map<number, string>()
         for (const h of left) for (const x of near(h)) leave.set(x, why.beside)
         for (const h of left) leave.set(h, why.sliver(small.get(h)!.area))

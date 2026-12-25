@@ -10,6 +10,13 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **A body refit is not refused over a sliver** (Reverse engineer,
+  2026-12-25). Where it breaks at a face under 0.1 mm² or 0.05 mm wide, the
+  sliver is taken off and the faces beside it run on; one that does not come
+  off is left where it is, with the faces it meets. The feature says which. A
+  refusal no longer tells of a corner that is not off, nor to hold loosely
+  what is held so.
+
 - **A wall's ends run on to the part** (Reverse engineer, 2026-12-25). A wall
   along a sketch's open lines that is joined to a part can run its ends on to
   it, straight on from where they were drawn, and follows the part when it

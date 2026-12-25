@@ -166,6 +166,7 @@ function refitOut(r: RefitSaid) {
       ...(f.after ? { after: off(f.after) } : {}),
       ...(f.unlike ? { unlike: true } : {}),
     })),
+    ...(r.slivers ? { slivers: r.slivers.map((s) => ({ face: s.face, at: s.at.map((x) => Math.round(x * 1e3) / 1e3 || 0), area: r4(s.area), way: s.way })) } : {}),
     coverPct: Math.round(r.coverPct),
     relations: r.relations.map((x) => ({ kind: x.kind, of: x.of, ...(x.to ? { to: x.to } : {}), kept: x.kept, off: r4(x.off) })),
   }
