@@ -17,7 +17,7 @@ import type { FaceRef } from './features'
 import { curveBeside } from './curveBeside'
 import { shapeAlongEdges } from './curveEdges'
 import { creaseRun, type CurveGround, densified, droppedRuns, faceRound, groundAt, middleRun, mostOffRun, rimRun, slicedNear } from './curveScan'
-import { bridgedRun, type CurveShape, curveThrough, lengthsAlong, shapeOf } from './curveFit'
+import { bridgedRun, CORNER_DEG, type CurveShape, curveThrough, lengthsAlong, shapeOf } from './curveFit'
 import type { ReKernel } from './kernel'
 import type { LoopPiece, Shape } from './kernelTypes'
 import { rectangleLoop } from './loops'
@@ -131,7 +131,14 @@ export function buildCurve(step: CurveStep, host: CurveHost): BuiltCurve {
         // Smooth all along: one spline over what its edges are, and not over
         // the few points the mesh has of them.
         if (step.smooth) shape = shaped(pointsAlong(shape.pieces), found.closed, false)
-      } else shape = shaped(found.run, found.closed, true, found.rim)
+      } else {
+        shape = shaped(found.run, found.closed, true, found.rim)
+        if (step.smooth) {
+          // Its corners are the rim's all the same: how far it passes them by.
+          const cut = shapeOf(found.run, { closed: found.closed, tolerance, corners: true, from: found.rim })
+          if (cut && cut.corners > 0) shape = { ...shape, max: Math.max(shape.max, mostOffRun(cornersIn(cut.pieces, found.closed), pointsAlong(shape.pieces))) }
+        }
+      }
       return finished(step, shape, found.closed, g, found.loops > 1 && !s.near && !s.open ? `The face has ${found.loops} rims: this is the longest. A point beside another picks that one (near).` : undefined)
     }
     case 'tube': {
@@ -175,6 +182,18 @@ export function buildCurve(step: CurveStep, host: CurveHost): BuiltCurve {
     case 'meet':
       return whereTheyMeet(step, s, host)
   }
+}
+
+/** The places where pieces meet at an angle. */
+function cornersIn(pieces: readonly LoopPiece[], closed: boolean): Vec3[] {
+  const path = curveOfPieces(pieces)
+  if (typeof path === 'string') return []
+  const n = path.spans.length
+  return path.spans.flatMap((s, i) => {
+    if (i === 0 && !closed) return []
+    const before = path.spans[(i || n) - 1]
+    return dot(before.at(before.length).tangent, s.at(0).tangent) < Math.cos((CORNER_DEG * Math.PI) / 180) ? [s.start] : []
+  })
 }
 
 /** Points along pieces, none of them passed over: a small round has as many

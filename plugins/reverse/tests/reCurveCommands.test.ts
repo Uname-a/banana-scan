@@ -473,6 +473,14 @@ describe('a curve beside one with corners', () => {
     expect(r.curve.fit.max).toBeLessThan(0.05)
   })
 
+  it('says how far one smooth rim of a scan passes its corners by', async () => {
+    await hexagon()
+    const s = await add({ kind: 'curve', name: 'Smooth', smooth: true, source: { by: 'rim', at: [30, 20, 20], on: 'scan' } })
+    const missed = pathOff(ring(15), offPath(piecesOf('Smooth'))).max
+    expect(missed).toBeGreaterThan(0.2)
+    expect(s.curve.fit.max).toBeGreaterThan(missed - 0.03)
+  })
+
   it('goes down a notch of its face with the face’s edge', async () => {
     await add({ kind: 'sketch', name: 'Rect', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { shapes: [{ kind: 'rectangle', from: [0, 0], to: [60, 40] }] } })
     await add({ kind: 'extrude', name: 'Plate', sketchId: 'Rect', extent: { kind: 'distance', from: 0, to: 20 }, op: 'new' })
