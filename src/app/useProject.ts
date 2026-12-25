@@ -73,6 +73,8 @@ export function useProject({
   commitImage,
   runEdgeDetect,
   runFit,
+  linesSettled,
+  linesLooking,
   runDeviation,
   runThickness,
 }: {
@@ -87,6 +89,11 @@ export function useProject({
   runEdgeDetect: () => Promise<void>
   /** Resolves to why the fit failed, or null. */
   runFit: (id: number, kind: ElementKind, seeds: number[], selection?: Uint32Array, regionsOnly?: boolean) => Promise<string | null>
+  /** Resolves once every line read off a surface stands where it was last
+   *  found — see foundLines. */
+  linesSettled: () => Promise<void>
+  /** Whether one is being looked for now. */
+  linesLooking: () => boolean
   runDeviation: () => Promise<void>
   runThickness: () => Promise<void>
 }) {
@@ -96,7 +103,7 @@ export function useProject({
   const saving = useRef(false)
   const client = () => (projectClient.current ??= new ProjectClient())
   const capture = () => collectProject(sources.current, elementScope.current, APP_VERSION)
-  const recovery = useRecovery(capture, () => imports.busy || useStore.getState().busy, (file) => openProject(file, true))
+  const recovery = useRecovery(capture, () => imports.busy || useStore.getState().busy, linesLooking, (file) => openProject(file, true))
 
   /** The session as a project file, and the session marked saved — what
    *  Save Project downloads and project.save hands back. */
@@ -106,6 +113,9 @@ export function useProject({
     store.setError(null)
     useStore.setState({ busy: true, statusText: msg('project.saving') })
     try {
+      // A line just being looked for again is saved where it is found, not
+      // where it was: nothing would look again on opening.
+      await linesSettled()
       const snapshot = capture()
       const { manifest, members } = snapshot
       const bytes = await client().pack(manifest, members)

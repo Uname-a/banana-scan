@@ -13,6 +13,7 @@ import type { LoopPiece, Profile } from './kernel'
 import type { ShadowSource } from './shadowPieces'
 import type { FlatChain } from './rib'
 import type { SweepRoute } from './sweepRoute'
+import type { RefitHold } from './refitBody'
 import type { WrapGeometry } from './wrap'
 import type { ThreadStandard } from './thread'
 import type { StoredPick } from './where'
@@ -136,6 +137,8 @@ export type BuildStep =
   | { kind: 'extend'; id: number; name: string; body: number; edges: EdgeRef[]; edgesWhere?: StoredPick<EdgeRef>[]; distance: number; way: ExtendWay }
   | { kind: 'fill'; id: number; name: string; body: number; edges: EdgeRef[]; edgesWhere?: StoredPick<EdgeRef>[]; hold: FillHold; except?: EdgeRef[] }
   | { kind: 'replaceFace'; id: number; name: string; body: number; faces: FaceRef[]; facesWhere?: StoredPick<FaceRef>[]; sheet: number; keep?: boolean }
+  | { kind: 'untrim'; id: number; name: string; body: number; faces: FaceRef[]; facesWhere?: StoredPick<FaceRef>[]; edges: EdgeRef[]; by?: number }
+  | { kind: 'refitBody'; id: number; name: string; body: number; hold: RefitHold; holds?: { faces: FaceRef[]; hold: RefitHold }[]; tolerance?: number; toleranceDeg?: number; reach?: number; minCover?: number }
   /** `chains` and `dir` a sketch's, as a sheet's. */
   | { kind: 'rib'; id: number; name: string; body: number; sketchId: number; frame: SectionFrame; chains: FlatChain[]; thickness: number; side: 'both' | 'left' | 'right'; draftDeg: number; reverse?: boolean }
   | { kind: 'splitFace'; id: number; name: string; body: number; faces: FaceRef[]; facesWhere?: StoredPick<FaceRef>[]; by: { sketchId: number; chains: LoopPiece[][]; dir: Vec3 } | { sheet: number } | { plane: PlaneGeometry } }

@@ -482,6 +482,21 @@ export function resolveFeatures(
       else steps.push({ kind: 'replaceFace', id: f.id, name: f.name, body: f.body, faces: f.faces, ...queriesOf(f), sheet: f.sheet, ...(f.keep ? { keep: true } : {}) })
       continue
     }
+    if (f.kind === 'untrim') {
+      if (f.faces.length === 0) failed(f, 'Pick the face to untrim.')
+      else if (f.by !== undefined && !(f.by >= 0)) failed(f, 'The surface goes on past its face by a distance, or by 0.')
+      else steps.push({ kind: 'untrim', id: f.id, name: f.name, body: f.body, faces: f.faces, edges: f.edges ?? [], ...queriesOf(f), ...(f.by !== undefined ? { by: f.by } : {}) })
+      continue
+    }
+    if (f.kind === 'refitBody') {
+      const holds = (f.holds ?? []).filter((h) => h.faces.length > 0)
+      const { tolerance, toleranceDeg, reach, minCover } = f
+      if ((tolerance !== undefined && !(tolerance >= 0)) || (toleranceDeg !== undefined && !(toleranceDeg >= 0))) failed(f, 'What relations may be off by is a distance and an angle, or 0.')
+      else if (reach !== undefined && !(reach > 0)) failed(f, 'The scan is looked for within a distance of each face.')
+      else if (minCover !== undefined && !(minCover > 0 && minCover <= 100)) failed(f, 'The least of a face to be scanned lies between 0 and 100 %.')
+      else steps.push({ kind: 'refitBody', id: f.id, name: f.name, body: f.body, hold: f.hold, ...(holds.length > 0 ? { holds } : {}), ...(tolerance !== undefined ? { tolerance } : {}), ...(toleranceDeg !== undefined ? { toleranceDeg } : {}), ...(reach !== undefined ? { reach } : {}), ...(minCover !== undefined ? { minCover } : {}) })
+      continue
+    }
     if (f.kind === 'rib') {
       const sketch = sketches.get(f.sketchId)
       const chains = sketch ? flatChains(sketch) : []

@@ -153,6 +153,15 @@ function touches(step: BuildStep, sketchOf: (id: number) => Sketch | undefined):
       reads.push(step.body, step.sheet)
       changes.push(step.body)
       break
+    case 'untrim':
+      reads.push(step.body)
+      makes = true
+      break
+    case 'refitBody':
+      reads.push(step.body)
+      changes.push(step.body)
+      scan = true
+      break
     case 'rib':
       reads.push(step.body)
       sketches.push(step.sketchId)

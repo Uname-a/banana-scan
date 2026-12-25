@@ -100,6 +100,7 @@ export function createSession({
     maps,
     clearPreview: measure.clearPreview,
     runFit: measure.runFit,
+    findAgain: measure.findAgain,
     runDeviation: deviation.runDeviation,
     runThickness: thickness.runThickness,
   })

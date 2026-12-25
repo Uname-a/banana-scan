@@ -26,6 +26,7 @@ import type { EdgeJoin } from '../core/edgeLines'
 import { deleteFaceGroup, edgeJoins } from '../core/faceGroup'
 import { buildMeshFile, type MeshFile, type MeshFormat } from '../../../src/core/exportMesh'
 import type { CompareDetail, PatchRequest } from '../core/compareDetail'
+import { elementsNamed, withGuessesSaid } from '../core/elementRefs'
 import { type BuildStep, type Feature, type ResolveContext, type SketchFeature, type SurfaceFeature } from '../core/features'
 import { resolveFeatures } from '../core/resolve'
 import type { KernelMesh, StepCheck, StepMend } from '../core/kernel'
@@ -145,6 +146,9 @@ export type BuildState = 'none' | 'waiting' | 'building' | 'built'
 
 export type ReverseSession = ReturnType<typeof createReverseSession>
 
+/** An element as a build reads it: its fit, extension, assumed diameter. */
+type Measured = readonly unknown[]
+
 export function createReverseSession({
   sceneRef,
   kernel = () => new ReClient(),
@@ -165,8 +169,9 @@ export function createReverseSession({
   const meshes = new Map<number, KernelMesh>()
   const topologies = new Map<number, BuiltBody['topology']>()
   const regions = new RegionCache()
-  /** What the extracted bodies were last built from — see extractSources. */
-  let extractedFrom = ''
+  /** What was measured, as the last build read it: the elements by id, and
+   *  the sections — see measuredChanged. */
+  let builtOn: { elements: ReadonlyMap<number, Measured>; sections: ReadonlyMap<number, string> } = { elements: new Map(), sections: new Map() }
   /** A build asked for and not yet started: several changes to the list in
    *  one go are one build. */
   let scheduled = false
@@ -203,24 +208,31 @@ export function createReverseSession({
   }
   const regionsOf = (f: SketchFeature) => regions.of(f)
 
-  /** What the extracted bodies are built from: their elements' fits,
-   *  extensions and assumed diameters, a shadow's cut and whether it is in
-   *  — so one refitted, extended, given a design size or taken again in
-   *  Measure since is seen. */
-  const extractSources = (): string => {
+  /** What was measured, as it stands now. */
+  const measuredNow = () => {
     const { elements, sections } = useStore.getState()
-    return useReverse
-      .getState()
-      .features.filter((f) => f.kind === 'extract')
-      .map((f) => {
-        if (f.section !== undefined) {
-          const sec = sections.find((x) => x.id === f.section)
-          return JSON.stringify(['section', f.section, sec?.kind, sec?.cutKey, sec?.cut?.shadow !== undefined])
-        }
-        const e = elements.find((el) => el.id === f.element)
-        return JSON.stringify([f.element, e?.fit, e?.extend, e?.assumed])
-      })
-      .join('|')
+    return {
+      elements: new Map(elements.map((e): [number, Measured] => [e.id, [e.fit, e.extend, e.assumed]])),
+      sections: new Map(sections.map((x): [number, string] => [x.id, JSON.stringify([x.kind, x.cutKey, x.cut?.shadow !== undefined])])),
+    }
+  }
+
+  /** Whether the bodies would be built from something else now than they
+   *  were: the fit, extension or assumed diameter of an element a feature
+   *  stands on, an extracted shadow's cut and whether it is in — so one
+   *  refitted, moved by what it was made from, extended, given a design size
+   *  or taken again in Measure since is seen. An element no feature stands
+   *  on is not. */
+  const measuredChanged = (): boolean => {
+    const { features, results } = useReverse.getState()
+    const now = measuredNow()
+    return features.some((f) =>
+      f.kind === 'extract' && f.section !== undefined
+        ? now.sections.get(f.section) !== builtOn.sections.get(f.section)
+        : elementsNamed(f, results[f.id]?.surface?.relations).some((id) => {
+            const [a, b] = [now.elements.get(id), builtOn.elements.get(id)]
+            return a?.some((x, i) => x !== b?.[i] && JSON.stringify(x) !== JSON.stringify(b?.[i])) ?? b !== undefined
+          }))
   }
 
   /** Bring the kernel up, once — what entering the workspace does. Resolves
@@ -299,7 +311,7 @@ export function createReverseSession({
       return
     }
     const steps = resolveFeatures(built, resolveContext(), regionsOf)
-    extractedFrom = extractSources()
+    builtOn = measuredNow()
     // Sketches alone: nothing for the kernel to do, and nothing to wait on it
     // for. A first sketch once stood five minutes behind a kernel that did
     // not answer, and was then told it had failed.
@@ -331,9 +343,10 @@ export function createReverseSession({
       running--
       kernelBuilds--
     }
-    // A curve is read off the scan again at every build: the scan is handed
-    // over before the first that has one, or it would find none.
-    const sent = steps.some((step) => step.kind === 'curve') ? syncScan().catch(() => 'none' as const) : null
+    // A curve and a refitted body are read off the scan again at every
+    // build: the scan is handed over before the first that has one, or it
+    // would find none.
+    const sent = steps.some((step) => step.kind === 'curve' || step.kind === 'refitBody') ? syncScan().catch(() => 'none' as const) : null
     if (sent) letGo = uncount
     ;(sent
       ? sent.then(() => {
@@ -384,7 +397,7 @@ export function createReverseSession({
         landed = version
         landedAsk = ask
         useReverse.getState().finishBuild(
-          withStepsSaid(answer.results, built),
+          withStepsSaid(withGuessesSaid(answer.results, built, useStore.getState().elements), built),
           answer.bodies.map((b) => ({
             id: b.id,
             name: b.name,
@@ -921,8 +934,7 @@ export function createReverseSession({
     topologies,
     regionsOf,
     resolveContext,
-    /** Whether an extracted body's element has changed since the last build. */
-    extractsChanged: () => extractSources() !== extractedFrom,
+    measuredChanged,
     /** Everything built forgotten — the scan under the workspace changed. */
     clearBodies: () => {
       meshes.clear()

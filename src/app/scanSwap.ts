@@ -40,6 +40,7 @@ export function scanSwap({
   maps,
   clearPreview,
   runFit,
+  findAgain,
   runDeviation,
   runThickness,
 }: {
@@ -49,6 +50,8 @@ export function scanSwap({
   maps: ScanMaps
   clearPreview: () => void
   runFit: (id: number, kind: ElementKind, seeds: number[], selection?: Uint32Array, regionsOnly?: boolean) => Promise<unknown>
+  /** The lines read off a marking of their own, looked for again. */
+  findAgain: (after: 'marked') => Promise<void>
   runDeviation: () => Promise<void>
   runThickness: () => Promise<void>
 }) {
@@ -137,6 +140,8 @@ export function scanSwap({
             : Promise.resolve(),
         ),
     )
+    // Those read off an element's surface were, as it was fitted.
+    if (refit) await findAgain('marked')
     if (useDeviation.getState().align) await runDeviation()
     if (useThickness.getState().status === 'ready') await runThickness()
     await scanRemeasure()
@@ -150,7 +155,7 @@ export function scanSwap({
       const discarded = s.discarded?.selection ? remap(s.discarded.selection) : null
       return {
         elements: s.elements.map((el) =>
-          el.source.type === 'fitted' && el.source.selection
+          el.source.type !== 'picked' && el.source.selection
             ? { ...el, source: { ...el.source, selection: remap(el.source.selection) } }
             : el,
         ),

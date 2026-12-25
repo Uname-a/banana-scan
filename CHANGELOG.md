@@ -35,6 +35,51 @@ the same number as `appVersion`. How a release is cut is in
     out of scale with the part, the place itself is looked at, and on a flat
     the search ends there instead of growing over the whole face three times.
 
+- **The axis a surface is turned about, the way it is pulled, and a plane
+  drawn across the view** (2026-12-25). Two new ways of making a **Line** read
+  the scan under the elements you choose, under a surface you mark, or both:
+  the axis of any turned shape, whatever its profile, from a third of a turn;
+  and the direction a moulded or extruded shape is pulled along, with the
+  angle its walls lean. Each says how much of the surface agrees and how
+  closely, how well the line is told, and when it is only a guess; a flat wall
+  alone, a ball, or walls that only face each other are refused with the
+  reason. An answer that no part of the surface bears out, two bores a little
+  aside of each other or walls that do not lean alike, is called a guess too,
+  and a feature made on a guess says so. They are found again when a surface
+  is fitted anew, go with an alignment, and what stands on them follows. A new
+  way of making a **Plane** takes a line dragged across the view and stands on
+  it edge on, laid along an axis within 1.5° of one; off the middle of a
+  perspective view it says how far it leans. A project with one of these does
+  not open in an earlier version. For an agent: `line-turned-axis`,
+  `line-pull-direction` and `plane-view-line` on `element.construct`, and
+  `source.found`.
+
+- **A body is built again when an element it stands on is measured anew**
+  (Reverse engineer, 2026-12-25). Only an extracted body was; a revolve about
+  a cylinder's axis, a cut at a plane or a hole on a line waited for the next
+  change of the model. A sketch stays on the plane it was drawn on.
+
+- **A STEP body moved onto the scan, and a face taken without its edges**
+  (Reverse engineer, 2026-12-25). A new feature, **Refit body**, makes a body
+  that was brought in the part that was scanned: its planes, cylinders, cones
+  and spheres are fitted to the scan under each, the faces beside them are
+  carried on or cut back to meet them, and the rounds are put back at their
+  radius. Faces are held tightly, loosely — moved, not turned or resized — or
+  left where they are. What is parallel, square, on one axis, in one plane or
+  of one radius on the body is kept so where the scan is off it by no more
+  than a tolerance, and let go where it is off by more. Each face is told
+  with how far it went and turned, how much of it is scanned, and how the
+  scan lay and lies off it; a freeform face, and one with too little scan
+  under it, stays and is named, and so is one the scan has in another shape:
+  stepped, bowed or of another radius. A body that lies elsewhere than the
+  scan, or is in inches, is told. A result that is not a valid closed solid is
+  refused with the face that broke it. **Untrim** takes a face as a surface
+  of its own, a sheet beside the body: the whole of it, or with a hole closed
+  or a side carried on. Both are made again after a change above them. A
+  project with one does not open right in an earlier version. For an agent:
+  `{ kind: "refitBody", body, hold, holds }` and `result.refit`;
+  `{ kind: "untrim", body, faces, edges, by }` and `result.untrimmed`.
+
 - **A reference beside the part** (Deviation, 2026-12-25). A second file, mesh
   or STEP, opens next to the reference the part is read against, whose
   comparison it leaves as it is: a green ghost with a row of its own, an eye

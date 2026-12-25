@@ -14,14 +14,18 @@ import type { ElementKind, FitData, PlaneFit, Vec3 } from '../types'
  *  its center is the point it stands for, but its normal is a perfectly good
  *  axis for whoever asks for one in a dropdown. A slot is on both as well, the
  *  other way round: it is measured as a bore is, by the axis through its
- *  middle along its depth, and its centre is there for who asks for a point. */
-export type RefRole = 'point' | 'axis' | 'plane'
+ *  middle along its depth, and its centre is there for who asks for a point.
+ *  A surface is not geometry it stands for but the piece of the scan it was
+ *  fitted to: the kinds a fit makes, though one of them made from others or
+ *  typed in has none (holdsSurface in elements/construct). */
+export type RefRole = 'point' | 'axis' | 'plane' | 'surface'
 
 const ROLE_PROVIDERS: Record<RefRole, readonly ElementKind[]> = {
   // A torus is its ring's centre as a point, as a circle is (issue 46).
   point: ['point', 'sphere', 'circle', 'torus', 'slot'],
   axis: ['line', 'cylinder', 'cone', 'circle', 'torus', 'slot'],
   plane: ['plane'],
+  surface: ['plane', 'sphere', 'cylinder', 'cone', 'torus', 'slot'],
 }
 
 export function providesRole(kind: ElementKind, role: RefRole): boolean {
