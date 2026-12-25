@@ -26,6 +26,8 @@ function planeOptions(): { key: string; label: string; ref: PlaneRef; group: str
 }
 
 function planeKey(ref: PlaneRef): string {
+  // One told on other axes than the part's is none of those on offer.
+  if (ref.kind === 'world' && ref.pose) return 'posed'
   return ref.kind === 'world' ? worldPlaneKey(ref.axis, ref.offset) : ref.kind === 'fitted' ? 'fitted' : ref.kind === 'bodyFace' ? 'bodyFace' : ref.kind === 'radial' ? 'radial' : `${ref.kind}:${ref.id}`
 }
 

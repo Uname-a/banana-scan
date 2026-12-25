@@ -12,6 +12,8 @@ import { findSection } from '../../../src/commands/core/section'
 import { findElement, parsePlaneName } from '../../../src/commands/refs'
 import { int, type JsonSchema, oneOf } from '../../../src/commands/schema'
 import { errorMessage } from '../../../src/commands/types'
+import { systemNamed } from '../../../src/commands/systems'
+import { isPose, type Pose } from '../../../src/core/systems'
 import { round3 } from '../../../src/core/round'
 import type { Vec2 } from '../../../src/core/flat/types'
 import { RADIAL_AXIS_KINDS, radialFrame, type SectionFrame, type WorldAxis, worldAxisDir } from '../../../src/core/section/frame'
@@ -31,6 +33,7 @@ import { signedArea2 } from '../../../src/core/flat/vec2'
 import { upU } from '../core/resolve'
 import { TimeUp, withinTime } from '../core/timeLimit'
 import { type EdgeFingerprint, type FaceFingerprint, matchEdge, matchFace, matchTolerance, splitEdges, tangentChain } from '../core/topo'
+import { facesOnMesh } from '../core/faceAt'
 import { isWhere, SHARP_DEG, type StoredPick, storedWhere, unwrapped, type Where, type WhereAsk, whereIndices as coreWhereIndices } from '../core/where'
 import { type BodyInfo, useReverse } from '../state/reStore'
 import { regionsOut } from './reReadout'
@@ -428,7 +431,7 @@ export type Topology = BuiltBody['topology']
  *  into another. */
 let stagedTopologies: Map<number, Topology> | null = null
 
-const topologyFor = (s: ReverseSession, bodyId: number): Topology | undefined => stagedTopologies?.get(bodyId) ?? s.topologies.get(bodyId)
+export const topologyFor = (s: ReverseSession, bodyId: number): Topology | undefined => stagedTopologies?.get(bodyId) ?? s.topologies.get(bodyId)
 
 /** Run `job` with the bodies as they stood before feature `f`, for a
  *  feature that works on a body and is given picks by index (or by a
@@ -491,7 +494,7 @@ export function topologyOf(s: ReverseSession, body: BodyInfo) {
   return t
 }
 
-const toleranceFor = (s: ReverseSession, body: number) => {
+export const toleranceFor = (s: ReverseSession, body: number) => {
   const mesh = s.meshes.get(body)
   return matchTolerance(mesh ? meshDiagonal(mesh) : useStore.getState().modelSize)
 }
@@ -512,7 +515,7 @@ function wherePicks(w: Where, t: Topology, what: 'face' | 'edge', body: BodyInfo
 }
 
 /** What a feature does to a body's faces, as a refusal names it. */
-const REMADE_BY: Partial<Record<Feature['kind'], string>> = { split: 'the split', boolean: 'the combine', offsetBody: 'the offset', cutPlane: 'the cut', shell: 'the shell', deleteFace: 'the faces deleted', moveFace: 'the faces moved', draft: 'the draft' }
+const REMADE_BY: Partial<Record<Feature['kind'], string>> = { split: 'the split', boolean: 'the combine', offsetBody: 'the offset', cutPlane: 'the cut', shell: 'the shell', deleteFace: 'the faces deleted', replaceFace: 'the face replaced', splitFace: 'the faces split', moveFace: 'the faces moved', draft: 'the draft' }
 
 /** For a query whose madeBy names a feature that made none of the body's
  *  faces (or edges) as it stands: the makers there are, and the later
@@ -752,6 +755,21 @@ export function planeInput(p: unknown): Json {
   return { kind: 'world', axis }
 }
 
+/** The axes a coordinate plane or axis is told on, by the coordinate
+ *  system it names: the system's pose is kept with it, and goes with the
+ *  scan from then on as the system does. */
+function onSystem(given: Json): { pose?: Pose; system?: string } {
+  const { pose, system } = given
+  // A reference handed back as feature.list gave it: the axes it had.
+  if (pose !== undefined) {
+    if (!isPose(pose)) invalid('pose: twelve numbers, row by row, whose turn is a turn — as reverse.feature.list gives it.')
+    return { pose: pose as Pose, ...(system ? { system: system as string } : {}) }
+  }
+  if (system === undefined || system === null) return {}
+  const named = systemNamed(system as string)
+  return { pose: named.pose, system: named.name }
+}
+
 /** A plane as the feature list stores it. A section, a plane element and
  *  the element a radial plane turns about are taken by id or by name; a
  *  coordinate plane by name too (planeInput). */
@@ -774,16 +792,16 @@ export function planeOf(s: ReverseSession, given: Json | string): PlaneRef {
   switch (p.kind) {
     case 'world': {
       const axis = p.axis as WorldAxis
-      return { kind: 'world', axis, offset: (p.offset as number | undefined) ?? 0, ...upOn(worldAxisDir(axis)) }
+      return { kind: 'world', axis, offset: (p.offset as number | undefined) ?? 0, ...upOn(worldAxisDir(axis)), ...onSystem(p) }
     }
     case 'section': {
       const sec = findSection(named('section'))
-      return { kind: 'section', id: sec.id, ...offset, ...upOn(sec.frame.normal) }
+      return { kind: 'section', id: sec.id, ...offset, ...upOn(sec.frame.normal), ...onSystem(p) }
     }
     case 'plane': {
       const e = findElement(named('plane'))
       if (e.fit?.kind !== 'plane') invalid(`${e.name} is a ${e.kind}, not a plane.`)
-      return { kind: 'plane', id: e.id, ...offset, ...upOn((e.fit as Extract<FitData, { kind: 'plane' }>).normal) }
+      return { kind: 'plane', id: e.id, ...offset, ...upOn((e.fit as Extract<FitData, { kind: 'plane' }>).normal), ...onSystem(p) }
     }
     case 'radial': {
       const a = (p.axis ?? {}) as Json
@@ -796,8 +814,14 @@ export function planeOf(s: ReverseSession, given: Json | string): PlaneRef {
         if (!e.fit || !RADIAL_AXIS_KINDS.includes(e.kind)) invalid(`${e.name} is a ${e.kind}, with no axis to lay a plane through — a line, cylinder, cone or circle has one.`)
         axis = { kind: 'element', id: e.id }
       }
+      // The axes it is told on, whole, on the plane or on its axis.
+      const told = (key: 'pose' | 'system') => {
+        const [own, its] = [p[key], a[key]]
+        if (own !== undefined && its !== undefined && JSON.stringify(own) !== JSON.stringify(its)) invalid(`${key}: the plane is told on one set of axes and its axis on others — give it once.`)
+        return own ?? its
+      }
       if (!Number.isFinite(p.angleDeg)) invalid('angleDeg: give the angle about the axis in degrees.')
-      return { kind: 'radial', axis, angleDeg: p.angleDeg as number, ...offset }
+      return { kind: 'radial', axis, angleDeg: p.angleDeg as number, ...offset, ...onSystem({ pose: told('pose'), system: told('system') }) }
     }
     case 'bodyFace': {
       const body = bodyNamed(p.body as Ref)
@@ -850,7 +874,7 @@ export function mirrorPlaneOf(s: ReverseSession, given: Json | string, body: Bod
 }
 
 export function axisOf(a: Json, sketch?: SketchFeature): AxisRef {
-  if (a.kind === 'world') return { kind: 'world', axis: a.axis as 'x' | 'y' | 'z' }
+  if (a.kind === 'world') return { kind: 'world', axis: a.axis as 'x' | 'y' | 'z', ...onSystem(a) }
   if (a.kind === 'sketchLine') {
     const e = sketch?.sketch.entities.find((x) => x.id === a.entity)
     if (!sketch) invalid('A sketch line is an axis only for a feature made from that sketch.')
@@ -959,14 +983,20 @@ export function whereIndices(given: Where, t: Topology, body: { name: string }, 
   return coreWhereIndices(given, t, body, what, pageAsk(t))
 }
 
-/** What a query asks of the page: the feature a madeBy names, and how the
- *  faces meet along each edge, off the mesh. */
+/** What a query asks of the page: the feature a madeBy names, and off the
+ *  mesh how the faces meet along each edge and which a point lies on. */
 function pageAsk(t: Topology): WhereAsk {
   return {
     featureId: (ref) => featureNamed(ref).id,
     sharp: (deg) => {
       const joins = joinsOf(t, deg)
       return joins ? (i) => joins.get(t.edges[i].hash) === 'sharp' : null
+    },
+    on: (at, within) => {
+      const mesh = meshOf(t)
+      if (!mesh?.faceHash) return null
+      const there = facesOnMesh({ ...mesh, faceHash: mesh.faceHash }, meshDiagonal(mesh), t.faces, at, within)
+      return (i) => there.has(i)
     },
   }
 }

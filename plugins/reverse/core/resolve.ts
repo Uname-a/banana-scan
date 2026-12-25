@@ -5,7 +5,10 @@
 
 import { drawnFit } from '../../../src/core/elements/assumed'
 import { type DisplayUnits, fmtLen } from '../../../src/core/units'
-import { radialFrame, type SectionFrame, sketchFrameOn, WORLD_AXES, type WorldAxis, worldAxisDir, worldPlaneName } from '../../../src/core/section/frame'
+import { radialFrame, type SectionFrame, sketchFrameOn, transformFrame, WORLD_AXES, type WorldAxis, worldAxisDir, worldPlaneName } from '../../../src/core/section/frame'
+import { transformFit } from '../../../src/core/alignment'
+import { rigidInvert } from '../../../src/core/deviation/rigid'
+import { type Pose, posedDir, posedPoint, rigidOfPose, unposedDir } from '../../../src/core/systems'
 import type { FitData, Vec3 } from '../../../src/core/types'
 import { addScaled, cross, dot, normalize, scale } from '../../../src/core/vec'
 import { type BuildStep, type PlaneGeometry, type ResolveContext, type SketchOnFace, SURFACE_MIN_REGION } from './buildSteps'
@@ -15,6 +18,7 @@ import { moveMatrix } from './move'
 import { shadowPrimitive } from './shadowPieces'
 import { liftPoint, loftProblem, loftProfile, pickedProfiles, routeSweepGeometry, sketchChains, sweepGeometry } from './profiles'
 import { profilesMiddle, wrapDepthProblem, wrapOfGeometry, type WrapSurface } from './wrap'
+import { copiesOf, notRepeated } from './patternFeatures'
 import type { Region } from './regions'
 import { threadProblem } from './thread'
 import { gearProblem, type GearSpec } from '../../../src/core/geometry/gear'
@@ -28,6 +32,14 @@ import type { StoredPick } from './where'
  *  frame it was given. A plane with `up` takes its X as up × normal over
  *  any seed; a plane through an axis is laid out by the axis alone. */
 export function resolvePlaneFrame(ref: PlaneRef, ctx: ResolveContext, seedU?: Vec3): SectionFrame | null {
+  if (ref.kind !== 'fitted' && ref.kind !== 'bodyFace' && ref.pose) {
+    // Told on axes that are not the part's: laid out on those, and brought
+    // over whole — the sheet's zero, its X and the way up with it.
+    const { pose, system: _system, ...own } = ref
+    void _system
+    const frame = resolvePlaneFrame(own as PlaneRef, contextOn(ref, ctx, pose), seedU && unposedDir(pose, seedU))
+    return frame && transformFrame(frame, rigidOfPose(pose))
+  }
   if (ref.kind === 'fitted' || ref.kind === 'bodyFace') return seedU ? { ...ref.frame, basisU: seedU, basisV: cross(ref.frame.normal, seedU) } : ref.frame
   const off = (frame: SectionFrame | null): SectionFrame | null => (frame && ref.kind !== 'world' && ref.offset ? { ...frame, origin: addScaled(frame.origin, frame.normal, ref.offset) } : frame)
   if (ref.kind === 'radial') {
@@ -50,6 +62,17 @@ export function resolvePlaneFrame(ref: PlaneRef, ctx: ResolveContext, seedU?: Ve
   const fit = ctx.elements.find((e) => e.id === ref.id)?.fit
   if (!fit || fit.kind !== 'plane') return null
   return off(sketchFrameOn({ origin: fit.center, normal: fit.normal }, seed(fit.normal)))
+}
+
+/** What a plane is read off, as it lies on other axes than the part's: the
+ *  one element or section it names. */
+function contextOn(ref: PlaneRef, ctx: ResolveContext, pose: Pose): ResolveContext {
+  const id = ref.kind === 'section' || ref.kind === 'plane' ? ref.id : ref.kind === 'radial' && ref.axis.kind === 'element' ? ref.axis.id : null
+  if (id === null) return ctx
+  const back = rigidInvert(rigidOfPose(pose))
+  return ref.kind === 'section'
+    ? { ...ctx, sections: ctx.sections.filter((s) => s.id === id).map((s) => ({ ...s, frame: transformFrame(s.frame, back) })) }
+    : { ...ctx, elements: ctx.elements.filter((e) => e.id === id).map((e) => (e.fit ? { ...e, fit: transformFit(e.fit, back) } : e)) }
 }
 
 /** How far off a plane's normal `up` has to lie to run up the plane: its
@@ -104,7 +127,7 @@ export function resolveAxis(
 ): { origin: Vec3; dir: Vec3 } | null {
   if (ref.kind === 'world') {
     const dir: Vec3 = ref.axis === 'x' ? [1, 0, 0] : ref.axis === 'y' ? [0, 1, 0] : [0, 0, 1]
-    return { origin: [0, 0, 0], dir }
+    return { origin: posedPoint(ref.pose, [0, 0, 0]), dir: posedDir(ref.pose, dir) }
   }
   if (ref.kind === 'sketchLine') {
     if (!sketch) return null
@@ -130,14 +153,15 @@ export function describePlaneRef(ref: PlaneRef, ctx: { sections: readonly { id: 
   if (ref.kind === 'plane') return (ctx.elements.find((e) => e.id === ref.id)?.name ?? 'deleted plane') + off
   if (ref.kind === 'fitted') return ref.label ?? 'a fitted plane'
   if (ref.kind === 'bodyFace') return 'a face of the body' + off
+  const of = ref.system ? ` of ${ref.system}` : ''
   if (ref.kind === 'radial') {
     const a = ref.axis
-    const axis = a.kind === 'world' ? `the ${a.axis.toUpperCase()} axis` : (ctx.elements.find((e) => e.id === a.id)?.name ?? 'a deleted axis')
+    const axis = a.kind === 'world' ? `the ${a.axis.toUpperCase()} axis${a.system ? ` of ${a.system}` : of}` : (ctx.elements.find((e) => e.id === a.id)?.name ?? 'a deleted axis')
     return `the plane through ${axis} at ${Math.round(ref.angleDeg * 1000) / 1000}°` + off
   }
   const name = ref.axis === 'x' ? 'YZ' : ref.axis === 'y' ? 'XZ' : 'XY'
   const at = units === 'mm' ? ref.offset.toFixed(2) : fmtLen(ref.offset, units, 2, { bare: true })
-  return `${name} plane at ${ref.axis.toUpperCase()} = ${at}`
+  return `${name} plane${of} at ${ref.axis.toUpperCase()} = ${at}${ref.pose && !ref.system ? ', on the axes the model was made on' : ''}`
 }
 
 /** Whether a sketch is placed on the part by the build before the features
@@ -206,6 +230,30 @@ function byPlaceOf(f: { regions: string[]; regionsByPlace?: string[]; regionPick
 /** Whether a pattern is a grid: linear, repeated along a second direction. */
 function patternGrid(f: Pick<PatternFeature, 'mode' | 'axis2' | 'count2'>): boolean {
   return f.mode === 'linear' && f.axis2 !== undefined && (f.count2 ?? 1) >= 2
+}
+
+/** The features a pattern repeats, in the order they stand, each with the
+ *  features after it up to the pattern — one of them holds the body as it
+ *  stood after it — or why it cannot. */
+function repeatedFeatures(f: PatternFeature, list: readonly Feature[]): { features?: { id: number; name: string; later: number[] }[]; wrong?: string } {
+  if (f.skip?.length && !(copiesOf(f) - new Set(f.skip.filter((k) => k >= 1 && k < copiesOf(f))).size >= 2)) return { wrong: 'Every copy of this pattern is left out.' }
+  if (!f.features) return {}
+  if (f.features.length === 0) return { wrong: 'Name the features to repeat.' }
+  const end = list.indexOf(f)
+  const out: { id: number; name: string; later: number[] }[] = []
+  for (let i = 0; i < end; i++) {
+    const x = list[i]
+    if (!f.features.includes(x.id)) continue
+    if (x.suppressed) return { wrong: `${x.name} is suppressed, so there is nothing of it to repeat.` }
+    const why = notRepeated(x)
+    if (why) return { wrong: why }
+    const between = list.slice(i + 1, end)
+    const carried = between.find((m) => m.kind === 'moveBody' && !m.copy && !m.suppressed)
+    if (carried) return { wrong: `${carried.name} moved a body after ${x.name}: put the pattern before it, so that it repeats ${x.name} where it stands.` }
+    out.push({ id: x.id, name: x.name, later: between.map((m) => m.id) })
+  }
+  if (out.length < new Set(f.features).size) return { wrong: 'A feature this pattern repeats is gone, or stands after it.' }
+  return { features: out }
 }
 
 /**
@@ -291,7 +339,7 @@ export function resolveFeatures(
           ? 'A thread is cut on a round face — the face picked is not one.'
           : (threadProblem(f) ?? (f.length !== null && !(f.length > 0) ? 'The thread needs a length.' : f.length !== null && !(f.start >= 0) ? 'The thread has to start on the face — zero or more in from its end.' : null))
       if (why) failed(f, why)
-      else steps.push({ kind: 'thread', id: f.id, name: f.name, body: f.body, face: f.face, standard: f.standard, diameter: f.diameter, pitch: f.pitch, leftHanded: f.leftHanded, length: f.length, start: f.start, flip: f.flip, offset: f.offset, chamfer: f.chamfer ?? false, ...(f.phase !== undefined ? { phase: f.phase } : {}) })
+      else steps.push({ kind: 'thread', id: f.id, name: f.name, body: f.body, face: f.face, standard: f.standard, diameter: f.diameter, pitch: f.pitch, leftHanded: f.leftHanded, length: f.length, start: f.start, flip: f.flip, offset: f.offset, chamfer: f.chamfer ?? false, ...(f.phase !== undefined ? { phase: f.phase } : {}), ...(f.pose ? { pose: f.pose } : {}) })
       continue
     }
     if (f.kind === 'extract') {
@@ -355,20 +403,47 @@ export function resolveFeatures(
       else steps.push({ kind: 'deleteFace', id: f.id, name: f.name, body: f.body, faces: f.faces, ...queriesOf(f) })
       continue
     }
+    if (f.kind === 'replaceFace') {
+      if (f.faces.length === 0) failed(f, 'Pick the face to replace.')
+      else steps.push({ kind: 'replaceFace', id: f.id, name: f.name, body: f.body, faces: f.faces, ...queriesOf(f), sheet: f.sheet, ...(f.keep ? { keep: true } : {}) })
+      continue
+    }
+    if (f.kind === 'splitFace') {
+      const base = { kind: 'splitFace' as const, id: f.id, name: f.name, body: f.body, faces: f.faces, ...queriesOf(f) }
+      if (f.faces.length === 0) failed(f, 'Pick the face to split.')
+      else if (f.sketchId !== undefined) {
+        const sketch = sketches.get(f.sketchId)
+        const chains = sketch ? sketchChains(sketch) : []
+        if (!sketch) failed(f, absent(f, f.sketchId, 'The sketch this face is split along is gone.'))
+        else if (chains.length === 0) failed(f, 'The sketch has no pieces to split a face along.')
+        else steps.push({ ...base, by: { sketchId: f.sketchId, chains, dir: sketch.frame.normal } })
+      } else if (f.plane) {
+        const plane = resolvePlane(f.plane, ctx)
+        if (!plane) failed(f, `The plane this face is split at is gone (${describePlaneRef(f.plane, { sections: [], elements: [] })}).`)
+        else steps.push({ ...base, by: { plane } })
+      } else if (f.sheet !== undefined) steps.push({ ...base, by: { sheet: f.sheet } })
+      else failed(f, 'Nothing is given to split the face along — a sketch, a sheet or a plane.')
+      continue
+    }
     if (f.kind === 'import') {
-      steps.push({ kind: 'import', id: f.id, name: f.name, file: f.file.key })
+      steps.push({ kind: 'import', id: f.id, name: f.name, file: f.file.key, ...(f.pose ? { pose: f.pose } : {}) })
       continue
     }
     if (f.kind === 'moveBody') {
       const numbers = [...f.pivot, ...f.translate, ...f.rotate]
       if (f.bodies.length === 0) failed(f, 'No body is picked to move.')
       else if (!numbers.every(Number.isFinite)) failed(f, 'The move needs a number for every distance and angle.')
-      else steps.push({ kind: 'moveBody', id: f.id, name: f.name, bodies: [...f.bodies], matrix: moveMatrix(f), copy: f.copy })
+      else steps.push({ kind: 'moveBody', id: f.id, name: f.name, bodies: [...f.bodies], matrix: moveMatrix(f, f.pose), copy: f.copy })
       continue
     }
     if (f.kind === 'offsetBody') {
       if (!(Math.abs(f.distance) > 1e-9)) failed(f, 'The offset needs a distance — out, or in with a negative one.')
       else steps.push({ kind: 'offsetBody', id: f.id, name: f.name, body: f.body, distance: f.distance, keep: f.keep })
+      continue
+    }
+    if (f.kind === 'fill') {
+      if (f.edges.length === 0) failed(f, 'Pick the open edges round the opening to fill.')
+      else steps.push({ kind: 'fill', id: f.id, name: f.name, body: f.body, edges: f.edges, ...queriesOf(f), hold: f.hold, ...(f.except?.length ? { except: f.except } : {}) })
       continue
     }
     if (f.kind === 'extend') {
@@ -379,7 +454,7 @@ export function resolveFeatures(
     }
     if (f.kind === 'boolean') {
       if (toolsOf(f).includes(f.body)) failed(f, 'A body cannot be combined with itself.')
-      else steps.push({ kind: 'boolean', id: f.id, name: f.name, op: f.op, body: f.body, tool: f.tool, ...(f.keep ? { keep: true } : {}) })
+      else steps.push({ kind: 'boolean', id: f.id, name: f.name, op: f.op, body: f.body, tool: f.tool, ...(f.keep ? { keep: true } : {}), ...(f.tolerance !== undefined ? { tolerance: f.tolerance } : {}), ...(f.solid ? { solid: true } : {}) })
       continue
     }
     if (f.kind === 'sheet') {
@@ -418,7 +493,7 @@ export function resolveFeatures(
       if (lost) failed(f, lost)
       else if (bodies.length + primitives.length === 0) failed(f, 'The trim has no surfaces to close.')
       else if (!(f.tolerance > 0) || !(f.overlap > 0 && f.overlap <= 1)) failed(f, 'The trim needs a tolerance above zero and an overlap between 0 and 1.')
-      else steps.push({ kind: 'trim', id: f.id, name: f.name, bodies, primitives, tolerance: f.tolerance, overlap: f.overlap })
+      else steps.push({ kind: 'trim', id: f.id, name: f.name, bodies, primitives, tolerance: f.tolerance, overlap: f.overlap, ...(f.take ? { take: true } : {}) })
       continue
     }
     if (f.kind === 'surface') {
@@ -431,7 +506,7 @@ export function resolveFeatures(
         // the ones after it are held to it.
         const before = features.slice(0, features.indexOf(f))
         const refSurfaces = before.filter((o): o is SurfaceFeature => o.kind === 'surface' && (o.shape ?? 'freeform') !== 'freeform').map((o) => ({ id: o.id, name: o.name }))
-        steps.push({ kind: 'surface', id: f.id, name: f.name, region: f.region, fit: f.fit, shape: f.shape ?? 'freeform', constrain: f.constrain ?? { mode: 'auto' }, refs: constrainRefs(ctx.elements), refSurfaces, ...(f.regionBox?.normal ? { facing: f.regionBox.normal } : {}) })
+        steps.push({ kind: 'surface', id: f.id, name: f.name, region: f.region, fit: f.fit, shape: f.shape ?? 'freeform', constrain: f.constrain ?? { mode: 'auto' }, refs: constrainRefs(ctx.elements, f.pose), refSurfaces, ...(f.regionBox?.normal ? { facing: { ...f.regionBox.normal, dir: posedDir(f.regionBox.pose, f.regionBox.normal.dir) } } : {}) })
       }
       continue
     }
@@ -443,6 +518,7 @@ export function resolveFeatures(
     if (f.kind === 'split') {
       if (f.tools.length === 0) failed(f, 'Pick a sheet or a body to split with.')
       else if (f.tools.includes(f.body)) failed(f, 'A body cannot split itself.')
+      else if (typeof f.keep === 'object' && f.keep.at.length === 0) failed(f, 'Give a point on each piece to keep.')
       else if (f.keep === 'between' && f.tools.length < 2) failed(f, 'Keeping what lies between the sheets takes two sheets or more — the skins the wall lies between.')
       else steps.push({ kind: 'split', id: f.id, name: f.name, body: f.body, tools: f.tools, keep: f.keep, tolerance: f.tolerance, overlap: f.overlap, ...(f.within !== undefined ? { within: f.within } : {}) })
       continue
@@ -525,12 +601,14 @@ export function resolveFeatures(
       const axis = resolveAxis(f.axis, undefined, ctx)
       const grid = patternGrid(f)
       const axis2 = grid ? resolveAxis(f.axis2!, undefined, ctx) : null
+      const repeated = repeatedFeatures(f, features)
       if (!axis || (grid && !axis2)) failed(f, 'The axis this pattern runs about is gone.')
       else if (!(f.count >= 2)) failed(f, 'A pattern needs a count of two or more.')
       else if (!(f.step > 0)) failed(f, f.mode === 'circular' ? 'The pattern needs an angle.' : 'The pattern needs a spacing.')
       else if (grid && !((f.step2 ?? 0) > 0)) failed(f, 'The second direction needs a spacing.')
       else if (grid && Math.abs(dot(axis.dir, axis2!.dir)) > 1 - 1e-9) failed(f, 'The two directions of the grid run the same way.')
-      else steps.push({ kind: 'pattern', id: f.id, name: f.name, body: f.body, mode: f.mode, origin: axis.origin, dir: axis.dir, count: f.count, step: f.step, ...(grid ? { grid: { dir: axis2!.dir, count: f.count2!, step: f.step2! } } : {}) })
+      else if (repeated.wrong) failed(f, repeated.wrong)
+      else steps.push({ kind: 'pattern', id: f.id, name: f.name, body: f.body, ...(repeated.features ? { features: repeated.features } : {}), ...(f.skip?.length ? { skip: [...f.skip] } : {}), mode: f.mode, origin: axis.origin, dir: axis.dir, count: f.count, step: f.step, ...(grid ? { grid: { dir: axis2!.dir, count: f.count2!, step: f.step2! } } : {}) })
       continue
     }
     // An extrude pulled from a face of a body has no sketch: the builder

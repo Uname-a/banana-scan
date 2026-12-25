@@ -19,6 +19,7 @@ import type { Rigid } from '../deviation/rigid'
 import type { MaterialSide } from '../deviation/elementField'
 import type { Probe } from '../../state/probes'
 import type { FitSettings } from '../types'
+import type { CoordinateSystem } from '../systems'
 import type { ThicknessMethod } from '../thickness/thickness'
 import type { CalSource, FlatSubject, SheetState } from '../../state/flatStore'
 import type { FlatElement } from '../flat/elements'
@@ -202,6 +203,8 @@ export interface ScanPart {
   /** The reference points the part was laid on, for the record; absent when
    *  its alignment came any other way. */
   appliedReferences?: AppliedReferences
+  /** The coordinate systems named beside the part's own; absent with none. */
+  systems?: CoordinateSystem[]
   elements: ElementJson[]
   dimensions: Dimension[]
   nextId: number

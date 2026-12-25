@@ -13,6 +13,7 @@ import { MESH_TOOLS, type MeshRegion, type MeshToolsOps, type ScanEditRequest, t
 import type { PatternAxis, PatternSettings } from './pattern'
 import type { ReduceSettings } from './reduce'
 import type { DoctorSizes } from './meshDoctor'
+import type { ShapeRequest } from './shapeEdits'
 import type { StretchSettings } from './stretch'
 import type { TrimSettings } from './trimToScan'
 import type { UnrollSurface } from './unroll'
@@ -148,6 +149,12 @@ class MeshToolsClient {
 
   clearOther() {
     return this.call('other-clear', {})
+  }
+
+  /** What a shape edit would do, and the triangles it would make or move.
+   *  Nothing changes. */
+  shapePreview(shape: ShapeRequest) {
+    return this.call('shape-preview', { shape })
   }
 
   /** The edited copy's signed distance from the scan in use at each of its

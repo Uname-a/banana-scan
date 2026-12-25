@@ -40,7 +40,8 @@ This guide is the workflow and the judgement. **measure-reference** has every co
 - **A coordinate system by hand:** `align_frame` with a zero point, a Z and an X, from elements or as numbers.
 - **Symmetric parts:** `element_construct` with `plane-symmetry` finds the scan's own mirror plane without moving the part; its `symmetry.rms` is how asymmetric the part is. `align_symmetry` re-poses the part on it.
 - **Cross-check** the frame with another face or bore: the angle between a fitted face and the axis it should lie on is the alignment's residual. Report it.
-- Everything measured moves with the part; alignment is one undo step.
+- Everything measured moves with the part; alignment is one undo step. With a part modelled on the scan already, `carry: true` takes every feature along too.
+- **Two frames:** `align_system_add` names a coordinate system without moving anything — the assembly's, before the part is laid square to its own faces; the STEP can be written in it.
 
 ## 3. Fitting elements
 

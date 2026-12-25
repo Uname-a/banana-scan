@@ -3,12 +3,14 @@
 
 import type { Vec3 } from '../../../src/core/types'
 import { addScaled, cross } from '../../../src/core/vec'
+import { type Pose, posedDir, unposedDir } from '../../../src/core/systems'
 import type { ReKernel } from './kernel'
 import { composeHistory } from './kernelMath'
 import { KernelError, loneSolid, readFace, readRound, run, withSubShapes } from './kernelOps'
 import type { FaceHistory, LoopPiece, Shape, Tracked } from './kernelTypes'
 import { polygonLoop } from './loops'
 import type { OcctLike } from './occtTypes'
+import { canonicalDir } from './topo'
 import { chamferRadius, faceAgainstThread, fillRadius, minorDiameter, type ThreadCut, threadSpan, threadZero, toothOutline } from './thread'
 
 /** The most turns a thread is cut with: every turn is a face a side of the
@@ -41,6 +43,11 @@ function threadNote(t: ThreadCut, internal: boolean, faceR: number, tooth: { poi
   return notes.length > 0 ? notes.join(' ') : null
 }
 
+/** A round face's axis, which has no sign of its own: the one it had on the
+ *  axes the thread's numbers were given on, so its start is still counted
+ *  from the same end once the model was carried with its scan. */
+const carriedDir = (dir: Vec3, pose: Pose | undefined): Vec3 => (pose ? posedDir(pose, canonicalDir(unposedDir(pose, dir))) : dir)
+
 /** ReKernel.threadTracked (kernel.ts), whose comment says what it does. */
 export function threadTracked(occt: OcctLike, kernel: ReKernel, solid: Shape, faceHash: number, t: ThreadCut): Tracked {
   return run('Cutting the thread', () =>
@@ -49,7 +56,7 @@ export function threadTracked(occt: OcctLike, kernel: ReKernel, solid: Shape, fa
       if (f.kind !== 'cylinder' || f.radius === undefined || !f.center) throw new KernelError('a thread is cut on a round face — this one is not a cylinder.')
       const center = f.center
       const drawn = f.radius
-      const { axis, convex, lo, hi } = readRound(occt, handle, f.dir, center, 'a thread is cut on a full cylinder')
+      const { axis, convex, lo, hi } = readRound(occt, handle, carriedDir(f.dir, t.pose), center, 'a thread is cut on a full cylinder')
       const internal = !convex
       const span = threadSpan({ lo, hi }, t.length, t.start, t.flip)
       if (!span) throw new KernelError(`the thread runs past the end of the face — ${mmText(t.start)} in and ${mmText(t.length ?? 0)} long, on a face ${mmText(hi - lo)} long.`)
@@ -92,7 +99,7 @@ export function threadTracked(occt: OcctLike, kernel: ReKernel, solid: Shape, fa
       // And along the axis: on past an end of the thread that nothing
       // stands beyond, within the band's reach.
       const run = P / 2
-      const radial = threadZero(axis)
+      const radial = threadZero(axis, t.pose)
       const across = cross(axis, radial)
       const circle = (r: number): LoopPiece => ({ kind: 'circle', center, normal: axis, radius: r })
       let sleeve: Shape | null = null

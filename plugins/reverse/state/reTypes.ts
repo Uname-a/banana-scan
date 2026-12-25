@@ -8,12 +8,13 @@ import type { Vec2 } from '../../../src/core/flat/types'
 import type { SectionFrame, WorldAxis } from '../../../src/core/section/frame'
 import type { SymmetryPlane } from '../../../src/core/symmetry'
 import type { Vec3 } from '../../../src/core/types'
+import type { Pose } from '../../../src/core/systems'
 import type { ConstrainMode } from '../core/autoConstrain'
 import type { BodyFolder } from '../core/bodyFolders'
 import type { Diagnosis, EdgeInfo, FaceInfo, SurfaceReport, TrimReport } from '../core/build'
 import type { NetworkReport } from '../core/networkBody'
 import type { DimPick } from '../core/draw'
-import type { AxisRef, BodyOp, BooleanOp, ChamferMode, ExtendWay, ExtrudeExtent, FaceProfile, Feature, HoleAxis, MirrorPlane, NetworkFeature, PlaneRef, RegionBox, RegionPick, SplitKeep, StepFileRef, SurfaceFitParams, SurfaceShape, ThickenSide, TrimTool } from '../core/features'
+import type { AxisRef, BodyOp, BooleanOp, ChamferMode, ExtendWay, ExtrudeExtent, FaceProfile, Feature, FillHold, HoleAxis, MirrorPlane, NetworkFeature, PlaneRef, RegionBox, RegionPick, SplitKeep, StepFileRef, SurfaceFitParams, SurfaceShape, ThickenSide, TrimTool } from '../core/features'
 import type { ExprMap, Parameter } from '../core/parameters'
 import type { Region } from '../core/regions'
 import type { PlacedSegment } from '../core/segment'
@@ -380,7 +381,7 @@ export type SymmetryFinding =
 
 /** The features that work on a body, or make one of an element, while
  *  they are set up — one editor box at a time, like the extrude's. */
-export type FeatureDraft = { exprs?: ExprMap } & (
+export type FeatureDraft = { exprs?: ExprMap; pose?: Pose } & (
   | { kind: 'shell'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; thickness: number; thicknessFrom: 'map' | 'default' | 'typed' }
   /** `variable`: edges at a radius running from the first to the second
    *  along each (FilletFeature.variable), from its start — the end the
@@ -408,7 +409,7 @@ export type FeatureDraft = { exprs?: ExprMap } & (
   /** `keep`: the tools stay bodies of their own (BooleanFeature).
    *  `moreTools`: the tools past the first, joined with it, or cut or
    *  intersected by in turn. */
-  | { kind: 'boolean'; featureId?: number; name?: string; op: BooleanOp; body: number | null; tool: number | null; moreTools?: number[]; keep: boolean }
+  | { kind: 'boolean'; featureId?: number; name?: string; op: BooleanOp; body: number | null; tool: number | null; moreTools?: number[]; keep: boolean; tolerance?: number; solid?: boolean }
   | { kind: 'sheet'; featureId?: number; name?: string; sketchId: number | null; from: number; to: number }
   | { kind: 'split'; featureId?: number; name?: string; body: number | null; tools: number[]; keep: SplitKeep; tolerance: number; overlap: number; within?: number }
   | { kind: 'loft'; featureId?: number; name?: string; sketches: number[]; ruled: boolean; op: BodyOp }
@@ -422,7 +423,7 @@ export type FeatureDraft = { exprs?: ExprMap } & (
   | { kind: 'thicken'; featureId?: number; name?: string; sheet: number | null; thickness: number; side: ThickenSide; op: BodyOp }
   /** `axis2`, `count2`, `step2`: a linear pattern's second direction —
    *  a grid — none while `axis2` is null. */
-  | { kind: 'pattern'; featureId?: number; name?: string; body: number | null; mode: 'circular' | 'linear'; axis: AxisRef | null; count: number; step: number; axis2: AxisRef | null; count2: number; step2: number }
+  | { kind: 'pattern'; featureId?: number; name?: string; body: number | null; mode: 'circular' | 'linear'; axis: AxisRef | null; count: number; step: number; axis2: AxisRef | null; count2: number; step2: number; features?: number[]; skip?: number[] }
   /** A draft: the first flat face clicked (or a plane chosen) is the neutral
    *  plane, the faces clicked after it are the ones leaned. `groups`: more
    *  faces at angles of their own, as the commands set them — the panel
@@ -441,10 +442,16 @@ export type FeatureDraft = { exprs?: ExprMap } & (
   | { kind: 'moveFace'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; snap: boolean; offset: number; reading: SnapReading | null; fitting: boolean; error: string | null; lean: boolean; history: boolean }
   /** Faces taken off a body and healed over; `tangent`: a click on a round
    *  takes the rounds that run on from it too (faceGroup.ts). */
+  /** A face replaced by a surface, by the surface's body. */
+  | { kind: 'replaceFace'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; sheet: number | null; keep: boolean }
+  /** Faces split along one of three: a sketch, a sheet, a plane. */
+  | { kind: 'splitFace'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; sketchId: number | null; sheet: number | null; plane: PlaneRef | null }
   | { kind: 'deleteFace'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; tangent: boolean }
   /** A body grown or shrunk all round; `keep` leaves the body as it was
    *  and makes the offset a body of its own. */
   | { kind: 'offsetBody'; featureId?: number; name?: string; body: number | null; distance: number; keep: boolean }
+  /** Openings of a sheet filled, by the open edges round them. */
+  | { kind: 'fill'; featureId?: number; name?: string; body: number | null; edges: DraftEdge[]; hold: FillHold; except?: DraftEdge[] }
   /** A sheet carried on past the edges picked, by a distance. */
   | { kind: 'extend'; featureId?: number; name?: string; body: number | null; edges: DraftEdge[]; distance: number; way: ExtendWay }
   /** A STEP file brought in: the file chosen, its text in stepFiles. */
@@ -459,7 +466,7 @@ export type FeatureDraft = { exprs?: ExprMap } & (
   | { kind: 'surface'; featureId?: number; name?: string; region: Uint32Array; floodDeg: number; paint: boolean; fit: SurfaceFitParams; shape: SurfaceShape; constrain: ConstrainMode; regionBox?: RegionBox; regionStale?: true | string }
   /** The automatic trim: the surfaces and elements to close into a solid,
    *  the tolerance read off the surfaces' own fits until typed. */
-  | { kind: 'trim'; featureId?: number; name?: string; tools: TrimTool[]; tolerance: number; toleranceTyped: boolean; overlap: number }
+  | { kind: 'trim'; featureId?: number; name?: string; tools: TrimTool[]; tolerance: number; toleranceTyped: boolean; overlap: number; take?: boolean }
   /** A patch network being drawn: the network as the feature holds it, the
    *  curve being drawn, the editor's own undo, and the patch picked in the
    *  readout. */

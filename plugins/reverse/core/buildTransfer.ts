@@ -29,7 +29,7 @@ export class Tokens {
 }
 
 export type PartObject =
-  | { token: number; kind: 'body'; name: string; brep: Uint8Array; origins: (number | null)[]; copies?: (CopyMark | null)[]; surface?: true; reshaped?: 'trimmed' | 'joined'; fit?: SurfaceFitResult }
+  | { token: number; kind: 'body'; name: string; brep: Uint8Array; origins: (number | null)[]; copies?: (CopyMark | null)[]; surface?: true; reshaped?: 'trimmed' | 'joined'; parted?: true; fit?: SurfaceFitResult }
   /** The bodies a step kept for its editing, by id, as tokens. */
   | { token: number; kind: 'stage'; entries: [number, number][] }
   /** Anything else a map holds — a placed sketch, a body's pieces, a
@@ -84,7 +84,7 @@ export function writePart(kernel: ReKernel, build: KeptBuild, tokens: Tokens, ha
       const hashes = kernel.faceHashes(b.shape)
       // A pattern's copies go with their marks, face by face as the makers.
       const copies = hashes.map((h) => copyMarkOf(b.origins, h))
-      return { token, kind: 'body', name: b.name, brep: kernel.toBrep(b.shape), origins: hashes.map((h) => b.origins.get(h) ?? null), ...(copies.some((c) => c !== null) ? { copies } : {}), ...(b.surface ? { surface: true as const } : {}), ...(b.reshaped ? { reshaped: b.reshaped } : {}), ...(b.fit ? { fit: b.fit } : {}) }
+      return { token, kind: 'body', name: b.name, brep: kernel.toBrep(b.shape), origins: hashes.map((h) => b.origins.get(h) ?? null), ...(copies.some((c) => c !== null) ? { copies } : {}), ...(b.surface ? { surface: true as const } : {}), ...(b.reshaped ? { reshaped: b.reshaped } : {}), ...(b.parted ? { parted: true as const } : {}), ...(b.fit ? { fit: b.fit } : {}) }
     })
   const stage = (m: Map<number, Body>) => send(m, (token) => ({ token, kind: 'stage', entries: [...m].map(([id, b]) => [id, body(b)]) }))
   const value = (v: object) => send(v, (token) => ({ token, kind: 'value', value: v }))
@@ -130,7 +130,7 @@ export function readPart(kernel: ReKernel, part: PartExport, known: Map<number, 
     })
     // A fitted sheet keeps its fit: a split on this kernel carries it on,
     // and keeps its cut within the region, from it.
-    known.set(o.token, { name: o.name, shape, origins, ...(o.surface ? { surface: true } : {}), ...(o.reshaped ? { reshaped: o.reshaped } : {}), ...(o.fit ? { fit: o.fit } : {}) } satisfies Body)
+    known.set(o.token, { name: o.name, shape, origins, ...(o.surface ? { surface: true } : {}), ...(o.reshaped ? { reshaped: o.reshaped } : {}), ...(o.parted ? { parted: true } : {}), ...(o.fit ? { fit: o.fit } : {}) } satisfies Body)
   }
   const get = (token: number): unknown => {
     if (!known.has(token)) throw new Error(`The part names an object ${token} that is not here.`)

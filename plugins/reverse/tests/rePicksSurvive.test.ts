@@ -57,6 +57,9 @@ const BOTTOM = { madeBy: 'Prism', box: { min: [-20, -20, -0.1], max: [20, 20, 0.
 const feature = (name: string) => useReverse.getState().features.find((x) => x.name === name) as A
 const row = (name: string) => useReverse.getState().results[feature(name).id] as A
 
+/** Nothing at hand to read how faces meet, or which a point lies on. */
+const unread = { sharp: () => null, on: () => null }
+
 /** A closed outline on XY, and the prism on it, 4 mm up. */
 async function prism(regions: unknown = [[0, 0]], points: number[][] = RECTANGLE): Promise<void> {
   await run('reverse.feature.add', { feature: { kind: 'sketch', name: 'Outline', plane: xy, sketch: { shapes: [{ kind: 'polyline', closed: true, fixed: true, points }] } }, detail: 'none' })
@@ -312,14 +315,15 @@ describe('queries a feature keeps', () => {
     expect(stored.madeBy).toBe(2)
     expect(stored.faces).toEqual([t.faces[0].fingerprint, t.faces[1].fingerprint])
     const tol = matchTolerance(25)
-    expect(runStoredWhere(stored, topology('ba'), { name: 'Prism' }, 'edge', () => null, tol)).toEqual([0])
+    expect(runStoredWhere(stored, topology('ba'), { name: 'Prism' }, 'edge', unread, tol)).toEqual([0])
     // A face it names gone: the query cannot be read there.
     const gone = topology('ab')
     gone.faces = [gone.faces[1]]
-    expect(runStoredWhere(stored, gone, { name: 'Prism' }, 'edge', () => null, tol)).toBeNull()
+    expect(runStoredWhere(stored, gone, { name: 'Prism' }, 'edge', unread, tol)).toBeNull()
     // Sharp asks how the faces meet, of whoever runs it.
-    expect(runStoredWhere({ sharp: true }, t, { name: 'Prism' }, 'edge', () => () => false, tol)).toEqual([])
-    expect(runStoredWhere({ sharp: true }, t, { name: 'Prism' }, 'edge', () => null, tol)).toBeNull()
+    expect(runStoredWhere({ sharp: true }, t, { name: 'Prism' }, 'edge', { ...unread, sharp: () => () => false }, tol)).toEqual([])
+    expect(runStoredWhere({ sharp: true }, t, { name: 'Prism' }, 'edge', unread, tol)).toBeNull()
+    expect(runStoredWhere({ through: { at: [0, 0, 0] } }, t, { name: 'Prism' }, 'face', unread, tol)).toBeNull()
   })
 
   it('stand while what they found is picked', () => {

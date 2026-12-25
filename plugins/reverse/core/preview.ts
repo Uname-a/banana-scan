@@ -10,6 +10,7 @@
 import type { SectionFrame } from '../../../src/core/section/frame'
 import type { Vec3 } from '../../../src/core/types'
 import { addScaled, cross, dot, len, normalize, sub } from '../../../src/core/vec'
+import { type Pose, posedDir, posedPoint } from '../../../src/core/systems'
 import type { ExtrudeExtent } from './features'
 import { FULL_TURN_DEG, liftPoint } from './features'
 import { movedPivot, ringAxes, type Placement } from './move'
@@ -364,10 +365,11 @@ export function moveGrip(face: { kind?: string; centroid: Vec3; dir: Vec3; radiu
  * turns as a gimbal's does. Held on the screen: `radius` is the rings', in
  * pixels; the arrows are a third of it long.
  */
-export function moveGrips(placement: Placement, radius = MOVE_GIZMO_PX): FeatureGrip[] {
-  const at = movedPivot(placement)
-  const rings = ringAxes(placement.rotate)
-  const axes: Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+export function moveGrips(placement: Placement & { pose?: Pose }, radius = MOVE_GIZMO_PX): FeatureGrip[] {
+  const { pose } = placement
+  const at = posedPoint(pose, movedPivot(placement))
+  const rings = ringAxes(placement.rotate).map((d) => posedDir(pose, d))
+  const axes = ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as Vec3[]).map((d) => posedDir(pose, d))
   const out: FeatureGrip[] = []
   for (let i = 0; i < 3; i++) {
     out.push({ ...arrowGrip(MOVE_GRIP_SIDES[i], at, axes[i], radius / 3), standoff: radius * 1.08, color: MOVE_AXIS_COLORS[i] })

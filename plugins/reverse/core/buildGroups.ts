@@ -125,6 +125,16 @@ function touches(step: BuildStep, sketchOf: (id: number) => Sketch | undefined):
       changes.push(step.body)
       scan = step.keep === 'scan'
       break
+    case 'replaceFace':
+      reads.push(step.body, step.sheet)
+      changes.push(step.body)
+      break
+    case 'splitFace':
+      reads.push(step.body)
+      if ('sheet' in step.by) reads.push(step.by.sheet)
+      if ('sketchId' in step.by) sketches.push(step.by.sketchId)
+      changes.push(step.body)
+      break
     case 'failed':
       break
     default:
@@ -188,6 +198,9 @@ export function groupSteps(steps: readonly BuildStep[], sketchOf: (id: number) =
       writer.set(step.id, i)
       live.add(step.id)
     }
+    // Whether it closes, and so takes them, only the build knows: the steps
+    // that name one after it go with it either way.
+    if (step.kind === 'trim' && step.take) for (const t of step.bodies.map(resolve)) if (t !== step.id) into.set(t, step.id)
     if (step.kind === 'boolean' && !step.keep) {
       const body = resolve(step.body)
       for (const t of toolsOf(step)) {

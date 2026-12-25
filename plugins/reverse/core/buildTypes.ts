@@ -17,6 +17,7 @@ import type { OddEdge, OddKind, ShortEdge } from './kernelEdges'
 import type { CopyMark } from './patternCopies'
 import type { Region } from './regions'
 import type { Sketch } from './sketch'
+import type { SewReport } from './kernelSew'
 import type { StepBetween } from './stepsBetween'
 import type { Stray, SurfaceFitResult } from './surfaceFit'
 import type { TrapEdges } from './trapEdges'
@@ -26,7 +27,7 @@ import { type EdgeFingerprint, type FaceFingerprint, matchTolerance } from './to
 export type SolidStep = Extract<BuildStep, { kind: 'extrude' | 'revolve' }>
 
 /** A feature step that works on a body already there. */
-export type BodyStep = Extract<BuildStep, { kind: 'shell' | 'fillet' | 'chamfer' | 'hole' | 'thread' | 'cutPlane' | 'mirror' | 'boolean' | 'split' | 'pattern' | 'draft' | 'moveFace' | 'deleteFace' | 'offsetBody' | 'extend' }>
+export type BodyStep = Extract<BuildStep, { kind: 'shell' | 'fillet' | 'chamfer' | 'hole' | 'thread' | 'cutPlane' | 'mirror' | 'boolean' | 'split' | 'pattern' | 'draft' | 'moveFace' | 'deleteFace' | 'offsetBody' | 'extend' | 'fill' | 'replaceFace' | 'splitFace' }>
 
 /** Any step that can be previewed: everything but a failure and the
  *  placing of a sketch, which makes nothing to see. */
@@ -88,6 +89,8 @@ export interface FeatureResult {
   /** A split by fitted sheets: how much of its cut face lies off the scan
    *  past each sheet's region. */
   offScan?: OffScanReport[]
+  /** Sheets joined: what the sewing closed and what it left open. */
+  sewn?: SewReport
   /** What a patch network reports: its cells, patches and curves. */
   network?: NetworkReport
   /** A sketch lying on a body's face: the frame the face was found in
@@ -101,8 +104,24 @@ export interface FeatureResult {
    *  came out of it — for its row to say which. */
   bodies?: number[]
   /** A combine's tools as the bodies it took: each one named and every
-   *  piece of it (familyOf) — a pattern's original and its copies. */
+   *  piece of it (familyOf) — a pattern's original and its copies. A trim's
+   *  sheets that went into its solid. */
   took?: number
+  /** A pattern's that leaves copies out or repeats features: the copies
+   *  made, by number, and those that took nothing from the body. */
+  copied?: { made: number[]; skipped: number[]; idle: number[] }
+  /** A fill's: how many patches, the widest one stands off an edge it
+   *  meets, mm, and the most one leans off the sheet along an edge it is
+   *  held tangent to, degrees — null where none is. */
+  filled?: { patches: number; gap: number; angle: number | null }
+  /** A replaced face's: how far the new one lies off the old along its
+   *  outward normal, least and most, mm; its area; how many faces were
+   *  healed over first; whether the surface was carried on to reach. */
+  replaced?: { off: [number, number]; area: number; healed: number; carried: boolean }
+  /** A split face's: the pieces the faces came to, the largest first, each
+   *  by a point on it and well off the others — what a query's `through`
+   *  picks it by — and how long the lines are together, mm. */
+  parted?: { faces: number; length: number; pieces: { at: Vec3; area: number }[] }
   /** A join's: the steps it left between the faces it brought and those
    *  it found — two walls a hair apart, a round drawn twice — the
    *  thinnest first (stepsBetween.ts). The page words them into `warning`
@@ -416,6 +435,10 @@ export interface Body {
    *  another — no longer the patch of the plane or cylinder it was fitted
    *  as (Builder.fittedFor). */
   reshaped?: 'trimmed' | 'joined'
+  /** One of its faces was split along a line (a Split face): what works on
+   *  it after keeps its faces as they are cut, where otherwise those on one
+   *  surface are made one again. */
+  parted?: true
 }
 
 /** Where a sketch with a step was placed in a build — see Builder.placed. */
@@ -504,6 +527,8 @@ function sketchesRead(step: BuildStep): number[] {
     case 'revolve':
     case 'sheet':
       return [step.sketchId]
+    case 'splitFace':
+      return 'sketchId' in step.by ? [step.by.sketchId] : []
     case 'loft':
     case 'sweep':
     case 'wrap':

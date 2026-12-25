@@ -16,6 +16,8 @@
 // ghost drawn while that move is an edit of the history.
 
 import type { Vec3 } from '../../../src/core/types'
+import { rigidCompose, rigidInvert } from '../../../src/core/deviation/rigid'
+import { type Pose, poseOf, rigidOfPose } from '../../../src/core/systems'
 import type { KernelMesh } from './kernel'
 import { add, cross, dot, normalize, sub } from '../../../src/core/vec'
 
@@ -65,8 +67,12 @@ export function rotationOf(rotate: Vec3): number[] {
 }
 
 /** The whole move, the kernel's way round: p′ = R (p − pivot) + pivot +
- *  translate. */
-export function moveMatrix(p: Placement): Affine {
+ *  translate. With `pose`, its numbers are told on those axes. */
+export function moveMatrix(p: Placement, pose?: Pose): Affine {
+  if (pose) {
+    const on = rigidOfPose(pose)
+    return poseOf(rigidCompose(on, rigidCompose(rigidOfPose(moveMatrix(p)), rigidInvert(on))))
+  }
   const r = rotationOf(p.rotate)
   const turned = apply3(r, p.pivot)
   const t: Vec3 = [p.pivot[0] + p.translate[0] - turned[0], p.pivot[1] + p.translate[1] - turned[1], p.pivot[2] + p.translate[2] - turned[2]]

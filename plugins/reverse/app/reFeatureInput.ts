@@ -21,6 +21,7 @@ import { describePlaneRef, resolveHoleAxis, resolvePlaneFrame } from '../core/re
 import { cloneSketch, emptySketch, type SketchEntity } from '../core/sketch'
 import { INSERT_SIZES, insertHole, insertSize } from '../core/inserts'
 import { applySlots, type ExprMap, exprsFollowingEdges, exprsFromCommand, slotAt, slotsOf, unlinkSlot } from '../core/parameters'
+import { copiesOf, notRepeated } from '../core/patternFeatures'
 import { shadowSketch } from '../core/shadowPieces'
 import { DEFAULT_SURFACE_FIT, NET_MAX } from '../core/surfaceFit'
 import { timeKept } from '../core/timeLimit'
@@ -137,7 +138,7 @@ function threadSize(standard: ThreadStandard, input: Json): { diameter: number; 
 /** The fields of a feature's box from what was handed in — all of them for
  *  a new feature, those given for an edit; `box` is the box as it stands,
  *  `editing` whether it was opened on a feature. */
-function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json, box: FeatureDraft, editing: boolean): Json {
+export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json, box: FeatureDraft, editing: boolean): Json {
   const has = (k: string) => input[k] !== undefined
   const out: Json = {}
   const d = editing ? box : null
@@ -273,6 +274,9 @@ function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json, box: 
         Object.assign(out, { tool: tools[0], moreTools: tools.slice(1) })
       }
       if (has('keep')) out.keep = input.keep
+      if ((has('op') ? input.op : (box as { op?: string }).op) !== 'join' && ((input.tolerance ?? null) !== null || input.solid)) invalid('tolerance and solid are for sheets sewn together: op "join".')
+      // null takes either off.
+      for (const k of ['tolerance', 'solid']) if (has(k)) out[k] = input[k] ?? undefined
       break
     case 'sheet':
       if (has('sketchId')) out.sketchId = sketchNamed(input.sketchId as Ref).id
@@ -338,9 +342,27 @@ function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json, box: 
       if (has('target') && input.target !== null && !has('op')) out.op = 'join'
       break
     case 'pattern':
+      if (!editing && !has('body') && !has('features')) invalid('Name the body it copies (body), or the features it repeats (features).')
       if (has('axis')) out.axis = axisOf(input.axis as Json)
       if (has('axis2')) out.axis2 = input.axis2 === null ? null : axisOf(input.axis2 as Json)
       for (const k of ['mode', 'count', 'step', 'count2', 'step2']) if (has(k)) out[k] = input[k]
+      if (has('features')) {
+        const named = input.features === null ? [] : (input.features as Ref[]).map((r) => featureNamed(r))
+        for (const f of named) {
+          const why = notRepeated(f)
+          if (why) invalid(`features: ${why}`)
+        }
+        out.features = named.length > 0 ? [...new Set(named.map((f) => f.id))] : undefined
+        if (named.length > 0 && !has('body')) out.body = bodyWorkedOn(named).id
+      }
+      if (has('skip')) {
+        const n = copiesOf({ ...(box as object), ...out } as Parameters<typeof copiesOf>[0])
+        const skip = [...new Set((input.skip as number[] | null) ?? [])].sort((a, b) => a - b)
+        const past = skip.filter((k) => k >= n)
+        if (past.length > 0) invalid(`skip: there is no copy ${past.join(', ')} — the pattern makes ${n}, 0 the original and 1 to ${n - 1} its copies${n > ((out.count ?? (box as { count?: number }).count ?? 0) as number) ? ', a grid’s rows one after the other' : ''}.`)
+        if (skip.length >= n - 1) invalid('skip: that leaves every copy out.')
+        out.skip = skip.length > 0 ? skip : undefined
+      }
       break
     case 'draft':
       if (has('neutral')) out.neutral = mirrorPlaneOf(s, input.neutral as Json, bodyOf())
@@ -360,6 +382,28 @@ function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json, box: 
         out.groups = groups.length > 0 ? groups : undefined
       }
       break
+    case 'fill': {
+      if (has('body') || has('edges')) {
+        const sheet = bodyOf()
+        if (!sheet.surface) invalid(`body: ${sheet.name} is a solid, with no opening to fill — fill closes the open edges of a sheet.`)
+      }
+      if (has('edges')) {
+        const edges = edgesPicked(s, bodyOf(), input.edges as EdgePickIn[])
+        if (edges.length === 0) throw new CommandError('not_found', `None of the edge picks names an edge of ${bodyOf().name}; { open: true } takes every open one.`)
+        const inside = edges.filter((e) => !isOpenEdge(e)).length
+        if (inside > 0) invalid(`edges: ${inside} of the ${edges.length} picked ${inside === 1 ? 'has' : 'have'} a face on both sides already — { open: true }, alone or with other terms, takes the open ones.`)
+        out.edges = edges
+      }
+      if (has('hold')) out.hold = input.hold
+      if (has('except')) {
+        const other = input.except === null ? [] : edgesPicked(s, bodyOf(), input.except as EdgePickIn[])
+        const all = (out.edges ?? (box as { edges?: unknown }).edges ?? []) as { fingerprint: { mid: Vec3 } }[]
+        const missed = other.filter((e) => !all.some((x) => Math.hypot(...[0, 1, 2].map((i) => x.fingerprint.mid[i] - e.fingerprint.mid[i])) < 1e-3)).length
+        if (missed > 0) invalid(`except: ${missed} of the ${other.length} ${missed === 1 ? 'is' : 'are'} not among edges — it names those of them held the other way.`)
+        out.except = other.length > 0 ? other : undefined
+      }
+      break
+    }
     case 'extend':
       if (has('body') || has('edges')) {
         const sheet = bodyOf()
@@ -385,6 +429,29 @@ function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json, box: 
       if (has('bodies')) re().setMoveBodies((input.bodies as Ref[]).map((b) => bodyNamed(b).id))
       for (const k of ['translate', 'rotate', 'pivot', 'copy']) if (has(k)) out[k] = input[k]
       break
+    case 'replaceFace':
+      if (has('faces')) out.faces = facesPicked(s, bodyOf(), input.faces as FacePickIn[])
+      if (has('sheet')) {
+        const sheet = bodyNamed(input.sheet as Ref)
+        if (!sheet.surface) invalid(`sheet: ${sheet.name} is a solid — a face is replaced by a surface: one fitted to the scan (kind surface), or a sheet.`)
+        out.sheet = sheet.id
+      }
+      if (has('keep')) out.keep = input.keep
+      break
+    case 'splitFace': {
+      if (has('faces')) out.faces = facesPicked(s, bodyOf(), input.faces as FacePickIn[])
+      const by = ['sketchId', 'sheet', 'plane'].filter((k) => has(k))
+      if (by.length > 1 || (!editing && by.length === 0)) invalid(`A face is split along one of sketchId, sheet and plane — ${by.length === 0 ? 'none is given' : `${by.join(' and ')} are given`}.`)
+      if (by.length === 1) Object.assign(out, { sketchId: null, sheet: null, plane: null })
+      if (has('sketchId')) out.sketchId = sketchNamed(input.sketchId as Ref).id
+      if (has('sheet')) {
+        const sheet = bodyNamed(input.sheet as Ref)
+        if (!sheet.surface) invalid(`sheet: ${sheet.name} is a solid — a face is split along where a sheet crosses it.`)
+        out.sheet = sheet.id
+      }
+      if (has('plane')) out.plane = planeOf(s, input.plane as Json)
+      break
+    }
     case 'deleteFace':
       if (has('faces')) {
         const body = bodyOf()
@@ -459,13 +526,14 @@ function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json, box: 
       else if (has('tools') && !d) out.tolerance = trimToleranceFor(out.tools as TrimTool[], re().results)
       void d
       if (has('overlap')) out.overlap = input.overlap
+      if (has('take')) out.take = input.take || undefined
       break
   }
   return out
 }
 
 /** Why a feature's box will not make its feature. */
-function notReady(d: FeatureDraft): string {
+export function notReady(d: FeatureDraft): string {
   if (d.kind === 'thread') return threadProblem(d) ?? (d.face === null ? 'Pick the round face to thread.' : 'The thread needs a length, starting on the face.')
   if ('body' in d && d.body === null) return 'Name the body it works on.'
   if (d.kind === 'import') return 'An import takes its file through reverse.import.step.'
@@ -612,16 +680,34 @@ function setDraftExpr(path: string, expr: string | null): void {
   })
 }
 
+/** The body several features all work on, for a pattern that repeats them:
+ *  the one each names, or the only solid there is. */
+function bodyWorkedOn(features: readonly Feature[]): BodyInfo {
+  const solids = re().bodies.filter((b) => !b.surface)
+  const ids = features.map((f): number => {
+    const on = 'body' in f && typeof f.body === 'number' ? f.body : 'target' in f && typeof f.target === 'number' ? f.target : null
+    if (on !== null) return bodyNamed(on).id
+    if (solids.length === 1) return solids[0].id
+    return invalid(`${f.name} names no body, and there are ${solids.length}: give body, the one it is repeated on.`)
+  })
+  const other = ids.findIndex((id) => id !== ids[0])
+  if (other > 0) invalid(`${features[0].name} and ${features[other].name} work on two bodies; a pattern repeats features on one.`)
+  return bodyNamed(ids[0])
+}
+
 /** The kinds whose picks are kept as their queries too, by the field the
  *  picks are given in — the feature's own field for them. */
 const KEPT_QUERIES: Partial<Record<FeatureDraftKind, { field: 'edges' | 'faces'; kept: 'edgesWhere' | 'facesWhere' }>> = {
   fillet: { field: 'edges', kept: 'edgesWhere' },
   chamfer: { field: 'edges', kept: 'edgesWhere' },
   extend: { field: 'edges', kept: 'edgesWhere' },
+  fill: { field: 'edges', kept: 'edgesWhere' },
   shell: { field: 'faces', kept: 'facesWhere' },
   draft: { field: 'faces', kept: 'facesWhere' },
   moveFace: { field: 'faces', kept: 'facesWhere' },
   deleteFace: { field: 'faces', kept: 'facesWhere' },
+  replaceFace: { field: 'faces', kept: 'facesWhere' },
+  splitFace: { field: 'faces', kept: 'facesWhere' },
 }
 
 /** The queries (where) a feature's faces or edges were given by, kept on

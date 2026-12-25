@@ -18,8 +18,9 @@ import { NameField } from '../../../src/ui/RefSelect'
 import { COINCIDENCE_MM, type Relation, relationsFor, relationWords, TILT_TOLERANCE_DEG } from '../core/autoConstrain'
 import { findRegions } from '../core/regions'
 import { WRAP_REGION_MAX_STRETCH_PCT } from '../core/wrapRegion'
-import { type AxisRef, type ChamferMode, constrainRefs, type ExtendWay, type SketchFeature, type SplitKeep, type SurfaceShape, type ThickenSide, type TrimTool } from '../core/features'
+import { type AxisRef, type ChamferMode, constrainRefs, type ExtendWay, type FillHold, type SketchFeature, type SplitKeep, type SurfaceShape, type ThickenSide, type TrimTool } from '../core/features'
 import { INSERT_SIZES, insertHole, insertSize } from '../core/inserts'
+import { copiesOf, notRepeated } from '../core/patternFeatures'
 import { snapFitKind } from '../core/snapFace'
 import { symmetryPlaneRef } from '../core/symmetryPlane'
 import { chamferRadius, faceAgainstThread, maxThreadOffset, minorDiameter, sizeForFace, sizeOf, THREAD_STANDARDS, threadDepth, threadDesignation, threadName, threadProblem, threadSizes, threadsPerInch, type ThreadStandard } from '../core/thread'
@@ -60,6 +61,9 @@ function FeatureEditorHeading({ title, kind, editing, testKind }: { title: strin
  *  component for the eight kinds, since each is a body, a pick or a
  *  reference, and a number — with the ghost, the map and the grips the
  *  extrude has. */
+/** The most copies the pattern's box offers one by one to leave out. */
+const SKIP_SHOWN = 48
+
 export function FeatureEditor() {
   const d = useFeatureDraftInputs()
   const bodies = useReverse((s) => s.bodies)
@@ -80,9 +84,9 @@ export function FeatureEditor() {
   const describeEdge = describeEdgeIn(len.units)
   const set = (patch: Partial<FeatureDraft>) => re.getState().setFeatureDraft(patch)
   const ready = featureDraftReady(d)
-  const title: Record<FeatureDraftKind, string> = { network: 'Patch network', import: 'Import STEP', moveBody: 'Move body', offsetBody: 'Offset body', draft: 'Draft', moveFace: 'Move face', deleteFace: 'Delete face', shell: 'Shell', fillet: 'Fillet', chamfer: 'Chamfer', hole: 'Hole', thread: 'Thread', extract: 'Extract', gear: 'Gear', cutPlane: 'Cut by plane', mirror: 'Mirror', boolean: 'Combine bodies', sheet: 'Sheet', split: 'Split', loft: 'Loft', sweep: 'Sweep', wrap: 'Wrap onto surface', thicken: 'Thicken', extend: 'Extend sheet', pattern: 'Pattern', surface: 'Fit surface', trim: 'Trim' }
+  const title: Record<FeatureDraftKind, string> = { network: 'Patch network', import: 'Import STEP', moveBody: 'Move body', offsetBody: 'Offset body', draft: 'Draft', moveFace: 'Move face', deleteFace: 'Delete face', replaceFace: 'Replace face', splitFace: 'Split face', shell: 'Shell', fillet: 'Fillet', chamfer: 'Chamfer', hole: 'Hole', thread: 'Thread', extract: 'Extract', gear: 'Gear', cutPlane: 'Cut by plane', mirror: 'Mirror', boolean: 'Combine bodies', sheet: 'Sheet', split: 'Split', loft: 'Loft', sweep: 'Sweep', wrap: 'Wrap onto surface', thicken: 'Thicken', extend: 'Extend sheet', fill: 'Fill opening', pattern: 'Pattern', surface: 'Fit surface', trim: 'Trim' }
   const sketches = features.filter((f): f is SketchFeature => f.kind === 'sketch')
-  const testKind = d.kind === 'cutPlane' ? 'cut-plane' : d.kind === 'moveFace' ? 'move-face' : d.kind === 'deleteFace' ? 'delete-face' : d.kind === 'offsetBody' ? 'offset-body' : d.kind === 'moveBody' ? 'move-body' : d.kind
+  const testKind = d.kind === 'cutPlane' ? 'cut-plane' : d.kind === 'moveFace' ? 'move-face' : d.kind === 'deleteFace' ? 'delete-face' : d.kind === 'replaceFace' ? 'replace-face' : d.kind === 'splitFace' ? 'split-face' : d.kind === 'offsetBody' ? 'offset-body' : d.kind === 'moveBody' ? 'move-body' : d.kind
   const bodySelect = (value: number | null, onChange: (id: number | null) => void, label = 'Body', testId = `${testKind}-body`) => (
     <label className="field">
       <span>{label}</span>
@@ -285,6 +289,85 @@ export function FeatureEditor() {
               </span>
             </label>
           )}
+        </>
+      )
+      break
+    }
+    case 'replaceFace':
+      fields = (
+        <>
+          {bodySelect(d.body, (body) => set({ body, faces: [] }))}
+          <div className="field">
+            <span>Face</span>
+            <span className="picked" data-test="replace-face-faces">
+              {d.faces.length === 0 ? 'Click the face to replace, and the round at its edge if it has one' : `${d.faces.length} face${d.faces.length === 1 ? '' : 's'} picked`}
+              {d.faces.length > 0 && <ClearPicks kind={d.kind} />}
+            </span>
+          </div>
+          <label className="field">
+            <span>By the surface</span>
+            <select data-test="replace-face-sheet" value={d.sheet ?? ''} onChange={(e) => set({ sheet: e.target.value === '' ? null : Number(e.target.value) })}>
+              <option value="">Select…</option>
+              {bodies
+                .filter((b) => b.surface)
+                .map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label className="checkrow">
+            <input type="checkbox" data-test="replace-face-keep" checked={d.keep} onChange={(e) => set({ keep: e.target.checked })} />
+            <span>Keep the surface</span>
+          </label>
+          <p className="hint">The faces round it are carried on or cut back to meet the surface. Of several faces the largest is replaced, the others healed over first.</p>
+        </>
+      )
+      break
+    case 'splitFace': {
+      const along = d.sketchId !== null ? 'sketch' : d.sheet !== null ? 'sheet' : 'plane'
+      const sheets = bodies.filter((b) => b.surface)
+      fields = (
+        <>
+          {bodySelect(d.body, (body) => set({ body, faces: [] }))}
+          <div className="field">
+            <span>Faces</span>
+            <span className="picked" data-test="split-face-faces">
+              {d.faces.length === 0 ? 'Click the faces to split' : `${d.faces.length} face${d.faces.length === 1 ? '' : 's'} picked`}
+              {d.faces.length > 0 && <ClearPicks kind={d.kind} />}
+            </span>
+          </div>
+          <label className="field">
+            <span>Along</span>
+            <select
+              data-test="split-face-by"
+              value={d.sketchId !== null ? `sketch:${d.sketchId}` : d.sheet !== null ? `sheet:${d.sheet}` : ''}
+              onChange={(e) => {
+                const [kind, id] = e.target.value.split(':')
+                set({ sketchId: kind === 'sketch' ? Number(id) : null, sheet: kind === 'sheet' ? Number(id) : null, plane: null })
+              }}
+            >
+              <option value="">{d.plane ? 'A plane' : 'Select…'}</option>
+              {sketches.map((f) => (
+                <option key={f.id} value={`sketch:${f.id}`}>
+                  {f.name}
+                </option>
+              ))}
+              {sheets.map((b) => (
+                <option key={`b${b.id}`} value={`sheet:${b.id}`}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {along === 'plane' && (
+            <label className="field">
+              <span>Or a plane</span>
+              <PlaneSelect value={d.plane} testId="split-face-plane" placeholder="Select…" onChange={(plane) => set({ plane, sketchId: null, sheet: null })} />
+            </label>
+          )}
+          <p className="hint">The line runs where the sketch, carried straight through the body, the sheet or the plane crosses the faces. It has to go across a face from edge to edge, or close on it.</p>
         </>
       )
       break
@@ -828,7 +911,8 @@ export function FeatureEditor() {
           </div>
           <label className="field">
             <span>Keep</span>
-            <select data-test="split-keep" value={d.keep} onChange={(e) => set({ keep: e.target.value as SplitKeep })}>
+            <select data-test="split-keep" value={typeof d.keep === 'object' ? 'at' : d.keep} onChange={(e) => e.target.value !== 'at' && set({ keep: e.target.value as SplitKeep })}>
+              {typeof d.keep === 'object' && <option value="at">The {d.keep.at.length === 1 ? `${piece} at a point` : `${piece}s at ${d.keep.at.length} points`}</option>}
               <option value="scan">The {piece}s on the scan</option>
               <option value="largest">The largest {piece}{ofSheet ? ', by area' : ''}</option>
               <option value="smallest">The smallest {piece}{ofSheet ? ', by area' : ''}</option>
@@ -1006,14 +1090,35 @@ export function FeatureEditor() {
       )
       break
     case 'pattern': {
+      const repeatable = features.filter((f) => f.id !== d.featureId && !f.suppressed && notRepeated(f) === null && ('body' in f ? f.body === d.body : !('target' in f) || f.target === undefined || f.target === d.body))
+      const copies = copiesOf({ mode: d.mode, count: d.count, count2: d.count2, axis2: d.axis2 })
       const options = [
         ...elements.filter((e) => e.fit && (e.fit.kind === 'line' || e.fit.kind === 'cylinder' || e.fit.kind === 'cone' || e.fit.kind === 'circle')).map((e) => ({ key: `element:${e.id}`, label: e.name, ref: { kind: 'element', id: e.id } as AxisRef })),
         ...WORLD_AXES.map((axis) => ({ key: `world:${axis}`, label: `${axis.toUpperCase()} axis`, ref: { kind: 'world', axis } as AxisRef })),
       ]
-      const chosen = d.axis ? (d.axis.kind === 'element' ? `element:${d.axis.id}` : d.axis.kind === 'world' ? `world:${d.axis.axis}` : '') : ''
+      const chosen = d.axis ? (d.axis.kind === 'element' ? `element:${d.axis.id}` : d.axis.kind === 'world' && !d.axis.pose ? `world:${d.axis.axis}` : '') : ''
       fields = (
         <>
           {bodySelect(d.body, (body) => set({ body }))}
+          <label className="field">
+            <span>Copies</span>
+            <select data-test="pattern-what" value={d.features ? 'features' : 'body'} onChange={(e) => set({ features: e.target.value === 'features' ? [] : undefined })}>
+              <option value="body">The whole body</option>
+              <option value="features" disabled={repeatable.length === 0}>
+                Features on it
+              </option>
+            </select>
+          </label>
+          {d.features && (
+            <div className="checklist" data-test="pattern-features">
+              {repeatable.map((f) => (
+                <label key={f.id} className="checkrow">
+                  <input type="checkbox" data-test={`pattern-feature-${f.id}`} checked={d.features!.includes(f.id)} onChange={(e) => set({ features: e.target.checked ? [...d.features!, f.id] : d.features!.filter((x) => x !== f.id) })} />
+                  <span>{f.name}</span>
+                </label>
+              ))}
+            </div>
+          )}
           <label className="field">
             <span>Kind</span>
             <select data-test="pattern-mode" value={d.mode} onChange={(e) => set({ mode: e.target.value as 'circular' | 'linear', step: e.target.value === 'circular' ? 360 : len.fromDisplay(len.step(10)) })}>
@@ -1043,7 +1148,7 @@ export function FeatureEditor() {
               <label className="field">
                 <span>Then along</span>
                 <RefPicker
-                  value={d.axis2 ? (d.axis2.kind === 'element' ? `element:${d.axis2.id}` : d.axis2.kind === 'world' ? `world:${d.axis2.axis}` : null) : null}
+                  value={d.axis2 ? (d.axis2.kind === 'element' ? `element:${d.axis2.id}` : d.axis2.kind === 'world' && !d.axis2.pose ? `world:${d.axis2.axis}` : null) : null}
                   options={options.map((o) => ({ key: o.key, label: o.label, group: o.key.startsWith('element:') ? 'Elements' : 'Coordinate axes' }))}
                   placeholder="Nothing — one row"
                   testId="pattern-axis2"
@@ -1061,6 +1166,21 @@ export function FeatureEditor() {
                 </>
               )}
             </>
+          )}
+          {copies > 2 && copies <= SKIP_SHOWN && (
+            <div className="field">
+              <span>Left out</span>
+              <span className="toolrow" data-test="pattern-skip">
+                {Array.from({ length: copies - 1 }, (_, i) => i + 1).map((k) => {
+                  const out = d.skip?.includes(k) ?? false
+                  return (
+                    <button key={k} className="chip nominal" data-test={`pattern-skip-${k}`} aria-pressed={out} title={`Copy ${k}, counted from the original${out ? ': left out — click to make it' : ': click to leave it out'}`} onClick={() => set({ skip: out ? d.skip!.filter((x) => x !== k) : [...(d.skip ?? []), k].sort((a, b) => a - b) })}>
+                      {out ? `× ${k}` : k}
+                    </button>
+                  )
+                })}
+              </span>
+            </div>
           )}
         </>
       )
@@ -1134,6 +1254,49 @@ export function FeatureEditor() {
       )
       break
     }
+    case 'fill': {
+      const open = d.body === null ? [] : (reverseSession()?.topologies.get(d.body)?.edges.filter(isOpenEdge) ?? [])
+      fields = (
+        <>
+          <label className="field">
+            <span>Sheet</span>
+            <select data-test="fill-body" value={d.body ?? ''} onChange={(e) => set({ body: e.target.value === '' ? null : Number(e.target.value), edges: [], except: undefined })}>
+              <option value="">Select…</option>
+              {bodies
+                .filter((b) => b.surface)
+                .map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <div className="field">
+            <span>Edges</span>
+            <span className="picked" data-test="fill-edges">
+              {d.edges.length === 0 ? 'Click every edge round the opening. Click a picked edge again to let it go' : `${d.edges.length} edge${d.edges.length === 1 ? '' : 's'} picked`}
+              {d.edges.length > 0 && <ClearPicks kind={d.kind} />}
+            </span>
+          </div>
+          {d.body !== null && d.edges.length < open.length && (
+            <div className="toolrow">
+              <button data-test="fill-every" title="Every open edge of the sheet: a patch over each opening" onClick={() => re.getState().addDraftEdges(d.body!, open)}>
+                Every open edge
+              </button>
+            </div>
+          )}
+          <label className="field">
+            <span>Meets the sheet</span>
+            <select data-test="fill-hold" value={d.hold} onChange={(e) => set({ hold: e.target.value as FillHold })}>
+              <option value="contact">In contact</option>
+              <option value="tangent">Tangent</option>
+            </select>
+          </label>
+          <p className="hint">The patch reads nothing off the scan. With nothing left open the sheet becomes a solid.</p>
+        </>
+      )
+      break
+    }
     case 'extend': {
       // Every edge the sheet can go on past, for the one key that takes them.
       const open = d.body === null ? [] : (reverseSession()?.topologies.get(d.body)?.edges.filter(isOpenEdge) ?? [])
@@ -1195,7 +1358,7 @@ export function FeatureEditor() {
             <input type="checkbox" data-test="offset-body-keep" checked={d.keep} onChange={(e) => set({ keep: e.target.checked })} />
             <span>Keep the body — the offset a new one</span>
           </label>
-          <p className="hint">{d.keep ? 'Cut it from a case with Combine to leave a pocket with the clearance.' : 'The body becomes the offset.'}</p>
+          <p className="hint">{bodies.find((b) => b.id === d.body)?.surface ? `A sheet goes along its normal, or against it by a negative distance, and stays a sheet${d.keep ? ' beside the first' : ''}.` : d.keep ? 'Cut it from a case with Combine to leave a pocket with the clearance.' : 'The body becomes the offset.'}</p>
         </>
       )
       break
@@ -1241,6 +1404,15 @@ export function FeatureEditor() {
             <span>Keep the tool body</span>
           </label>
           <p className="hint">{d.keep || (bodies.find((b) => b.id === d.body)?.surface && d.op !== 'join') ? 'The tool body stays as it is, beside the result.' : 'The tool body goes into the result.'}</p>
+          {bodies.find((b) => b.id === d.body)?.surface && d.op === 'join' && (
+            <>
+              <Num label="Tolerance" testId="boolean-tolerance" slot="tolerance" value={d.tolerance ?? 0.05} nominal="length" onCommit={(v) => set({ tolerance: Math.min(1, Math.abs(v)) || undefined })} hint="How far apart two of the sheets' edges may lie and still be sewn into one" />
+              <label className="checkrow" title="Where the sheets close, the solid they bound rather than a closed sheet; open, they stay a sheet and the row says where">
+                <input type="checkbox" data-test="boolean-solid" checked={d.solid ?? false} onChange={(e) => set({ solid: e.target.checked || undefined })} />
+                <span>A solid where they close</span>
+              </label>
+            </>
+          )}
           {bodies.find((b) => b.id === d.body)?.surface && (
             <p className="hint" data-test="boolean-sheet">
               {d.op === 'join' ? 'A sheet joins a sheet: the two are sewn into one where they meet edge to edge — split each by the other first.' : `The sheet is trimmed to the part of it ${d.op === 'intersect' ? 'inside' : 'outside'} the solid tool, and stays a sheet for Thicken; the tool stays a body, to trim another sheet with.`}
@@ -1392,6 +1564,10 @@ export function FeatureEditor() {
             <button type="button" data-test="trim-select-all" disabled={selected === tools.length} onClick={() => select(tools)}>Select all</button>
             <button type="button" data-test="trim-deselect-all" disabled={d.tools.length === 0} onClick={() => select([])}>Deselect all</button>
           </div>
+          <label className="checkrow" title="The surfaces that close go into the solid and stand beside it no more, as a Combine takes its tools; a set that does not close keeps them">
+            <input type="checkbox" data-test="trim-take" checked={d.take ?? false} onChange={(e) => set({ take: e.target.checked || undefined })} />
+            <span>Take the surfaces into the solid</span>
+          </label>
           <p className="hint">Click a surface in the viewport or use the checklist to change the selection.</p>
           <div className="checklist" data-test="trim-tools">
             {surfaces.map((b) => (

@@ -53,7 +53,8 @@ import {
   type AxisDir,
 } from '../core/alignment'
 import { moveCaliper, scaleCaliper, type CaliperJaw } from '../core/caliper'
-import { rigidApply, rigidCompose, rigidRotate, type Rigid } from '../core/deviation/rigid'
+import { identityRigid, rigidApply, rigidCompose, rigidRotate, type Rigid } from '../core/deviation/rigid'
+import { type CoordinateSystem, movedPose, poseOf, rigidOfPose } from '../core/systems'
 import type { FitGuide } from '../core/fit/guide'
 import {
   axisOfFrame,
@@ -106,7 +107,7 @@ import {
 import { msg, t as inLanguage, type Words } from '../i18n'
 import { basePlaneRefs, centreShadowDraft, constructionRefsOf, dimensionRefsOf, type Section, sectionMeasureRefs, type SectionDraft, sectionDraftReady, sectionKeyOf, type SectionKind, specFields, settleSectionDraft } from './sectionModel'
 export { type Section, type SectionDraft, sectionDraftColorOf, sectionDraftReady } from './sectionModel'
-export { alignCenterOf, type AlignDraft, alignDraftRefs, type FrameDraft, type FramePart, freshReference, type FrameSlot, type ReferenceRow, alignmentPreview, type AlignmentProposal, type AlignPreview, alignSlotPicks } from './alignModel'
+export { alignCenterOf, type AlignDraft, alignDraftRefs, type FrameDraft, type FramePart, framePreview, freshReference, type FrameSlot, type ReferenceRow, alignmentPreview, type AlignmentProposal, type AlignPreview, alignSlotPicks } from './alignModel'
 export { blockedRefs, type DimensionDraft, type Draft, draftColorOf, draftHolds, type Element, orientedDraft, picksItsPoints, type SelectMode } from './elementModel'
 
 export type { AlignSlot }
@@ -159,6 +160,14 @@ interface AppState {
   /** Cumulative datum alignment already baked into the scan — inverted to
    *  put the part back where the scanner delivered it. */
   appliedAlignment: Rigid | null
+  /** Whether the alignment last applied carries the model with the scan, as
+   *  the workspaces that hold one read it when the alignment changes. */
+  alignmentCarries: boolean
+  /** Coordinate systems beside the part's own, by name; they go with the
+   *  scan — see core/systems. */
+  systems: CoordinateSystem[]
+  addSystem: (system: CoordinateSystem) => void
+  removeSystem: (name: string) => void
   /** The reference points the part was last laid on and how each came out;
    *  null once it has been aligned, moved or scaled any other way. */
   appliedReferences: AppliedReferences | null
@@ -403,8 +412,9 @@ interface AppState {
    *  chosen element takes it out again. */
   selectAlignmentElement: (id: number) => void
   /** Carry every element (and the coordinate datums among the constructions)
-   *  through an applied alignment. The mesh itself is the caller's business. */
-  applyAlignment: (m: Rigid, on?: AppliedReferences | null) => void
+   *  through an applied alignment. The mesh itself is the caller's business.
+   *  `carry`: the model goes with it whole (alignmentCarries). */
+  applyAlignment: (m: Rigid, on?: AppliedReferences | null, carry?: boolean) => void
   clearAppliedAlignment: () => void
   /** Open the Scale part box; it closes whatever else is in hand. */
   startScale: () => void
@@ -561,6 +571,8 @@ function freshScanState() {
     nextSectionNumber: 1,
     appliedAlignment: null,
     appliedReferences: null,
+    alignmentCarries: false,
+    systems: [],
     scanScale: null,
     nextNumber: 1,
     nextOfKind: freshCounters(),
@@ -1569,7 +1581,7 @@ export const useStore = create<AppState>()((set, get) => ({
       return { alignDraft: withSlotRef(ad, 'secondary', id) }
     }),
 
-  applyAlignment: (m, on = null) =>
+  applyAlignment: (m, on = null, carry = false) =>
     set((s) => {
       const moved = new Float64Array(3)
       rigidApply(m, s.modelCenter[0], s.modelCenter[1], s.modelCenter[2], moved)
@@ -1614,6 +1626,8 @@ export const useStore = create<AppState>()((set, get) => ({
         scaleDraft: null,
         appliedAlignment: s.appliedAlignment ? rigidCompose(m, s.appliedAlignment) : m,
         appliedReferences: on,
+        alignmentCarries: carry,
+        systems: s.systems.map((x) => ({ ...x, pose: movedPose(x.pose, m) ?? poseOf(identityRigid()) })),
         modelCenter: [moved[0], moved[1], moved[2]] as Vec3,
         elements: rebuilt(
           s.elements.map((el) => {
@@ -1640,6 +1654,10 @@ export const useStore = create<AppState>()((set, get) => ({
         sectionDraft: s.sectionDraft ? moveDraft(s.sectionDraft) : null,
       }
     }),
+
+  addSystem: (system) => set((s) => ({ systems: [...s.systems, system] })),
+
+  removeSystem: (name) => set((s) => ({ systems: s.systems.filter((x) => x.name !== name) })),
 
   clearAppliedAlignment: () => set({ appliedAlignment: null, appliedReferences: null }),
 
@@ -1690,6 +1708,7 @@ export const useStore = create<AppState>()((set, get) => ({
         dimDraft: null,
         appliedAlignment: s.appliedAlignment ? scaleRigid(s.appliedAlignment, k) : null,
         appliedReferences: null,
+        systems: s.systems.map((x) => ({ ...x, pose: poseOf(scaleRigid(rigidOfPose(x.pose), k)) })),
         scanScale: record,
         elements: rebuilt(
           s.elements.map((el) => ({

@@ -1005,6 +1005,19 @@ describe('a surface fitted through a region of the scan', () => {
     // nothing; it is parallel to it, 20 mm away, not coincident.
     const second = out.results[1].surface!.relations!
     expect(second.some((r) => r.relation === 'on')).toBe(false)
+    // The six stand beside the solid, as they always did; taken, they went
+    // into it, and a step that names one works on the solid.
+    expect(out.bodies.filter((b) => b.surface)).toHaveLength(6)
+    const shifted: Feature = { id: 10, kind: 'moveBody', name: 'Move', bodies: [3], pivot: [0, 0, 0], translate: [5, 0, 0], rotate: [0, 0, 0], copy: false, visible: true }
+    const taken = await build(builder, [...surfaces, { ...trim, take: true } as Feature, shifted])
+    expect(taken.results.every((r) => r.status === 'ok')).toBe(true)
+    expect(taken.results[6].took).toBe(6)
+    expect(taken.bodies.map((b) => b.id)).toEqual([9])
+    expect(taken.bodies[0].volume).toBeCloseTo(8000, 0)
+    // Five do not close: nothing is taken.
+    const five = await build(builder, [...surfaces.slice(0, 5), { ...trim, tools: (trim as Extract<Feature, { kind: 'trim' }>).tools.slice(0, 5), take: true } as Feature])
+    expect(five.results[5].took).toBeUndefined()
+    expect(five.bodies).toHaveLength(6)
     builder.dispose()
   })
 })

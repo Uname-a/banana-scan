@@ -35,7 +35,7 @@ export function RevolveEditor() {
       .map((e) => ({ key: `element:${e.id}`, label: e.name, ref: { kind: 'element', id: e.id } as AxisRef })),
     ...WORLD_AXES.map((axis) => ({ key: `world:${axis}`, label: `${axis.toUpperCase()} axis`, ref: { kind: 'world', axis } as AxisRef })),
   ]
-  const axisKey = draft.axis ? (draft.axis.kind === 'sketchLine' ? `sketch:${draft.axis.entity}` : draft.axis.kind === 'element' ? `element:${draft.axis.id}` : `world:${draft.axis.axis}`) : ''
+  const axisKey = draft.axis ? (draft.axis.kind === 'sketchLine' ? `sketch:${draft.axis.entity}` : draft.axis.kind === 'element' ? `element:${draft.axis.id}` : draft.axis.pose ? '' : `world:${draft.axis.axis}`) : ''
   const ready = revolveDraftReady(draft)
   const coil = draft.pitch !== 0
   // The hovered axis shows on the part as a line across it; with nothing

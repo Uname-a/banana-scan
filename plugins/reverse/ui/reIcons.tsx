@@ -85,11 +85,35 @@ const RE_ICONS = {
       <path className="i-a" d="M4 12V4h8" />
     </>
   ),
+  // A block's flat top, dashed, and the dome put in its place.
+  replaceFace: (
+    <>
+      <path className="i-gf" d="M4 11h16v9H4Z" />
+      <path d="M4 11v9h16v-9" />
+      <path className="i-th i-ds" d="M4 11h16" />
+      <path className="i-a" d="M4 11C8 4 16 4 20 11" />
+    </>
+  ),
+  // One face, the line across it, and one half its own.
+  splitFace: (
+    <>
+      <path className="i-g" d="M4 5h16v14H4Z" />
+      <path className="i-gf" d="M14 5h6v14H10Z" />
+      <path className="i-a" d="M14 5 10 19" />
+    </>
+  ),
   // A sheet, and the stretch it is carried on by.
   extend: (
     <>
       <path className="i-g" d="M3 15 8 8h7l-5 7Z" />
       <path className="i-a i-ds" d="M15 8h6l-5 7h-6Z" />
+    </>
+  ),
+  // A sheet, and the hole in it closed.
+  fill: (
+    <>
+      <path className="i-g" d="M3 17 8 6h13l-5 11Z" />
+      <path className="i-a" d="M9.5 13.5 11.5 9.5h4l-2 4Z" />
     </>
   ),
   // A body grown all round by a distance.

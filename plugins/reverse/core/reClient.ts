@@ -9,6 +9,7 @@
 // thread instead (reLocal.ts).
 
 import type { Vec3 } from '../../../src/core/types'
+import type { Pose } from '../../../src/core/systems'
 import { WorkerRpc } from '../../../src/core/workerRpc'
 import type { Rigid } from '../../../src/core/deviation/rigid'
 import type { KernelMesh, StepCheck, StepLabel, StepMend } from './kernel'
@@ -21,6 +22,7 @@ import type { ScanSide, SparseField } from './liveMap'
 import { isKernelEvent, type ReWorkerEvent } from './reEvents'
 import type { ReWorkerRequest, ReWorkerResponse } from './reService'
 import type { Sketch } from './sketch'
+import type { SplitPieces } from './splitPieces'
 import type { TrapEdges } from './trapEdges'
 
 export interface BuildAnswer {
@@ -349,6 +351,13 @@ export class ReClient {
     return res.tried
   }
 
+  /** The pieces a split would cut, none kept — see Builder.splitPieces. */
+  async splitPieces(step: BuildStep): Promise<SplitPieces> {
+    const requestId = this.nextId++
+    const res = await this.request<Extract<ReWorkerResponse, { type: 'split-pieces-ok' }>>({ type: 'split-pieces', requestId, step }, [], HEAVY_MS)
+    return res.cut
+  }
+
   /** The given solid bodies of the last build, meshed to a chord — with
    *  `sheets`, the sheets among them too; `angle`, radians a triangle may
    *  turn round a curve (0.1 unless given); `fresh`, meshed at that
@@ -411,7 +420,7 @@ export class ReClient {
   /** The same file, and with `verify` read back and held against the
    *  bodies (ReKernel.verifyStep); `mended`, the parts that read back open
    *  by hairs and were mended (ReKernel.exportStepMended). */
-  async exportStepChecked(bodyIds: number[], labels: StepLabel[] | undefined, verify: boolean, schema?: StepSchema): Promise<{ text: string; check?: StepCheck; mended?: StepMend[] }> {
+  async exportStepChecked(bodyIds: number[], labels: StepLabel[] | undefined, verify: boolean, schema?: StepSchema, into?: Pose): Promise<{ text: string; check?: StepCheck; mended?: StepMend[] }> {
     const requestId = this.nextId++
     const res = await this.request<Extract<ReWorkerResponse, { type: 'step-ok' }>>({
       type: 'export-step',
@@ -420,6 +429,7 @@ export class ReClient {
       ...(labels ? { labels } : {}),
       ...(verify ? { verify } : {}),
       ...(schema ? { schema } : {}),
+      ...(into ? { into } : {}),
     }, [], HEAVY_MS)
     return { text: res.text, ...(res.check ? { check: res.check } : {}), ...(res.mended ? { mended: res.mended } : {}) }
   }

@@ -9,6 +9,8 @@ import { arr, bool, enumOf, int, num, obj, oneOf, str, vec3 } from '../../../src
 import { MESH_FORMATS, MESH_FORMAT_LABEL, type MeshFormat } from '../../../src/core/exportMesh'
 import { describeDeviation, referenceFigures, referenceSpacing } from '../../../src/commands/state'
 import { errorMessage } from '../../../src/commands/types'
+import { describeSystem, systemIn, systemNamed } from '../../../src/commands/systems'
+import { intoSystem } from '../../../src/core/systems'
 import { round3 } from '../../../src/core/round'
 import type { Vec3 } from '../../../src/core/types'
 import { type Command, CommandError } from '../../../src/plugins/api'
@@ -77,7 +79,7 @@ export const describe: Command<{ body?: Ref; edges?: boolean; before?: Ref; wher
         if (!staged) throw new CommandError('not_found', `${feature.name} did not work on ${b.name}, or the part as it stood before it is not kept — build again (reverse.build) and ask once more.`)
         t = staged.topology
         mesh = staged.mesh
-        // where.sharp reads how faces meet off the mesh of the topology.
+        // where.sharp and where.through read the mesh of the topology.
         if (mesh) knowMesh(t, mesh)
       } else t = topologyOf(s, b)
       const faceIndex = new Map(t.faces.map((f, i) => [f.hash, i]))
@@ -111,7 +113,7 @@ export const describe: Command<{ body?: Ref; edges?: boolean; before?: Ref; wher
 }
 
 /** The terms of a query that only edges answer. */
-const EDGE_ONLY = ['sides', 'through', 'loop'] as const
+const EDGE_ONLY = ['sides', 'loop'] as const
 
 export const bodySet: Command<{ body: Ref; name?: string | null; color?: string | null; visible?: boolean }> = {
   name: 'set',
@@ -989,25 +991,27 @@ function repairFor(f: Finding, faces: readonly { index: number; kind: string; ma
   }
 }
 
-export const step: Command<{ bodies?: Ref[]; verify?: boolean; schema?: 'AP214' | 'AP242' }> = {
+export const step: Command<{ bodies?: Ref[]; verify?: boolean; schema?: 'AP214' | 'AP242'; system?: string }> = {
   name: 'step',
   title: 'Export the bodies as STEP',
   description:
-    'The bodies as one STEP file of solids, for CAD — the visible ones by default, as the panel’s Export STEP writes them: each a part of its own, under its name and in its colour (reverse.body.set). Returns the file’s bytes and the name the panel would save it under. A body that reads back open only by free edges a hair long (under 0.01 mm) has the curves there made to end on their corners in the file, kept only where it then reads back a closed, valid solid within 0.001 mm of the body (mended names each such part, and the status says so); a body that reads back whole is never touched. verify: true reads the file back and holds it against the bodies, in place of opening it as a reference: verify: { ok, problems, notes, parts, bodies: [{ name, volume, faces, shells, closed, gap, freeEdges, freeEdgeCount, strayShells }], loops: { read, of, unread, wrong } } — unread counts by surface type the faces whose loops are not read (not a fault), wrong the faces whose loops a strict reader (Onshape, SolidWorks) takes the wrong way round.',
+    'The bodies as one STEP file of solids, for CAD — the visible ones by default, as the panel’s Export STEP writes them: each a part of its own, under its name and in its colour (reverse.body.set). Returns the file’s bytes and the name the panel would save it under. A body that reads back open only by free edges a hair long (under 0.01 mm) has the curves there made to end on their corners in the file, kept only where it then reads back a closed, valid solid within 0.001 mm of the body (mended names each such part, and the status says so); a body that reads back whole is never touched. verify: true reads the file back and holds it against the bodies, in place of opening it as a reference: verify: { ok, problems, notes, parts, bodies: [{ name, volume, faces, shells, closed, gap, freeEdges, freeEdgeCount, strayShells }], loops: { read, of, unread, wrong } } — unread counts by surface type the faces whose loops are not read (not a fault), wrong the faces whose loops a strict reader (Onshape, SolidWorks) takes the wrong way round. system: writes the coordinates of another coordinate system — "scanner", or one made with align.system.add — and is answered as system { name, origin, x, y, z }, its zero and axes on the part; places the answer gives are then in that system too.',
   input: obj({
     bodies: arr(bodyRef, 'The bodies; the visible ones by default.', { minItems: 1 }),
     verify: bool('Read the file back and check it against the bodies (off by default).'),
     schema: enumOf(['AP214', 'AP242'], 'The application protocol written: AP214, the default, or AP242, which newer CAD systems ask for. The solids, names and colours are the same.'),
+    system: systemIn('Write the file in another coordinate system than the part’s, so that the part lands in its place where that frame is the origin'),
   }),
   readOnly: true,
   long: true,
   returnsFile: true,
   timeoutMs: 600_000,
-  run: async ({ bodies, verify = false, schema }) => {
+  run: async ({ bodies, verify = false, schema, system: named }) => {
+    const system = named === undefined ? null : systemNamed(named)
     const s = await ready()
     const picked = bodies ? bodies.map(bodyNamed) : re().bodies.filter((b) => b.visible)
     if (picked.length === 0) throw new CommandError('invalid_state', 'There is no visible body to export — build one first.')
-    const { name, text, check, mended } = await s.stepFile(picked.map((b) => b.id), verify, schema).catch((e) => {
+    const { name, text, check, mended } = await s.stepFile(picked.map((b) => b.id), verify, schema, system && intoSystem(system.pose)).catch((e) => {
       throw new CommandError('failed', `STEP export failed: ${errorMessage(e)}`)
     })
     // The check's bodies are the solids among those picked, in order, and a
@@ -1023,7 +1027,8 @@ export const step: Command<{ bodies?: Ref[]; verify?: boolean; schema?: 'AP214' 
     return {
       file: { name, mimeType: 'model/step', bytes: new TextEncoder().encode(text) },
       bodies: picked.map((b) => ({ id: b.id, name: b.name })),
-      status: `${picked.length} bod${picked.length === 1 ? 'y' : 'ies'} as STEP solids, each under its name.${mended ? ` Mended: ${mended.map(mendWords).join(' ')}` : ''}${check ? (check.ok ? ' Read back and checked: it holds.' : ` Read back: ${check.problems.length} problem${check.problems.length === 1 ? '' : 's'}.`) : ''}${missing?.words ?? ''}`,
+      status: `${picked.length} bod${picked.length === 1 ? 'y' : 'ies'} as STEP solids, each under its name${system ? `, in the coordinates of ${system.name}` : ''}.${mended ? ` Mended: ${mended.map(mendWords).join(' ')}` : ''}${check ? (check.ok ? ' Read back and checked: it holds.' : ` Read back: ${check.problems.length} problem${check.problems.length === 1 ? '' : 's'}.`) : ''}${missing?.words ?? ''}`,
+      ...(system ? { system: describeSystem(system) } : {}),
       ...(missing ? { failed: missing.failed } : {}),
       ...(mended ? { mended: mended.map(mendOut) } : {}),
       ...(planOpenSaid() ? { plan: planOpenSaid() } : {}),

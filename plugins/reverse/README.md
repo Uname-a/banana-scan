@@ -377,6 +377,11 @@ the Move or takes it out.
    faces it closes in (a blind hole's floor, a boss's top) and, with
    **Tangent faces**, the rounds that run on from a round — a fillet's
    whole chain — and a second click lets all of that go.
+   **Replace face** puts a surface in a face's place — a flat roof made the
+   dome fitted to the scan: the faces round it are carried on or cut back to
+   meet it, the round at its edge, picked with it, healed over first.
+   **Split face** takes a face apart along a sketch, a sheet or a plane, to
+   lean, move or pick one part of it alone.
    **Hole** drills along a cylinder or circle element, or a round face of
    the body, through or to a depth — or into a flat face at its centre, a
    standoff's top, its **Insert** list sizing it for a heat-set insert (CNC
@@ -752,7 +757,19 @@ under an extrude or a revolve keeps the feature's profiles: a picked
 profile is remembered as the pieces round it and where its middle was, and
 the same face is found again after a corner is dragged or a side redrawn.
 A datum alignment applied after sketching carries the sketches with the
-part.
+part. What is told on the axes — a cut at Z = 10, a pattern along X, a Move,
+an imported STEP — stays on them, unless the alignment is asked to carry the
+model (an agent's `carry: true` on any `align.*`): then every feature goes
+with the scan, one undo step, and the bodies are the same solids, moved. Such
+a number keeps what it reads and the axes it was told on (`pose`,
+`core/carry.ts`): the pattern still runs along the plate's old X.
+
+**Coordinate systems** (an agent's `align.system.add`) are named frames that
+move nothing: the assembly's, kept before the part is laid square to its own
+faces. A sketch or an axis can be laid on one, and the STEP written in one
+(`reverse.export.step { system }`), which puts the part back into the
+assembly; the scanner's own frame is always there as `scanner`. They go with
+the scan and are saved with the project.
 
 ### The surface route: fitted surfaces
 
@@ -929,7 +946,9 @@ the kernel's thickening of it does not come back). A network that closes is
 a solid of its own. **Extend** carries any such sheet on past the edges
 clicked — or every one of them — by a distance, straight along its slope or
 curved as it bends there, so that sheets made short of one another cross, to
-be split by each other and sewn with Combine. On the scooter cover of agent round 12, a 2 × 3
+be split by each other and sewn with Combine. **Fill** closes an opening the
+scan does not show with a patch that ends on the edges round it, or runs on
+smoothly from them; with nothing left open the sheet is a solid. On the scooter cover of agent round 12, a 2 × 3
 network drawn over its hump by clicks, the crest two creases: every tangent
 curve within a few thousandths of a degree, the faces a micron apart at
 most, the patches 0.006–0.014 mm RMS off the scan, read back from STEP as

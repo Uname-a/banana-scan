@@ -29,7 +29,7 @@ import { type FaceHistory, type KernelBounds, type KernelMesh, type LoopPiece, t
 import { type OcctLike, type StepSchema, type XcafReader, type XYZ } from './occtTypes'
 import { circleThrough, distinctKnots, edgeKindOf, faceKindOf, finePath, parseHistory, partName, sameFace, stepColor, vec, xyz } from './kernelMath'
 import { loopMiddle, rectangleLoop } from './loops'
-import { draftFaces, offsetFacesTracked } from './kernelFaces'
+import { DraggedFaces, draftFaces, offsetFacesTracked } from './kernelFaces'
 import { asSolid, booleanFuzz, bothFaceHashes, FUZZY_COARSE_MM, fuzzyBooleans, HASH_BOUND, isTrap, keepingSplits, KernelError, readFace, run, tracked, tracedHistory, withSubShapes } from './kernelOps'
 import { fullWidth } from './kernelRounds'
 import { collapsesInward, type FaceOffsetLimit, faceOffsetLimits, mostSpecific, offsetFault, onCopy, rawRefusal, shellByOffsetCut, shellPlain, shellSharpInside } from './kernelShell'
@@ -41,6 +41,10 @@ import { faceLoops, type LoopSummary, loopSummary } from './stepLoops'
 import { threadTracked } from './kernelThread'
 import { type Thickened, thickenSheet, type ThickenWay } from './kernelThicken'
 import { type Extended, extendSheet } from './kernelExtend'
+import { offsetSheet } from './kernelOffsetSheet'
+import { type Filled, fillOpenings } from './kernelFill'
+import { facesAt, pointsOn } from './kernelFaceAt'
+import { type Cutters, type FaceReplaced, type FacesSplit, replaceFace, splitFaces } from './kernelReplace'
 import { type LoftFold, loftFold, type LoftFoldOptions } from './loftFold'
 export { arcPiece, loopMiddle, piecePoints, rectangleLoop } from './loops'
 export { composeHistory } from './kernelMath'
@@ -731,6 +735,26 @@ export class ReKernel {
     })
   }
 
+  /** The shape and a copy of it at each matrix (row-major 3 × 4), made one
+   *  as `pattern` makes them. */
+  patternAt(shape: Shape, matrices: readonly (readonly number[])[]): Shape {
+    return run('Patterning', () => {
+      const o = this.occt
+      const copies = [o.copy(shape), ...matrices.map((m) => o.transform(shape, [...m]))]
+      try {
+        const solids = copies.flatMap((c) => (o.getShapeType(c) === 'solid' ? [o.copy(c)] : o.getSubShapes(c, 'solid')))
+        if (solids.length === 0) return o.makeCompound(copies) as Shape
+        try {
+          return this.fuseSolids(solids)
+        } finally {
+          for (const s of solids) o.release(s)
+        }
+      } finally {
+        for (const c of copies) o.release(c)
+      }
+    })
+  }
+
   /** Solids fused into one shape, as asSolid hands it back. In one
    *  operation, which finds where each meets the others once: fused one
    *  after another, every step went over the whole of what was fused
@@ -1067,6 +1091,50 @@ export class ReKernel {
       for (const s of shells) o.release(s)
       return { shape, pieces }
     })
+  }
+
+  /** The solid a closed shell bounds, turned the right way out and mended
+   *  to the tolerance where it needs it — its faces as they are — or null
+   *  where the shell makes no valid one. The shell stays the caller's. */
+  solidOfShell(shell: Shape, tolerance: number): Shape | null {
+    return run('Closing the solid', () => {
+      const o = this.occt
+      const good = (s: number) => {
+        if (o.isNull(s) || o.getShapeType(s) !== 'solid' || !this.isClosedSolid(s as Shape)) return false
+        const { counts } = oddEdges(o, s as Shape, { limit: 0 })
+        return counts.free === 0 && counts.nonManifold === 0
+      }
+      const faces = o.getSubShapes(shell, 'face')
+      try {
+        for (const make of [() => o.makeSolid(shell), () => o.sewAndSolidify(faces, tolerance)]) {
+          let made: number
+          try {
+            made = make()
+          } catch {
+            continue
+          }
+          if (good(made)) return made as Shape
+          try {
+            const healed = o.isNull(made) || o.getShapeType(made) !== 'solid' ? null : o.healSolid(made, tolerance)
+            if (healed !== null && good(healed)) return healed as Shape
+            if (healed !== null) o.release(healed)
+          } catch {
+            // The next way.
+          } finally {
+            o.release(made)
+          }
+        }
+        return null
+      } finally {
+        for (const f of faces) o.release(f)
+      }
+    })
+  }
+
+  /** The edges of a shape with these hashes, held as one shape to measure
+   *  to. */
+  edgeCompound(shape: Shape, hashes: readonly number[]): Shape {
+    return run('Reading the edges', () => withSubShapes(this.occt, shape, 'edge', [...new Set(hashes)], (edges) => this.occt.makeCompound(edges) as Shape))
   }
 
   /** Faces that meet edge to edge sewn into one shell — a solid where
@@ -1429,6 +1497,56 @@ export class ReKernel {
     })
   }
 
+  /** A sheet with the rings its open edges `picked` make each filled with
+   *  a patch, tangent to it along those in `tangent`; see kernelFill.ts. */
+  fillOpenings(sheet: Shape, picked: readonly number[], tangent: ReadonlySet<number>, chord: number): Filled {
+    return run('Filling the opening', () => fillOpenings(this.occt, this, sheet, picked, tangent, chord))
+  }
+
+  /** The given faces (by hash) come apart along the lines in which the
+   *  cutters — sheets — cross them; every other face, and the body, stays
+   *  what it was. Lines that end inside a face are refused. */
+  splitFacesTracked(shape: Shape, faceHashes: readonly number[], cutters: readonly Shape[]): FacesSplit {
+    return run('Splitting the face', () => splitFaces(this.occt, shape, faceHashes, cutters))
+  }
+
+  /** A face of a solid replaced by a surface: the faces round it carried on
+   *  or cut back to meet the surface, which is the body's skin there after.
+   *  `ways` give the surface to cut with over a body, one tried after the
+   *  other until one goes across it: as it is, then carried on. */
+  replaceFaceTracked(solid: Shape, faceHash: number, sheet: Shape, ways: readonly ((over: Shape) => Cutters | null)[]): FaceReplaced {
+    let dragged: DraggedFaces | null = null
+    const made = run('Replacing the face', () => {
+      try {
+        return replaceFace(this.occt, this, solid, faceHash, sheet, ways)
+      } catch (e) {
+        if (!(e instanceof DraggedFaces)) throw e
+        dragged = e
+        return null
+      }
+    })
+    if (made === null) throw dragged!
+    return made
+  }
+
+  /** A sheet offset along its faces' normals by `distance`, against them by
+   *  a negative one: a sheet still, every face of it the distance off; see
+   *  kernelOffsetSheet.ts for what is refused. */
+  offsetSheet(sheet: Shape, distance: number): Shape {
+    return run('Offsetting the sheet', () => offsetSheet(this.occt, this, sheet, distance))
+  }
+
+  /** How many pieces a sheet is: its shells, and its faces in none. */
+  sheetPieceCount(sheet: Shape): number {
+    return run('Reading the sheet', () => {
+      const o = this.occt
+      const shells = o.getSubShapes(sheet, 'shell')
+      const inShells = shells.reduce((n, s) => n + o.subShapeCount(s, 'face'), 0)
+      for (const s of shells) o.release(s)
+      return shells.length + o.subShapeCount(sheet, 'face') - inShells
+    })
+  }
+
   /** Each curved face of a solid offset alone by `distance` (negative
    *  inward): the largest distance it takes, where it curves tighter than
    *  that, and what the kernel said if it refused — for a failed offset or
@@ -1556,6 +1674,19 @@ export class ReKernel {
         }),
       ),
     )
+  }
+
+  /** The faces of a shape a point lies within `within` mm of, by hash: one
+   *  for a point on a face, both for one on the line between two. */
+  facesAt(shape: Shape, at: Vec3, within: number): number[] {
+    return run('Finding the face', () => facesAt(this.occt, shape, at, within))
+  }
+
+  /** For each face named a point that lies on it, well off every other face
+   *  of the shape: its middle where that does, else the first of a grid over
+   *  the face, or of a narrow one the furthest off the others. */
+  pointsOn(shape: Shape, faces: readonly { hash: number; centroid: Vec3 }[]): Vec3[] {
+    return run('Reading the faces', () => pointsOn(this.occt, shape, faces))
   }
 
   /** Each face of a shape by its hash with a point on it: its surface at
@@ -2417,6 +2548,16 @@ export class ReKernel {
       if (before.length === after.length) before.forEach((h, i) => history.set(h, [after[i]]))
       return { shape: moved, history }
     })
+  }
+
+  /** A shape of this kernel's carried by a rigid move, the one it was
+   *  carried from released. */
+  moved(shape: Shape, matrix: readonly number[]): Shape {
+    try {
+      return run('Moving', () => this.occt.transform(shape, [...matrix]) as Shape)
+    } finally {
+      this.release(shape)
+    }
   }
 
   /** A shape as binary BREP, for another kernel to read back (fromBrep):

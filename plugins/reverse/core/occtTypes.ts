@@ -19,6 +19,9 @@ export interface OcctLike {
   makeBSplineEdge(poles: number[], weights: number[], knots: number[], multiplicities: number[], degree: number, periodic?: boolean): number
   makeWire(edges: number[]): number
   makeFace(wire: number): number
+  /** A closed boundary filled with a smooth face, tangent to the support
+   *  of each edge given with one. */
+  fillSurface(boundary: (number | { edge: number; support: number; continuity?: 'G1' | 'G2' })[], options?: { pointsOnCurve?: number; iterations?: number; tolerance3d?: number; maxDegree?: number; maxSegments?: number }): number
   addHolesInFace(face: number, holes: number[]): number
   extrude(shape: number, dx: number, dy: number, dz: number): number
   draftPrism(shape: number, dx: number, dy: number, dz: number, angleDeg: number): number
@@ -93,6 +96,8 @@ export interface OcctLike {
   chamferDistAngle(solid: number, edges: number[], distance: number, angleDeg: number): number
   shell(solid: number, faces: number[], thickness: number, tolerance: number): number
   offset(solid: number, distance: number, tolerance: number): number
+  /** The shape turned the other way out. */
+  reverseShape(shape: number): number
   thicken(shape: number, thickness: number, tolerance: number): number
   thickenWithHistory(shape: number, thickness: number, tolerance: number, faces: number[], upper: number): { result: number; modified: number[] }
   defeature(shape: number, faces: number[], tolerance: number): number

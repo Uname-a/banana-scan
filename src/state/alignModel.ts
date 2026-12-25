@@ -212,7 +212,8 @@ function referencePreview(rows: ReferenceRow[], elements: Element[]): AlignPrevi
   }
 }
 
-function framePreview(frame: FrameDraft, elements: Element[]): AlignPreview {
+/** A coordinate system made by hand, as the move that lays it on X, Y, Z. */
+export function framePreview(frame: FrameDraft, elements: Element[]): AlignPreview {
   const fitOf = (s: FrameSlot) => (s.ref !== null ? elements.find((e) => e.id === s.ref)?.fit : undefined)
   const direction = (s: FrameSlot): Vec3 => {
     const fit = fitOf(s)
