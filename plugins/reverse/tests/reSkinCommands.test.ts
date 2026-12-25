@@ -254,6 +254,24 @@ describe('a sweep round sharp corners', () => {
     const middle = (10 * 5 + 4 * 0.5) / 14
     expect(await volume()).toBeCloseTo(14 * (120 - 2 * middle * Math.tan(a / 2)), 3)
   })
+  it('starts where its section stands on a path of two pieces, whichever is first', async () => {
+    const half = (id: number) => ({ id, kind: 'arc', c: [0, 0], r: 20, start: 0, sweep: Math.PI, fixed: true })
+    const flat = (id: number) => ({ id, kind: 'line', a: [-20, 0], b: [20, 0], fixed: true })
+    // The path leaves along the piece drawn first, and the section, three
+    // outside of it, stands square to that one.
+    for (const first of ['half', 'flat'])
+      for (const at of [-20, 20]) {
+        resetReverse()
+        await sketch('Path', world('z'), [], first === 'half' ? [half(1), flat(2)] : [flat(1), half(2)])
+        if (first === 'half') await sketch('Section', world('y'), [], [{ ...circle(1), c: [0, (at / 20) * 23] }])
+        else await sketch('Section', world('x', at), [], [{ ...circle(1), c: [-3, 0] }])
+        const r = await tried({ kind: 'sweep', name: 'Dee', profile: 'Section', path: 'Path', op: 'new' })
+        expect(r.status, `${first} ${at}: ${r.message}`).toBe('ok')
+        // Three outside of it all along: 40, a half round of 23, and three on at
+        // each side of a corner.
+        expect(await volume()).toBeCloseTo(Math.PI * (40 + 12 + 23 * Math.PI), 2)
+      }
+  })
   it('says which corner does not go, and what it would take', async () => {
     const low = await swept(line([0, 0], [40, 0], [40, 8], [0, 8], [0, 0]), pipe(5))
     expect(low.status).toBe('failed')
