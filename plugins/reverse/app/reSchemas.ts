@@ -1060,6 +1060,11 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
           robust: bool('Fit, leave out the points standing far off it (past three robust sigmas), and fit again: a rib, a boss or a stray edge in the region does not pull the surface.'),
           normal: vec3('The height direction, any length — the way the region faces: the surface is fitted as heights along it. Left out: the region’s principal normal. Give it where a curved region leans (a hump), so that it stays one height over it; a region that bends round past about 70° from it (a shell over a shoulder) is no height field — split it, or loft through stations.'),
           along: vec3('The way the net’s u lines run, any length, laid flat on the fit’s plane: along a wall, a crease or the part’s own axis, so that the surface’s lines flow with the shape. Left out: the region’s longest way.'),
+          sides: arr(
+            obj({ edge: enumOf(['u0', 'u1', 'v0', 'v1'], 'The edge of the net: the low and high end along u, and along v (give along to know them).'), body: bodyRef, face: facePick, mode: enumOf(['contact', 'tangent'], 'contact: the edge lies on the face; tangent: the surface runs into it tangent as well.') }, ['edge', 'body', 'face', 'mode']),
+            'Edges held to the faces beside them, of bodies before it: the surface ends on the face there, with no expandPct past it, however the scan lies. result.surface.sides gives the most each came out off the face (gap, mm) and turned from it (angle, degrees).',
+            { maxItems: 4 },
+          ),
         },
         [],
         'The panel’s defaults where left out. The answer’s result.surface gives rms, max, the net and the worst points, and pastRegion { off, at }: how far the surface stands off the scan under it past its region — the margin, a hole in the region — the most and where, warned past 0.2 mm; a split by it carries that into the part (split within keeps to the region). A robust fit’s result.surface.strays, and a fit refused for running away result.strays, name the points that are not the surface’s: [{ points, box, offMm: [least, most], why }] — a second sheet over or under it along the height direction, or points the robust fit left out far off; give each box in region.exclude and fit again.',

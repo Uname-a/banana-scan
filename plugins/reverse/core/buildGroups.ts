@@ -83,6 +83,7 @@ function touches(step: BuildStep, sketchOf: (id: number) => Sketch | undefined):
       break
     case 'surface':
       for (const s of step.refSurfaces) reads.push(s.id)
+      for (const s of step.fit.sides ?? []) reads.push(s.body)
       makes = true
       scan = true
       break

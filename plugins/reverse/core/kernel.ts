@@ -1558,6 +1558,19 @@ export class ReKernel {
     )
   }
 
+  /** The points of a face's surface nearest `points`, by the face's hash, and
+   *  its unit normals there. */
+  onFace(shape: Shape, faceHash: number, points: readonly Vec3[]): { at: Vec3; normal: Vec3 }[] {
+    return run('Reading the face', () =>
+      withSubShapes(this.occt, shape, 'face', [faceHash], ([f]) =>
+        points.map((p) => {
+          const { u, v } = this.occt.uvFromPoint(f, xyz(p))
+          return { at: vec(this.occt.pointOnSurface(f, u, v)), normal: normalize(vec(this.occt.surfaceNormal(f, u, v))) ?? ([0, 0, 1] as Vec3) }
+        }),
+      ),
+    )
+  }
+
   /** Each face of a shape by its hash with a point on it: its surface at
    *  the middle of its parameter box — what tells faces apart by where they
    *  lie, without the areas and centroids `faces` integrates. */

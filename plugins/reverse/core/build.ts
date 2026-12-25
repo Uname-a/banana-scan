@@ -20,7 +20,7 @@ import { emptyHit } from '../../../src/core/deviation/surface'
 import type { Vec3 } from '../../../src/core/types'
 import { addScaled, cross, dot, len, normalize, scale, sub } from '../../../src/core/vec'
 import { frameKey, sketchFrameOn } from '../../../src/core/section/frame'
-import { bodyMaker, farReach, frameMap, ISLAND_IDS, islandId, liftPoint, liftRegions, loftProfile, moveProfiles, profileMiddle, profilesMeetAxis, profileSpan, routeSweepGeometry, sketchChains, sweepPath, toolsOf, type BuildStep, type VariableEdge, type FaceProfile, type PlaneGeometry, type TrimPrimitive } from './features'
+import { bodyMaker, farReach, frameMap, ISLAND_IDS, islandId, liftPoint, liftRegions, loftProfile, moveProfiles, profileMiddle, profilesMeetAxis, profileSpan, routeSweepGeometry, sketchChains, sweepPath, toolsOf, type BuildStep, type VariableEdge, type FaceProfile, type PlaneGeometry, type TrimPrimitive, type SurfaceSide } from './features'
 import { grazingJoinsWords, lostPickWords, mendNearTangent, mendPoles, mendWords, type NearTangentJoin, openEndsWords, poleWords, profileAcrossAxis } from './profiles'
 import { foldWords, loftFoldRefusal, sectionsNormal } from './loftFold'
 import { DraggedFaces } from './kernelFaces'
@@ -34,6 +34,7 @@ import { findRegions, lostPicks, matchRegions, type Region, regionsByPick, sameP
 import { solveSketch } from './solver'
 import { carriedHeight, DEFAULT_SURFACE_FIT, fitSurfaceReported, GRID_AREA_SLACK, gridArea, gridOf, meshTriangles, netOf, reachOver, StraysRefusal, type SurfaceFitResult } from './surfaceFit'
 import { fieldAt, type NearScan, offPastRegion, PAST_REGION_MM, pastRegion, regionOutline } from './surfaceRegion'
+import { heldSides, type HeldFace, holdOn } from './surfaceSides'
 import { constrainCylinder, constrainPlane, cylinderPatch, planePatch, type ConstrainRef } from './autoConstrain'
 import { surfaceOfMeshes } from './liveMap'
 import { describeEdge, describeFace, edgeDistance, faceDistance, matchEdge, matchFace, matchTolerance, type MatchTolerance, splitEdges, tangentChain, type EdgeFingerprint, type FaceFingerprint } from './topo'
@@ -669,6 +670,26 @@ export class Builder {
     return { tools, made }
   }
 
+  /** A body made before this step with its faces and edges as they stand, and
+   *  how near one is to be to a pick to be it. */
+  private bodyAsBuilt(id: number): { body: Body; topology: { faces: FaceInfo[]; edges: EdgeInfo[] }; tol: MatchTolerance } | null {
+    const body = this.bodyById(id)
+    if (!body) return null
+    const diagonal = this.diagonal(body)
+    return { body, topology: this.topology(body, meshDeflection(diagonal)), tol: matchTolerance(diagonal) }
+  }
+
+  /** The faces a surface's edges are held to, found on their bodies again. */
+  private heldFaces(sides: readonly SurfaceSide[]): HeldFace[] {
+    return sides.map(({ edge, body: id, face, mode }) => {
+      const t = this.bodyAsBuilt(id)
+      const i = t && matchFace(face, t.topology.faces.map((f) => f.fingerprint), t.tol)
+      if (!t || i === null) throw new Error(`The face edge ${edge} is held to is not on ${t ? t.body.name : 'any body before it'} any more: name another (fit.sides), or leave the edge free.`)
+      const { hash } = t.topology.faces[i]
+      return { edge, mode, closest: (points) => this.kernel.onFace(t.body.shape, hash, points) }
+    })
+  }
+
   /** A patch network read off the scan and fitted — see network.ts — or,
    *  where no cell could be filled, why, with what the cells came to. */
   private networkReading(step: Extract<BuildStep, { kind: 'network' }>): NetworkReading | { message: string; report: NetworkReport } {
@@ -676,21 +697,15 @@ export class Builder {
     if (!this.paths) this.paths = new ScanPaths(this.scanPositions, this.scan.index)
     // The bodies it rests on, as they stand before it: an edge by its
     // fingerprint as its points; a face's normals by the kernel.
-    const topologyOf = (id: number) => {
-      const b = this.bodyById(id)
-      if (!b) return null
-      const diagonal = this.diagonal(b)
-      return { body: b, topology: this.topology(b, meshDeflection(diagonal)), tol: matchTolerance(diagonal) }
-    }
     const bodies: NetworkBodies = {
       edge: (id, fp) => {
-        const t = topologyOf(id)
+        const t = this.bodyAsBuilt(id)
         if (!t) return null
         const i = matchEdge(fp, t.topology.edges.map((e) => e.fingerprint), t.tol)
         return i === null ? null : t.topology.edges[i].polyline
       },
       normals: (id, fp, points) => {
-        const t = topologyOf(id)
+        const t = this.bodyAsBuilt(id)
         if (!t) return null
         const i = matchFace(fp, t.topology.faces.map((f) => f.fingerprint), t.tol)
         return i === null ? null : this.kernel.faceNormals(t.body.shape, t.topology.faces[i].hash, points)
@@ -771,10 +786,11 @@ export class Builder {
       xyz[i * 3 + 2] = scan[v * 3 + 2]
     }
     if (step.shape === 'plane' || step.shape === 'cylinder') return this.primitiveSurface(step, xyz)
-    const { fit, worst, dropped, strays } = fitSurfaceReported(xyz, step.fit, step.facing)
+    const held = this.heldFaces(step.fit.sides ?? [])
+    const { fit, worst, dropped, strays } = fitSurfaceReported(xyz, step.fit, step.facing, held.length > 0 ? (free, reach) => holdOn(free, held, reach) : undefined)
     const face = this.faceThrough(fit)
     const past = this.pastRegionOf(fit)
-    return { face, report: { rms: fit.rms, max: fit.max, net: fit.net, points: region.length, worst, ...(step.fit.robust ? { dropped } : {}), ...(strays ? { strays } : {}), ...(past ? { pastRegion: past } : {}) }, fit }
+    return { face, report: { rms: fit.rms, max: fit.max, net: fit.net, points: region.length, worst, ...(step.fit.robust ? { dropped } : {}), ...(strays ? { strays } : {}), ...(past ? { pastRegion: past } : {}), ...(held.length > 0 ? { sides: heldSides(fit, held) } : {}) }, fit }
   }
 
   /** The scan's nearest point to a point within `reach`, or null — for

@@ -14,7 +14,7 @@ import { addScaled, cross, dot, normalize } from '../../../src/core/vec'
 import { CommandError } from '../../../src/plugins/api'
 import { useStore } from '../../../src/state/store'
 import { evaluateFor } from '../core/expression'
-import { bodyMaker, type ExtrudeExtent, type Feature, type LoftFeature, type NetworkCurve, type NetworkNode, planeOffset, type PlaneRef, planeTakesOffset, revolveMaxDeg, type SketchFeature, type SketchInset, type TrimTool } from '../core/features'
+import { bodyMaker, type ExtrudeExtent, type Feature, type LoftFeature, type NetworkCurve, type NetworkNode, planeOffset, type PlaneRef, planeTakesOffset, revolveMaxDeg, type SketchFeature, type SketchInset, type SurfaceEdge, type TrimTool } from '../core/features'
 import { SPANS_MAX, SPANS_MIN } from '../core/networkCurve'
 import { DEFAULT_NETWORK_FIT } from '../state/reNetworkDraft'
 import { describePlaneRef, resolveHoleAxis, resolvePlaneFrame } from '../core/resolve'
@@ -420,7 +420,19 @@ function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json, box: 
         if (normal && !(Math.hypot(...normal) > 0)) invalid('fit.normal: give the way the region faces, not a zero vector.')
         const along = (input.fit as Json).along as number[] | undefined
         if (along && !(Math.hypot(...along) > 0)) invalid('fit.along: give the way the net’s u lines run, not a zero vector.')
-        out.fit = { ...DEFAULT_SURFACE_FIT, ...(input.fit as Json) }
+        const sides = (input.fit as Json).sides as { edge: SurfaceEdge; body: Ref; face: FacePickIn; mode: 'contact' | 'tangent' }[] | undefined
+        const twice = sides?.find((x, i) => sides.findIndex((y) => y.edge === x.edge) !== i)
+        if (twice) invalid(`fit.sides: ${twice.edge} is given twice — an edge is held to one face.`)
+        const shape = (has('shape') ? input.shape : box.kind === 'surface' ? box.shape : 'freeform') as string
+        if (sides?.length && shape !== 'freeform') invalid(`fit.sides: a ${shape} is not held by its edges — constrain holds it to what is beside it.`)
+        out.fit = {
+          ...DEFAULT_SURFACE_FIT,
+          ...(input.fit as Json),
+          ...(sides ? { sides: sides.map((x) => {
+            const body = bodyNamed(x.body)
+            return { edge: x.edge, body: body.id, face: facePicked(s, body, x.face).fingerprint, mode: x.mode }
+          }) } : {}),
+        }
       }
       for (const k of ['shape', 'constrain']) if (has(k)) out[k] = input[k]
       break

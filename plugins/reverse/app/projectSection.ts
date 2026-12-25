@@ -112,6 +112,14 @@ export function validateFeatureJson(e: Record<string, unknown>): void {
       const v = array(along, 'surface.fit.along')
       if (v.length !== 3 || v.some((x) => typeof x !== 'number' || !Number.isFinite(x))) throw new Error('surface.fit.along must be three numbers.')
     }
+    const sides = (e.fit as { sides?: unknown } | undefined)?.sides
+    if (sides !== undefined) for (const item of array(sides, 'surface.fit.sides')) {
+      const side = object(item, 'surface.fit.side')
+      fields(side, 'body', 'number', 'surface.fit.side')
+      object(side.face, 'surface.fit.side.face')
+      if (!['u0', 'u1', 'v0', 'v1'].includes(side.edge as string)) invalid('surface.fit.side.edge')
+      if (side.mode !== 'contact' && side.mode !== 'tangent') invalid('surface.fit.side.mode')
+    }
   }
   if (e.kind === 'gear') {
     fields(e, 'teeth module pressureDeg helixDeg shift tipDiameter rootDiameter from to phaseDeg', 'number', 'gear')

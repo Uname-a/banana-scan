@@ -19,6 +19,7 @@ import type { Region } from './regions'
 import type { Sketch } from './sketch'
 import type { StepBetween } from './stepsBetween'
 import type { Stray, SurfaceFitResult } from './surfaceFit'
+import type { HeldSide } from './surfaceSides'
 import type { TrapEdges } from './trapEdges'
 import { type EdgeFingerprint, type FaceFingerprint, matchTolerance } from './topo'
 
@@ -288,6 +289,8 @@ export interface SurfaceReport {
    *  off the scan under it past its region, the most, and where
    *  (surfaceRegion.ts pastRegion) — absent with no scan under it. */
   pastRegion?: { off: number; at: Vec3 }
+  /** How the edges held to faces beside them came out (surfaceSides.ts). */
+  sides?: HeldSide[]
 }
 
 /** How much of a split's cut face lies off the scan past a fitted tool's

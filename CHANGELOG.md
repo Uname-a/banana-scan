@@ -21,6 +21,12 @@ the same number as `appVersion`. How a release is cut is in
   a net `closed`, `valid` and `follows`, how the body lies on the scan. A
   project that holds one does not open in an earlier version.
 
+- **A fitted surface held to the faces beside it** (Reverse engineer, for an
+  agent, 2026-12-24). `fit.sides` of a `surface` holds an edge of its net on
+  a face of a body made before it, or tangent to it: a skin that runs into a
+  wall’s round without a step or a fold. The answer says how near each came,
+  `result.surface.sides`: the gap and the angle.
+
 - **The way a fitted surface’s lines run** (Reverse engineer, for an agent,
   2026-12-24). `fit.along` of a `surface` lays the net’s u lines along a
   direction — a wall, a crease, the part’s own axis — in place of the
