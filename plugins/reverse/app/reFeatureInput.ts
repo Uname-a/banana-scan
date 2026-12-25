@@ -204,7 +204,7 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
         if (some('full')) out.full = facesPicked(s, bodyOf(), input.full as FacePickIn[])
         if (some('between')) {
           out.between = (input.between as FacePickIn[][]).map((x) => facesPicked(s, bodyOf(), x))
-          if (!has('radius') && !editing) invalid('radius: a round between two sets of faces needs one.')
+          if (!has('radius') && !editing) invalid('radius: a round between two sets of faces needs one, or "fit" to read it off the scan where they meet.')
         }
       }
       if (has('edges')) {

@@ -809,7 +809,7 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
         { minItems: 1 },
       ),
       full: arr(facePick, 'In place of edges: the tops of walls, ribs or bosses, each closed by one round from side to side — its radius from its width and the lean of its sides (no radius is given), along it where it tapers.', { minItems: 1 }),
-      between: arr(arr(facePick, 'The faces of one set.', { minItems: 1 }), 'In place of edges: two sets of faces, rounded at radius wherever a face of the one meets a face of the other, found again at every rebuild. A narrow face lying between them — an old chamfer, a round — is taken off first.', { minItems: 2, maxItems: 2 }),
+      between: arr(arr(facePick, 'The faces of one set.', { minItems: 1 }), 'In place of edges: two sets of faces, rounded at radius wherever a face of the one meets a face of the other, found again at every rebuild. A narrow face lying between them — an old chamfer, a round — is taken off first. radius: "fit" reads it across the edges where the two meet, and is refused where something lies between.', { minItems: 2, maxItems: 2 }),
       radius: orFit(num('mm — the edges given plainly; needed when there are any.', { exclusiveMinimum: 0 }), 'the radius each edge reads across, the median'),
       reach: fitReachIn('round'),
       chain: bool('Round the edges tangent to them too (the default). The kernel rounds a tangent chain as one in any case.'),

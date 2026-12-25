@@ -10,6 +10,12 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **A round between two faces read off the scan, for an agent** (Reverse
+  engineer, 2026-12-25). `radius: "fit"` on a fillet `between` faces reads it
+  across the edges where they meet, when it is added and on one that stands.
+  Where something lies between them, or they never meet, it says so and what to
+  do; a full round says that it takes its radius from the width.
+
 - **Surface bodies in a STEP file, for an agent** (Reverse engineer,
   2026-12-25). A fitted, trimmed or imported surface can be written with the
   solids, each a part under its name and in its colour, and is read back and

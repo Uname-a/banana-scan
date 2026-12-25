@@ -118,6 +118,9 @@ function combined(what: string, unit: string, readings: { value: number | null; 
  *  feature saw it, for its ends, its faces' surfaces and the body's mesh,
  *  which a fingerprint does not carry. */
 async function edgesOf(s: ReverseSession, input: Json, stored: Feature | null): Promise<ReadEdge[]> {
+  const round = stored?.kind === 'fillet' ? stored : null
+  if (given(input.full) || (round?.full && !given(input.between) && input.edges === undefined)) throw new CommandError('invalid_input', 'A full round takes its radius from the width of the wall: none is fitted. Leave radius out.')
+  if (given(input.between) || (round?.between && input.edges === undefined)) return edgesBetween(s, input, round)
   const picks = (input.edges as unknown[] | undefined)?.filter((e) => !(e && typeof e === 'object' && 'edge' in (e as Json)))
   const onBody = (body: BodyInfo) => {
     const t = topologyOf(s, body)
@@ -139,6 +142,39 @@ async function edgesOf(s: ReverseSession, input: Json, stored: Feature | null): 
     })
   }
   throw new CommandError('invalid_input', 'A fitted size needs the edges to read it across.')
+}
+
+/** Whether a list of faces is given: null and an empty one take it away. */
+const given = (x: unknown): x is unknown[] => Array.isArray(x) && x.length > 0
+
+/** The edges a round between two sets of faces is read across: those where a
+ *  face of the one meets a face of the other — on the body as the feature saw
+ *  it, its round not there yet, for one that stands. */
+async function edgesBetween(s: ReverseSession, input: Json, stored: Extract<Feature, { kind: 'fillet' }> | null): Promise<ReadEdge[]> {
+  const id = input.body !== undefined ? bodyNamed(input.body as Ref).id : stored?.body
+  if (id === undefined) throw new CommandError('invalid_input', 'A radius fitted between two sets of faces needs the body.')
+  const before = stored ? await s.staged(stored.id, id).catch(() => null) : null
+  let t = before?.topology
+  let mesh: ReturnType<typeof meshOf> = before?.mesh ?? null
+  let sets: number[][]
+  if (given(input.between)) {
+    const body = bodyAt(id)
+    t = topologyOf(s, body)
+    mesh = meshOf(t)
+    sets = (input.between as FacePickIn[][]).map((x) => facesPicked(s, body, x).map((f) => f.hash))
+  } else {
+    if (!t || !stored?.between) throw new CommandError('invalid_state', 'The body this round lies on is not built: build it first, or give a number.')
+    const now = t.faces
+    const tol = matchTolerance(2 * (useStore.getState().modelSize || 100))
+    sets = stored.between.map((x) => x.flatMap((f) => {
+      const i = matchFace(f, now.map((c) => c.fingerprint), tol)
+      return i === null ? [] : [now[i].hash]
+    }))
+  }
+  const [a, b] = sets
+  const across = t.edges.filter((e) => e.faces.length === 2 && ((a.includes(e.faces[0]) && b.includes(e.faces[1])) || (a.includes(e.faces[1]) && b.includes(e.faces[0]))))
+  if (across.length === 0) throw new CommandError('failed', 'The radius between these faces cannot be fitted: no face of the one set meets a face of the other, so there is no edge to read the round across — an old chamfer or round lies between them, or they stand apart. Take off what lies between first (deleteFace) and fit then, or give a number (reverse.section.fit reads the round in a cut across it).')
+  return across.map((e) => readEdgeOf(e, t, mesh))
 }
 
 /** A solid's seam: one face on both sides of an edge, where a closed surface
