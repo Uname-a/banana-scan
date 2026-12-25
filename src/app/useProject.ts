@@ -173,6 +173,7 @@ export function useProject({
     let scan: PreparedScan | null = null
     let nominal: PreparedNominal | null = null
     let image: PreparedImage | null = null
+    let staged = true
     let committed = false
     try {
       const { manifest, members } = await client().unpack(new Uint8Array(await file.arrayBuffer()))
@@ -204,6 +205,7 @@ export function useProject({
       if (imageFile) image = await prepareImage(imageFile)
 
       await meshClient.commitImport({ scan: scan?.id ?? null, nominal: nominal?.id ?? null })
+      staged = false
       commitScan(scan)
       commitNominal(nominal)
       commitImage(image)
@@ -255,6 +257,13 @@ export function useProject({
           ...(unowned.length > 0 ? [msg('project.unowned')] : []),
         ]),
       })
+      // What of the scan and the reference lies deflated in the project's
+      // file, for the next save to take over.
+      const { scan: scanNow, reference: referenceNow } = sources.current
+      client().keepFrom(file, [
+        ...(manifest.scan && scanNow ? [{ member: manifest.scan.member, source: scanNow.file }] : []),
+        ...(ref && referenceNow ? [{ member: ref.member, source: referenceNow.file }] : []),
+      ])
       if (recovered) recovery.restored()
       else recovery.markSaved(capture())
       // Recovery files have synthetic names, not the last user-saved revision.
@@ -268,7 +277,10 @@ export function useProject({
       scan?.view.dispose()
       nominal?.view.dispose()
       if (!committed) image?.bitmap.close()
-      await meshClient.discardImport([scan?.id, nominal?.id].filter((id): id is number => id !== undefined))
+      // Nothing is left staged once it is committed — and asking then would
+      // wait for the part's tree and its closed shells, seconds on a large
+      // scan, which the worker is at by now.
+      if (staged) await meshClient.discardImport([scan?.id, nominal?.id].filter((id): id is number => id !== undefined))
     }
   }, () => settled || !sessionIsDirty() || window.confirm(t('project.confirmOpen')))
 

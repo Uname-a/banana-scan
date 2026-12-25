@@ -11,6 +11,7 @@
 import * as THREE from 'three'
 import { INTERSECTED, NOT_INTERSECTED, type MeshBVH } from 'three-mesh-bvh'
 import { buildSolidIndex } from '../thickness/thickness'
+import { facingFaceIn, nearestFaceIn, type FacingFace, type NearestFace } from './nearestFace'
 
 /** Where on a triangle the closest point landed. Which normal is the correct
  *  one to sign a distance with depends on this: a point that projects into the
@@ -145,6 +146,9 @@ export class NominalSurface {
   readonly bboxDiagonal: number
 
   private bvh: MeshBVH
+  private nearest: NearestFace | null
+  /** closestFacing's own, likewise. */
+  private facing: FacingFace | null
   private faceNormal: Float32Array
   /** 1 for a face of no area, left out of the pseudonormals. */
   private degenerate: Uint8Array
@@ -172,6 +176,7 @@ export class NominalSurface {
     this.vertexCount = positions.length / 3
 
     this.bvh = tree ?? buildSolidIndex(positions, indices.slice())
+    this.nearest = nearestFaceIn(this.bvh, positions)
     const geometry = this.bvh.geometry
     // MeshBVH reorders the index buffer in place, so the normals below — which
     // are looked up by the face index the BVH reports — must be built from the
@@ -190,6 +195,7 @@ export class NominalSurface {
     this.degenerate = new Uint8Array(this.triangleCount)
     this.vertexNormal = new Float32Array(this.vertexCount * 3)
     this.buildFaceAndVertexNormals()
+    this.facing = facingFaceIn(this.bvh, positions, this.faceNormal)
     const edges = this.buildEdgeTable()
     this.edgeOffsets = edges.offsets
     this.edgeOther = edges.other
@@ -333,10 +339,9 @@ export class NominalSurface {
    *  BVH finds nothing within `maxDistance`, which lets a caller cap the search
    *  and skip the tail of the tree. */
   closest(x: number, y: number, z: number, out: ClosestHit, maxDistance = Infinity): boolean {
-    this.probe.set(x, y, z)
-    const hit = this.bvh.closestPointToPoint(this.probe, this.target, 0, maxDistance)
-    if (!hit) return false
-    this.fillHit(x, y, z, hit.faceIndex, out)
+    const face = this.nearest ? this.nearest(x, y, z, maxDistance) : (this.bvh.closestPointToPoint(this.probe.set(x, y, z), this.target, 0, maxDistance)?.faceIndex ?? -1)
+    if (face < 0) return false
+    this.fillHit(x, y, z, face, out)
     return true
   }
 
@@ -423,6 +428,12 @@ export class NominalSurface {
     out: ClosestHit,
     maxDistance = Infinity,
   ): boolean {
+    if (this.facing) {
+      const face = this.facing(x, y, z, nx, ny, nz, minDot, maxDistance)
+      if (face < 0) return false
+      this.fillHit(x, y, z, face, out)
+      return true
+    }
     const point = this.probe.set(x, y, z)
     const near = this.facingNear
     const fn = this.faceNormal

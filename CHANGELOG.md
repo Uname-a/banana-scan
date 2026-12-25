@@ -10,6 +10,31 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **Large scans wait less** (2026-12-25). For scans of millions of triangles:
+  - **Saving a project** packs the scan once. It is kept packed while it
+    stays the same, and taken over from the file of a project just opened, so
+    saving a change to the part takes about what the change takes; the first
+    pack is the browser's own compressor, about three times as quick. The
+    file is the same plain zip, read by every earlier version. The MCP server
+    writes a file beside the one it replaces and then renames it: a full disk
+    or a crash midway leaves the earlier save whole. A file another program
+    holds open is written over in place, as before.
+  - **The first solid** after opening a scan no longer waits for the scan to
+    be prepared for the CAD kernel: that is done when a step first reads the
+    scan — a split or a trim kept by it, a curve or a surface on it — and once.
+  - **Comparing a body with the scan** gathers only what is asked for: no
+    worst places, patches or features when none is to be named, and no list
+    of millions put in order for a percentile or a few places. The nearest
+    face is found and the patches are joined quicker too; every figure is the
+    one it was.
+  - **Opening a project or a scan** is over when the scan is on the screen: it
+    waited on for the tree its places are picked by, which is built behind it.
+    The triangles of a binary PLY are read straight off, and the sharp edges
+    are parted quicker.
+  - **A cylinder asked for on a flat** is refused at once: when a fit comes
+    out of scale with the part, the place itself is looked at, and on a flat
+    the search ends there instead of growing over the whole face three times.
+
 - **The axis a surface is turned about, the way it is pulled, and a plane
   drawn across the view** (2026-12-25). Two new ways of making a **Line** read
   the scan under the elements you choose, under a surface you mark, or both:

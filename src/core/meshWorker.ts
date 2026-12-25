@@ -380,7 +380,10 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       beside = nextBeside ?? null
       if (typeof msg.beside === 'number') stagedNominals.delete(msg.beside)
     }
-    post({ type: 'import-ok', requestId: msg.requestId })
+    // The box goes with the answer: it is the first thing asked of a scan
+    // just opened, and by then the part's tree is being built here.
+    const box = msg.scan !== undefined && graph ? boundsOf(graph.positions, graph.vertexCount) : null
+    post({ type: 'import-ok', requestId: msg.requestId, ...(box ? { bounds: { min: box.min, max: box.max } } : {}) })
     return
   }
 

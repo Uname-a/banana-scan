@@ -316,7 +316,8 @@ export type WorkerRequest =
   | { type: 'plugin'; requestId: number; plugin: string; op: string; payload: unknown }
 
 export type WorkerResponse =
-  | { type: 'import-ok'; requestId: number }
+  /** With the box round the scan, when one was put in place. */
+  | { type: 'import-ok'; requestId: number; bounds?: { min: Vec3; max: Vec3 } }
   /** What a request is doing, and — from one that can tell — how far it
    *  has got, 0 to 1. */
   | { type: 'progress'; requestId?: number; text: Words; fraction?: number }

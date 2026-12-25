@@ -17,13 +17,14 @@ export function buildMeshGraph(parsed: ParsedMesh, onProgress?: (text: Words) =>
       (parsed.kind === 'soup' && parsed.positions.length % 9 !== 0)) {
     throw new Error('The file contains incomplete vertex or triangle coordinates.')
   }
-  for (const coordinate of parsed.positions) {
-    if (!Number.isFinite(coordinate)) throw new Error('The file contains non-finite vertex coordinates.')
+  for (let i = 0; i < parsed.positions.length; i++) {
+    if (!Number.isFinite(parsed.positions[i])) throw new Error('The file contains non-finite vertex coordinates.')
   }
   if (parsed.indices) {
     if (parsed.indices.length % 3 !== 0) throw new Error('The file contains incomplete triangle indices.')
-    for (const index of parsed.indices) {
-      if (index >= parsed.positions.length / 3) throw new Error('The file references vertices that do not exist.')
+    const count = parsed.positions.length / 3
+    for (let i = 0; i < parsed.indices.length; i++) {
+      if (parsed.indices[i] >= count) throw new Error('The file references vertices that do not exist.')
     }
   }
   let positions: Float32Array

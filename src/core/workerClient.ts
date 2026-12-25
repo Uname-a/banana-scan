@@ -158,6 +158,9 @@ export class MeshWorkerClient {
    *  place, a datum baked in — at the moment it is asked for, so an answer
    *  about them asked before can be told from one asked after. */
   private scanToken = 0
+  /** The box round the scan as it was put in place, good while its vertices
+   *  stay where they were then (`token`) — see bounds. */
+  private boxKept: { token: number; min: Vec3; max: Vec3 } | null = null
   /** Whether the worker's scan vertices are the render thread's bit for bit:
    *  they are while the render arrays in use came from the worker and both
    *  have been moved by the same transforms since. A restart reads the scan
@@ -181,6 +184,7 @@ export class MeshWorkerClient {
   private async ready(): Promise<void> {
     if (this.recovering) return this.recovering
     if (!this.rpc.dead) return
+    this.boxKept = null
     this.recovering = (async () => {
       this.rpc.restart()
       const state = this.restoreState?.()
@@ -226,6 +230,7 @@ export class MeshWorkerClient {
   }
 
   async load(name: string, buffer: ArrayBuffer, crease: CreaseSetting): Promise<LoadedScan> {
+    this.boxKept = null
     const requestId = this.nextId++
     return this.request<LoadedScan>({ type: 'load', requestId, name, buffer, crease }, [buffer])
   }
@@ -251,8 +256,10 @@ export class MeshWorkerClient {
     // Before the commit is sent, so an answer asked ahead of it is told from
     // one asked behind it.
     if (slots.scan !== undefined) this.scanToken++
-    await this.request({ type: 'commit-import', requestId: this.nextId++, ...slots })
+    const token = this.scanToken
+    const { bounds } = await this.request<Extract<WorkerResponse, { type: 'import-ok' }>>({ type: 'commit-import', requestId: this.nextId++, ...slots })
     if (slots.scan !== undefined) {
+      this.boxKept = bounds ? { token, ...bounds } : null
       this.scanVersion++
       // In place: the render thread lays out the arrays it was posted with.
       this.renderParity = true
@@ -695,8 +702,12 @@ export class MeshWorkerClient {
     return { values: res.values, directions: res.directions, suggestedRange: res.suggestedRange }
   }
 
-  /** The box around the scan as it now stands, mm. */
+  /** The box around the scan as it now stands, mm. The one that came with
+   *  the scan is handed on while it has not moved: the worker is busy with a
+   *  large scan's tree for seconds after it is opened. */
   async bounds(): Promise<{ min: Vec3; max: Vec3 }> {
+    const kept = this.boxKept
+    if (kept && kept.token === this.scanToken && !this.rpc.dead) return { min: [...kept.min], max: [...kept.max] }
     const requestId = this.nextId++
     const res = await this.request<Extract<WorkerResponse, { type: 'bounds-ok' }>>({ type: 'bounds', requestId })
     return { min: res.min, max: res.max }

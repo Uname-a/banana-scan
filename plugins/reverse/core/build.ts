@@ -207,6 +207,9 @@ const areaWords = (x: number): string => (x >= 1e6 ? x.toExponential(1).replace(
  *  and its volume — or null for nothing. */
 type Shared = { volume: number; mesh: KernelMesh } | null
 
+/** The scan as a surface, none, or what makes it. */
+type ScanGiven = NominalSurface | null | (() => NominalSurface | null)
+
 export class Builder {
   private bodies = new Map<number, Body>()
   /** Bodies gone into another in this build — joined by a feature that
@@ -220,10 +223,16 @@ export class Builder {
    *  copies a pattern made of a plug stood apart, a bar cut at its waist.
    *  A Combine naming the body takes them with it (familyOf). */
   private pieces = new Map<number, number[]>()
-  /** The scan as a surface to test split fragments against — set by the
-   *  worker once the scan is over; null in a build with no scan, where
-   *  a split keeps its largest fragment instead. */
-  private scan: NominalSurface | null = null
+  /** The scan as a surface to test split fragments against, or what makes
+   *  it — set by the worker once the scan is over; null in a build with no
+   *  scan, where a split keeps its largest fragment instead. */
+  private scanGiven: ScanGiven = null
+  /** The same, made when it is first read: seconds on a scan of millions of
+   *  triangles, which a part of solids alone never needs. */
+  private get scan(): NominalSurface | null {
+    if (typeof this.scanGiven === 'function') this.scanGiven = this.scanGiven()
+    return this.scanGiven
+  }
   /** The scan's vertices, the frame the bodies are built in — what a
    *  surface is fitted through, by the region's indices. */
   private scanPositions: Float32Array | null = null
@@ -373,8 +382,19 @@ export class Builder {
   /** The regions of the scan networks are drawn on, by what names each. */
   private regions = new Map<string, { paths: ScanPaths; mesh: RegionMesh; readings: Map<string, NetworkReading> }>()
 
-  setScan(surface: NominalSurface | null, positions: Float32Array | null = null, triangles: Uint32Array | null = null): void {
-    this.scan = surface
+  /** The scan made ready for the steps that read it, ahead of them, so that
+   *  no step's own time holds the making of it. A scan it cannot be made of —
+   *  no memory left for it — fails the steps that read it, and no others. */
+  readyScan(): void {
+    try {
+      void this.scan
+    } catch {
+      // Told by each step that asks for it.
+    }
+  }
+
+  setScan(surface: ScanGiven, positions: Float32Array | null = null, triangles: Uint32Array | null = null): void {
+    this.scanGiven = surface
     this.scanOwn = null
     this.scanPositions = positions
     this.scanTriangles = triangles
@@ -3504,14 +3524,13 @@ export class Builder {
    *  where the scan has its floor, and falls out. */
   private keepFragments(fragments: readonly Shape[], step: Extract<BuildStep, { kind: 'split' }>, sheet = false, leaveOut?: (p: Vec3) => boolean): Shape[] {
     const k = this.kernel
-    const scan = this.scan
     if (typeof step.keep === 'object') {
       return piecesAt(k, fragments, step.keep.at, step.tolerance, (at, off) => {
         // units-ok: build message, also the agent's answer
         this.stepWarnings.push(`The point (${words(at)}) that names a piece to keep lies ${off.toFixed(2)} mm off the nearest one, which was kept — look that it is the one meant.`)
       })
     }
-    if (step.keep === 'scan' && scan) {
+    if (step.keep === 'scan' && this.scan) {
       const kept: Shape[] = []
       for (const f of fragments) {
         const share = this.onScanShare(f, step.tolerance, { leaveOut })
