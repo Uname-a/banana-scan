@@ -10,6 +10,7 @@ import { creaseSetting, type CreaseReport, type CreaseSetting } from '../core/ge
 import type { MeshUnits } from '../core/meshUnits'
 import type { LoadedScan, MeshWorkerClient } from '../core/workerClient'
 import { isStepFile } from '../core/formats'
+import { cutWarning, refuseCut } from '../core/parsers/cut'
 import { useDeviation } from '../state/deviationStore'
 import { clearHistory } from '../state/historyStore'
 import { useMark } from '../state/markStore'
@@ -42,10 +43,11 @@ export function creaseNote(report: CreaseReport, crease: CreaseSetting): Message
 }
 
 /** What the scan's file said besides its geometry, for the status line:
- *  the texture it wears or still wants, how a STEP part was cut. Sentences,
- *  none for a plain mesh. */
+ *  that it was cut short, the texture it wears or still wants, how a STEP
+ *  part was cut. Sentences, none for a plain mesh. */
 export function scanFileNote(mesh: LoadedScan): Message[] {
   const parts: Message[] = []
+  if (mesh.cut) parts.push(cutWarning(mesh.cut))
   const t = mesh.texture
   if (t?.kind === 'applied') parts.push(msg('status.loaded.coloured', { files: t.images.join(', ') }))
   else if (t?.kind === 'missing') parts.push(msg('status.loaded.textureMissing', { files: t.files.join(', ') }))
@@ -114,7 +116,7 @@ export function scanImport({ clientRef, sceneRef, sources, imports, maps, clearP
     useMark.getState().reset()
     sources.current.scan = prepared?.source ?? null
     store.beginLoad(prepared?.source.name ?? '')
-    useStore.setState({ scanColors: Boolean(prepared?.mesh.colors) })
+    useStore.setState({ scanColors: Boolean(prepared?.mesh.colors), scanCut: prepared?.mesh.cut ?? null })
     if (prepared) {
       prepared.view.commit()
       const { mesh } = prepared
@@ -151,6 +153,7 @@ export function scanImport({ clientRef, sceneRef, sources, imports, maps, clearP
       const prepared = await prepareScan(client, sceneRef.current, file, crease, undefined, read)
       let staged = true
       try {
+        refuseCut(prepared.mesh.cut)
         // A reference made from the session's work goes with the scan.
         await client.commitImport({ scan: prepared.id, ...(useDeviation.getState().nominalFromSession ? { nominal: null } : {}) })
         staged = false

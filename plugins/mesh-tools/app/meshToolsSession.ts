@@ -27,6 +27,7 @@ import type { RefObject } from 'react'
 import { meshSceneOf } from '../viewer/meshScene'
 import type { MeshWorkerClient } from '../../../src/core/workerClient'
 import type { Vec3 } from '../../../src/core/types'
+import { cutWarning, refuseCut } from '../../../src/core/parsers/cut'
 import { meshToolsOf } from '../core/meshClient'
 import { MESH_TOOLS, type ScanEditRequest, type ScanEdited, type TrimBody } from '../core/protocol'
 import { rigidApplyToPoints, rigidInvert, type Rigid } from '../../../src/core/deviation/rigid'
@@ -1247,17 +1248,18 @@ export function createMeshToolsSession({
     let opened = false
     await runImport(imports, msg('mesh.status.merge.reading', { file: file.name }), async () => {
       const client = clientRef.current!
-      const { id } = await client.prepareScan(file.name, await file.arrayBuffer(), creaseSetting(useStore.getState()), undefined, units)
+      const { id, mesh: { cut } } = await client.prepareScan(file.name, await file.arrayBuffer(), creaseSetting(useStore.getState()), undefined, units)
       let size: { vertices: number; triangles: number }
       try {
+        refuseCut(cut)
         size = await tools().openOther(id)
       } catch (e) {
         await client.discardImport([id])
         throw e
       }
       meshSceneOf(sceneRef.current)?.setOtherScan(null)
-      useMeshTools.getState().setOther({ name: file.name, vertices: size.vertices, triangles: size.triangles, placed: null })
-      useStore.getState().setStatus(msg('mesh.status.merge.opened', { file: file.name, triangles: num(size.triangles) }))
+      useMeshTools.getState().setOther({ name: file.name, vertices: size.vertices, triangles: size.triangles, placed: null, ...(cut ? { cut } : {}) })
+      useStore.getState().setStatus(sentences([msg('mesh.status.merge.opened', { file: file.name, triangles: num(size.triangles) }), ...(cut ? [cutWarning(cut)] : [])]))
       opened = true
     })
     return opened
@@ -1287,6 +1289,7 @@ export function createMeshToolsSession({
           sentences([
             msg('mesh.status.merge.placed', { source: r.source, name: other.name, overlap: Math.round(r.overlap * 100), rms: len.fmt(r.rms, 3) }),
             ...(r.ambiguous ? [msg('mesh.status.merge.placed.ambiguous')] : []),
+            ...(other.cut ? [cutWarning(other.cut)] : []),
           ]),
         )
         placed = p

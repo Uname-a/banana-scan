@@ -6,6 +6,7 @@
 // to the main thread as it is.
 
 import type { FitGuide } from './fit/guide'
+import type { CutFile } from './parsers/cut'
 
 export type Vec3 = [number, number, number]
 
@@ -23,6 +24,8 @@ export interface ParsedMesh {
   colors?: Uint8Array
   /** What became of a texture the file names, when it names one. */
   texture?: TextureNote
+  /** The file breaks off before its end (see parsers/cut). */
+  cut?: CutFile
 }
 
 /** What became of the texture a file names: put on the part from the

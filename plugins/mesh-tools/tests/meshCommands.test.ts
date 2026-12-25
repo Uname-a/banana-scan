@@ -824,4 +824,16 @@ describe('merging another scan through the commands', () => {
     // Merged, the other scan is let go.
     expect(useMeshTools.getState().other).toBe(null)
   })
+
+  it('says of the other scan that its file is cut short, and refuses one under half there', async () => {
+    const cube = cuboid([-10, -10, -10], [10, 10, 10], 10)
+    await open('cube.stl', cube)
+    const count = cube.length / 9
+    const cut = (came: number) => stlBytes(cube).slice(0, 84 + 50 * came + 20)
+    const opened = await run<{ other: { cutShort?: object }; status: string }>('mesh.merge_open', { bytes: cut(count - 2), name: 'cut.stl' })
+    expect(opened.other.cutShort).toMatchObject({ promised: count, came: count - 2 })
+    expect(opened.status).toMatch(/cut short/)
+    expect((await refused('mesh.merge_open', { bytes: cut(2), name: 'worse.stl' })).message).toMatch(/under half/)
+    expect(useMeshTools.getState().other?.name).toBe('cut.stl')
+  })
 })

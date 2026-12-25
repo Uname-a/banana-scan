@@ -88,6 +88,9 @@ export function eachLine(bytes: Uint8Array, visit: (line: string, index: number)
  *  in use: the ASCII white space, and the rest of what a file might hold. */
 const isSpace = (c: number) => c === 32 || (c >= 9 && c <= 13) || c === 0xa0 || c === 0xfeff || c === 0x2028 || c === 0x2029 || c === 0x3000 || c === 0x1680 || c === 0x202f || c === 0x205f || (c >= 0x2000 && c <= 0x200a)
 
+/** Whether the bytes end between two words, not in one that may go on. */
+export const endsInSpace = (bytes: Uint8Array): boolean => bytes.length > 0 && isSpace(bytes[bytes.length - 1])
+
 /** The words of the bytes, one call at a time: what parts split on white space
  *  would give, without holding the whole text. */
 export class Words {

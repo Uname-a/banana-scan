@@ -8,6 +8,7 @@ import { REFERENCE_ACCEPT } from '../core/formats'
 import { useT } from '../i18n/react'
 import { useBeside } from '../state/besideStore'
 import { BESIDE_COLOR } from '../viewer/besideLayer'
+import { CutNote } from './CutNote'
 import { Icon } from './icons'
 import { HiddenFileInput } from './ModelSlot'
 
@@ -40,6 +41,7 @@ export function BesideSlot({ busy, onOpen, onRemove }: { busy: boolean; onOpen: 
           {t(beside ? 'common.replace' : 'common.open')}
         </button>
       </div>
+      <CutNote cut={beside?.cut} />
       {beside && painted && (
         <button className="slot-note" data-test="beside-map-off" onClick={() => useBeside.getState().setPainted(null)}>
           {t('beside.map.off')}

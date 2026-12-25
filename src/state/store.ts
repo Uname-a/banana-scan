@@ -72,6 +72,7 @@ import {
 } from '../core/section/frame'
 import { transformCut, type SectionCut } from '../core/section/slice'
 import { scaleExtension, scaleFit, scaleFrame, scaleRigid, scaleSource, type ScanScale } from '../core/scanScale'
+import type { CutFile } from '../core/parsers/cut'
 import { freshScaleDraft, type ScaleDraft } from './scaleModel'
 import { SCHEMES, schemeById } from '../viewer/navSchemes'
 import type { Projection } from '../viewer/orthoViewport'
@@ -229,6 +230,8 @@ interface AppState {
   /** The scan came with colours of its own — a textured OBJ — which bare
    *  surface wears in place of the stage's scan colour. */
   scanColors: boolean
+  /** The scan's file was cut short: what it promised and what came. */
+  scanCut: CutFile | null
   /** Show those colours, or the plain surface. Kept across scans. */
   showScanColors: boolean
   /** Id of the mouse navigation scheme (see viewer/navSchemes). Remembered per
@@ -697,6 +700,7 @@ export const useStore = create<AppState>()((set, get) => ({
   translucent: false,
   wireframe: false,
   scanColors: false,
+  scanCut: null,
   showScanColors: true,
   navScheme: storedNavScheme(),
   projection: storedProjection(),

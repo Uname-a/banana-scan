@@ -10,6 +10,7 @@ import type { MeshUnits } from '../core/meshUnits'
 import { meshUnitsFor } from '../state/unitsPromptStore'
 import type { ImportQueue } from './importQueue'
 import { prepareNominal, runImport, type PreparedNominal } from './imports'
+import { cutWarning, refuseCut } from '../core/parsers/cut'
 import type { MeshWorkerClient, ReferenceDeviationResult } from '../core/workerClient'
 import type { SceneManager } from '../viewer/SceneManager'
 import { useStore } from '../state/store'
@@ -117,7 +118,7 @@ export function deviationWorkspace({
     if (prepared) {
       prepared.view.commit()
       const { mesh, source } = prepared
-      useDeviation.getState().finishNominalLoad(source.name, mesh.vertexCount, mesh.triangleCount, mesh.step ?? null, !!options.fromSession)
+      useDeviation.getState().finishNominalLoad(source.name, mesh.vertexCount, mesh.triangleCount, mesh.step ?? null, !!options.fromSession, mesh.cut)
     } else {
       sceneRef.current?.clearNominal()
       useDeviation.getState().nominalFailed()
@@ -140,6 +141,7 @@ export function deviationWorkspace({
       const prepared = await prepareNominal(client, sceneRef.current, file, read)
       let staged = true
       try {
+        refuseCut(prepared.mesh.cut)
         await client.commitImport({ nominal: prepared.id })
         staged = false
         commitNominal(prepared, options)
@@ -166,6 +168,7 @@ export function deviationWorkspace({
           if (step.unsound) useStore.getState().setError(step.warning)
           else useStore.getState().setStatus(step.warning)
         }
+        if (mesh.cut) useStore.getState().setError(cutWarning(mesh.cut))
       } finally {
         prepared.view.dispose()
         // See scanImport.ts: nothing is staged once it is committed.

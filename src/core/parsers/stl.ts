@@ -6,7 +6,12 @@
 
 import { MessageError, msg, type Words } from '../../i18n'
 import type { ParsedMesh } from '../types'
+import { refuseCut } from './cut'
 import { gatherFloats, textPieces } from './textChunks'
+
+/** Triangles that would make a file of 13 GB: a count from here on is filler
+ *  (every bit set, spaces) and not one of triangles. */
+const COUNTS_NOTHING = 2 ** 28
 
 /** Binary if the byte length matches the triangle count in the header;
  *  some binary files start with "solid", so the size check comes first.
@@ -21,14 +26,24 @@ export function parseSTL(buffer: ArrayBuffer, onProgress?: (text: Words) => void
     if (84 + triCount * 50 === buffer.byteLength) return parseBinary(dv, triCount, onProgress)
   }
   const head = new TextDecoder().decode(new Uint8Array(buffer, 0, Math.min(512, buffer.byteLength)))
-  if (/^\s*solid/.test(head) && looksAscii(buffer)) return parseAscii(buffer, onProgress)
+  if (/^\s*solid/i.test(head) && looksAscii(buffer)) return parseAscii(buffer, onProgress)
   if (buffer.byteLength >= 84) {
     const dv = new DataView(buffer)
     // The count the header gives, where the file holds that many: anything
     // after them is padding. Else as many as the bytes hold.
     const declared = dv.getUint32(80, true)
     const fits = Math.floor((buffer.byteLength - 84) / 50)
-    return parseBinary(dv, declared > 0 && declared <= fits ? declared : fits, onProgress)
+    const mesh = parseBinary(dv, declared > 0 && declared <= fits ? declared : fits, onProgress)
+    // Fewer than promised: the file is cut short, if the last of them is
+    // broken off. Where it ends with a whole triangle it may be the count
+    // that is wrong, which is said too. A count no file reaches is none:
+    // some programs write anything there.
+    if (declared > fits && declared < COUNTS_NOTHING) {
+      mesh.cut = { file: 'stl', promised: declared, came: fits }
+      if (fits === 0) refuseCut(mesh.cut)
+      if ((buffer.byteLength - 84) % 50 === 0) mesh.cut.unsure = true
+    }
+    return mesh
   }
   throw new MessageError(msg('parse.stl.invalid'))
 }
@@ -44,7 +59,7 @@ function looksAscii(buffer: ArrayBuffer): boolean {
     if ((b < 32 && b !== 9 && b !== 10 && b !== 13) || b === 127) return false
   }
   const text = new TextDecoder().decode(bytes)
-  return /\bfacet\b|\bendsolid\b/.test(text) || bytes.length < 84
+  return /\bfacet\b|\bendsolid\b/i.test(text) || bytes.length < 84
 }
 
 function parseBinary(dv: DataView, triCount: number, onProgress?: (text: Words) => void): ParsedMesh {
@@ -69,7 +84,7 @@ function parseAscii(buffer: ArrayBuffer, onProgress?: (text: Words) => void): Pa
   onProgress?.(msg('parse.progress.stl'))
   // A piece at a time, as a large file is too long to hold as text. The last
   // number must have a space after it: without one the piece may have cut it.
-  const re = /vertex\s+(\S+)\s+(\S+)\s+(\S+)(?=\s)/g
+  const re = /vertex\s+(\S+)\s+(\S+)\s+(\S+)(?=\s)/gi
   const coords = gatherFloats()
   let tail = ''
   const read = (text: string) => {
@@ -87,9 +102,25 @@ function parseAscii(buffer: ArrayBuffer, onProgress?: (text: Words) => void): Pa
     read(tail + text)
     onProgress?.(msg('parse.progress.stl.percent', { percent: Math.round(done * 100) }))
   }
+  const before = coords.length
   read(tail + '\n')
+  // A file cut short has no end to its solid, and may stop inside a facet or
+  // a number: only the facets surely whole are taken.
+  const cut = !endsSolid(tail)
+  if (cut) {
+    if (coords.length > before && coords.length > 9) coords.length = before
+    coords.length -= coords.length % 9
+  }
   if (coords.length === 0 || coords.length % 9 !== 0) {
     throw new MessageError(msg('parse.stl.noTriangles'))
   }
-  return { kind: 'soup', positions: coords.take() }
+  const mesh: ParsedMesh = { kind: 'soup', positions: coords.take() }
+  if (cut) mesh.cut = { file: 'stl', promised: null, came: mesh.positions.length / 9 }
+  return mesh
+}
+
+/** Whether what follows the last vertex ends the solid, no other begun after it. */
+function endsSolid(tail: string): boolean {
+  const end = tail.search(/\bend\s*solid\b(?![\s\S]*\bend\s*solid\b)/i)
+  return end >= 0 && !/^\s*(solid|facet)\b/im.test(tail.slice(end).replace(/^.*/, ''))
 }

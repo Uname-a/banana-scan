@@ -124,6 +124,50 @@ export interface SymmetryOptions {
  *  no mirror image — the same cut ICP applies to its pairs. */
 const REJECT_MEDIAN_FACTOR = 3
 
+/** Directions the samples are dealt by: each face of a cube, four by four. */
+const FACINGS = 96
+
+/** `count` of the `pool`, half of them as they come and half dealt out evenly
+ *  over the ways they face (Rusinkiewicz and Levoy, "Efficient Variants of
+ *  the ICP Algorithm", 3DIM 2001). A plate's rim is a few in a hundred of
+ *  its points and all that says where along its length the mirror lies: with
+ *  so few of them the registration came to rest up to a millimetre off, its
+ *  outlier cut taken from the faces and the rim beyond it. */
+function byFacing(pool: ScanSamples, count: number): ScanSamples {
+  const { xyz, normals } = pool
+  if (!normals || pool.count <= count) return pool
+  const taken = new Uint8Array(pool.count)
+  const picked: number[] = []
+  const take = (i: number) => { taken[i] = 1; picked.push(i) }
+  const half = count >> 1
+  for (let k = 0; k < half; k++) take(Math.floor(((k + 0.5) * pool.count) / half))
+  const ways: number[][] = Array.from({ length: FACINGS }, () => [])
+  for (let i = 0; i < pool.count; i++) {
+    if (taken[i]) continue
+    const n = [normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]]
+    const a = n.map(Math.abs)
+    const axis = a[0] >= a[1] && a[0] >= a[2] ? 0 : a[1] >= a[2] ? 1 : 2
+    if (!(a[axis] > 0)) continue
+    const cell = (c: number) => Math.min(3, Math.floor((c / a[axis] + 1) * 2))
+    ways[(axis * 2 + (n[axis] < 0 ? 1 : 0)) * 16 + cell(n[(axis + 1) % 3]) * 4 + cell(n[(axis + 2) % 3])].push(i)
+  }
+  // Those with the fewest first: what they leave is shared by the rest.
+  let left = count - half
+  const some = ways.filter((w) => w.length > 0).sort((a, b) => a.length - b.length)
+  some.forEach((w, at) => {
+    const share = Math.min(w.length, Math.ceil(left / (some.length - at)))
+    for (let k = 0; k < share; k++) take(w[Math.floor(((k + 0.5) * w.length) / share)])
+    left -= share
+  })
+  picked.sort((a, b) => a - b)
+  const out: ScanSamples = { xyz: new Float64Array(picked.length * 3), normals: new Float64Array(picked.length * 3), count: picked.length }
+  picked.forEach((v, i) => {
+    out.xyz.set(xyz.subarray(v * 3, v * 3 + 3), i * 3)
+    out.normals!.set(normals.subarray(v * 3, v * 3 + 3), i * 3)
+  })
+  return out
+}
+
 /** The samples reflected through the plane, normals included: a normal is a
  *  vector, and a reflection turns it the same way. */
 function reflect(s: ScanSamples, n: Vec3, p: Vec3): ScanSamples {
@@ -359,10 +403,12 @@ export function findSymmetryPlane(
     field = field.filter((c, i) => i === 0 || (i === 1 && c.capped <= 1.25 * field[0].capped))
   }
 
-  // Stage two: the full sample and the tight registration.
+  // Stage two: the full sample and the tight registration, on as many points
+  // but the ways they face more alike; the figures told are of the even ones.
+  const held = byFacing(sampleScan(pos, nrm, 10 * samples.count), samples.count)
   let best: (SymmetryPlane & { capped: number }) | null = null
   for (const c of field) {
-    const { normal: n, point: p } = settle(samples, c.plane, rounds, true, (pass) => msg('worker.symmetry.refining', { pass: pass + 1 }))
+    const { normal: n, point: p } = settle(held, c.plane, rounds, true, (pass) => msg('worker.symmetry.refining', { pass: pass + 1 }))
     const r = residual(surface, samples, n, p, reach)
     if (!best || r.capped < best.capped) {
       best = {

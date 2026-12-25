@@ -15,6 +15,7 @@ import { MAX_PREDEFORM_SCALE, MIN_PREDEFORM_SCALE } from '../core/deviation/preD
 import { DEFAULT_MAP_FACING_DEG, MAX_AUTO_RANGE, type DeviationStats } from '../core/deviation/deviation'
 import { DEFAULT_FACING_DEG, type MaterialSide } from '../core/deviation/elementField'
 import type { FieldHistogram } from '../core/field/stats'
+import type { CutFile } from '../core/parsers/cut'
 import type { StepInfo } from '../core/parsers/step'
 import type { Vec3 } from '../core/types'
 import type { VolumeDeviation } from '../core/deviation/volume'
@@ -84,6 +85,8 @@ interface DeviationState extends ProbeSlice {
    *  The chord tolerance is a systematic term in every reading taken against a
    *  curved face of it, so it belongs on screen next to the triangle count. */
   nominalStep: StepInfo | null
+  /** The reference's file was cut short: what it promised and what came. */
+  nominalCut: CutFile | null
   /** The reference was made by the app from the session's own work — not a
    *  file the person chose — and goes with the scan it was made on: another
    *  scan opened lets it go, where a file opened as the reference is kept. */
@@ -259,6 +262,7 @@ interface DeviationState extends ProbeSlice {
     triangles: number,
     step?: StepInfo | null,
     fromSession?: boolean,
+    cut?: CutFile | null,
   ) => void
   nominalFailed: () => void
   /** The reference let go of, with nothing in its place. */
@@ -396,6 +400,7 @@ export const useDeviation = create<DeviationState>()((set, get) => ({
   nominalVertices: 0,
   nominalBusy: false,
   nominalStep: null,
+  nominalCut: null,
   nominalFromSession: false,
 
   // The pinned readings and their actions, shared with the thickness store.
@@ -514,15 +519,16 @@ export const useDeviation = create<DeviationState>()((set, get) => ({
     set((s) => ({ targetScope: 'all', scopeCount: 0, scopeVersion: s.scopeVersion + 1 })),
 
   beginNominalLoad: (name) =>
-    set({ nominalBusy: true, nominalName: name, nominalStep: null, ...CLEARED }),
+    set({ nominalBusy: true, nominalName: name, nominalStep: null, nominalCut: null, ...CLEARED }),
 
-  finishNominalLoad: (nominalName, nominalVertices, nominalTriangles, step = null, fromSession = false) =>
+  finishNominalLoad: (nominalName, nominalVertices, nominalTriangles, step = null, fromSession = false, cut = null) =>
     set({
       nominalBusy: false,
       nominalName,
       nominalVertices,
       nominalTriangles,
       nominalStep: step,
+      nominalCut: cut,
       nominalFromSession: fromSession,
       showNominal: true,
     }),
@@ -536,6 +542,7 @@ export const useDeviation = create<DeviationState>()((set, get) => ({
       nominalVertices: 0,
       nominalTriangles: 0,
       nominalStep: null,
+      nominalCut: null,
       nominalFromSession: false,
     }),
 

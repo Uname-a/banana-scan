@@ -340,7 +340,7 @@ describe('a PLY of plain triangles, read straight off', () => {
     expect(mesh.indices!.length).toBe(7 * 3)
   })
 
-  it('refuses a corner the file does not have, and a body cut short, in the same words', () => {
+  it('refuses a corner the file does not have in the same words, and a body cut short says so read either way', () => {
     const said = (b: ArrayBuffer) => {
       try {
         parsePLY(b)
@@ -352,8 +352,12 @@ describe('a PLY of plain triangles, read straight off', () => {
     for (const bad of [[0, 1, 9], [0, 1, -1]]) {
       expect(said(body(true, 'uchar', [...tris, bad]))).toBe(said(body(true, 'ushort', [...tris, bad])))
     }
-    const cut = body(true, 'uchar', tris)
-    expect(said(cut.slice(0, cut.byteLength - 5))).not.toBe('read')
+    for (const type of ['uchar', 'ushort'] as const) {
+      const cut = body(true, type, tris)
+      const mesh = parsePLY(cut.slice(0, cut.byteLength - 5))
+      expect(mesh.cut).toEqual({ file: 'ply', promised: tris.length, came: tris.length - 1 })
+      expect(Array.from(mesh.indices!)).toEqual(tris.slice(0, -1).flat())
+    }
   })
 })
 

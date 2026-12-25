@@ -9,6 +9,7 @@
 // prepared beside the models in use, put in their place when committed.
 
 import type { MeshGraph, ParsedMesh, TextureNote, Vec3 } from './types'
+import type { CutFile } from './parsers/cut'
 import type { SerializedTree, WorkerRequest, WorkerResponse } from './workerProtocol'
 import { english, MessageError, msg as words, type Message, type Words } from '../i18n'
 import { parseSTL } from './parsers/stl'
@@ -165,6 +166,7 @@ function postScan(
       ...(colors ? { colors } : {}),
       ...(file?.texture ? { texture: file.texture } : {}),
       ...(file?.step ? { step: file.step } : {}),
+      ...(file?.cut ? { cut: file.cut } : {}),
     },
     [positions.buffer, indices.buffer, normals.buffer, slots.buffer, copyOf.buffer, ...(colors ? [colors.buffer] : [])],
   )
@@ -175,6 +177,7 @@ interface ScanFileFacts {
   colors?: Uint8Array
   texture?: TextureNote
   step?: StepInfo
+  cut?: CutFile
 }
 
 /** A file in other units brought to millimetres, before anything is built on
@@ -396,7 +399,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         rigidApplyToPoints(msg.transform, candidate.positions)
         rigidRotateVectors(msg.transform, candidate.normals)
       }
-      postScan(msg.requestId, candidate, msg.crease, progress, { colors: parsed.colors, texture: parsed.texture, step })
+      postScan(msg.requestId, candidate, msg.crease, progress, { colors: parsed.colors, texture: parsed.texture, step, cut: parsed.cut })
       if (msg.staged) stagedScans.set(msg.requestId, candidate)
       else { graph = candidate; scanReplaced() }
     } catch (e) {
@@ -493,6 +496,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
           triangleCount: g.triangleCount,
           bboxDiagonal: candidate.bboxDiagonal,
           step,
+          ...(parsed.cut ? { cut: parsed.cut } : {}),
         },
         [positions.buffer, indices.buffer, normals.buffer, slots.buffer],
       )
@@ -518,13 +522,11 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     try {
       const options = {
         onProgress: progress,
+        indices: graph.indices,
         // One small message per refinement pass — a pass costs tens of
         // milliseconds of closest-point queries, so the post is noise beside it
         // and the viewport gets to show the part settling into place.
-        // The scan is moved by this fit and measured in its frame, so it is
-        // the settled pose that is wanted. The reference's own fit answers
-        // as it always has, and with it the maps saved under it.
-        ...(msg.onto === 'beside' ? { settle: true } : { onTransform: (transform: Rigid, iteration: number, meanDistance: number) =>
+        ...(msg.onto === 'beside' ? {} : { onTransform: (transform: Rigid, iteration: number, meanDistance: number) =>
           post({
             type: 'align-progress',
             requestId: msg.requestId,

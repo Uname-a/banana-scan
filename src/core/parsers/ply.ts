@@ -7,7 +7,8 @@
 
 import { MessageError, msg, type Words as Said } from '../../i18n'
 import type { ParsedMesh } from '../types'
-import { gatherIndices, Words } from './textChunks'
+import { refuseCut, type CutFile } from './cut'
+import { endsInSpace, gatherIndices, Words } from './textChunks'
 
 interface PlyProperty {
   name: string
@@ -83,10 +84,23 @@ function minStride(el: PlyElement): number {
 
 /** Refuses an element the rest of the file cannot hold. Checked before the
  *  element is read, so a header count no file backs up allocates nothing,
- *  and an element with no properties cannot loop on without reading. */
+ *  and an element with no properties cannot loop on without reading. The
+ *  faces are read as far as they go: see facesCut. */
 function checkRoom(el: PlyElement, perItem: number, left: number): void {
   if (el.count > 0 && perItem === 0) throw new Error(`PLY element "${el.name}" has a count but no properties.`)
-  if (el.count * perItem > left) throw new Error(`PLY element "${el.name}" counts more items than the file holds.`)
+  if (el.count * perItem <= left || el.name === 'face') return
+  if (el.name === 'vertex') throw verticesCut(el)
+  throw new Error(`PLY element "${el.name}" counts more items than the file holds.`)
+}
+
+/** A file that ends among its vertices has no faces to show. */
+const verticesCut = (el: PlyElement) => new MessageError(msg('file.cut.vertices', { n: el.count }))
+
+/** The faces that came of a file that ends among them; refused under half. */
+function facesCut(el: PlyElement, came: number): CutFile {
+  const cut: CutFile = { file: 'ply', promised: el.count, came }
+  refuseCut(cut)
+  return cut
 }
 
 /** A list length; a negative one would step the reading backwards. */
@@ -221,6 +235,7 @@ function parseBinaryBody(
   let positions: Float32Array | null = null
   let colors: Uint8Array | null = null
   let indices = new Uint32Array(0)
+  let cut: CutFile | undefined
 
   for (const el of elements) {
     checkRoom(el, minStride(el), buffer.byteLength - off)
@@ -289,7 +304,8 @@ function parseBinaryBody(
       // Two passes: total the triangles first, then fill an exact-size index
       // buffer. A scan-sized file fans out to tens of millions of indices,
       // which a growing JS number array both crawls through and triples in
-      // memory. The sizing pass only touches each face's list count.
+      // memory. The sizing pass only touches each face's list count, and
+      // finds how many faces are whole in a file cut short.
       const faceStart = off
       const plain = plainTriangles(dv, off, el, little)
       if (plain) {
@@ -298,24 +314,29 @@ function parseBinaryBody(
         continue
       }
       let triTotal = 0
-      for (let i = 0; i < el.count; i++) {
+      let came = 0
+      sizing: for (; came < el.count; came++) {
+        let tris = 0
         for (const prop of el.props) {
           if (prop.list) {
+            if (off + TYPE_SIZE[prop.countType!] > buffer.byteLength) break sizing
             const n = listLength(readScalar(dv, off, prop.countType!, little))
             off += TYPE_SIZE[prop.countType!] + n * TYPE_SIZE[prop.itemType!]
             if (prop.name === 'vertex_indices' || prop.name === 'vertex_index') {
-              if (n >= 3) triTotal += n - 2
+              if (n >= 3) tris += n - 2
             }
           } else {
             off += TYPE_SIZE[prop.type]
           }
         }
+        if (off > buffer.byteLength) break
+        triTotal += tris
       }
-      if (off > buffer.byteLength) throw new Error('PLY face lists run past the end of the file.')
+      if (came < el.count) cut = facesCut(el, came)
       indices = new Uint32Array(triTotal * 3)
       off = faceStart
       let w = 0
-      for (let i = 0; i < el.count; i++) {
+      for (let i = 0; i < came; i++) {
         for (const prop of el.props) {
           if (prop.list) {
             const n = listLength(readScalar(dv, off, prop.countType!, little))
@@ -342,6 +363,7 @@ function parseBinaryBody(
           onProgress(msg('parse.progress.ply.faces', { percent: Math.round((i / el.count) * 100) }))
         }
       }
+      if (cut) break
     } else {
       // Skip unknown elements (only possible when fixed-size).
       let stride = 0
@@ -354,7 +376,7 @@ function parseBinaryBody(
   }
 
   if (!positions) throw new MessageError(msg('parse.ply.noVertices'))
-  return withColors({ kind: 'indexed', positions, indices }, colors)
+  return withColors({ kind: 'indexed', positions, indices, ...(cut ? { cut } : {}) }, colors)
 }
 
 function parseAsciiBody(
@@ -371,10 +393,14 @@ function parseAsciiBody(
   // against before anything is allocated for them.
   const wordsAtMost = Math.ceil((bytes.length - bodyStart) / 2)
   let read = 0
-  let reading = ''
+  let reading = elements[0]
+  let over = false
   const next = () => {
     const word = words.next()
-    if (word === undefined) throw new Error(`PLY element "${reading}" runs past the end of the file.`)
+    if (word === undefined) {
+      over = true
+      throw reading.name === 'vertex' ? verticesCut(reading) : new Error(`PLY element "${reading.name}" runs past the end of the file.`)
+    }
     read++
     return word
   }
@@ -384,9 +410,10 @@ function parseAsciiBody(
   let positions: Float32Array | null = null
   let colors: Uint8Array | null = null
   const indices = gatherIndices()
+  let cut: CutFile | undefined
 
   for (const el of elements) {
-    reading = el.name
+    reading = el
     // In text every property takes at least one word.
     checkRoom(el, el.props.length, wordsAtMost - read)
     if (el.name === 'vertex') {
@@ -412,7 +439,7 @@ function parseAsciiBody(
         }
       }
     } else if (el.name === 'face') {
-      for (let i = 0; i < el.count; i++) {
+      const readFace = () => {
         for (const prop of el.props) {
           if (prop.list) {
             const n = listLength(parseInt(next(), 10))
@@ -432,6 +459,30 @@ function parseAsciiBody(
           }
         }
       }
+      // Where the last face began, and the one before it.
+      let from = 0
+      let previous = 0
+      let words = 0
+      let came = 0
+      try {
+        for (; came < el.count; came++) {
+          previous = from
+          from = indices.length
+          words = read
+          readFace()
+        }
+      } catch (e) {
+        if (!over) throw e
+        // The file ends here: the face begun is left out, and the one before
+        // it where the cut may have gone through its last number.
+        indices.length = from
+        if (read === words && came > 0 && !endsInSpace(bytes)) {
+          indices.length = previous
+          came--
+        }
+        cut = facesCut(el, came)
+        break
+      }
     } else {
       for (let i = 0; i < el.count; i++) {
         for (const prop of el.props) {
@@ -446,5 +497,5 @@ function parseAsciiBody(
   }
 
   if (!positions) throw new MessageError(msg('parse.ply.noVertices'))
-  return withColors({ kind: 'indexed', positions, indices: indices.take() }, colors)
+  return withColors({ kind: 'indexed', positions, indices: indices.take(), ...(cut ? { cut } : {}) }, colors)
 }

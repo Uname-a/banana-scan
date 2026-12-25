@@ -32,6 +32,7 @@ import type { MirrorMode } from '../core/mirror'
 import type { StretchReport } from '../core/stretch'
 import type { PatternReport, PatternSurvey } from '../core/pattern'
 import type { Vec3 } from '../../../src/core/types'
+import type { CutFile } from '../../../src/core/parsers/cut'
 import { defaultWrapGap, type WrapEdges, type WrapReport } from '../core/wrap'
 
 export type { CopyDeviationStats, MirrorMode }
@@ -367,6 +368,8 @@ export interface OtherScan {
   name: string
   vertices: number
   triangles: number
+  /** Its file was cut short: what it promised and what came. */
+  cut?: CutFile
   /** Where it lies on the mesh, once placed (src/core/deviation/overlap):
    *  null until then, and again once the mesh has moved under it. */
   placed: OtherPlacement | null

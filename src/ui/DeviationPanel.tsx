@@ -16,6 +16,7 @@ import {
   MIN_DEFLECTION_SMOOTHING,
 } from '../core/deviation/deflection'
 import { DEFAULT_MAP_FACING_DEG } from '../core/deviation/deviation'
+import { fitDoubts } from '../core/deviation/fitDoubts'
 import { MAX_PREDEFORM_SCALE, MIN_PREDEFORM_SCALE, suggestPreDeformEdge } from '../core/deviation/preDeform'
 import { REFERENCE_ACCEPT } from '../core/formats'
 import { BesideSlot } from './BesideSlot'
@@ -35,6 +36,7 @@ import { Icon } from './icons'
 import { InfoDot } from './InfoDot'
 import { MarkTools } from './MarkTools'
 import { OriginGroup } from './OriginGroup'
+import { CutNote, ScanCutNote } from './CutNote'
 import { ModelSlot } from './ModelSlot'
 import { NumberField } from './NumberField'
 import { ProbeList } from './ProbeList'
@@ -233,6 +235,7 @@ export function DeviationPanel({
       maxDistance: s.maxDistance,
       nominalBusy: s.nominalBusy,
       nominalName: s.nominalName,
+      nominalCut: s.nominalCut,
       nominalStep: s.nominalStep,
       nominalTriangles: s.nominalTriangles,
       probes: s.probes,
@@ -324,10 +327,6 @@ export function DeviationPanel({
   const hasMap = mapHeld(d)
   const target = targetFitOf(elements, d.targetId)
 
-  // A fit that lands far from the surface, or that had a near-tie for the best
-  // starting pose, is worth saying out loud — it is the one case where the
-  // automatic match quietly produces a wrong-looking map.
-  const suspect = aligned && d.align!.source !== 'local' && (d.align!.ambiguous || d.align!.rms > 1)
   const enough = markCount >= MIN_LOCAL_POINTS
   // While the marking tools are out they own the workflow, so everything that
   // belongs to another step fades back — loading models, the global fit, and
@@ -385,6 +384,7 @@ export function DeviationPanel({
           busy={busy}
           onOpen={onOpenScan}
         />
+        <ScanCutNote />
         {!onElement && (
           <ModelSlot
             role="Reference"
@@ -401,6 +401,7 @@ export function DeviationPanel({
             onOpen={onOpenNominal}
           />
         )}
+        {!onElement && <CutNote cut={d.nominalCut} />}
         {!onElement && (d.nominalName || scanName || besideOpen) && <BesideSlot busy={busy} onOpen={onOpenBeside} onRemove={onRemoveBeside} />}
         {/* The coordinate planes and axes, shown or put away here as in
             the other workspaces' lists. */}
@@ -511,14 +512,12 @@ export function DeviationPanel({
         )}
         {aligned && (
           <>
-            {d.align!.underconstrained && (
-              <p className="warnnote">{t('deviation.fit.underconstrained')}</p>
-            )}
-            {suspect && (
-              <p className="alarmtext">
-                {t(d.align!.ambiguous ? 'deviation.fit.ambiguous' : 'deviation.fit.far')}
-              </p>
-            )}
+            {/* A fit that lands far from the surface, or that had a near-tie for
+                the best starting pose, is worth saying out loud: the map of a
+                wrong one looks like any other. */}
+            {fitDoubts(d.align!).map((why, i) => (
+              <p key={i} className={d.align!.source === 'local' ? 'warnnote' : 'alarmtext'} data-test="fit-doubt">{t.words(why)}</p>
+            ))}
             {d.mapStatus !== 'ready' && (
               <button
                 className={pulseMeasure ? 'primary block pulse' : 'primary block'}

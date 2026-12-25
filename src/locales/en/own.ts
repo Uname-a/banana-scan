@@ -271,6 +271,19 @@ export default {
   'status.furthest.found': 'The furthest point of the scan, one vertex: on a rough or spiky scan, mark a clean surface to look on.',
   'status.furthest.marked': 'The furthest of the {n} marked points.',
   'status.furthest.failed': 'The furthest point could not be found.',
+  // ---- A mesh file cut short (core/parsers/cut) ------------------------------------
+  'file.cut.count': '{n}',
+  /** {promised} is file.cut.count, here and below. */
+  'file.cut.stl': 'This STL is cut short: its header promises {promised} triangles and {n} came. The rest of the part is missing — copy or export the file again.',
+  'file.cut.ply': 'This PLY is cut short: its header promises {promised} faces and {n} came. The rest of the part is missing — copy or export the file again.',
+  'file.cut.open': { one: 'This STL breaks off after {n} triangle, with no end to its solid: the rest of the part may be missing — copy or export the file again.', other: 'This STL breaks off after {n} triangles, with no end to its solid: the rest of the part may be missing — copy or export the file again.' },
+  'file.cut.unsure': 'This STL ends after {n} triangles, but its header counts {promised}: the file is cut short, or some program counted wrong. If part of the part is missing, copy or export the file again.',
+  'file.cut.obj': { one: 'This OBJ seems to be cut short: after {n} triangle it breaks off, or holds points that no face came for. The rest of the part may be missing — copy or export the file again.', other: 'This OBJ seems to be cut short: after {n} triangles it breaks off, or holds points that no face came for. The rest of the part may be missing — copy or export the file again.' },
+  'file.cut.obj.none': 'This OBJ holds points and no faces: it is a point cloud, which is not supported, or cut short before its faces.',
+  'file.cut.3mf': 'This 3MF is cut short: its model has no end. Copy or export the file again.',
+  'file.cut.refused.stl': 'This STL is cut short: its header promises {promised} triangles and only {n} came, under half. Copy or export the file again.',
+  'file.cut.refused.ply': 'This PLY is cut short: its header promises {promised} faces and only {n} came, under half. Copy or export the file again.',
+  'file.cut.vertices': { one: 'This PLY is cut short: it ends before the {n} point its header promises, so none of its faces came. Copy or export the file again.', other: 'This PLY is cut short: it ends before the {n} points its header promises, so none of its faces came. Copy or export the file again.' },
 
   // ---- Lines read off a region of the scan, a plane drawn across the view --------
   'method.line-turned-axis': 'Axis a surface is turned about',
@@ -337,6 +350,8 @@ export default {
   'status.found.pulled.unchecked': '{share} % of the surface agrees, to {spread} and {turned}°, leaning {lean}°. The direction is good to about {deg}° if these walls lean alike: facing only three ways, they cannot show it. Add a wall that faces a fourth way to have it checked.',
   'status.found.pulled.assumed': 'A guess: these walls do not tell how far they lean, so they are taken to lean by nothing. {share} % of the surface agrees, to {spread} and {turned}°. Add a wall that faces another way.',
   // ---- The reference beside the part (app/besideWorkspace) ------------------------
+  'deviation.fit.free': 'What this scan holds of the part leaves it free to slide or turn on the reference: nothing in it says where along a flat face, or about a round, it lies. On a round part that does no harm; on another, scan more of it or check it against the reference.',
+  'deviation.fit.little': 'Under half of the points fitted lie on the reference. That is right where the rest is a table, a fixture or another part; if not, the scan came to rest beside its place: check it against the reference, and pick points.',
   'beside.step.open': 'Open the reference beside the part',
   'beside.step.remove': 'Remove the reference beside the part',
   'beside.step.shown': 'show or hide the reference beside the part',

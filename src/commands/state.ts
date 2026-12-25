@@ -19,6 +19,8 @@ import type { DeviationSearch } from '../core/workerProtocol'
 import { noTrueSize, noTrueSizeText } from '../core/scanScale'
 import { roundTo } from '../core/round'
 import type { Vec3 } from '../core/types'
+import { cutWarning, type CutFile } from '../core/parsers/cut'
+import { fitDoubts, type DoubtedFit } from '../core/deviation/fitDoubts'
 import { isWorldAxis, worldPlaneName } from '../core/section/frame'
 import { cutoffLabel } from '../core/summary'
 import { foundOf, foundWords } from '../core/elements/found'
@@ -343,6 +345,18 @@ export function thicknessFigures(): ThicknessStats | null {
   return thicknessStats(values, t.limit)
 }
 
+/** What there is to doubt in a fit, as the page says it; nothing in a sound one. */
+const describeDoubts = (fit: DoubtedFit) => {
+  const doubts = fitDoubts(fit)
+  return doubts.length > 0 ? { doubts: doubts.map((d) => english(d)) } : {}
+}
+
+/** A file cut short, as an answer has it: how many triangles or faces its
+ *  header promises — null where it promises none — how many came, and the
+ *  warning the page shows. Nothing for a whole one. */
+export const describeCut = (cut: CutFile | null | undefined) =>
+  cut ? { cutShort: { promised: cut.promised, came: cut.came, ...(cut.unsure ? { unsure: true } : {}), warning: english(cutWarning(cut)) } } : {}
+
 /** The reference beside the part: its file, where it stands in the scan's
  *  frame, how the scan was fitted onto it while the two lie so, and what was
  *  read against it. Null with none open. */
@@ -356,9 +370,10 @@ export function describeBeside() {
     fileName: beside.source.name,
     triangles: beside.triangles,
     ...(beside.step ? { step: beside.step } : {}),
+    ...describeCut(beside.cut),
     shown,
     pose: rigidJson(beside.pose),
-    fit: beside.fit,
+    fit: beside.fit && { ...beside.fit, ...describeDoubts(beside.fit) },
     readings: { ...(scan ? { scan } : {}), ...(part ? { part } : {}) },
     painted,
   }
@@ -374,6 +389,7 @@ export function describeDeviation() {
           fileName: d.nominalName,
           triangles: d.nominalTriangles,
           ...(d.nominalStep ? { step: d.nominalStep } : {}),
+          ...describeCut(d.nominalCut),
         }
       : null,
     ...(beside ? { beside } : {}),
@@ -386,6 +402,7 @@ export function describeDeviation() {
           iterations: d.align.iterations,
           ...(d.align.ambiguous ? { ambiguous: true } : {}),
           ...(d.align.underconstrained ? { underconstrained: true } : {}),
+          ...describeDoubts(d.align),
           ...(d.align.fittedOn ? { fittedOn: d.align.fittedOn.map((f) => ({ name: f.name, points: f.points, mean: roundTo(f.mean, 4), rms: roundTo(f.rms, 4) })) } : {}),
           transform: rigidJson(d.align.transform),
           // Which search paired the fit's samples: the card, or the processor and why.
@@ -588,6 +605,7 @@ export async function sessionState() {
           units,
           vertices: s.vertexCount,
           triangles: s.triangleCount,
+          ...describeCut(s.scanCut),
           bounds,
           center: s.modelCenter,
           size: 2 * s.modelSize,

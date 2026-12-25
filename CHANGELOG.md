@@ -217,6 +217,52 @@ the same number as `appVersion`. How a release is cut is in
   `deviation.measure { against: "beside", of, show }` and
   `deviation.remove_beside`.
 
+- **A noisy scan is aligned closer, in fewer passes** (Deviation, 2026-12-25).
+  A best fit answers the place its passes settled at, no longer the best
+  scored of them, which on a noisy scan could be an early one a few
+  hundredths off. Over made-up scans of seven parts, whole, in part and with
+  lumps on them, at 0.02 mm of noise: the automatic fit's median error went
+  from 0.0016 to 0.0011 mm and its largest from 0.026 to 0.012, that from
+  picked points from 0.0023 to 0.0011 and from 0.077 to 0.012; the local fine
+  fit was close already. Scans without noise land where they did, or closer.
+  The search for a symmetry plane and the placing of another scan to merge
+  gain the same way, their median error down by about half and by a third. A
+  fit also stops once it only trembles, where some ran all their 70 passes: 7
+  passes on average for 12.
+
+- **A fit no longer ends beside the part without a word** (Deviation,
+  2026-12-25). Aligning by picked points read which way the scan is wound at
+  the clicks' own rough pose; on a thin wall that came out turned over, one
+  time in seven on a real bracket, and the fit ended 2 to 3 mm off. Both ways
+  are now tried, as the automatic fit does. A CAD file's STL opened as the
+  scan was fitted on its corners alone, and a real one came to lie turned
+  over, 75 mm off: such a mesh is sampled over its triangles. And a fit says
+  what there is to doubt in it: the scan free to slide or turn, most of it
+  off the reference, or an RMS large for a small part; for an agent, `doubts`.
+  The local fine fit takes a scan wound inside-out, as the others did.
+
+- **A plate's symmetry plane lies where it should** (2026-12-25). What says
+  where along a plate its mirror lies is the rim, a few in a hundred of its
+  points: with too few of them among those fitted, the plane came to rest
+  0.1 to 1 mm off. Half of the points are now dealt evenly over the ways the
+  surface faces. Over 54 made-up scans of four parts the ones over 0.05 mm
+  off went from 13 to 5.
+
+- **A file cut short says so** (2026-12-25). A binary STL broken off on its
+  way opened as the few triangles that were whole, without a word. It now
+  says how many triangles its header promises and how many came — on the
+  page, and to an agent as `cutShort` in the answers of `scan.open`,
+  `deviation.open_reference`, `mesh.merge_open` and `session.state` — and
+  is not opened where under half is there. An ASCII STL says it where its
+  solid has no end, one cut inside a facet having been refused as holding no
+  triangles; a PLY, refused before wherever it was cut, opens with the faces
+  that came. An STL that ends with a whole triangle opens and says that it is cut
+  short or counts wrong; one that counts none opens as it did. An OBJ, which
+  counts nothing, says it where it breaks off in a line or holds points no
+  face came for. A 3MF whose model has no end is refused. The warning stays
+  under the file's name, and a project that holds such a file opens and says
+  it too. An ASCII STL written in capitals is read.
+
 - **Curves in 3D, read off the scan** (Reverse engineer, 2026-12-24). A new
   feature, **Curve**: smoothly through points clicked on the scan, or down
   the middle of the tube they lie on; along a sharp edge; round a face's rim;

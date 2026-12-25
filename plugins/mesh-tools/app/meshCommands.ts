@@ -26,6 +26,7 @@ import type { MeshUnits } from '../../../src/core/meshUnits'
 import { roundTo } from '../../../src/core/round'
 import { cutAxisOf, type SectionRef } from '../../../src/core/section/frame'
 import type { Vec3 } from '../../../src/core/types'
+import { describeCut } from '../../../src/commands/state'
 import { offeredSolids, type OfferedSolid } from '../../../src/app/solids'
 import type { BuiltFile } from '../../../src/app/exports'
 import { meshToolsOf } from '../core/meshClient'
@@ -1173,7 +1174,7 @@ const mergeOpen: Command<{ bytes: Uint8Array; name: string; units?: MeshUnits }>
   name: 'merge_open',
   title: 'Open another scan to merge',
   description:
-    'Open another scan of the same part — its other side, scanned on its own — beside the mesh, to be placed on it (mesh.merge_place) and merged into it (mesh.merge). STL, PLY, OBJ or 3MF. Opening another lets the last one go. Changes nothing on the mesh. Returns its size.',
+    'Open another scan of the same part — its other side, scanned on its own — beside the mesh, to be placed on it (mesh.merge_place) and merged into it (mesh.merge). STL, PLY, OBJ or 3MF. Opening another lets the last one go. Changes nothing on the mesh. Returns its size, and cutShort as scan.open does for a file cut short.',
   input: obj({ bytes: bytes('The file’s contents.'), name: fileNameSchema('"bracket underside.ply"'), units: unitsSchema }, ['bytes', 'name']),
   history: false,
   run: async ({ bytes: data, name, units }) => {
@@ -1182,7 +1183,7 @@ const mergeOpen: Command<{ bytes: Uint8Array; name: string; units?: MeshUnits }>
     if (!(await session().openOtherScan(fileOf(data, name), units ?? 'mm'))) throw new CommandError('failed', lastError(`${name} could not be opened.`))
     inHand('merge')
     const o = m().other!
-    return { other: { name: o.name, vertices: o.vertices, triangles: o.triangles }, status: english(useStore.getState().statusText) }
+    return { other: { name: o.name, vertices: o.vertices, triangles: o.triangles, ...describeCut(o.cut) }, status: english(useStore.getState().statusText) }
   },
 }
 

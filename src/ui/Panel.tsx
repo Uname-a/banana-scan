@@ -33,6 +33,7 @@ import { ElementRow } from './ElementRow'
 import { OriginGroup } from './OriginGroup'
 import { Icon, type IconName } from './icons'
 import { InfoDot } from './InfoDot'
+import { ScanCutNote } from './CutNote'
 import { ModelSlot } from './ModelSlot'
 import { SectionEditor } from './SectionEditor'
 import { CombControls } from './CombControls'
@@ -552,6 +553,7 @@ function ModelSlotBlock({
         busy={busy}
         onOpen={onOpenScan}
       />
+      <ScanCutNote />
       {!fileName && <p className="hint">{t('model.dropHint')}</p>}
     </>
   )

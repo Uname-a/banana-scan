@@ -28,6 +28,7 @@ import type { StepInfo } from './parsers/step'
 import type { SectionFrame } from './section/frame'
 import type { SectionCut } from './section/slice'
 import type { AxialWindow, ElementKind, FitOutput, FitSettings, TextureNote, Vec3 } from './types'
+import type { CutFile } from './parsers/cut'
 import type { ObjCompanions } from './parsers/objTexture'
 import type { FitGuide } from './fit/guide'
 import type { PlaneRegionReport, Segmentation, SegmentOptions } from './fit/segment'
@@ -46,6 +47,8 @@ export interface LoadedMesh {
    *  sharp edges were split for shading — see geometry/crease.ts. */
   vertexCount: number
   triangleCount: number
+  /** The file is cut short: what it promises, and what came (parsers/cut). */
+  cut?: CutFile
 }
 
 export interface LoadedScan extends LoadedMesh {

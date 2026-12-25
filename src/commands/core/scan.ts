@@ -14,7 +14,7 @@ import { SHEET_SHARE } from '../../core/geometry/sheet'
 import { orthoBasis } from '../../core/fit/linalg'
 import { niceCeil } from '../../core/field/stats'
 import { gridOver } from '../../core/geometry/rayGrid'
-import { scanBounds } from '../state'
+import { describeCut, scanBounds } from '../state'
 import { CommandError, type Command } from '../types'
 import { discardSchema, fileNameSchema, fileOf, lastError, mapSettled, requireDiscardable } from './common'
 import { roundTo } from '../../core/round'
@@ -46,6 +46,7 @@ export async function scanSummary() {
     units,
     vertices: s.vertexCount,
     triangles: s.triangleCount,
+    ...describeCut(s.scanCut),
     bounds,
     center: s.modelCenter,
     size: 2 * s.modelSize,
@@ -57,7 +58,7 @@ const open: Command<{ bytes: Uint8Array; name: string; units?: MeshUnits; discar
   name: 'open',
   title: 'Open a scan',
   description:
-    'Open a mesh as the scan to measure — STL, PLY, OBJ, 3MF or GLB, a STEP part cut into triangles, or a laser scanner’s PTX (in metres whatever units say; each scan’s grid joined into a surface) — in place of the one there is; everything measured on the old one goes with it, so it refuses while the session holds measurements unless discard is true (the refusal names what is held). A reference part opened from a file stays, its alignment and maps gone (referenceKept); one made from the session’s own work goes (referenceDropped). Returns the scan: name, units, vertex and triangle counts, bounding box, centre and diagonal (size), mm. Not undoable: a new scan starts a new history.',
+    'Open a mesh as the scan to measure — STL, PLY, OBJ, 3MF or GLB, a STEP part cut into triangles, or a laser scanner’s PTX (in metres whatever units say; each scan’s grid joined into a surface) — in place of the one there is; everything measured on the old one goes with it, so it refuses while the session holds measurements unless discard is true (the refusal names what is held). A reference part opened from a file stays, its alignment and maps gone (referenceKept); one made from the session’s own work goes (referenceDropped). Returns the scan: name, units, vertex and triangle counts, bounding box, centre and diagonal (size), mm. An STL, PLY or OBJ cut short opens with what came of it and says so: cutShort { promised, came, warning }, promised null where the file counts nothing (ASCII STL, OBJ), unsure true where its count may be wrong instead; with under half surely there it is refused, as is any 3MF or GLB cut short. Not undoable: a new scan starts a new history.',
   input: obj(
     {
       bytes: bytes('The file’s contents.'),
