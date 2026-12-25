@@ -149,6 +149,17 @@ let group = 0
 let nextGroup = 0
 let paused = 0
 let epoch = 0
+/** The async step being taken, by an object of its own; null between steps. */
+let step: object | null = null
+/** What waits for the step being taken, or stepped over, to be done. */
+let waiting: (() => void)[] = []
+const taking = () => step !== null || useHistory.getState().restoring
+function done() {
+  if (taking()) return
+  const jobs = waiting
+  waiting = []
+  jobs.forEach((job) => job())
+}
 
 interface Hooks {
   getScope: () => Uint32Array | null
@@ -223,6 +234,60 @@ export function historyAction<T>(label: Words, job: () => T): T {
   finally { depth--; record(before, captureHistory(), label, workspace, generation) }
 }
 
+/** The async step being taken now, or null: what is asked of the worker
+ *  within one belongs to it, if it is answered before the step is done. */
+export const historyStep = (): object | null => step
+
+/** Whether a step is being taken or stepped over. */
+export const historyTaking = (): boolean => taking()
+
+/** Resolves once none is — though the next may have begun by then. */
+export const historySettled = (): Promise<void> => (taking() ? new Promise((resolve) => waiting.push(resolve)) : Promise.resolve())
+
+/** The scan a snapshot stands on: the same file at any size. */
+const scanFileOf = (scan: object | null): unknown => (scan && 'file' in scan ? scan.file : scan)
+
+/** The file of the scan the session stands on now. */
+export const historyScanFile = (): unknown => scanFileOf(hooks.getScan())
+
+type MeasureState = CoreHistorySnapshot['measure']
+
+/** A late answer of the worker's put into every state it is true of — the
+ *  one on screen and those the history holds, so that no step, back or
+ *  forward, lands on one that never heard it. It is no step itself, and
+ *  joins none: `mend` is handed each state of the elements, with the file of
+ *  the scan it stands on, and answers it as it should be — the very object
+ *  where the answer says nothing of it. Not while a step is being taken; see
+ *  historySettled. */
+export function historyMend(mend: (measure: MeasureState, scanFile: unknown) => MeasureState): void {
+  const now = captureCore()
+  const measure = mend(now.measure, scanFileOf(now.scan))
+  if (measure !== now.measure) useStore.setState(measure)
+  const side = (patch: HistoryPatch, scan: unknown): HistoryPatch => {
+    if (!patch.measure) return patch
+    const mended = mend(patch.measure, scan)
+    return mended === patch.measure ? patch : { ...patch, measure: mended }
+  }
+  const scanOf = (patch: HistoryPatch, otherwise: unknown) => ('scan' in patch ? scanFileOf(patch.scan ?? null) : otherwise)
+  useHistory.setState((state) => {
+    // From the state on screen outwards, each way: a step that left the scan
+    // alone has the one its neighbour stands on.
+    let scan = scanFileOf(now.scan)
+    const past = state.past.slice().reverse().map((e) => {
+      const after = side(e.after, scanOf(e.after, scan))
+      scan = scanOf(e.before, scan)
+      return { ...e, before: side(e.before, scan), after }
+    }).reverse()
+    scan = scanFileOf(now.scan)
+    const future = state.future.slice().reverse().map((e) => {
+      const before = side(e.before, scanOf(e.before, scan))
+      scan = scanOf(e.after, scan)
+      return { ...e, before, after: side(e.after, scan) }
+    }).reverse()
+    return { past, future }
+  })
+}
+
 /** Run `job` with nothing it changes recorded as a step: a read-only
  *  command that has to switch what is shown — a picture with the scan put
  *  away, a reading that needs the reference's map on — goes through the
@@ -239,10 +304,16 @@ export async function historyAsync(label: Words, job: () => Promise<void>): Prom
   if (paused || useHistory.getState().restoring) return job()
   const before = captureHistory(), workspace = useShell.getState().workspace, generation = epoch
   paused++
+  step = {}
   try { await job() }
   // An async step is a command of its own: it never joins the edit group a
   // focused field or a held pointer happens to have open while it runs.
-  finally { paused--; record(before, captureHistory(), label, workspace, generation, 0) }
+  finally {
+    paused--
+    step = null
+    record(before, captureHistory(), label, workspace, generation, 0)
+    done()
+  }
 }
 
 /** A dimension box with something in it — a slot filled, or an edit. The
@@ -325,7 +396,10 @@ async function travel(redo: boolean): Promise<void> {
     // app busy: nothing is running any more.
     useStore.setState({ busy: false })
     useStore.getState().setError(msg('history.restoreFailed', { reason: wordsOf(error) }))
-  } finally { useHistory.setState({ restoring: false }) }
+  } finally {
+    useHistory.setState({ restoring: false })
+    done()
+  }
 }
 export const undo = () => travel(false)
 export const redo = () => travel(true)

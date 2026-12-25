@@ -12,6 +12,8 @@ import { WorkerRpc } from './workerRpc'
 import { readSourceFile } from './sourceFile'
 import type { MeshCentroid } from './geometry/centroid'
 import type { Furthest } from './geometry/furthest'
+import type { FindingKind, FoundLine } from './fit/regionLine'
+import type { NoFinding } from './fit/turnedRegion'
 import type { CreaseSetting, CreaseReport } from './geometry/crease'
 import type { ScanSpot } from './geometry/nearest'
 import type { SeedPlane, SymmetryPlane } from './symmetry'
@@ -481,8 +483,17 @@ export class MeshWorkerClient {
   async transform(transform: Rigid): Promise<void> {
     this.scanToken++
     const requestId = this.nextId++
-    await this.request({ type: 'transform', requestId, transform })
+    this.moving++
+    try {
+      await this.request({ type: 'transform', requestId, transform })
+    } finally {
+      this.moving--
+    }
   }
+
+  /** Moves asked for and not yet answered: until then the worker's scan and
+   *  the elements lie in two poses. */
+  moving = 0
 
   /** Cut the scan with a plane: the polylines where it crosses the mesh, in
    *  scan coordinates, each point with the side the material is on.
@@ -777,6 +788,14 @@ export class MeshWorkerClient {
   async furthest(dir: Vec3, vertices?: Uint32Array | null): Promise<Furthest> {
     const requestId = this.nextId++
     const res = await this.request<Extract<WorkerResponse, { type: 'furthest-ok' }>>({ type: 'furthest', requestId, dir, vertices: vertices ?? undefined })
+    return res.result
+  }
+
+  /** The axis the vertices are turned about, or the way they are pulled, as
+   *  the scan now stands — or why there is none. */
+  async regionLine(kind: FindingKind, vertices: Uint32Array, starts: Vec3[] = [], like: Vec3 | null = null): Promise<FoundLine | { why: NoFinding }> {
+    const requestId = this.nextId++
+    const res = await this.request<Extract<WorkerResponse, { type: 'region-line-ok' }>>({ type: 'region-line', requestId, kind, vertices, starts, like })
     return res.result
   }
 

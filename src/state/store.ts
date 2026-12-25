@@ -89,7 +89,14 @@ import type {
   Vec3,
 } from '../core/types'
 import { usePrefs } from './prefsStore'
-import { blockedRefs, type CaliperDraft, caliperOf, defaultMethod, dependentsOf, type DimensionDraft, type Draft, draftFromElement, type Element, elementColor, evalConstructDraft, freshCounters, freshCaliper, freshDraft, keptOf, nextPointPick, reevaluateConstructions, type SelectMode, transformSource, unlinkedSource, withJaw, withoutRegion } from './elementModel'
+import { blockedRefs, type CaliperDraft, caliperOf, defaultMethod, dependentsOf, type DimensionDraft, type Draft, draftFromElement, type Element, elementColor, evalConstructDraft, freshCounters, freshCaliper, freshDraft, keptOf, nextElementName, nextPointPick, reevaluateConstructions, type SelectMode, transformSource, unlinkedSource, withJaw, withoutRegion } from './elementModel'
+import { sameSource } from './sourceRoot'
+
+/** A construction's numbers as a motion of the part leaves them. */
+const movedParams = (method: string, params: number[], m: Rigid): number[] => {
+  const moved = transformSource({ type: 'constructed', method, refs: [], params }, m)
+  return moved.type === 'constructed' ? moved.params : params
+}
 import {
   type AlignDraft,
   type AlignmentProposal,
@@ -590,6 +597,12 @@ function rebuilt(elements: Element[], s: Pick<AppState, 'modelSize' | 'sections'
   return reevaluateConstructions(elements, s.modelSize, [...sectionMeasureRefs(s.sections), ...basePlaneRefs(s.modelSize)])
 }
 
+/** The elements with these lines read off a region (elements/found) where
+ *  they were found again, and everything built on them. */
+export function withFound(s: Pick<AppState, 'elements' | 'modelSize' | 'sections'>, found: ReadonlyMap<number, ElementSource>): Element[] {
+  return rebuilt(s.elements.map((e) => (found.has(e.id) ? { ...e, source: found.get(e.id)! } : e)), s)
+}
+
 /** What deleting `doomed` — elements, and a section if one is among them —
  *  leaves of the rest: constructions built on any of it are in `doomed`
  *  already (dependentsOf); dimensions on it go, slots and alignments on it
@@ -897,9 +910,11 @@ export const useStore = create<AppState>()((set, get) => ({
       const refs = s.draft.refs.map((r, i) => (i === slot ? id : r))
       // The slot past those of a construction that takes any number.
       if (m.repeat && slot === refs.length && id !== null) refs.push(id)
-      // What was found along the direction before was along another.
-      const params = m.along ? unfound(m, s.draft.params) : s.draft.params
-      const draft = evalConstructDraft({ ...s.draft, refs, params, ...(m.along ? { note: undefined } : {}) }, constructionRefsOf(s.elements, s.sections, s.modelSize), s.modelSize)
+      // What was found before was along another direction, or on other
+      // surfaces.
+      const finds = m.along || m.region
+      const params = finds ? unfound(m, s.draft.params) : s.draft.params
+      const draft = evalConstructDraft({ ...s.draft, refs, params, ...(finds ? { note: undefined } : {}) }, constructionRefsOf(s.elements, s.sections, s.modelSize), s.modelSize)
       // A slot filled from the list or by a click on an element hands the
       // pick on to the next empty one, as a click on the scan does.
       const waiting = s.draft.pickSlot
@@ -1138,7 +1153,7 @@ export const useStore = create<AppState>()((set, get) => ({
           : {
               type: 'constructed',
               method: d.method,
-              refs: d.refs as number[],
+              refs: d.refs.filter((r): r is number => r !== null),
               params: d.params,
               // The surface a scan search was confined to goes with the
               // element, so it re-opens marked and searches the same again.
@@ -1176,6 +1191,7 @@ export const useStore = create<AppState>()((set, get) => ({
     const id = get().nextId
     const num = get().nextNumber
     const ofKind = get().nextOfKind[d.kind]
+    const next = nextElementName(d.kind, d.method, ofKind, get().elements)
     // The kind stays in hand for the next one, as a sketch tool does, until
     // Cancel or Escape puts it down — one plane is seldom the last. The
     // point picked for a dimension slot is the exception: a one-off, and
@@ -1187,7 +1203,7 @@ export const useStore = create<AppState>()((set, get) => ({
     set((s) => ({
       nextId: id + 1,
       nextNumber: num + 1,
-      nextOfKind: { ...s.nextOfKind, [d.kind]: ofKind + 1 },
+      nextOfKind: { ...s.nextOfKind, [d.kind]: next.counted ? ofKind + 1 : ofKind },
       draft: forSlot ? null : freshDraft(d.kind, d.method, nextSettings),
       elements: rebuilt(
         [
@@ -1196,7 +1212,7 @@ export const useStore = create<AppState>()((set, get) => ({
             id,
             kind: d.kind,
             // The name typed in the box, or the kind's next one.
-            name: d.name?.trim() || `${inLanguage(`kind.${d.kind}`)} ${ofKind}`,
+            name: d.name?.trim() || next.name,
             color: elementColor(num),
             source,
             status: 'done' as const,
@@ -1633,7 +1649,7 @@ export const useStore = create<AppState>()((set, get) => ({
           s.elements.map((el) => {
             const out: Element = {
               ...el,
-              source: transformSource(el.source, m),
+              source: sameSource(el.source, transformSource(el.source, m)),
               fit: el.fit ? transformFit(el.fit, m) : el.fit,
               measured: el.measured ? transformFit(el.measured, m) : el.measured,
             }
@@ -1652,6 +1668,11 @@ export const useStore = create<AppState>()((set, get) => ({
         dimensions: s.dimensions.map((d) => (d.caliper ? { ...d, caliper: moveCaliper(d.caliper, point, (v) => turn(v)!) } : d)),
         dimDraft: s.dimDraft?.caliper ? { ...s.dimDraft, caliper: moveCaliper(s.dimDraft.caliper, point, (v) => turn(v)!) } : s.dimDraft,
         sectionDraft: s.sectionDraft ? moveDraft(s.sectionDraft) : null,
+        // A line drawn across the view was drawn over the part, and goes
+        // with it while its box is still open.
+        ...(s.draft?.method === 'plane-view-line' && s.draft.params.every(Number.isFinite)
+          ? { draft: evalConstructDraft({ ...s.draft, params: movedParams('plane-view-line', s.draft.params, m) }, [], s.modelSize) }
+          : {}),
       }
     }),
 
@@ -1713,7 +1734,7 @@ export const useStore = create<AppState>()((set, get) => ({
         elements: rebuilt(
           s.elements.map((el) => ({
             ...el,
-            source: scaleSource(el.source, k),
+            source: sameSource(el.source, scaleSource(el.source, k)),
             fit: el.fit ? scaleFit(el.fit, k) : el.fit,
             measured: el.measured ? scaleFit(el.measured, k) : el.measured,
             ...(el.extend ? { extend: scaleExtension(el.extend, k) } : {}),
