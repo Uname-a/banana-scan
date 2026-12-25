@@ -250,7 +250,10 @@ function SolidSummary() {
     )
   }
   const count = (n: number) => t('number.count', { n })
-  const faces = Object.entries(r.faces).sort((a, b) => b[1] - a[1])
+  // The triangles kept are planes to the kernel; here they are what they are.
+  const faces = Object.entries({ ...r.faces, plane: (r.faces.plane ?? 0) - r.facets })
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1])
   const percent = r.meshVolume > 0 ? ((r.volume / r.meshVolume - 1) * 100).toFixed(2) : null
   const volume = len.vol(r.volume, 1)
   return (
@@ -278,6 +281,12 @@ function SolidSummary() {
           {t(r.valid ? 'stl2cad.solid.closed' : 'stl2cad.solid.invalid')}
           {r.solids > 1 && <> · {t('stl2cad.solid.bodies', { n: r.solids })}</>}
         </dd>
+        {r.facets > 0 && (
+          <>
+            <dt>{t('stl2cad.solid.freeform')}</dt>
+            <dd data-test="stl2cad-kept">{t('stl2cad.solid.kept', { n: r.facets })}</dd>
+          </>
+        )}
         <dt>{t('stl2cad.solid.volume')}</dt>
         <dd>{percent === null ? volume : t('stl2cad.solid.volume.beside', { volume, mesh: len.vol(r.meshVolume, 1), percent })}</dd>
         <dt>{t('stl2cad.solid.by')}</dt>

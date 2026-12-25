@@ -23,16 +23,18 @@
 //
 // 3. Freeform. Flat faces that are no more than facets of a surface none of
 //    those holds — every edge of them smooth, and joined smoothly to more
-//    such facets — are gathered into freeform faces.
+//    such facets — are gathered into freeform faces, and what little of such
+//    a face lies on some simple surface by chance goes with it.
 //
 // A face of the part that runs on both sides of a gap (a flat cut through by
 // a slot) comes out as two faces on the same surface; the solid's builder
 // takes them as one.
 
 import { dihedralAngles, triangleAdjacency, triangleNormals } from '../../../src/core/geometry/triangleAdjacency'
+import { wholeFreeform } from './freeform'
 import type { Helicoid } from './helicoid'
 import { covering, fitHelicoid, refitHelicoid } from './helicoid'
-import { SURFACE_KINDS, surfaceNormal, fitAxial, fitPlane, fitSphere, fitTorusPatch, maxDistance, sameSurface, type Surface, type SurfaceKind } from './surfaces'
+import { SURFACE_KINDS, surfaceNormal, fitAxial, fitPlane, fitSphere, fitTorusPatch, maxDistance, sameSurface, surfaceDistance, type Surface, type SurfaceKind } from './surfaces'
 
 export interface FindFacesOptions {
   /** How far a vertex may lie off its face's surface, in mm. By default a
@@ -120,6 +122,9 @@ const FLANK_COS = 0.95
  *  group must lie to go over to the small one: a cylinder's exact vertices
  *  against a torus that only passes near enough. */
 const MUCH_CLOSER = 20
+/** How many times further than a cylinder's or a cone's the chords of a ball
+ *  through the same vertices may stand off it. */
+const COARSER = 10
 /** The least of a turn a thread's flank runs, radians, to be found by itself:
  *  shorter stretches of a freeform face fit one here and there. */
 const LEAST_FLANK = 1.5 * Math.PI
@@ -269,6 +274,11 @@ export function findFaces(positions: Float32Array, indices: Uint32Array, opts: F
     return true
   }
 
+  const middleOf = (t: number): [number, number, number] => {
+    const [a, b, c] = [3 * indices[3 * t], 3 * indices[3 * t + 1], 3 * indices[3 * t + 2]]
+    return [(positions[a] + positions[b] + positions[c]) / 3, (positions[a + 1] + positions[b + 1] + positions[c + 1]) / 3, (positions[a + 2] + positions[b + 2] + positions[c + 2]) / 3]
+  }
+
   const assigned = new Int32Array(groupCount).fill(-1)
   const free = (g: number) => assigned[g] < 0
 
@@ -303,7 +313,11 @@ export function findFaces(positions: Float32Array, indices: Uint32Array, opts: F
     const sphere = n >= 7 ? fitSphere(positions, verts) : null
     if (sphere && sphere.r < 50 * diag) {
       const s: Surface = { kind: 'sphere', sphere }
-      if (holds(s)) out.push(s)
+      // A thin bore has its vertices on two circles, and so on a ball too,
+      // from which its facets stand off by far more than from the cylinder:
+      // no export cuts one face so much coarser than it needs.
+      const bulge = (r: Surface) => tris.reduce((most, t) => Math.max(most, surfaceDistance(r, ...middleOf(t))), 0)
+      if (holds(s) && !(out.length > 0 && bulge(s) > COARSER * Math.max(bulge(out[0]), tol))) out.push(s)
     }
     // A torus is sought only on a sample of a round's size: on a flat face's
     // many vertices the search costs much and finds nothing.
@@ -586,5 +600,5 @@ export function findFaces(positions: Float32Array, indices: Uint32Array, opts: F
     }
   }
 
-  return { faceOf, faces, tolerance: tol, smoothDeg, triangleCount }
+  return { faceOf, faces: wholeFreeform(positions, indices, across, dihedral, faceOf, faces), tolerance: tol, smoothDeg, triangleCount }
 }

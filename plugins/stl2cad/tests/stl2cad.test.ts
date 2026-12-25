@@ -119,6 +119,23 @@ describe('STL to CAD', () => {
     k.release(built.shape!)
   })
 
+  it('reads a thin bore drawn as two arcs a hair apart as cylinders, not a ball through its rims', () => {
+    const part = k.cut(k.makeBoxFromCorners({ x: -40, y: -25, z: 0 }, { x: 40, y: 25, z: 6 }), k.transform(k.makeCylinder(10, 20), [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -5]))
+    const m = k.meshShape(part, { linearDeflection: 0.02, angularDeflection: 0.05 })
+    const soup = new Float32Array(m.indices.length * 3)
+    for (let i = 0; i < m.indices.length; i++) soup.set(m.positions.subarray(3 * m.indices[i], 3 * m.indices[i] + 3), 3 * i)
+    const mesh = weldTriangleSoup(soup)
+    for (let v = 0; v < mesh.positions.length; v += 3) if (mesh.positions[v] > 0 && mesh.positions[v] < 11) mesh.positions[v] += 0.003
+    const found = findFaces(mesh.positions, mesh.indices)
+    const counts = faceCounts(found)
+    expect([counts.plane.faces, counts.sphere.faces, counts.torus.faces, counts.cone.faces]).toEqual([6, 0, 0, 0])
+    const built = buildSolid(k, mesh.positions, mesh.indices, found)
+    expect(built.report.why).toBeNull()
+    expect(built.report.route).toBe('sewn')
+    expect(built.report.volume / k.getVolume(part)).toBeCloseTo(1, 3)
+    k.release(built.shape!)
+  })
+
   it('reads a filleted boss: a torus between the plate and the cylinder', () => {
     const plate = k.makeBoxFromCorners({ x: -30, y: -30, z: -8 }, { x: 30, y: 30, z: 0 })
     const boss = k.makeCylinder(10, 15)

@@ -129,7 +129,7 @@ export default {
   'stl2cad.solid.title': 'Volumenkörper',
   'stl2cad.solid.info.title': 'Den Volumenkörper bauen',
   'stl2cad.solid.info':
-    '<b>Körper bauen</b> macht aus den Flächen einen geschlossenen Volumenkörper, jede Fläche genau auf ihrer Form. Jede wird auf ihre Form gelegt und dort an ihren Kanten beschnitten, die das Netz angibt – seine Punkte liegen auf den Kanten des CAD-Modells –, und die Flächen werden vernäht. Wo sie sich nicht schließen lassen, wird stattdessen der Raum um das Teil mit den Formen der Flächen zerschnitten, und die Stücke im Inneren des Netzes werden zusammengesetzt. Die Flanke eines Gewindes wird als Spline-Fläche geschrieben, auf wenige Millionstel ihrer Größe genau, wie es CAD-Programme mit ihren tun. Eine Freiformfläche lässt sich nicht genau bauen; ein Netz mit einer wird abgelehnt. Die STEP-Datei wird sofort geschrieben und zurückgelesen: Sie wird nur angeboten, wenn sie denselben Körper enthält.',
+    '<b>Körper bauen</b> macht aus den Flächen einen geschlossenen Volumenkörper, jede Fläche genau auf ihrer Form. Jede wird auf ihre Form gelegt und dort an ihren Kanten beschnitten, die das Netz angibt – seine Punkte liegen auf den Kanten des CAD-Modells –, und die Flächen werden vernäht. Wo sie sich nicht schließen lassen, wird stattdessen der Raum um das Teil mit den Formen der Flächen zerschnitten, und die Stücke im Inneren des Netzes werden zusammengesetzt. Die Flanke eines Gewindes wird als Spline-Fläche geschrieben, auf wenige Millionstel ihrer Größe genau, wie es CAD-Programme mit ihren tun. Eine Freiformfläche lässt sich nicht genau bauen: Sie bleibt, wie das Netz sie hat, jedes Dreieck eine ebene Fläche, solange es nicht zu viele sind. Die STEP-Datei wird sofort geschrieben und zurückgelesen: Sie wird nur angeboten, wenn sie denselben Körper enthält.',
   'stl2cad.solid.build': 'Körper bauen',
   'stl2cad.solid.again': 'Körper neu bauen',
   'stl2cad.solid.save': 'STEP speichern…',
@@ -143,9 +143,15 @@ export default {
   'stl2cad.solid.by.cut': 'Zerschneiden des Raums darum – {inside} von {all} Stücken innen',
   'stl2cad.solid.time': 'Dauer',
   'stl2cad.solid.why.freeform': {
-    one: '{n} Fläche ist Freiform: Ein Volumenkörper wird nur aus Flächen auf Ebenen, Zylindern, Kegeln, Kugeln, Tori und Gewindeflanken gebaut.',
-    other: '{n} Flächen sind Freiform: Ein Volumenkörper wird nur aus Flächen auf Ebenen, Zylindern, Kegeln, Kugeln, Tori und Gewindeflanken gebaut.',
+    one: 'Die Freiformflächen haben {n} Dreieck, mehr als die {most}, die ein Volumenkörper behält. Ein gröber exportiertes Netz hat weniger.',
+    other: 'Die Freiformflächen haben {n} Dreiecke, mehr als die {most}, die ein Volumenkörper behält. Ein gröber exportiertes Netz hat weniger.',
   },
+  'stl2cad.solid.why.facets': {
+    one: 'Die Flächen ließen sich mit der Freiformfläche als {n} Dreieck nicht zu einem geschlossenen Körper vernähen.',
+    other: 'Die Flächen ließen sich mit den Freiformflächen als {n} Dreiecke nicht zu einem geschlossenen Körper vernähen. Am ehesten liegt es an einer kleinen Fläche an ihrem Rand, der eine falsche Form zugeschrieben wurde: Machen Sie auch sie zur Freiform.',
+  },
+  'stl2cad.solid.freeform': 'Freiform',
+  'stl2cad.solid.kept': { one: 'behalten als das {n} Dreieck des Netzes, nicht genau', other: 'behalten als die {n} Dreiecke des Netzes, nicht genau' },
   'stl2cad.solid.why.loose': { one: '{n} Dreieck liegt auf keiner Fläche: Legen Sie es zuerst auf eine.', other: '{n} Dreiecke liegen auf keiner Fläche: Legen Sie sie zuerst auf eine.' },
   'stl2cad.solid.why.none': 'Es wurden keine Flächen gefunden.',
   'stl2cad.solid.why.sew': 'Die Flächen ließen sich nicht zu einem geschlossenen Volumenkörper vernähen.',

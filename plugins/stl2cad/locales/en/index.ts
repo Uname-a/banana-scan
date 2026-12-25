@@ -129,7 +129,7 @@ export default {
   'stl2cad.solid.title': 'Solid',
   'stl2cad.solid.info.title': 'Building the solid',
   'stl2cad.solid.info':
-    '<b>Build solid</b> makes the faces into one closed solid, every face on its exact surface. Each face is put on its surface and trimmed there by its edges, which the mesh gives — its vertices lie on the CAD model’s edges — and the faces are sewn together. Where they will not sew shut, the space round the part is cut up by the faces’ surfaces instead and the pieces inside the mesh put together. A thread’s flank is written as a spline surface within a few millionths of its size, as CAD programs write theirs. A face of no simple surface — freeform — cannot be built exactly, so a mesh with one is refused. The STEP file is written at once and read back: it is offered only when it holds the same solid.',
+    '<b>Build solid</b> makes the faces into one closed solid, every face on its exact surface. Each face is put on its surface and trimmed there by its edges, which the mesh gives — its vertices lie on the CAD model’s edges — and the faces are sewn together. Where they will not sew shut, the space round the part is cut up by the faces’ surfaces instead and the pieces inside the mesh put together. A thread’s flank is written as a spline surface within a few millionths of its size, as CAD programs write theirs. A face of no simple surface — freeform — cannot be built exactly: it is kept as the mesh has it, each triangle a flat face, as long as there are not too many. The STEP file is written at once and read back: it is offered only when it holds the same solid.',
   'stl2cad.solid.build': 'Build solid',
   'stl2cad.solid.again': 'Build solid again',
   'stl2cad.solid.save': 'Save STEP…',
@@ -143,9 +143,15 @@ export default {
   'stl2cad.solid.by.cut': 'cutting the space round it — {inside} of {all} pieces inside',
   'stl2cad.solid.time': 'Time',
   'stl2cad.solid.why.freeform': {
-    one: '{n} face is freeform: a solid is built only from faces on planes, cylinders, cones, spheres, tori and thread flanks.',
-    other: '{n} faces are freeform: a solid is built only from faces on planes, cylinders, cones, spheres, tori and thread flanks.',
+    one: 'The freeform faces have {n} triangle, more than the {most} that are kept in a solid. A mesh exported more coarsely has fewer.',
+    other: 'The freeform faces have {n} triangles, more than the {most} that are kept in a solid. A mesh exported more coarsely has fewer.',
   },
+  'stl2cad.solid.why.facets': {
+    one: 'The faces would not sew together into a closed solid with the freeform one kept as {n} triangle.',
+    other: 'The faces would not sew together into a closed solid with the freeform ones kept as {n} triangles. A small face at their border, read on a surface it is not on, is the likeliest reason: make it freeform too.',
+  },
+  'stl2cad.solid.freeform': 'Freeform',
+  'stl2cad.solid.kept': { one: 'kept as the mesh’s {n} triangle, not exact', other: 'kept as the mesh’s {n} triangles, not exact' },
   'stl2cad.solid.why.loose': { one: '{n} triangle is on no face: put it on one first.', other: '{n} triangles are on no face: put them on one first.' },
   'stl2cad.solid.why.none': 'No faces have been found.',
   'stl2cad.solid.why.sew': 'The faces would not sew together into a closed solid.',

@@ -87,6 +87,7 @@ function solidOut() {
     valid: r.valid,
     bodies: r.solids,
     faces: r.faces,
+    facets: r.facets,
     volume: r6(r.volume),
     meshVolume: r6(r.meshVolume),
     route: r.route,
@@ -322,7 +323,7 @@ const build: Command = {
   name: 'build_solid',
   title: 'Build the solid',
   description:
-    'Build the faces stl2cad.find_faces found, as edited, into one closed solid, every face on its exact surface. Refused (built: false, with why) while any face is freeform or a triangle is on none. A thread’s flank is a spline surface (bspline in the faces it answers). Returns whether it is valid, its bodies, its faces per surface kind as the CAD kernel reads them, its volume beside the mesh’s (mm³), how it was built — route sewn: its faces trimmed on their surfaces and sewn together; cut: the space round it cut up by the surfaces, with how many pieces were inside — and the time taken. step: its STEP file, written and read back by the kernel at once — readBack true when it holds the same solid, closed and valid, with the same faces per kind and volumeOff (a share of the volume) no more than 0.00001; else why, and stl2cad.export_step gives no file.',
+    'Build the faces stl2cad.find_faces found, as edited, into one closed solid, every face on its exact surface. A freeform face is not exact: its triangles are kept as the mesh has them, each a flat face — facets says how many of the planes are such — and past 5,000 of them the solid is refused. Refused too (built: false, with why) while a triangle is on no face. A thread’s flank is a spline surface (bspline in the faces it answers). Returns whether it is valid, its bodies, its faces per surface kind as the CAD kernel reads them, its volume beside the mesh’s (mm³), how it was built — route sewn: its faces trimmed on their surfaces and sewn together; cut: the space round it cut up by the surfaces, with how many pieces were inside — and the time taken. step: its STEP file, written and read back by the kernel at once — readBack true when it holds the same solid, closed and valid, with the same faces per kind and volumeOff (a share of the volume) no more than 0.00001; else why, and stl2cad.export_step gives no file.',
   input: obj({}),
   history: false,
   long: true,

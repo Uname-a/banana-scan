@@ -20,8 +20,13 @@
 // surfaces against each other, which is where they meet — but a surface
 // touching another tangentially is more than the cut can take.
 //
-// A face of no simple surface cannot be built exactly, so a mesh with
-// freeform faces is refused rather than built wrong.
+// A face of no simple surface cannot be built exactly. It is kept as the mesh
+// has it: each of its triangles a flat face, sewn to the others and to the
+// exact faces beside it, whose edges there are cut at the triangles' corners.
+// Such an edge is straight on the triangle's side and curved on the other, a
+// chord and its arc, and the sewing is given that much to close. Only by the
+// first route — there is no surface to cut space by — and up to a number of
+// triangles a CAD program still opens gladly.
 
 import { triangleAdjacency, triangleNormals } from '../../../src/core/geometry/triangleAdjacency'
 import { WindingTree } from '../../../src/core/deviation/winding'
@@ -31,7 +36,7 @@ import { msg } from '../words'
 import { looseTriangles } from './edit'
 import type { FaceFinding, FoundFace } from './faces'
 import { helicoidPoint, type Helicoid } from './helicoid'
-import { SURFACE_KINDS, sameSurface, type Surface, type SurfaceKind } from './surfaces'
+import { SURFACE_KINDS, sameSurface, surfaceDistance, type Surface, type SurfaceKind } from './surfaces'
 
 /** The part of the CAD kernel the builder speaks to — the names and shapes of
  *  occt-wasm's OcctKernel, so the kernel itself is handed in. */
@@ -72,6 +77,7 @@ export interface SolidKernel {
   makeFaceOnSurface(face: number, wire: number): number
   addHolesInFace(face: number, holeWires: number[]): number
   healFace(shape: number, tolerance?: number): number
+  buildTriFace(a: XYZ, b: XYZ, c: XYZ): number
   sewAndSolidify(faces: number[], tolerance?: number): number
   fixShape(shape: number): number
   reverseShape(shape: number): number
@@ -100,6 +106,9 @@ export interface SolidReport {
   surfaces: Record<SurfaceKind, number>
   /** The solid's faces, per kind, as the kernel reads them. */
   faces: Record<string, number>
+  /** How many of its planes are triangles of freeform faces, kept as the
+   *  mesh has them. */
+  facets: number
   cells: number
   cellsInside: number
   valid: boolean
@@ -118,10 +127,36 @@ export interface SolidResult {
   shape: number | null
 }
 
-/** The most the volume of a solid put together from pieces may differ from
- *  the mesh's, as a share. The mesh of a round is its chords: a ball of the
- *  coarsest facets still read as smooth holds a fifth less than the ball. */
-const CUT_VOLUME_SHARE = 0.25
+/** The furthest the chords of a freeform face's border may lie off the edge
+ *  of the face beside it, as a share of its triangles' middling side. */
+const MOST_SAG = 0.1
+
+/** The most a solid's volume may differ from the mesh's, as a share, beyond
+ *  what the mesh's chords cut off its rounds; and how much of that is allowed
+ *  for, measured at the triangles' middles. */
+const VOLUME_SHARE = 0.005
+const CHORD_SLACK = 1.5
+
+/** The volume between the triangles and the surfaces of their faces: next to
+ *  nothing on a fine mesh, a fifth of a ball of the coarsest facets still
+ *  read as smooth. */
+function chordVolume(positions: Float32Array, indices: Uint32Array, found: FaceFinding): number {
+  let v = 0
+  for (const { surface, triangles } of found.faces) {
+    if (surface.kind === 'plane' || surface.kind === 'freeform') continue
+    for (const t of triangles) {
+      const [a, b, c] = [3 * indices[3 * t], 3 * indices[3 * t + 1], 3 * indices[3 * t + 2]]
+      const p = [0, 1, 2].map((k) => positions[a + k]), u = p.map((x, k) => positions[b + k] - x), w = p.map((x, k) => positions[c + k] - x)
+      const area = Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]) / 2
+      v += area * surfaceDistance(surface, p[0] + (u[0] + w[0]) / 3, p[1] + (u[1] + w[1]) / 3, p[2] + (u[2] + w[2]) / 3)
+    }
+  }
+  return v
+}
+
+/** The most triangles of freeform faces kept in a solid: about 15 MB of
+ *  STEP, and ten seconds to sew and read back. */
+export const MAX_FREEFORM_FACETS = 5000
 
 /** The volume a closed mesh holds, by the divergence theorem. */
 export function meshVolume(positions: Float32Array, indices: Uint32Array): number {
@@ -567,12 +602,26 @@ function sewnSolid(
   reach: number,
   own: number[],
 ): number | null {
+  // How far the borders of the freeform faces, straight from vertex to
+  // vertex, lie off the edges of the faces beside them.
+  let sag = 0
+  const sides: number[] = []
+  const sideOf = (a: number, b: number) => Math.hypot(positions[3 * a] - positions[3 * b], positions[3 * a + 1] - positions[3 * b + 1], positions[3 * a + 2] - positions[3 * b + 2])
   const { pieceOf, pieces } = trimmedPieces(positions, indices, found)
   const borders = faceBorders(indices, pieceOf, pieces.length)
   const at = (v: number): XYZ => ({ x: positions[3 * v], y: positions[3 * v + 1], z: positions[3 * v + 2] })
   const tol = found.tolerance
   const faces: number[] = []
   for (const [i, face] of pieces.entries()) {
+    if (face.surface.kind === 'freeform') {
+      for (const t of face.triangles) {
+        for (let c = 0; c < 3; c++) sides.push(sideOf(indices[3 * t + c], indices[3 * t + ((c + 1) % 3)]))
+        const f = k.buildTriFace(at(indices[3 * t]), at(indices[3 * t + 1]), at(indices[3 * t + 2]))
+        own.push(f)
+        faces.push(f)
+      }
+      continue
+    }
     const loops = borders[i]
     if (loops.length === 0) return null
     const verts = new Set<number>()
@@ -583,7 +632,16 @@ function sewnSolid(
       .map((loop) => ({ loop, size: loopSize(positions, loop) }))
       .sort((a, b) => b.size - a.size)
       .map(({ loop }) => {
-        const edges = loop.map((run) => k.edgeOnSurface(base, run.verts.map(at), tol, run.closed))
+        const edges = loop.flatMap((run) => {
+          if (run.other < 0 || pieces[run.other].surface.kind !== 'freeform') return [k.edgeOnSurface(base, run.verts.map(at), tol, run.closed)]
+          // One edge for each side of a triangle, to be sewn to it.
+          const round = run.closed ? [...run.verts, run.verts[0]] : run.verts
+          return round.slice(1).map((v, j) => {
+            const a = at(round[j]), b = at(v)
+            sag = Math.max(sag, surfaceDistance(face.surface, (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2))
+            return k.edgeOnSurface(base, [a, b], tol, false)
+          })
+        })
         own.push(...edges)
         const wire = k.makeWire(edges)
         own.push(wire)
@@ -599,7 +657,11 @@ function sewnSolid(
     own.push(made)
     faces.push(made)
   }
-  let solid = k.sewAndSolidify(faces, Math.max(tol * 10, 1e-4))
+  // Edges are not told apart within the sewing's reach: near the triangles'
+  // own size every one is tried against every other, for minutes, and what
+  // comes of it is no part. A border so far off is on a wrong surface.
+  if (sides.length > 0 && sag > MOST_SAG * sides.sort((a, b) => a - b)[sides.length >> 1]) return null
+  let solid = k.sewAndSolidify(faces, Math.max(tol * 10, 1e-4, sag * 1.5))
   own.push(solid)
   if (!k.isValid(solid)) {
     solid = k.fixShape(solid)
@@ -626,6 +688,7 @@ export function buildSolid(k: SolidKernel, positions: Float32Array, indices: Uin
     why: null,
     surfaces,
     faces: {},
+    facets: 0,
     cells: 0,
     cellsInside: 0,
     valid: false,
@@ -642,8 +705,9 @@ export function buildSolid(k: SolidKernel, positions: Float32Array, indices: Uin
     return { report, shape }
   }
   const freeform = found.faces.filter((f: FoundFace) => f.surface.kind === 'freeform')
-  if (freeform.length > 0) {
-    return done(msg('stl2cad.solid.why.freeform', { n: freeform.length }), null)
+  const facets = freeform.reduce((n, f) => n + f.triangles.length, 0)
+  if (facets > MAX_FREEFORM_FACETS) {
+    return done(msg('stl2cad.solid.why.freeform', { n: facets, most: MAX_FREEFORM_FACETS }), null)
   }
   if (found.faces.length === 0) return done(msg('stl2cad.solid.why.none'), null)
   const loose = looseTriangles(indices, triangleNormals(positions, indices), found.faceOf)
@@ -658,6 +722,9 @@ export function buildSolid(k: SolidKernel, positions: Float32Array, indices: Uin
   const tools = toolsOf(found, positions, indices, reach, size)
   for (const t of tools) surfaces[t.surface.kind]++
 
+  const slack = VOLUME_SHARE * report.meshVolume + CHORD_SLACK * chordVolume(positions, indices, found)
+  const likeMesh = (volume: number) => report.meshVolume > 0 && Math.abs(volume - report.meshVolume) <= slack
+
   const own: number[] = []
   const releaseOwn = () => {
     for (const s of own) k.release(s)
@@ -671,6 +738,7 @@ export function buildSolid(k: SolidKernel, positions: Float32Array, indices: Uin
     report.solids = k.getSubShapes(solid, 'solid').length
     report.closed = report.valid && report.solids >= 1
     report.faces = facesByKind(k, solid)
+    report.facets = facets
     const at = own.indexOf(solid)
     if (at >= 0) own.splice(at, 1)
     return done(null, solid)
@@ -683,12 +751,13 @@ export function buildSolid(k: SolidKernel, positions: Float32Array, indices: Uin
         const volume = Math.abs(k.getVolume(sewn))
         // A shell sewn shut round the wrong side, or with a face lost, is
         // no match for the mesh: the cut is tried instead.
-        if (report.meshVolume > 0 && Math.abs(volume / report.meshVolume - 1) < 0.02) return finish(sewn, 'sewn')
+        if (likeMesh(volume)) return finish(sewn, 'sewn')
       }
     } catch {
       // The cut is tried instead.
     }
     releaseOwn()
+    if (facets > 0) return done(msg('stl2cad.solid.why.facets', { n: facets }), null)
     if (opts.route === 'sewn') return done(msg('stl2cad.solid.why.sew'), null)
     opts.onStep?.(msg('stl2cad.progress.cut', { n: tools.length }))
     const box = grown(all, reach * 2)
@@ -725,7 +794,7 @@ export function buildSolid(k: SolidKernel, positions: Float32Array, indices: Uin
     // Surfaces that did not cut the space leave the box round the part, a
     // closed and valid solid that is not the part.
     report.volume = Math.abs(k.getVolume(solid))
-    if (!(Math.abs(report.volume / report.meshVolume - 1) < CUT_VOLUME_SHARE)) {
+    if (!likeMesh(report.volume)) {
       return done(msg('stl2cad.solid.why.volume', { percent: Math.round((100 * report.volume) / report.meshVolume) }), null)
     }
     return finish(solid, 'cut')

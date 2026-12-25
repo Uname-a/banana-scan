@@ -41,12 +41,16 @@ exactly. Model a scan in the Reverse engineer instead.
 
 ## Judging the faces
 
-- **Freeform faces stop the build.** A freeform face is one no simple
+- **Freeform faces are kept as triangles.** A freeform face is one no simple
   surface holds: a spline surface in the CAD model, or a round cut so
   coarsely that its facets meet at sharper angles than `smoothDeg` (40° by
   default). For the second, find the faces again with a larger `smoothDeg`
-  — 60° takes most coarse exports. A real spline surface cannot be built
-  by this workspace.
+  — 60° takes most coarse exports. A real spline surface is not fitted:
+  `stl2cad.build_solid` keeps the face's triangles in the solid, each a flat
+  face, and says how many in `facets`. Say so to the user: those faces are
+  the mesh's, not the CAD model's. Past 5,000 triangles it is refused. Where
+  the faces will not sew, look for a small cone or torus at the freeform
+  face's border and merge it with `stl2cad.make_face`, kind `freeform`.
 - **Too many small faces of one kind** — tens of little cylinders round a
   fillet — mean a round was not taken whole. Try a larger `tolerance` (by
   default a fifty-thousandth of the part's size): an STL written with few

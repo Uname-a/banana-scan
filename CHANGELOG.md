@@ -10,6 +10,13 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **STL to CAD: a freeform face no longer stops the solid** (2026-12-25,
+  beta). Its triangles are kept as the mesh has them, each a flat face sewn to
+  the exact ones, up to 5,000 in a solid, and the panel says how many. Facets
+  at the rim of such a face, and stretches of it that lie on a cone or a torus
+  by chance, are found as part of it. And a thin bore is no longer read as a
+  ball through its two rims.
+
 - **STL to CAD: the mesh's openings closed** (2026-12-25, beta). A mesh that
   does not close is told of, with how many openings it has. Flat ones of any
   size and small ones are closed by Mesh Tools' own fill, with no point added:
@@ -31,8 +38,9 @@ the same number as `appVersion`. How a release is cut is in
   tolerance, the RMS, the farthest, and the worst places to click and go to.
   For an agent: `stl2cad.deviation`. And a wrong solid is no longer called
   good: where the faces' surfaces did not cut the part out of the space round
-  it, the block left over was closed and valid and was offered; a solid more
-  than a quarter off the mesh's volume is now refused.
+  it, the block left over was closed and valid and was offered; a solid
+  whose volume is off the mesh's by more than the chords of its rounds and
+  half a percent is now refused.
 
 - **STL to CAD: the STEP file read back** (2026-12-25, beta). Once the solid is
   built its STEP file is written and opened again by the CAD kernel, and the
