@@ -13,6 +13,7 @@ import type { ReKernel } from './kernel'
 import type { LoopPiece, Profile, Shape } from './kernelTypes'
 import { mmWords } from './kernelSew'
 import { curveLength, type PathCurve, type PathPlane, planesAlong } from './pathPlanes'
+import { piecePoints } from './loops'
 import { moveProfiles } from './profiles'
 import { curvePoints, drawnWith, type RowStretch, stretchesOf } from './sectionRows'
 import { closedSkin, rowPiece, rowsWithin, type SkinLoop, skinVolume, type SkinPatch } from './skin'
@@ -35,6 +36,23 @@ export interface SkinSweep {
   stretch?: 'both' | 'along'
   /** What it is called in a refusal. */
   what?: string
+  /** Where what was not asked for in so many words is said. */
+  say?: (note: string) => void
+}
+
+/** How far off a section's outline a guide passes and is still on it: this,
+ *  mm, or this share of how far the section reaches. */
+export const GUIDE_TOUCHES_MM = 0.05
+export const GUIDE_TOUCHES_SHARE = 0.02
+
+/** How far a point lies off a profile's outline, mm. */
+export function offOutline(profile: Profile, p: Vec3): number {
+  const points = profile.outer.flatMap((x) => piecePoints(x))
+  return Math.min(...points.map((a, i) => {
+    const d = sub(points[(i + 1) % points.length], a)
+    const l2 = dot(d, d)
+    return len(sub(p, addScaled(a, d, l2 > 0 ? Math.max(0, Math.min(1, dot(sub(p, a), d) / l2)) : 0)))
+  }))
 }
 
 /** How near the motion it is the skin's splines run, mm. */
@@ -248,6 +266,14 @@ export function sweepRows(ask: SkinSweep): { at: number[]; loops: SkinLoop[]; ca
     const met = guides.map((g) => {
       const points = guidePoints(g, turned)
       if (typeof points === 'string') throw new Error(points)
+      // The section is stretched in proportion to how the guide goes, and so
+      // follows one beside it too: its edge then lies elsewhere.
+      for (const s of sections) {
+        const i = at.reduce((b, x, j) => (Math.abs(x - s.at) < Math.abs(at[b] - s.at) ? j : b), 0)
+        const off = offOutline(s.profile, points[i])
+        const reach = Math.max(...s.profile.outer.flatMap((x) => piecePoints(x)).map((q) => len(sub(q, turned[i].origin))))
+        if (off > Math.max(GUIDE_TOUCHES_MM, GUIDE_TOUCHES_SHARE * reach)) ask.say?.(`${g.name} passes ${mm(off)} off ${s.name === 'The profile' ? 'the profile' : s.name} at ${place(points[i])}: the section is stretched in the proportion the guide goes, and its edge does not lie on the guide. Start the guide on the outline for that.`)
+      }
       return points.map((p, i): [number, number] => [dot(sub(p, turned[i].origin), turned[i].basisU), dot(sub(p, turned[i].origin), turned[i].basisV)])
     })
     const along = (ask.stretch ?? (guides.length === 2 ? 'along' : 'both')) === 'along'

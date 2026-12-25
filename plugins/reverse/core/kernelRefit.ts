@@ -44,6 +44,8 @@ const SEW_MM = [1e-5, 1e-4, 1e-3]
 export class RefitBroke extends KernelError {
   /** Whether other seams may mend it (refaced). */
   seams = false
+  /** Those faces as the body came (refitBody.ts), where they are known. */
+  came: number[] | null = null
   constructor(message: string, readonly faces: readonly number[]) {
     super(message)
   }

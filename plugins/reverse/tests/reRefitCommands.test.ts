@@ -167,6 +167,17 @@ describe('a brought-in body refitted', () => {
     expect(useReverse.getState().features.at(-1)).toEqual(kept)
   })
 
+  it('says which sliver it took off', async () => {
+    const block = (x: number, z: number) => kernel.box([0, 0, 0], [x, 30, z])
+    await run('scan.open', { bytes: stlBytes(soupOf(meshOf(kernel, block(50.3, 20.4)))), name: 'part.stl', discard: true })
+    const tool = kernel.extrude(kernel.face({ outer: ([[50, 0, 20], [49.997, 0, 20], [50, 0, 19.997]] as const).map((a, i, all) => ({ kind: 'line' as const, a: [...a] as [number, number, number], b: [...all[(i + 1) % 3]] as [number, number, number] })), holes: [] }), [0, 1, 0], 0, 30)
+    await run('reverse.import.step', { bytes: new TextEncoder().encode(kernel.exportStep([kernel.cut(block(50, 20), tool)])), name: 'part.step' })
+    const r = await add({ kind: 'refitBody', name: 'As made', body: solid().name })
+    expect(r.refit).toMatchObject({ slivers: [{ way: 'off', area: expect.closeTo(0.1273, 3) }] })
+    expect(r.warning).toMatch(/The refit broke at a sliver, taken off with the faces beside it run on: .*0\.127 mm²/)
+    expect(solid().volume).toBeCloseTo(50.3 * 30 * 20.4, -2)
+  })
+
   it('names the faces that stayed and why, and those held where they are', async () => {
     // No scan of the left wall.
     await bring({ without: (at) => at[0] < 1 })

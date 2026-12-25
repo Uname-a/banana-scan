@@ -105,6 +105,12 @@ export function ExtrudeEditor() {
                   <option value="right">Right of the line</option>
                 </select>
               </label>
+              {(draft.op === 'join' || draft.thin.toPart) && (
+                <label className="field" title="An open line’s ends run on straight to the part the wall is joined to, and follow it when it changes">
+                  <span>Ends on to the part</span>
+                  <input type="checkbox" data-test="extrude-thin-to-part" checked={draft.thin.toPart === true} onChange={(e) => set({ thin: { thickness: draft.thin!.thickness, side: draft.thin!.side, ...(e.target.checked ? { toPart: true } : {}) } })} />
+                </label>
+              )}
             </>
           )}
         </>

@@ -123,6 +123,30 @@ describe('"fit" for a feature’s numbers', () => {
     expect(cham.fitted!.distance.nominal).toBe(1.5)
   })
 
+  it('fits a round between two sets of faces, and says why where nothing reads', async () => {
+    const body = await sharpBlock()
+    const [top, right, bottom] = [[0, 0, 1], [1, 0, 0], [0, 0, -1]].map((normal) => ({ kind: 'plane', between: [normal] }))
+    const made = await run<Answer>('reverse.feature.add', { feature: { kind: 'fillet', name: 'Between', body, between: [[top], [right]], radius: 'fit' } })
+    expect(made.feature.status).toBe('ok')
+    const r = made.fitted!.radius
+    expect(Math.abs(r.value - 2.5)).toBeLessThan(0.05)
+    expect(r.nominal).toBe(2.5)
+    // Given a number since, it is read again on the body as it was before.
+    await run('reverse.feature.update', { feature: 'Between', set: { radius: 1 } })
+    const again = await run<Answer>('reverse.feature.update', { feature: 'Between', set: { radius: 'fit' } })
+    expect(again.fitted!.radius.value).toBe(r.value)
+    expect((await run<{ radius: number; between: unknown[] }>('reverse.feature.list', { feature: 'Between' }))).toMatchObject({ radius: r.value, between: [[{}], [{}]] })
+    const refit = await run<{ fitted: Record<string, Fitted> }>('reverse.feature.refit', { feature: 'Between' })
+    expect(refit.fitted.radius.value).toBe(r.value)
+    await run('reverse.feature.remove', { feature: 'Between' })
+
+    // Two that never meet, and a full round, which has no radius to fit.
+    const apart = await refused('reverse.feature.add', { feature: { kind: 'fillet', body, between: [[top], [bottom]], radius: 'fit' } })
+    expect(apart.message).toMatch(/between these faces cannot be fitted: no face of the one set meets.*deleteFace.*or give a number/)
+    expect((await refused('reverse.feature.add', { feature: { kind: 'fillet', body, full: [top], radius: 'fit' } })).message).toMatch(/takes its radius from the width/)
+    expect((await refused('reverse.feature.add', { feature: { kind: 'fillet', body, between: [[bottom], [right]], radius: 'fit' } })).message).toMatch(/#1 no round/)
+  })
+
   it('refuses edges that read apart, naming each reading; a sharp edge among them too', async () => {
     const body = await sharpBlock()
     const both = await refused('reverse.feature.add', { feature: { kind: 'fillet', body, edges: [TOP_RIGHT, { between: [[0, 0, -1], [1, 0, 0]] }], radius: 'fit' } })

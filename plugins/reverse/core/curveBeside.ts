@@ -68,14 +68,16 @@ function beyondEdge(g: CurveGround, p: Vec3, d: Vec3, normal: Vec3, h: number): 
 
 /** A place walked `far` over the ground from `from`, leaving along `way`,
  *  on over the edges of the surface as a string laid on it goes. The way it
- *  has come, or how far the surface went. */
-function walked(g: CurveGround, from: { point: Vec3; normal: Vec3 }, way: Vec3, far: number, h: number): Vec3[] | { ended: number } {
+ *  has come and how far off that length it may be, or how far the surface
+ *  went. */
+function walked(g: CurveGround, from: { point: Vec3; normal: Vec3 }, way: Vec3, far: number, h: number): { way: Vec3[]; off: number } | { ended: number } {
   let p = from.point
   let normal = from.normal
   let d = way
   let left = far
   let folds = 0
   let drift = 0
+  let off = 0
   const out = [p]
   while (left > 1e-9 * far) {
     const step = Math.min(h, left)
@@ -105,13 +107,17 @@ function walked(g: CurveGround, from: { point: Vec3; normal: Vec3 }, way: Vec3, 
     drift = tells && there.distance > DRIFT_SHARE * step ? drift + 1 : 0
     if (tells && (moved < STUCK_SHARE * step || drift > MOST_DRIFT)) return { ended: far - left }
     p = there.point
+    // A scan's scatter lengthens no walk; what an edge cut short does.
+    const fold = !g.exact && (moved < 0.95 * step || dot(there.normal, normal) < FOLD_COS)
+    const over = fold ? overFold(g, out[out.length - 1], p) : null
+    const gone = over ? over.gone : g.exact ? moved : step
+    if (over) off += over.off
     d = turnedOver(d, normal, there.normal) ?? d
     normal = there.normal
-    // A scan's scatter lengthens no walk; what an edge cut short does.
-    left -= g.exact || moved < 0.95 * step ? Math.max(moved, 0.05 * step) : step
+    left -= Math.max(gone, 0.05 * step)
     out.push(p)
   }
-  return out
+  return { way: out, off }
 }
 
 /** A scan taken by its triangles as they stand, as a body's mesh is: where it
@@ -119,8 +125,40 @@ function walked(g: CurveGround, from: { point: Vec3; normal: Vec3 }, way: Vec3, 
  *  few of them is neither side's, and leads off it. */
 const byFacets = (g: CurveGround): CurveGround => ({ ...g, exact: true })
 
+/** On a scan, a step past which the surface has turned by more than this
+ *  went over an edge, and is measured along its triangles; degrees, and how
+ *  finely. */
+const FOLD_DEG = 8
+const FOLD_COS = Math.cos((FOLD_DEG * Math.PI) / 180)
+const FOLD_PARTS = 8
+
+/** How far a step over an edge of a scan went along its triangles: over the
+ *  edge between two of them and not across it, as a string laid there does.
+ *  And how far off that may be: what it says measured half as finely. */
+function overFold(g: CurveGround, a: Vec3, b: Vec3): { gone: number; off: number } {
+  const fine = overParts(g, a, b, FOLD_PARTS)
+  return { gone: fine, off: Math.abs(fine - overParts(g, a, b, FOLD_PARTS / 2)) }
+}
+
+function overParts(g: CurveGround, a: Vec3, b: Vec3, parts: number): number {
+  const f = byFacets(g)
+  let gone = 0
+  let last = groundAt(f, a)
+  for (let k = 1; k <= parts; k++) {
+    const next = groundAt(f, addScaled(a, sub(b, a), k / parts))
+    const c = sub(next.point, last.point)
+    const l = len(c)
+    if (l > 1e-9) {
+      const [p, q] = [last.normal, next.normal].map((n) => Math.asin(Math.min(1, Math.abs(dot(c, n)) / l)))
+      gone += p + q > 1e-3 ? (l * (Math.sin(p) + Math.sin(q))) / Math.sin(p + q) : l
+      last = next
+    }
+  }
+  return gone
+}
+
 /** Walked from a place on the ground, the scan's own way or its triangles'. */
-function walkedOn(g: CurveGround, from: Vec3, way: Vec3, far: number, h: number): Vec3[] | { ended: number } {
+function walkedOn(g: CurveGround, from: Vec3, way: Vec3, far: number, h: number): { way: Vec3[]; off: number } | { ended: number } {
   const come = walked(g, groundAt(g, from), way, far, h)
   return 'ended' in come && !g.exact ? walked(byFacets(g), groundAt(byFacets(g), from), way, far, stepOf(byFacets(g), far)) : come
 }
@@ -128,17 +166,17 @@ function walkedOn(g: CurveGround, from: Vec3, way: Vec3, far: number, h: number)
 /** The step a walk of that length takes. */
 const stepOf = (g: CurveGround, far: number) => far / Math.max(4, Math.min(400, Math.ceil(far / Math.max(g.exact ? far / 64 : g.paths.edge, 1e-3))))
 
-/** A place of the curve carried sideways: to its left seen from outside, to
- *  its right for `way` -1. `inside`: how far on along the curve the surface is
+/** A place of the curve carried sideways, and how far off the distance it
+ *  came: to its left seen from outside, to its right for `way` -1. `inside`: how far on along the curve the surface is
  *  read. */
-function besideOne(g: CurveGround, p: Vec3, tangent: Vec3, far: number, way: 1 | -1, h: number, inside = 0): Vec3 | string {
+function besideOne(g: CurveGround, p: Vec3, tangent: Vec3, far: number, way: 1 | -1, h: number, inside = 0): { at: Vec3; off: number } | string {
   const start = groundAt(g, addScaled(p, tangent, inside))
   const d = normalize(scale(cross(start.normal, tangent), way))
   if (!d) return `The curve stands square to the surface at ${atWords(p)}: it has no side to be offset to.`
   const come = walked(g, start, d, far, h)
   if ('ended' in come && !g.exact) return besideOne(byFacets(g), p, tangent, far, way, stepOf(byFacets(g), far), inside)
   if ('ended' in come) return `The surface ends ${r3(come.ended)} mm from the curve at ${atWords(p)}: there is nothing to carry it on over.` // units-ok: build message, also the agent's answer
-  return addScaled(come[come.length - 1], tangent, -inside)
+  return { at: addScaled(come.way[come.way.length - 1], tangent, -inside), off: come.off }
 }
 
 /** One stretch between two corners, or the whole of a curve with none. */
@@ -216,31 +254,33 @@ function nearestOfTwo(p: Vec3, p1: Vec3, q: Vec3, q1: Vec3): { s: number; t: num
 
 /** What runs beside a curve, ready to be made a curve of: a run for each
  *  stretch between corners, end to end, with where the pieces met in it. */
-function runsBeside(g: CurveGround, path: PathCurve, count: number, distance: number): { run: Vec3[]; joints: number[] }[] | string {
+function runsBeside(g: CurveGround, path: PathCurve, count: number, distance: number): { run: Vec3[]; joints: number[]; off: number }[] | string {
   const way = distance < 0 ? -1 : 1
   const far = Math.abs(distance)
   const h = stepOf(g, far)
   const { stretches, round } = stretchesOf(path, count)
-  const made: { run: Vec3[]; joints: number[] }[] = []
+  const made: { run: Vec3[]; joints: number[]; offs: number[] }[] = []
   // units-ok: build message, also the agent's answer
   const offset = `Offset ${r3(far)} mm`
   for (const s of stretches) {
     const out: Vec3[] = []
+    const offs: number[] = []
     const last = s.points.length - 1
     for (let i = 0; i <= last; i++) {
       checkTime()
       const inside = round ? 0 : i === 0 ? Math.min(INSIDE_MM, len(sub(s.points[1], s.points[0])) / 4) : i === last ? -Math.min(INSIDE_MM, len(sub(s.points[last], s.points[last - 1])) / 4) : 0
       const p = besideOne(g, s.points[i], s.ways[i], far, way, h, inside)
       if (typeof p === 'string') return p
-      out.push(p)
+      out.push(p.at)
+      offs.push(p.off)
     }
     for (let i = 1; i < out.length; i++) {
       const went = sub(out[i], out[i - 1])
       if (len(went) > 1e-9 && dot(went, s.ways[i]) < 0 && dot(went, s.ways[i - 1]) < 0) return `${offset} the curve folds over itself near ${atWords(s.points[i])}, where it bends tighter than that: a smaller distance, or the other side.`
     }
-    made.push({ run: out, joints: s.joints })
+    made.push({ run: out, joints: s.joints, offs })
   }
-  if (round) return made
+  if (round) return made.map(({ run, joints, offs }) => ({ run, joints, off: Math.max(...offs) }))
   const within = g.exact ? Math.max(0.01, 0.01 * far) : Math.max(0.5 * g.paths.edge, 0.02 * far)
   /** What is cut off the start and the end of each run, by index and share. */
   const from = made.map(() => 0)
@@ -273,7 +313,7 @@ function runsBeside(g: CurveGround, path: PathCurve, count: number, distance: nu
     if (1 / Math.cos((turn * Math.PI) / 360) <= MITRE) {
       // Each run on, a little past where on a flat they would meet.
       const on = 1.2 * far * Math.tan((turn * Math.PI) / 360) + 2 * h
-      const [one, two] = [walkedOn(g, p, into, on, h), walkedOn(g, q, scale(out, -1), on, h)]
+      const [one, two] = [walkedOn(g, p, into, on, h), walkedOn(g, q, scale(out, -1), on, h)].map((x) => ('ended' in x ? x : x.way))
       const x = 'ended' in one || 'ended' in two ? null : crossingOf([...one].reverse(), two, within, false)
       if (!x && len(sub(p, q)) <= 2 * within) {
         // Carried over an edge of the ground they come out as good as one.
@@ -296,11 +336,11 @@ function runsBeside(g: CurveGround, path: PathCurve, count: number, distance: nu
       const d = add(scale(start, Math.cos(angle)), scale(cross(near.normal, start), Math.sin(angle)))
       const come = walked(g, { point: c, normal: near.normal }, d, far, h)
       if ('ended' in come) return `The surface ends ${r3(come.ended)} mm from the corner at ${atWords(c)}: there is nothing to carry the curve round it over.` // units-ok: build message, also the agent's answer
-      fan.push(come[come.length - 1])
+      fan.push(come.way[come.way.length - 1])
     }
     fans[i] = [...fan, q]
   }
-  const out: { run: Vec3[]; joints: number[] }[] = []
+  const out: { run: Vec3[]; joints: number[]; off: number }[] = []
   for (const [i, m] of made.entries()) {
     if (!(to[i] > from[i] + 1e-6)) return `${offset} nothing is left of the side between ${atWords(stretches[i].points[0])} and ${atWords(stretches[i].points[stretches[i].points.length - 1])}: the corners at its two ends take more than its length. A smaller distance, or the other side.`
     const kept = m.run.map((p, k) => ({ p, k })).filter(({ k }) => k > from[i] + 1e-6 && k < to[i] - 1e-6)
@@ -308,8 +348,8 @@ function runsBeside(g: CurveGround, path: PathCurve, count: number, distance: nu
     const after = to[i] < m.run.length - 1 ? [] : [...(more[i].after.length > 0 || len(sub(ends[i], m.run[m.run.length - 1])) > 1e-9 ? [m.run[m.run.length - 1]] : []), ...more[i].after]
     const run = [begins[i], ...before, ...kept.map((x) => x.p), ...after, ends[i]]
     const lead = 1 + before.length
-    out.push({ run, joints: m.joints.map((j) => lead + kept.findIndex((x) => x.k === j)).filter((j) => j >= lead) })
-    if (fans[i]) out.push({ run: fans[i]!, joints: [] })
+    out.push({ run, joints: m.joints.map((j) => lead + kept.findIndex((x) => x.k === j)).filter((j) => j >= lead), off: Math.max(0, ...kept.map(({ k }) => m.offs[k])) })
+    if (fans[i]) out.push({ run: fans[i]!, joints: [], off: 0 })
   }
   return out
 }
@@ -339,9 +379,15 @@ export function curveBeside(g: CurveGround, path: PathCurve, distance: number, c
   const whole = runs.flatMap((r, i) => (i === 0 ? r.run : r.run.slice(1)))
   const hit = crossesItself(whole, path.closed, g.exact ? 1e-3 : 0.1 * g.paths.edge)
   // units-ok: build message, also the agent's answer
+  /** How far off the distance it came: no curve through the places is truer. */
+  const off = Math.max(...runs.map((r) => r.off))
+  // units-ok: build message, also the agent's answer
   if (hit) return `Offset ${r3(Math.abs(distance))} mm the curve comes across itself at ${atWords(hit)}: a smaller distance, or the other side.`
   const nothing = 'What was found is a point, not a curve.'
-  if (smooth) return shapeOf(whole, { closed: path.closed, tolerance }) ?? nothing
+  if (smooth) {
+    const shape = shapeOf(whole, { closed: path.closed, tolerance })
+    return shape ? { ...shape, max: Math.max(shape.max, off) } : nothing
+  }
   const round = path.closed && runs.length === 1 && len(sub(runs[0].run[0], runs[0].run[runs[0].run.length - 1])) <= 1e-6
   const pieces: LoopPiece[] = []
   let sq = 0
@@ -361,5 +407,5 @@ export function curveBeside(g: CurveGround, path: PathCurve, distance: number, c
       max = Math.max(max, s.max)
     }
   }
-  return pieces.length > 0 ? { pieces, rms: Math.sqrt(sq / count2), max, corners: runs.length } : nothing
+  return pieces.length > 0 ? { pieces, rms: Math.sqrt(sq / count2), max: Math.max(max, off), corners: runs.length } : nothing
 }

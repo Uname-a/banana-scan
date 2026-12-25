@@ -430,7 +430,7 @@ export type FeatureDraft = { exprs?: ExprMap; pose?: Pose } & (
   | { kind: 'thicken'; featureId?: number; name?: string; sheet: number | null; thickness: number; side: ThickenSide; op: BodyOp }
   /** `axis2`, `count2`, `step2`: a linear pattern's second direction —
    *  a grid — none while `axis2` is null. */
-  | { kind: 'pattern'; featureId?: number; name?: string; body: number | null; mode: 'circular' | 'linear' | 'curve'; axis: AxisRef | null; path?: number; turn?: boolean; count: number; step: number; axis2: AxisRef | null; count2: number; step2: number; features?: number[]; skip?: number[] }
+  | { kind: 'pattern'; featureId?: number; name?: string; body: number | null; mode: 'circular' | 'linear' | 'curve'; axis: AxisRef | null; path?: number; turn?: boolean; turnAbout?: AxisRef; back?: boolean; back2?: boolean; count: number; step: number; axis2: AxisRef | null; count2: number; step2: number; features?: number[]; skip?: number[] }
   /** A draft: the first flat face clicked (or a plane chosen) is the neutral
    *  plane, the faces clicked after it are the ones leaned. `groups`: more
    *  faces at angles of their own, as the commands set them — the panel

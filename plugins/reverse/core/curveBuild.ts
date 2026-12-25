@@ -139,17 +139,22 @@ export function buildCurve(step: CurveStep, host: CurveHost): BuiltCurve {
           if (cut && cut.corners > 0) shape = { ...shape, max: Math.max(shape.max, mostOffRun(cornersIn(cut.pieces, found.closed), pointsAlong(shape.pieces))) }
         }
       }
-      return finished(step, shape, found.closed, g, found.loops > 1 && !s.near && !s.open ? `The face has ${found.loops} rims: this is the longest. A point beside another picks that one (near).` : undefined)
+      return finished(step, shape, found.closed, g, found.note ?? (found.loops > 1 && !s.near && !s.open ? `The face has ${found.loops} rims: this is the longest. A point beside another picks that one (near).` : undefined))
     }
     case 'tube': {
       const g = host.ground('scan')
-      const t = traceTubeNow((origin, normal, near) => slicedNear(g.paths, origin, normal, near), { start: s.start, dir: s.dir, both: s.both, ...(s.maxLength !== undefined ? { maxLengthMm: s.maxLength } : {}) })
+      const t = traceTubeNow((origin, normal, near) => slicedNear(g.paths, origin, normal, near), { start: s.start, dir: s.dir, both: s.both, ...(s.maxLength !== undefined ? { maxLengthMm: s.maxLength } : {}), ...(s.throughSizes ? { throughSizes: true } : {}), ...(s.toEnd ? { toEnd: (at: Vec3, dir: Vec3) => endWall(g, at, dir) } : {}) })
       if (!t.route) throw new Error(t.stops.map((x) => x.says).join(' ') || 'No tube was found there.')
       const size = [...t.stations.map((x) => x.size)].sort((a, b) => a - b)[t.stations.length >> 1]
       // An end where nothing closes round the middle any more is where a tube
       // ends: said once, short; any other stop in its own words.
+      const ended = t.stops.filter((x) => x.kind === 'end').map((x) => atWords(x.at))
       const ends = t.stops.filter((x) => x.kind === 'lost').map((x) => atWords(x.at))
-      const says = [...(ends.length > 0 ? [`Followed to where the scan no longer closes round it, at ${ends.join(' and at ')}.`] : []), ...t.stops.filter((x) => x.kind !== 'lost').map((x) => x.says)].join(' ')
+      const sizes = t.stations.map((x) => x.size)
+      const most = Math.max(...sizes)
+      const least = Math.min(...sizes)
+      // units-ok: build message, also the agent's answer
+      const says = [...(ended.length > 0 ? [`Carried on to the tube’s end, at ${ended.join(' and at ')}.`] : []), ...(s.throughSizes && most > 1.15 * least ? [`Its size goes from ${r3(least)} to ${r3(most)} mm along the way: one section does not fit it all.`] : []), ...(ends.length > 0 ? [`Followed to where the scan no longer closes round it, at ${ends.join(' and at ')}.`] : []), ...t.stops.filter((x) => x.kind !== 'lost' && x.kind !== 'end').map((x) => x.says)].join(' ')
       // Straights and round bends where it is a chain of them to within a
       // fiftieth of its size; any other a smooth curve down its middle.
       const chain = !step.smooth && t.residual && t.residual.max <= 0.02 * size ? routePieces(t.route, t.route.points[0]) : 'no chain'
@@ -182,6 +187,20 @@ export function buildCurve(step: CurveStep, host: CurveHost): BuiltCurve {
     case 'meet':
       return whereTheyMeet(step, s, host)
   }
+}
+
+/** How far the end wall of a tube lies ahead of a place inside it: over a few
+ *  ways near one another, the middle one, for a scan's scatter. None where
+ *  most of them meet nothing. */
+function endWall(g: CurveGround, at: Vec3, dir: Vec3): number | null {
+  const [u, v] = orthoBasis(dir)
+  const r = 2 * g.paths.edge
+  const hits = Array.from({ length: 9 }, (_, i) => {
+    const a = (i * Math.PI) / 4
+    const from = i === 8 ? at : addScaled(addScaled(at, u, r * Math.cos(a)), v, r * Math.sin(a))
+    return Math.min(...g.surface.rayHits(from, dir))
+  }).filter(Number.isFinite).sort((a, b) => a - b)
+  return hits.length > 4 ? hits[hits.length >> 1] : null
 }
 
 /** The places where pieces meet at an angle. */

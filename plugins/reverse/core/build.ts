@@ -23,7 +23,7 @@ import { orthoBasis } from '../../../src/core/fit/linalg'
 import { frameKey, sketchFrameOn } from '../../../src/core/section/frame'
 import { bodyMaker, farReach, frameMap, ISLAND_IDS, islandId, liftPoint, liftRegions, loftProfile, moveProfiles, profileMiddle, profilesMeetAxis, profileSpan, routeSweepGeometry, sketchChains, sweepPath, toolsOf, type BuildStep, type VariableEdge, type FaceProfile, type PlaneGeometry, type TrimPrimitive, type SurfaceSide } from './features'
 import { grazingJoinsWords, lostPickWords, mendNearTangent, mendPoles, mendWords, type NearTangentJoin, openEndsWords, poleWords, profileAcrossAxis } from './profiles'
-import { foldWords, loftFoldRefusal, sectionsNormal } from './loftFold'
+import { foldWords, loftFoldRefusal, sectionsNormal, turnsBack } from './loftFold'
 import { DraggedFaces } from './kernelFaces'
 import { composeHistory, rectangleLoop, type FaceHistory, type KernelMesh, type LoopPiece, type RawEdge, type ReKernel, type Shape, type StepCheck, type StepLabel, type StepMend, type StepPart, type Tracked } from './kernel'
 import type { StepSchema } from './occtTypes'
@@ -55,6 +55,7 @@ import { WallOver, WallsApart } from './kernelShellWalls'
 import { ribbed } from './rib'
 import { refitted, untrimmed } from './buildRefit'
 import { flatChains, thinProfiles } from './thinWall'
+import { wallsToPart } from './wallToPart'
 import { facesBeside } from './loftBeside'
 import { loftedSkin, type LoftEnd } from './loftSkin'
 import { sweptSkin } from './sweepSkin'
@@ -85,7 +86,7 @@ import { edgesAsked, type RoundsAround, type TrapEdges } from './trapEdges'
 import { copyMarkOf, copyMotions, markCopy, traceCopies } from './patternCopies'
 import type { Rigid } from '../../../src/core/deviation/rigid'
 import type { GuideStep } from './buildSteps'
-import type { FaceRef, LoftEndWay } from './features'
+import type { FaceRef, LoftEndWay, SketchFeature, ThinWall } from './features'
 import { motionsAlong } from './patternPath'
 import { type Change, changeOf, matrixOf, repeatChanges } from './patternFeatures'
 import type { ManifoldToplevel } from 'manifold-3d'
@@ -754,7 +755,7 @@ export class Builder {
       const i = t && matchFace(face, t.topology.faces.map((f) => f.fingerprint), t.tol)
       if (!t || i === null) throw new Error(`The face edge ${edge} is held to is not on ${t ? t.body.name : 'any body before it'} any more: name another (fit.sides), or leave the edge free.`)
       const { hash } = t.topology.faces[i]
-      return { edge, mode, closest: (points) => this.kernel.onFace(t.body.shape, hash, points), off: (points) => this.kernel.offFace(t.body.shape, hash, points) }
+      return { edge, mode, closest: (points) => this.kernel.onFace(t.body.shape, hash, points), off: (points) => this.kernel.offFace(t.body.shape, hash, points), trimmed: (points) => this.kernel.nearestOnFace(t.body.shape, hash, points) }
     })
   }
 
@@ -2045,6 +2046,7 @@ export class Builder {
     step = this.onPlacedSketch(step)
     sketch = this.placed.get(step.sketchId)?.sketch ?? sketch
     if (step.kind === 'revolve' && step.pitch !== 0) return this.coilOf(step)
+    if (step.kind === 'extrude' && step.thinOf && step.thin && step.op === 'join') return this.wallsOn(step, step.thin, this.placed.get(step.sketchId) ?? step.thinOf, sketch)
     // Drafted, the kernel leans each side face alone and cannot join two
     // that meet a hair off tangent: such joins are made tangent first, and
     // one too far off to mend is named if the kernel then refuses.
@@ -2099,6 +2101,26 @@ export class Builder {
     } finally {
       k.release(...faces)
     }
+  }
+
+  /** A wall along a sketch's lines, its ends run on to the part it is
+   *  joined to (wallToPart.ts) — or, met by nothing, where they were drawn,
+   *  which is said. */
+  private wallsOn(step: Extract<BuildStep, { kind: 'extrude' }>, thin: ThinWall, of: Pick<SketchFeature, 'frame' | 'sketch'>, sketch: Sketch | undefined): Shape {
+    const k = this.kernel
+    const onto = (step.target !== undefined ? [this.bodyBefore(step.id, step.target)] : [...new Set([...this.bodies.keys()].map((id) => this.bodyBefore(step.id, id)))]).filter((b): b is Body => b !== undefined && !b.surface)
+    const solid = (profile: Profile): Shape => {
+      const face = k.face(Math.abs(step.draftDeg) > 1e-9 ? mendNearTangent([profile]).profiles[0] : profile)
+      try {
+        return this.extrude(step, [face], sketch)
+      } finally {
+        k.release(face)
+      }
+    }
+    const { walls, free } = wallsToPart(k, of, thin, onto.map((b) => b.shape), solid)
+    const at = (p: Vec3) => `(${p.map((x) => Math.round(x * 100) / 100 + 0).join(', ')})`
+    if (free.length > 0) this.stepWarnings.push(`The wall’s end${free.length === 1 ? '' : 's'} at ${free.map(at).join(' and at ')} meet${free.length === 1 ? 's' : ''} nothing of ${onto.length === 1 ? onto[0].name : 'the part'} running on over ${free.length === 1 ? 'its' : 'their'} whole height, and stay${free.length === 1 ? 's' : ''} as drawn.`)
+    return fuseAll(k, walls)
   }
 
   /**
@@ -2397,7 +2419,7 @@ export class Builder {
     const close = all.findIndex((s, i) => i > 0 && s.at - all[i - 1].at < 1e-3 * total)
     if (close > 0) throw new Error(`${all[close].name} and ${all[close - 1].name} stand at one place of the path: a sweep has one section there.`)
     if (notes.length > 0) say?.(notes.join(' '))
-    return sweptSkin(this.kernel, { path, sections: all, what, ...(skin.stand ? { keep: skin.stand } : {}), ...(skin.twistDeg ? { twistDeg: skin.twistDeg } : {}), ...(skin.guides.length > 0 ? { guides: this.guidesOf(skin.guides) } : {}), ...(skin.stretch ? { stretch: skin.stretch } : {}) })
+    return sweptSkin(this.kernel, { path, sections: all, what, ...(skin.stand ? { keep: skin.stand } : {}), ...(skin.twistDeg ? { twistDeg: skin.twistDeg } : {}), ...(skin.guides.length > 0 ? { guides: this.guidesOf(skin.guides) } : {}), ...(skin.stretch ? { stretch: skin.stretch } : {}), ...(say ? { say } : {}) })
   }
 
   /** A loft with guides, ends of its own, closed or held even: laid by
@@ -3909,7 +3931,7 @@ export class Builder {
     if (!step.along) return copyMotions(step)
     const pieces = step.along.pieces ?? this.curves.get(step.along.path)?.pieces
     if (!pieces) throw new Error(`${step.along.what} failed to build, so nothing stands along it.`)
-    const made = motionsAlong({ what: step.along.what, pieces, turn: step.along.turn }, step.count, step.step, middle())
+    const made = motionsAlong({ what: step.along.what, pieces, turn: step.along.turn, about: step.along.about, back: step.along.back }, step.count, step.step, middle())
     if (typeof made === 'string') throw new Error(made)
     return made.motions
   }
@@ -4129,6 +4151,7 @@ export class Builder {
     const tangent = new Set(found.hashes.filter((h) => (step.hold === 'tangent') !== turned.has(h)))
     const chord = meshDeflection(diagonalOf(k, body.shape))
     const made = k.fillOpenings(body.shape, found.hashes, tangent, chord)
+    this.stepWarnings.push(...made.notes)
     let shape = made.shape
     try {
       const { counts } = k.oddEdges(shape, { limit: 0 })
@@ -4874,7 +4897,7 @@ export class Builder {
       if (step.kind === 'extrude' || step.kind === 'revolve' || step.kind === 'extract' || step.kind === 'loft' || step.kind === 'sweep' || step.kind === 'wrap') {
         if ((step.kind === 'extrude' && !step.faceProfile) || step.kind === 'revolve') this.notePicksLost(step, sketchOf)
         let note = ''
-        const solid = step.kind === 'extract' ? primitiveSolid(this.kernel, step.primitive) : step.kind === 'loft' ? this.loftOf(step) : step.kind === 'sweep' ? this.sweepOf(step, (said) => (note = said)) : step.kind === 'wrap' ? this.wrapOf(step) : this.solidOf(step, sketchOf(step.sketchId))
+        const solid = step.kind === 'extract' ? primitiveSolid(this.kernel, step.primitive) : step.kind === 'loft' ? this.loftOf(step) : step.kind === 'sweep' ? this.sweepOf(step, (said) => (note = note ? `${note} ${said}` : said)) : step.kind === 'wrap' ? this.wrapOf(step) : this.solidOf(step, sketchOf(step.sketchId))
         if (!k.isClosedSolid(solid)) {
           k.release(solid)
           fail(step.id, 'The result is not a closed solid.')
@@ -5536,6 +5559,11 @@ export class Builder {
    *  boolean after it comes out empty or wrong. */
   private loftOf(step: Extract<BuildStep, { kind: 'loft' }>): Shape {
     const placed = this.loftPlaced(step)
+    const back = turnsBack(placed.profiles)
+    if (back !== null) {
+      const [before, at, after] = [back - 1, back, back + 1].map((i) => step.sketchNames?.[i] ?? this.placed.get(step.sketches[i])?.name ?? `section ${i + 1}`)
+      this.stepWarnings.push(`The loft goes back on itself at ${at}: ${before} and ${after}, the sections before and after it, lie on the same side of it. Give the sections in the order they follow one another.`)
+    }
     if (step.skin) return this.loftSkinned(placed, step.skin)
     const solid = this.kernel.loft(placed.profiles, placed.ruled)
     if (placed.ruled) {
@@ -5927,8 +5955,8 @@ export class Builder {
 
   /** One STEP file of the given bodies — the solids, and a patch network's
    *  sheet, a part's skin; any other sheet is a cutter, not a part, and
-   *  stays out. With labels, one per id, each body is a part under its name
-   *  and in its colour. */
+   *  stays out unless exportStepMended is asked for `sheets`. With labels,
+   *  one per id, each body is a part under its name and in its colour. */
   exportStep(ids: readonly number[], labels?: readonly StepLabel[], schema?: StepSchema): string {
     return this.exportStepMended(ids, labels, schema).text
   }
@@ -5936,14 +5964,14 @@ export class Builder {
   /** The same, and what was mended in it: a part that read back open by
    *  hairs, its curves made to end on their corners
    *  (ReKernel.exportStepMended). */
-  exportStepMended(ids: readonly number[], labels?: readonly StepLabel[], schema?: StepSchema, into?: Pose): { text: string; mended: StepMend[]; check?: StepCheck } {
-    const kept = this.stepBodies(ids, labels)
+  exportStepMended(ids: readonly number[], labels?: readonly StepLabel[], schema?: StepSchema, into?: Pose, sheets = false): { text: string; mended: StepMend[]; check?: StepCheck } {
+    const kept = this.stepBodies(ids, labels, sheets)
     const bodies = kept.map((x) => x.body)
     return this.laid(bodies, into, (shapes, was) => {
       const out = this.kernel.exportStepMended(
         shapes,
         labels ? kept.map((x) => x.label ?? { name: x.body.name }) : undefined,
-        bodies.map((b) => b.surface === true && b.patches !== undefined),
+        bodies.map((b) => b.surface === true),
         schema,
       )
       return out.check ? { ...out, check: this.withMakers(out.check, bodies, was) } : out
@@ -6004,15 +6032,16 @@ export class Builder {
 
   /** The STEP file exportStep wrote of these bodies, read back and held
    *  against them (ReKernel.verifyStep). */
-  verifyStep(ids: readonly number[], text: string, into?: Pose): StepCheck {
-    const bodies = this.stepBodies(ids).map((x) => x.body)
-    return this.laid(bodies, into, (shapes, was) => this.withMakers(this.kernel.verifyStep(text, shapes, { sheets: bodies.map((b) => b.surface === true && b.patches !== undefined) }), bodies, was))
+  verifyStep(ids: readonly number[], text: string, into?: Pose, sheets = false): StepCheck {
+    const bodies = this.stepBodies(ids, undefined, sheets).map((x) => x.body)
+    return this.laid(bodies, into, (shapes, was) => this.withMakers(this.kernel.verifyStep(text, shapes, { sheets: bodies.map((b) => b.surface === true) }), bodies, was))
   }
 
   /** The solids of the given bodies, and a network's sheet, each with its
-   *  label: what a STEP file holds of them. */
-  private stepBodies(ids: readonly number[], labels?: readonly StepLabel[]) {
-    return ids.map((id, i) => ({ body: this.bodyById(id), label: labels?.[i] })).filter((x): x is { body: Body; label: StepLabel | undefined } => x.body !== undefined && (!x.body.surface || x.body.patches !== undefined))
+   *  label: what a STEP file holds of them — every other sheet too where
+   *  `sheets` asks for them. */
+  private stepBodies(ids: readonly number[], labels?: readonly StepLabel[], sheets = false) {
+    return ids.map((id, i) => ({ body: this.bodyById(id), label: labels?.[i] })).filter((x): x is { body: Body; label: StepLabel | undefined } => x.body !== undefined && (!x.body.surface || sheets || x.body.patches !== undefined))
   }
 
   dispose(): void {

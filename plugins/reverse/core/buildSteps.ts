@@ -8,7 +8,7 @@ import type { SectionFrame } from '../../../src/core/section/frame'
 import type { FitData, Vec3 } from '../../../src/core/types'
 import type { Pose } from '../../../src/core/systems'
 import type { ConstrainMode, ConstrainRef } from './autoConstrain'
-import type { BodyOp, BooleanOp, ChamferMode, CurveOn, CurveSource, RegionPick, EdgeRef, ExtendWay, ExtrudeUntil, FaceProfile, FaceRef, FillHold, LoftEndWay, ShellWall, SweepStand, ThinWall, NetworkFeature, Primitive, SplitKeep, SurfaceFitParams, SurfaceShape, ThickenSide, TrimPrimitive, VariableEdge } from './features'
+import type { BodyOp, BooleanOp, ChamferMode, CurveOn, CurveSource, RegionPick, EdgeRef, ExtendWay, ExtrudeUntil, FaceProfile, FaceRef, FillHold, LoftEndWay, ShellWall, SketchFeature, SweepStand, ThinWall, NetworkFeature, Primitive, SplitKeep, SurfaceFitParams, SurfaceShape, ThickenSide, TrimPrimitive, VariableEdge } from './features'
 import type { LoopPiece, Profile } from './kernel'
 import type { ShadowSource } from './shadowPieces'
 import type { FlatChain } from './rib'
@@ -88,6 +88,8 @@ export type BuildStep =
       faceProfile?: FaceProfile
       /** The profiles are a wall along the sketch's lines. */
       thin?: ThinWall
+      /** That sketch, where the walls' ends run on to the part. */
+      thinOf?: Pick<SketchFeature, 'frame' | 'sketch'>
     }
   | {
       kind: 'revolve'
@@ -170,7 +172,7 @@ export type BuildStep =
   | ({ kind: 'wrap'; id: number; name: string; sketchId: number; regions: string[]; regionsByPlace?: string[]; regionPick?: RegionPick['given']; maxStretchPct?: number; sketches: number[]; op: BodyOp; target?: number } & WrapGeometry)
   /** A sheet body made a solid — see ThickenFeature. */
   | { kind: 'thicken'; id: number; name: string; sheet: number; thickness: number; side: ThickenSide; op: BodyOp; target?: number }
-  | { kind: 'pattern'; id: number; name: string; body: number; mode: 'circular' | 'linear' | 'curve'; origin: Vec3; dir: Vec3; count: number; step: number; along?: { path: number; what: string; pieces?: LoopPiece[]; turn: boolean }; grid?: { dir: Vec3; count: number; step: number }; skip?: number[]; features?: { id: number; name: string; later: number[] }[] }
+  | { kind: 'pattern'; id: number; name: string; body: number; mode: 'circular' | 'linear' | 'curve'; origin: Vec3; dir: Vec3; count: number; step: number; along?: { path: number; what: string; pieces?: LoopPiece[]; turn: boolean; about?: Vec3; back?: boolean }; grid?: { dir: Vec3; count: number; step: number }; skip?: number[]; features?: { id: number; name: string; later: number[] }[] }
   /** The surface is fitted where the scan is — in the kernel worker, which
    *  holds the scan's vertices for the live map — so the step carries the
    *  region and the parameters, not points — and, for a region read facing

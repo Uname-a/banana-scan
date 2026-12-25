@@ -162,21 +162,34 @@ export interface PointReading {
  *  mm, to be taken as the nearest — the kernel measures both in doubles. */
 const SAME_MM = 1e-6
 
-/** The point of a face nearest `p`, `d` away: the foot on its surface
+/** A foot the kernel finds, or null: it throws for a point whose foot lies
+ *  past the ends of what it is dropped on. */
+function footOf(read: () => Parameters<typeof vec>[0]): Vec3 | null {
+  try {
+    return vec(read())
+  } catch {
+    return null
+  }
+}
+
+/** The point of a face nearest `p`, `d` away — measured where it is not
+ *  known: the foot on its surface
  *  where that lies on the face, else the nearest point of its edges (the
  *  foot of a face's surface may lie past the face's edge). */
-function nearestOnFace(occt: OcctLike, face: number, p: Vec3, d: number): Vec3 {
-  const foot = vec(occt.projectPointOnFace(face, xyz(p)))
-  if (Math.abs(len(sub(foot, p)) - d) <= SAME_MM + 1e-9 * d) return foot
-  const edges = occt.getSubShapes(face, 'edge')
+export function nearestOnFace(occt: OcctLike, face: number, p: Vec3, d?: number): Vec3 {
+  const foot = footOf(() => occt.projectPointOnFace(face, xyz(p)))
   const v = occt.makeVertex(p[0], p[1], p[2])
+  const edges = occt.getSubShapes(face, 'edge')
   try {
-    let best: { at: Vec3; d: number } = { at: foot, d: len(sub(foot, p)) }
+    const off = d ?? occt.distanceBetween(v, face)
+    if (foot && Math.abs(len(sub(foot, p)) - off) <= SAME_MM + 1e-9 * off) return foot
+    // The foot is off the face: nearer than any edge, and none of its points.
+    let best: { at: Vec3; d: number } = { at: foot ?? p, d: Infinity }
     for (const e of edges) {
       if (occt.distanceBetween(v, e) > best.d) continue
-      const on = vec(occt.projectPointOnEdge(e, xyz(p)).point)
+      const on = footOf(() => occt.projectPointOnEdge(e, xyz(p)).point)
       const { first, last } = occt.curveParameters(e)
-      for (const q of [on, vec(occt.curvePointAtParam(e, first)), vec(occt.curvePointAtParam(e, last))]) {
+      for (const q of [...(on ? [on] : []), vec(occt.curvePointAtParam(e, first)), vec(occt.curvePointAtParam(e, last))]) {
         const dq = len(sub(q, p))
         if (dq < best.d) best = { at: q, d: dq }
       }

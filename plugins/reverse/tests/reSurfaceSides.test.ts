@@ -14,7 +14,7 @@ import { useStore } from '../../../src/state/store'
 import { createReverseSession, installReverseSession } from '../app/reSession'
 import type { SurfaceFeature } from '../core/features'
 import { ReClient } from '../core/reClient'
-import { DEFAULT_SURFACE_FIT, fitSurfaceReported } from '../core/surfaceFit'
+import { DEFAULT_SURFACE_FIT, evalSurface, fitSurfaceReported } from '../core/surfaceFit'
 import { type HeldFace, heldSides, holdOn, sidesSaid } from '../core/surfaceSides'
 import plugin from '../plugin'
 import { useReverse } from '../state/reStore'
@@ -77,6 +77,23 @@ describe('a surface’s edges held to the faces beside it', () => {
       return { at: [x, y - 0.6 * off, z - 0.8 * off], normal: [0, 0.6, 0.8] }
     }) }
     expect(() => fitted([round('u0', 'tangent'), slope])).toThrow(/u0 and v0 are held to do not meet at the corner.* mm apart there/)
+  })
+
+  it('goes on to a face that begins a hair past the region', () => {
+    // The round ends at x = 0.8, askew by 0.1 over its length; the region at 1.
+    const rim = (z: number) => 0.8 - 0.005 * z
+    const past = (p: Vec3) => Math.max(0, p[0] - rim(p[2]))
+    const begun: HeldFace = { ...round('u0', 'tangent'), off: (points) => points.map(past), trimmed: (points) => points.map((p): Vec3 => [p[0] - past(p), p[1], p[2]]) }
+    let own: Parameters<typeof heldSides>[2]
+    const { fit } = fitSurfaceReported(mesh.positions, params, undefined, (free, reach) => holdOn(free, [begun], (own = reach)))
+    const sides = heldSides(fit, [begun], own)
+    expect(sidesSaid(sides)).toEqual([])
+    expect(sides[0].gap).toBeLessThan(0.001)
+    expect(sides[0].angle).toBeLessThan(0.1)
+    expect(evalSurface(fit, fit.uRange[0], 0.5 * (fit.vRange[0] + fit.vRange[1]))[0]).toBeCloseTo(0.7, 1)
+    // Further than half the region it is another face.
+    const far: HeldFace = { ...begun, off: (points) => points.map((p) => p[0] + 11), trimmed: (points) => points.map((p): Vec3 => [-11, p[1], p[2]]) }
+    expect(() => fitSurfaceReported(mesh.positions, params, undefined, (free, reach) => holdOn(free, [far], reach))).toThrow(/lies 12\.\d mm from that edge/)
   })
 
   it('tells an edge a face is not beside, or that is not on it', () => {
@@ -165,6 +182,18 @@ describe('fit.sides as an agent gives it', () => {
     expect(useReverse.getState().features.find((f) => f.name === 'Skin')).toMatchObject({ fit: { sides: (skin as SurfaceFeature).fit.sides } })
     expect(() => validateReversePart(JSON.parse(JSON.stringify(saved).replace('"edge":"u0"', '"edge":"w0"')))).toThrow(/surface\.fit\.side\.edge/)
   }, 120_000)
+
+  it('holds an edge on a body’s face that begins 0.2 mm past the region', async () => {
+    await run('scan.open', { bytes: stlBytes(soupOf(mesh)), name: 'skin.stl', discard: true })
+    await run('reverse.feature.add', { feature: { kind: 'sketch', name: 'Plan', plane: { kind: 'world', axis: 'z' }, sketch: { shapes: [{ kind: 'rectangle', id: 1, from: [-10, 0], to: [0.8, 10.02], fixed: true }] } } })
+    await run('reverse.feature.add', { feature: { kind: 'extrude', name: 'Block', sketchId: 'Plan', regions: 'all', extent: { kind: 'distance', from: -1, to: 21 }, op: 'new' } })
+    const made = (await run('reverse.feature.add', { feature: { kind: 'surface', name: 'Skin', region: { box: { min: [0, -10, -1], max: [20, 11, 21] } }, fit: { normal: [0, 1, 0], along: [1, 0, 0], sides: [{ edge: 'u0', body: 'Block', face: { kind: 'plane', near: { at: [-4.6, 10.02, 10], radius: 2 } }, mode: 'tangent' }] } } })) as { result: { status: string; message?: string; warning?: string; surface: { sides: { gap: number; angle: number; beyond?: number }[] } } }
+    expect(made.result.status, made.result.message).toBe('ok')
+    expect(made.result.warning ?? '').not.toMatch(/edge u0/)
+    expect(made.result.surface.sides[0].beyond).toBeUndefined()
+    expect(made.result.surface.sides[0].gap).toBeLessThan(0.001)
+    expect(made.result.surface.sides[0].angle).toBeLessThan(0.2)
+  })
 
   it('keeps the same edges held where the scan is laid another way and the part goes with it', async () => {
     for (const fit of [{ normal: [0, 1, 0], along: [1, 0, 0] }, { normal: [0, 1, 0] }, {}]) {

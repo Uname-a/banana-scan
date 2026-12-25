@@ -43,7 +43,7 @@ export interface TubeStation {
   size: number
 }
 
-export type TubeStopKind = 'length' | 'lost' | 'open' | 'size' | 'centre'
+export type TubeStopKind = 'length' | 'lost' | 'open' | 'size' | 'centre' | 'end'
 
 export interface TubeStop {
   kind: TubeStopKind
@@ -83,6 +83,18 @@ const CENTRE_JUMP = 0.3
 const RUNNING = 8
 /** How many stations the next plane is reckoned from. */
 const AHEAD = 6
+/** Going through a change of size, a loop this many times larger or smaller
+ *  than the one before is another body's. */
+const MOST_CHANGE = 4
+/** An end wall this share of the size ahead of the last whole loop is the
+ *  tube's own: a round over its rim is half the size at most. */
+const END_WALL = 0.6
+/** A cut through a tube's end wall and side at once, a scan's scatter wide,
+ *  still closes: off its size or its middle by more than this share, it may
+ *  be one. */
+const END_HAIR = 0.04
+/** The end of a whole tube is found by halving a step this often. */
+const END_HALVINGS = 10
 /** Fewer stations than this are no centreline. */
 const TRACE_MIN_STATIONS = 4
 /** A bend is looked for between chords this many sizes long either side of a
@@ -551,6 +563,12 @@ export interface TubeAsk {
   both?: boolean
   stepMm?: number
   maxLengthMm?: number
+  /** Go on through a change of size — a neck, a cone, a sleeve, a flange —
+   *  up to MOST_CHANGE of the size before it. */
+  throughSizes?: boolean
+  /** Carry the trace on to where the tube ends: how far its end wall lies
+   *  ahead of a place inside it, or null for none, as an open pipe has. */
+  toEnd?: (at: Vec3, dir: Vec3) => number | null
 }
 
 function* tracing(input: TubeAsk): Tracing<TubeTrace> {
@@ -569,19 +587,52 @@ function* tracing(input: TubeAsk): Tracing<TubeTrace> {
   const maxLength = input.maxLengthMm ?? 3000
   const station0: TubeStation = { s: 0, at: first.at, dir: way, major: first.major, minor: first.minor, majorDir: first.majorDir, size: first.size }
 
+  /** The end of the tube past its last station, within the step that found
+   *  no more of it: where its loop is last whole, and on to the end wall
+   *  where there is one there — a rim is rounded, a scan's end is rough.
+   *  None where it does not end but goes on smaller, or into something. */
+  const endOf = function* (last: TubeStation, way: Vec3, running: number): Tracing<TubeStation | null> {
+    let [on, off] = [0, step]
+    let size: Round | null = null
+    for (let i = 0; i < END_HALVINGS; i++) {
+      const mid = (on + off) / 2
+      const at = addScaled(last.at, way, mid)
+      const found = yield* cutAt(at, way, running)
+      if (typeof found !== 'string' && Math.abs(found.size / running - 1) <= END_HAIR && len(sub(found.at, at)) <= END_HAIR * running) [on, size] = [mid, found]
+      else off = mid
+    }
+    // From a little inside: at the very end a ray starts on the wall.
+    const from = Math.max(0, on - step / 4)
+    const wall = input.toEnd!(addScaled(last.at, way, from), way)
+    const far = wall !== null && wall - (on - from) <= END_WALL * running ? from + wall : on
+    const beyond = yield* cutAt(addScaled(last.at, way, far + step / 4), way, running)
+    if (wall === null && typeof beyond !== 'string') return null
+    if (wall !== null && wall - (on - from) > END_WALL * running) return null
+    const { major, minor, majorDir } = size ?? last
+    return { s: last.s + far, at: addScaled(last.at, way, far), dir: way, major, minor, majorDir, size: size?.size ?? last.size }
+  }
+
   /** One way along the tube from the first station: the stations, it first,
    *  and where and why it stopped. */
   const march = function* (going: Vec3): Tracing<{ stations: TubeStation[]; stop: TubeStop }> {
     const stations: TubeStation[] = [{ ...station0, dir: going }]
     let lastStep = -Infinity
+    /** The first station of the size it has now. */
+    let sized = 0
     let dir = going
     for (;;) {
       const last = stations[stations.length - 1]
       // units-ok: the agent's answer, in the part's millimetres
       if (last.s + step > maxLength) return { stations, stop: { kind: 'length', s: last.s, at: last.at, says: `maxLengthMm: ${r1(maxLength)} mm followed and the tube goes on.` } }
       const ahead = reckon(stations, dir, step)
-      const running = median(stations.slice(-RUNNING).map((x) => x.size))
-      const found = yield* cutAt(ahead.at, ahead.dir, running)
+      const running = median(stations.slice(sized).slice(-RUNNING).map((x) => x.size))
+      let found = yield* cutAt(ahead.at, ahead.dir, running)
+      // A tube grown wider has its loop past what was cut for the old size.
+      if (input.throughSizes && typeof found === 'string') found = yield* cutAt(ahead.at, ahead.dir, MOST_CHANGE * running)
+      if (input.toEnd && (typeof found === 'string' ? found === 'none' : found.size < running * (1 - END_HAIR) || len(sub(found.at, ahead.at)) > END_HAIR * running)) {
+        const end = yield* endOf(last, ahead.dir, running)
+        if (end) return { stations: [...stations, end], stop: { kind: 'end', s: end.s, at: end.at, says: `The tube ends ${r1(end.s)} mm from the start, at ${atWords(end.at)}.` } } // units-ok: the agent's answer, in the part's millimetres
+      }
       const s = last.s + step
       // units-ok: the agent's answer, in the part's millimetres
       const place = `${r1(s)} mm from the start, at ${atWords(ahead.at)}`
@@ -589,10 +640,13 @@ function* tracing(input: TubeAsk): Tracing<TubeTrace> {
       if (found === 'none') return { stations, stop: { kind: 'lost', s, at: ahead.at, says: `The loop is lost ${place}: nothing closed round the centreline, so the tube ends here, or turned tighter than the step follows.` } }
       const jump = found.size / running - 1
       // units-ok: the agent's answer, in the part's millimetres
-      if (Math.abs(jump) > SIZE_JUMP) return { stations, stop: { kind: 'size', s, at: ahead.at, says: `The size jumps ${r1(running)} → ${r1(found.size)} mm (${r1(jump * 100)} %) ${place}: a flange, a bellows or a junction. The trace stops here, and does not cross it; start again past it for what follows.` } }
-      const off = len(sub(found.at, ahead.at))
+      const through = input.throughSizes && Math.abs(jump) > SIZE_JUMP && found.size < MOST_CHANGE * running && found.size > running / MOST_CHANGE
       // units-ok: the agent's answer, in the part's millimetres
-      if (off > CENTRE_JUMP * running) return { stations, stop: { kind: 'centre', s, at: ahead.at, says: `The centre moves ${r1(off)} mm off its line ${place}: this loop is not the tube's, or a junction joins it. The trace stops here.` } }
+      if (Math.abs(jump) > SIZE_JUMP && !through) return { stations, stop: { kind: 'size', s, at: ahead.at, says: `The size jumps ${r1(running)} → ${r1(found.size)} mm (${r1(jump * 100)} %) ${place}: a flange, a bellows or a junction. The trace stops here, and does not cross it; start again past it for what follows.` } }
+      const off = len(sub(found.at, ahead.at))
+      if (through) sized = stations.length
+      // units-ok: the agent's answer, in the part's millimetres
+      if (off > CENTRE_JUMP * Math.max(running, through ? found.size : 0)) return { stations, stop: { kind: 'centre', s, at: ahead.at, says: `The centre moves ${r1(off)} mm off its line ${place}: this loop is not the tube's, or a junction joins it. The trace stops here.` } }
       if (Math.abs(jump) > SIZE_STEP && s - lastStep > 4 * step) {
         // units-ok: the agent's answer, in the part's millimetres
         warnings.push(`The size goes ${r1(running)} → ${r1(found.size)} mm ${place}: a step in the tube (a cuff, a sleeve, a weld) the trace went through. One profile will not fit both sides.`)
@@ -626,7 +680,7 @@ function* tracing(input: TubeAsk): Tracing<TubeTrace> {
     for (let i = 0; i < stations.length; i++) {
       const there = nearestOn(stations[i].at, chain)
       const found = yield* cutAt(there.at, there.dir, size)
-      if (typeof found === 'string' || Math.abs(found.size / size - 1) > SIZE_JUMP) continue
+      if (typeof found === 'string' || Math.abs(found.size / (input.throughSizes ? stations[i].size : size) - 1) > SIZE_JUMP) continue
       stations[i] = { ...stations[i], at: found.at, dir: there.dir, major: found.major, minor: found.minor, majorDir: found.majorDir, size: found.size }
     }
     const fit = fitChain(

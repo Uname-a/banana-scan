@@ -177,6 +177,47 @@ describe('a refit says what holds in the body as it stands', () => {
   })
 })
 
+describe('a refit that breaks at a sliver', () => {
+  /** An outline in x and z drawn out 30 mm. */
+  const slab = (k: ReKernel, pts: [number, number][]) => k.extrude(k.face({ outer: pts.map(([x, z], i) => line([x, 0, z], [pts[(i + 1) % pts.length][0], 0, pts[(i + 1) % pts.length][1]])), holes: [] }), [0, 1, 0], 0, 30)
+  const block = (k: ReKernel, x: number, z: number) => k.box([0, 0, 0], [x, 30, z])
+
+  it('takes it off and moves every face, or two that hang together', async () => {
+    const k = await kernelPromise
+    // A chamfer 0.004 wide; and one of 0.1 that runs out after 0.5.
+    const strip = slab(k, [[0, 0], [50, 0], [50, 19.997], [49.997, 20], [0, 20]])
+    const wedge = k.cut(block(k, 50, 20), k.extrude(k.face({ outer: [line([50, 0, 20], [49.9, 0, 20]), line([49.9, 0, 20], [50, 0, 19.9]), line([50, 0, 19.9], [50, 0, 20])], holes: [] }), [0, 1, 0], 0, 0.5))
+    for (const [cad, x, z, n] of [[strip, 50.3, 20.4, 1], [strip, 49.7, 19.6, 1], [wedge, 50.3, 19.6, 2]] as const) {
+      const real = block(k, x, z)
+      const made = refit(k, cad, scanOf(k, real))
+      sound(k, made)
+      expect(made.report.slivers.map((s) => s.way)).toEqual(Array(n).fill('off'))
+      expect(k.faces(made.shape)).toHaveLength(6)
+      expect(made.report.faces.every((f) => f.moved)).toBe(true)
+      expect(Math.abs(k.volume(made.shape) / k.volume(real) - 1)).toBeLessThan(5e-4)
+    }
+  })
+
+  it('leaves one that does not come off with the faces it meets, and touches none where nothing breaks', async () => {
+    const k = await kernelPromise
+    // A roof in two levels 0.003 apart: nothing runs on over the step.
+    const step = slab(k, [[0, 0], [50, 0], [50, 20.003], [25, 20.003], [25, 20], [0, 20]])
+    const real = scanOf(k, block(k, 50.3, 20.4))
+    const made = refit(k, step, real)
+    sound(k, made)
+    expect(made.report.slivers).toMatchObject([{ way: 'left' }])
+    expect(made.report.slivers[0].area).toBeCloseTo(0.09, 6)
+    const roofs = made.report.faces.filter((f) => f.at[2] > 19.9)
+    expect(roofs.length).toBeGreaterThan(1)
+    for (const f of roofs) expect(f).toMatchObject({ moved: false, why: expect.stringMatching(/sliver/) })
+    expect(k.extent(made.shape).max[0]).toBeCloseTo(50.3, 1)
+
+    const plain = refit(k, block(k, 50, 20), real)
+    expect(plain.report.slivers).toEqual([])
+    expect(plain.report.faces.every((f) => f.moved)).toBe(true)
+  })
+})
+
 describe('shapes a refit broke at', () => {
   it('has the four planes of a chamfered box’s corners meet in one point again', async () => {
     const k = await kernelPromise

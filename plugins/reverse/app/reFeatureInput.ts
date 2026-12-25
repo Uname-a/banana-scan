@@ -204,7 +204,7 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
         if (some('full')) out.full = facesPicked(s, bodyOf(), input.full as FacePickIn[])
         if (some('between')) {
           out.between = (input.between as FacePickIn[][]).map((x) => facesPicked(s, bodyOf(), x))
-          if (!has('radius') && !editing) invalid('radius: a round between two sets of faces needs one.')
+          if (!has('radius') && !editing) invalid('radius: a round between two sets of faces needs one, or "fit" to read it off the scan where they meet.')
         }
       }
       if (has('edges')) {
@@ -424,8 +424,23 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
         out.exprs = withoutStep((box as { exprs?: ExprMap }).exprs)
       } else if (!editing && (!has('axis') || !has('step'))) invalid('A pattern about an axis or along one takes axis and step.')
       if (has('turn')) out.turn = input.turn
+      if (has('turnAbout')) {
+        out.turnAbout = input.turnAbout === null ? undefined : axisOf(input.turnAbout as Json)
+        if (input.turnAbout !== null) {
+          if (input.turn === false) invalid('turnAbout is the direction the copies turn about: it does not go with turn: false.')
+          if ((input.mode ?? out.mode ?? (box as { mode?: string }).mode) !== 'curve') invalid('turnAbout is for copies along a curve — about an axis they turn about that.')
+          out.turn = true
+        }
+      }
       if (has('axis2')) out.axis2 = input.axis2 === null ? null : axisOf(input.axis2 as Json)
-      for (const k of ['mode', 'count', 'step', 'count2', 'step2']) if (has(k)) out[k] = input[k]
+      for (const k of ['mode', 'count', 'step', 'count2', 'step2', 'back', 'back2']) if (has(k)) out[k] = input[k]
+      // A row the other way by its step's sign: kept as the length and the way.
+      for (const [step, back] of [['step', 'back'], ['step2', 'back2']] as const) {
+        if (!has(step) || !((input[step] as number) < 0)) continue
+        if (has(back)) invalid(`${step} below 0 runs the row the other way already: give ${back} with a ${step} above 0, or ${step} alone.`)
+        out[step] = -(input[step] as number)
+        out[back] = true
+      }
       if (has('features')) {
         const named = input.features === null ? [] : (input.features as Ref[]).map((r) => featureNamed(r))
         for (const f of named) {
@@ -806,6 +821,7 @@ function commitExtrude(s: ReverseSession, input: Json): number {
   if (input.thin) {
     if (before.face && input.sketchId === undefined) invalid('thin gives a sketch’s lines a wall; this extrude is pulled from a body’s face. Give a sketch (sketchId).')
     patch.thin = { side: 'both', ...before.thin, ...(input.thin as object) } as ExtrudeDraft['thin']
+    if (!patch.thin!.toPart) delete patch.thin!.toPart
     patch.regions = []
   } else if (input.thin === null) patch.thin = undefined
   const walled = input.thin !== undefined ? Boolean(input.thin) : Boolean(before.thin) && input.regions === undefined
