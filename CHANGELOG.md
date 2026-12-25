@@ -25,6 +25,8 @@ the same number as `appVersion`. How a release is cut is in
   one by a skin of the app's own, held to the path within a micron, where the
   kernel's strayed by up to a millimetre — a **Pattern** stands its copies
   along it, turned with it or not, and a sheet is **Split** along it. A
+  pattern taken from about an axis to along one, or back, asks for its step
+  anew: degrees are never read as millimetres. A
   project with one does not open in an earlier version. For an agent:
   `{ kind: "curve", source }`, `path` on a sweep, a pattern
   (`mode: "curve"`) and `reverse.plane.along_path`, and `result.curve`.

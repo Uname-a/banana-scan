@@ -414,8 +414,12 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
         if (turned) out.exprs = withoutStep((box as { exprs?: ExprMap }).exprs)
         if (!has('step') && typeof (input.exprs as Json | undefined)?.step === 'string') out.step = 1
         else if ((!editing || turned) && !has('step')) out.step = 0
-      } else if (editing && has('mode') && (box as { mode?: string }).mode === 'curve') {
-        if (!has('step') && typeof (input.exprs as Json | undefined)?.step !== 'string') invalid(`step: the copies stood along a curve — give ${input.mode === 'circular' ? 'the whole angle they span about the axis, degrees' : 'their spacing along the axis, mm'}.`) // units-ok: the agent's input refused — the commands speak millimetres always.
+      } else if (editing && has('mode') && (box as { mode?: string }).mode !== input.mode) {
+        // A step is an angle about an axis and a length along one or a curve:
+        // the number of the one says nothing of the other.
+        const { mode } = box as { mode?: string }
+        const stood = mode === 'curve' ? 'the copies stood along a curve' : mode === 'circular' ? 'the copies stood about an axis, their step an angle' : 'the copies stood along an axis, their step a length'
+        if (!has('step') && typeof (input.exprs as Json | undefined)?.step !== 'string') invalid(`step: ${stood} — give ${input.mode === 'circular' ? 'the whole angle they span about the axis, degrees' : 'their spacing along the axis, mm'}.`) // units-ok: the agent's input refused — the commands speak millimetres always.
         out.exprs = withoutStep((box as { exprs?: ExprMap }).exprs)
       } else if (!editing && (!has('axis') || !has('step'))) invalid('A pattern about an axis or along one takes axis and step.')
       if (has('turn')) out.turn = input.turn

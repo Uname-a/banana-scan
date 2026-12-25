@@ -241,6 +241,26 @@ describe('curves on a block', () => {
     expect(refusal).toMatch(/step: the copies stood along a curve — give their spacing along the axis, mm/)
   })
 
+  it('never takes the angle its copies span for a spacing, nor a spacing for an angle', async () => {
+    await add({ kind: 'sketch', name: 'Pin', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { shapes: [{ kind: 'rectangle', from: [9, 9], to: [11, 11] }] } })
+    await add({ kind: 'extrude', name: 'Tab', sketchId: 'Pin', extent: { kind: 'distance', from: 0, to: 3 }, op: 'new' })
+    await run('reverse.parameter.add', { name: 'whole', expression: '360', kind: 'angle' })
+    await add({ kind: 'pattern', name: 'Row', body: 'Tab', mode: 'circular', axis: { kind: 'world', axis: 'z' }, count: 3, step: 360, exprs: { step: 'whole' } })
+    const row = async () => run<A>('reverse.feature.list', { feature: 'Row' })
+    const set = (to: Record<string, unknown>) => run<A>('reverse.feature.update', { feature: 'Row', set: to }).then((r) => r.result.status as string, (e: Error) => e.message)
+    expect(await set({ mode: 'linear', axis: { kind: 'world', axis: 'x' } })).toMatch(/step: the copies stood about an axis, their step an angle — give their spacing along the axis, mm/)
+    expect(await row()).toMatchObject({ mode: 'circular', step: 360, exprs: { step: 'whole' } })
+    expect(await set({ mode: 'linear', axis: { kind: 'world', axis: 'x' }, step: 12 })).toBe('ok')
+    expect(await row()).toMatchObject({ mode: 'linear', step: 12 })
+    expect((await row()).exprs?.step).toBeUndefined()
+    // The mode it has, said again, asks for nothing.
+    expect(await set({ mode: 'linear', count: 2 })).toBe('ok')
+    expect((await row()).step).toBe(12)
+    expect(await set({ mode: 'circular', axis: { kind: 'world', axis: 'z' } })).toMatch(/step: the copies stood along an axis, their step a length — give the whole angle they span about the axis, degrees/)
+    expect(await set({ mode: 'circular', axis: { kind: 'world', axis: 'z' }, exprs: { step: 'whole' } })).toBe('ok')
+    expect(await row()).toMatchObject({ mode: 'circular', step: 360, exprs: { step: 'whole' } })
+  })
+
   it('repeats features along itself, and refuses a copy that would stand off the part', async () => {
     await add({ kind: 'sketch', name: 'Rect', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { shapes: [{ kind: 'rectangle', from: [0, 0], to: [L, W] }] } })
     await add({ kind: 'extrude', name: 'Block', sketchId: 'Rect', extent: { kind: 'distance', from: 0, to: H }, op: 'new' })
