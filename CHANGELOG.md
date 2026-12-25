@@ -10,6 +10,19 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **A reference beside the part** (Deviation, 2026-12-25). A second file, mesh
+  or STEP, opens next to the reference the part is read against, whose
+  comparison it leaves as it is: a green ghost with a row of its own, an eye
+  and a bin. The scan is aligned onto it with what is modelled carried where
+  asked, the part's own comparison keeping its numbers; any other alignment
+  that carries the model takes it along. The scan, or the part, is read
+  against it and its colours shown on request. Every step is undone as others
+  are, and the project keeps it; an earlier version opens such a project
+  without it. For an agent: `deviation.open_reference { beside: true }`,
+  `deviation.align { onto: "beside", carry }`,
+  `deviation.measure { against: "beside", of, show }` and
+  `deviation.remove_beside`.
+
 - **Curves in 3D, read off the scan** (Reverse engineer, 2026-12-24). A new
   feature, **Curve**: smoothly through points clicked on the scan, or down
   the middle of the tube they lie on; along a sharp edge; round a face's rim;

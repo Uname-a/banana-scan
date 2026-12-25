@@ -23,6 +23,10 @@ export interface CollectContext {
   scanSaved: boolean
   /** Put a file of the section's own into the archive. */
   addMember(name: string, bytes: Uint8Array): void
+  /** The same for a file kept as it was opened, read only as the archive is
+   *  written. The app always gives it; a context without one takes no such
+   *  file. */
+  addFile?(name: string, file: Blob): void
 }
 
 export interface RestoreContext {

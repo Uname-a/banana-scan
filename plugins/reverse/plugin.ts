@@ -2,7 +2,7 @@
 // The Reverse engineer workspace, as the app finds it: see
 // src/plugins/api.ts for what each part of this is to the app.
 
-import { registerBusy, registerCommands, registerMapReport, registerSectionLayers, registerSettle, registerSheetPlanes, registerStateSection, registerViewToggles, type BananaScanPlugin } from '../../src/plugins/api'
+import { registerBusy, registerCommands, registerMapReport, registerPartMesh, registerSectionLayers, registerSettle, registerSheetPlanes, registerStateSection, registerViewToggles, type BananaScanPlugin } from '../../src/plugins/api'
 import { onScan } from '../../src/app/scanEvents'
 import { pick, registerHistory } from '../../src/state/historyStore'
 import { registerProjectSection } from '../../src/app/projectSections'
@@ -18,6 +18,7 @@ import { useReverse } from './state/reStore'
 import { reverseCommands } from './app/reCommands'
 import { registerReverseGuides } from './guides/guides'
 import { settleHeld } from './app/reCommandCore'
+import { reversePartMesh } from './app/partMesh'
 import { bodiesLayer } from './app/reSectionLayer'
 import { sketchPlanes } from './app/reSectionCommands'
 import { useShell } from '../../src/state/shellStore'
@@ -99,6 +100,8 @@ const plugin: BananaScanPlugin = {
     // of the session's readout, and what its kernel is busy with — loading,
     // or building the bodies — so no command runs over it.
     registerCommands('reverse', reverseCommands)
+    // The part modelled, for the app to measure against a reference beside it.
+    registerPartMesh(reversePartMesh)
     // How to go about it, for an agent — guide.read serves them.
     registerReverseGuides()
     // A batch's changes run deferred build once, at its end: what they held
