@@ -8,6 +8,7 @@ import type { SectionFrame } from '../../../src/core/section/frame'
 import type { Vec3 } from '../../../src/core/types'
 import type { FoundRelation } from './autoConstrain'
 import type { StepReads } from './buildReads'
+import type { BuiltCurve } from './curveBuild'
 import type { BuildStep, TrimPrimitive } from './features'
 import type { KernelMesh, ReadBackEdge, ReKernel, Shape, StepCheck, StepMend } from './kernel'
 import type { MeshFault } from './kernelMesh'
@@ -28,7 +29,7 @@ import { type EdgeFingerprint, type FaceFingerprint, matchTolerance } from './to
 export type SolidStep = Extract<BuildStep, { kind: 'extrude' | 'revolve' }>
 
 /** A feature step that works on a body already there. */
-export type BodyStep = Extract<BuildStep, { kind: 'shell' | 'fillet' | 'chamfer' | 'hole' | 'thread' | 'cutPlane' | 'mirror' | 'boolean' | 'split' | 'pattern' | 'draft' | 'moveFace' | 'deleteFace' | 'offsetBody' | 'extend' | 'fill' | 'replaceFace' | 'splitFace' }>
+export type BodyStep = Extract<BuildStep, { kind: 'shell' | 'fillet' | 'chamfer' | 'hole' | 'thread' | 'cutPlane' | 'mirror' | 'boolean' | 'split' | 'pattern' | 'draft' | 'moveFace' | 'deleteFace' | 'offsetBody' | 'extend' | 'fill' | 'replaceFace' | 'splitFace' | 'rib' }>
 
 /** Any step that can be previewed: everything but a failure and the
  *  placing of a sketch, which makes nothing to see. */
@@ -51,6 +52,8 @@ export interface PreviewResult {
   surface?: SurfaceReport
   trim?: TrimReport
   network?: NetworkReport
+  /** A curve, which has no mesh: the curve itself. */
+  curve?: BuiltCurve
   /** A round, a chamfer or a shell whose preview left no closed solid:
    *  where it went wrong, for the box and the part. */
   failure?: Diagnosis
@@ -111,6 +114,8 @@ export interface FeatureResult {
   /** A pattern's that leaves copies out or repeats features: the copies
    *  made, by number, and those that took nothing from the body. */
   copied?: { made: number[]; skipped: number[]; idle: number[] }
+  /** A curve's: what the build made of it (curveBuild.ts). */
+  curve?: BuiltCurve
   /** A fill's: how many patches, the widest one stands off an edge it
    *  meets, mm, and the most one leans off the sheet along an edge it is
    *  held tangent to, degrees — null where none is. */
@@ -473,6 +478,8 @@ export interface Snapshot {
   fitted: Map<number, TrimPrimitive>
   placed: Map<number, PlacedSketch>
   looks: Map<number, Look>
+  /** The curves made so far, by their features. */
+  curves: Map<number, BuiltCurve>
 }
 
 /** A node of the builder's tree of steps (Builder.build): a step by its
@@ -533,10 +540,13 @@ function sketchesRead(step: BuildStep): number[] {
     case 'revolve':
     case 'sheet':
       return [step.sketchId]
+    case 'curve':
+      return step.source.by === 'project' ? [step.source.sketchId] : []
     case 'splitFace':
       return 'sketchId' in step.by ? [step.by.sketchId] : []
     case 'loft':
     case 'sweep':
+      return [...step.sketches, ...(step.skin?.guides ?? []).filter((g) => g.pieces).map((g) => g.id)]
     case 'wrap':
       return step.sketches
     default:

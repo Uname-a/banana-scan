@@ -244,7 +244,8 @@ export function foldWords(fold: LoftFold): string {
  * rails overshoot — and the pair the fold lies between, when that is
  * another.
  */
-export function loftFoldRefusal(fold: LoftFold, sections: readonly { name: string; profile: Profile }[]): string {
+export function loftFoldRefusal(fold: LoftFold, sections: readonly { name: string; profile: Profile }[], even = false): string {
+  const hold = even ? '' : 'hold it even (even: true: no rail past its sections), '
   const read = sections.map((s) => sectionOf(s.profile))
   const normal = sectionsNormal(sections.map((s) => s.profile))
   const gaps = read.slice(1).map((s, i) => (normal ? Math.abs(dot(sub(s.middle, read[i].middle), normal)) : len(sub(s.middle, read[i].middle))))
@@ -266,7 +267,7 @@ export function loftFoldRefusal(fold: LoftFold, sections: readonly { name: strin
   const head = (lies: string) => `The smooth loft crosses itself at ${whereWords(fold.at, fold.normal)}${lies} (folded over ${stretchWords(fold)})`
   if (gaps.length >= 2 && gaps[close] < 0.5 * median) {
     // units-ok: build message, also the agent's answer
-    return `${head(between !== close ? `, between ${pair(between)}` : '')}: ${pair(close)} are ${one(gaps[close])} mm apart and differ — drop or move one, or make the loft ruled.`
+    return `${head(between !== close ? `, between ${pair(between)}` : '')}: ${pair(close)} are ${one(gaps[close])} mm apart and differ — ${hold}drop or move one, or make the loft ruled.`
   }
-  return `${head('')}: the skin between ${pair(between)} overshoots — the sections differ more than one smooth skin through them all can follow; add a section between them, or make the loft ruled.`
+  return `${head('')}: the skin between ${pair(between)} overshoots — the sections differ more than one smooth skin through them all can follow; ${hold}add a section between them, or make the loft ruled.`
 }

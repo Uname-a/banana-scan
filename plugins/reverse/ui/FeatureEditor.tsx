@@ -18,7 +18,7 @@ import { NameField } from '../../../src/ui/RefSelect'
 import { COINCIDENCE_MM, type Relation, relationsFor, relationWords, TILT_TOLERANCE_DEG } from '../core/autoConstrain'
 import { findRegions } from '../core/regions'
 import { WRAP_REGION_MAX_STRETCH_PCT } from '../core/wrapRegion'
-import { type AxisRef, type ChamferMode, constrainRefs, type ExtendWay, type FillHold, type SketchFeature, type SplitKeep, type SurfaceShape, type ThickenSide, type TrimTool } from '../core/features'
+import { type AxisRef, type ChamferMode, constrainRefs, type CurveFeature, type ExtendWay, type FillHold, type SketchFeature, type SplitKeep, type SurfaceShape, type ThickenSide, type TrimTool } from '../core/features'
 import { INSERT_SIZES, insertHole, insertSize } from '../core/inserts'
 import { copiesOf, notRepeated } from '../core/patternFeatures'
 import { snapFitKind } from '../core/snapFace'
@@ -35,7 +35,10 @@ import { AnalysisRow, BuildSays, ClearPicks, Num, OpFields, PreviewLine, StepFil
 import { fileSize } from './featureReading'
 import { lenBare, lenShort } from './reLength'
 import { PlaneSelect } from './PlaneSelect'
+import { CurveFields } from './CurveFields'
+import { LoftSkinBox, SweepSkinBox } from './SkinFields'
 import { SweepFields } from './SweepFields'
+import { wallRemoved, wallsCleared } from '../state/shellDraft'
 import { isTrimElement } from '../state/reDrafts'
 import { NetworkFields } from './NetworkEditor'
 import type { ReactElement } from 'react'
@@ -84,8 +87,9 @@ export function FeatureEditor() {
   const describeEdge = describeEdgeIn(len.units)
   const set = (patch: Partial<FeatureDraft>) => re.getState().setFeatureDraft(patch)
   const ready = featureDraftReady(d)
-  const title: Record<FeatureDraftKind, string> = { network: 'Patch network', import: 'Import STEP', moveBody: 'Move body', offsetBody: 'Offset body', draft: 'Draft', moveFace: 'Move face', deleteFace: 'Delete face', replaceFace: 'Replace face', splitFace: 'Split face', shell: 'Shell', fillet: 'Fillet', chamfer: 'Chamfer', hole: 'Hole', thread: 'Thread', extract: 'Extract', gear: 'Gear', cutPlane: 'Cut by plane', mirror: 'Mirror', boolean: 'Combine bodies', sheet: 'Sheet', split: 'Split', loft: 'Loft', sweep: 'Sweep', wrap: 'Wrap onto surface', thicken: 'Thicken', extend: 'Extend sheet', fill: 'Fill opening', pattern: 'Pattern', surface: 'Fit surface', trim: 'Trim' }
+  const title: Record<FeatureDraftKind, string> = { network: 'Patch network', import: 'Import STEP', moveBody: 'Move body', offsetBody: 'Offset body', draft: 'Draft', moveFace: 'Move face', deleteFace: 'Delete face', replaceFace: 'Replace face', splitFace: 'Split face', rib: 'Rib', shell: 'Shell', fillet: 'Fillet', chamfer: 'Chamfer', hole: 'Hole', thread: 'Thread', extract: 'Extract', gear: 'Gear', cutPlane: 'Cut by plane', mirror: 'Mirror', boolean: 'Combine bodies', sheet: 'Sheet', split: 'Split', curve: 'Curve', loft: 'Loft', sweep: 'Sweep', wrap: 'Wrap onto surface', thicken: 'Thicken', extend: 'Extend sheet', fill: 'Fill opening', pattern: 'Pattern', surface: 'Fit surface', trim: 'Trim' }
   const sketches = features.filter((f): f is SketchFeature => f.kind === 'sketch')
+  const curves = features.filter((f) => f.kind === 'curve' && f.id !== d?.featureId)
   const testKind = d.kind === 'cutPlane' ? 'cut-plane' : d.kind === 'moveFace' ? 'move-face' : d.kind === 'deleteFace' ? 'delete-face' : d.kind === 'replaceFace' ? 'replace-face' : d.kind === 'splitFace' ? 'split-face' : d.kind === 'offsetBody' ? 'offset-body' : d.kind === 'moveBody' ? 'move-body' : d.kind
   const bodySelect = (value: number | null, onChange: (id: number | null) => void, label = 'Body', testId = `${testKind}-body`) => (
     <label className="field">
@@ -143,7 +147,7 @@ export function FeatureEditor() {
     case 'shell':
       fields = (
         <>
-          {bodySelect(d.body, (body) => set({ body, faces: [] }))}
+          {bodySelect(d.body, (body) => set({ ...wallsCleared(d), body, faces: [] }))}
           <div className="field">
             <span>Open</span>
             <span className="picked" data-test="shell-faces">
@@ -152,6 +156,25 @@ export function FeatureEditor() {
             </span>
           </div>
           <Num label="Wall" testId="shell-thickness" slot="thickness" value={d.thickness} nominal="length" onCommit={(v) => set({ thickness: Math.abs(v), thicknessFrom: 'typed' })} hint="The wall left after the inside is taken away, inward from every face that stays. The arrow on the opened face drags it." />
+          {(d.walls ?? []).map((w, i) => (
+            <div key={i} data-test="shell-wall">
+              <Num label="Own wall" testId={`shell-wall-${i}`} slot={`walls.${i}.thickness`} value={w.thickness} nominal="length" onCommit={(v) => set({ walls: d.walls!.map((x, j) => (j === i ? { ...x, thickness: Math.abs(v) } : x)) })} hint="The wall under the faces named below it, in place of the one above. Click one of them on the part to let it go." />
+              <div className="field">
+                <span>of</span>
+                <span className="picked" data-test="shell-wall-faces">
+                  {w.faces.length === 1 ? describeFace(w.faces[0].fingerprint) : `${w.faces.length} faces`}
+                  <button className="clearpicks" data-test="shell-wall-remove" title="These faces have the wall of the rest" onClick={() => set(wallRemoved(d, i))}>
+                    Remove
+                  </button>
+                </span>
+              </div>
+            </div>
+          ))}
+          {d.faces.length > 0 && (
+            <button data-test="shell-wall-add" title="The faces picked stay closed, with a wall of their own; pick the faces to open after" onClick={() => set({ walls: [...(d.walls ?? []), { faces: d.faces, thickness: d.thickness }], faces: [] })}>
+              Give the faces picked a wall of their own
+            </button>
+          )}
           <p className="hint" data-test="shell-source">
             {d.thicknessFrom === 'map' ? 'The wall is the Thickness map’s mean over the part.' : d.thicknessFrom === 'default' ? `No Thickness map measured — ${mm(DEFAULT_WALL_MM)} to start; measure the part in Wall thickness for its own.` : 'Wall as typed.'}
           </p>
@@ -207,6 +230,11 @@ export function FeatureEditor() {
                 <option value="distanceAngle">Distance and angle</option>
               </select>
             </label>
+          )}
+          {d.kind === 'fillet' && (d.full ?? d.between) && (
+            <p className="hint" data-test="fillet-faces" title="Set through the commands (full, between); kept as they are when this box is applied">
+              {d.full ? `A full round over ${d.full.length} face${d.full.length === 1 ? '' : 's'}.` : `Between ${d.between![0].length} and ${d.between![1].length} faces.`}
+            </p>
           )}
           <div className="field">
             <span>Edges</span>
@@ -325,9 +353,45 @@ export function FeatureEditor() {
         </>
       )
       break
+    case 'rib':
+      fields = (
+        <>
+          {bodySelect(d.body, (body) => set({ body }))}
+          <label className="field">
+            <span>Line</span>
+            <select data-test="rib-sketch" value={d.sketchId ?? ''} onChange={(e) => set({ sketchId: e.target.value === '' ? null : Number(e.target.value) })}>
+              <option value="">Select…</option>
+              {sketches.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Num label="Thickness" testId="rib-thickness" slot="thickness" value={d.thickness} nominal="length" onCommit={(v) => set({ thickness: Math.abs(v) })} hint="Square to the sketch’s plane; with a draft, at the line" />
+          <label className="field">
+            <span>Stands</span>
+            <select data-test="rib-side" value={d.side} onChange={(e) => set({ side: e.target.value as 'both' })}>
+              <option value="both">Half to each side of the plane</option>
+              <option value="left">In front of the plane</option>
+              <option value="right">Behind the plane</option>
+            </select>
+          </label>
+          <Num label="Draft" unit="°" testId="rib-draft" slot="draftDeg" value={d.draftDeg} nominal="angle" onCommit={(v) => set({ draftDeg: Math.min(30, Math.max(0, v)) })} hint="Each side leans out from the line towards the part" />
+          <label className="field">
+            <span>Fills</span>
+            <select data-test="rib-reverse" value={d.reverse === undefined ? '' : String(d.reverse)} onChange={(e) => set({ reverse: e.target.value === '' ? undefined : e.target.value === 'true' })}>
+              <option value="">The side the part closes</option>
+              <option value="false">Left of the line</option>
+              <option value="true">Right of the line</option>
+            </select>
+          </label>
+        </>
+      )
+      break
     case 'splitFace': {
       const along = d.sketchId !== null ? 'sketch' : d.sheet !== null ? 'sheet' : 'plane'
-      const sheets = bodies.filter((b) => b.surface)
+      const sheets = [...bodies.filter((b) => b.surface), ...features.filter((f) => f.kind === 'curve')]
       fields = (
         <>
           {bodySelect(d.body, (body) => set({ body, faces: [] }))}
@@ -367,7 +431,7 @@ export function FeatureEditor() {
               <PlaneSelect value={d.plane} testId="split-face-plane" placeholder="Select…" onChange={(plane) => set({ plane, sketchId: null, sheet: null })} />
             </label>
           )}
-          <p className="hint">The line runs where the sketch, carried straight through the body, the sheet or the plane crosses the faces. It has to go across a face from edge to edge, or close on it.</p>
+          <p className="hint">The line runs where the sketch, carried straight through the body, the sheet or the plane crosses the faces, or along a curve on them. It has to go across a face from edge to edge, or close on it.</p>
         </>
       )
       break
@@ -893,15 +957,17 @@ export function FeatureEditor() {
       // and never what lies between — that is a solid's wall.
       const ofSheet = bodies.find((b) => b.id === d.body)?.surface === true
       const piece = ofSheet ? 'piece' : 'fragment'
+      // A curve on a sheet cuts it along itself.
+      const lines = ofSheet ? features.filter((f) => f.kind === 'curve' && f.id !== d.featureId) : []
       fields = (
         <>
           {bodySelect(d.body, (body) => set({ body, tools: d.tools.filter((t) => t !== body), ...(bodies.find((b) => b.id === body)?.surface && d.keep === 'between' ? { keep: 'scan' as SplitKeep } : {}) }))}
           <div className="field">
             <span>Cut with</span>
             <span className="picked" data-test="split-tools">
-              {sheets.length === 0
+              {sheets.length + lines.length === 0
                 ? 'Make a sheet first'
-                : sheets.map((b) => (
+                : [...sheets, ...lines].map((b) => (
                     <label key={b.id} className="checkrow">
                       <input type="checkbox" data-test="split-tool" checked={d.tools.includes(b.id)} onChange={(e) => set({ tools: e.target.checked ? [...d.tools, b.id] : d.tools.filter((t) => t !== b.id) })} />
                       <span>{b.name}</span>
@@ -948,6 +1014,7 @@ export function FeatureEditor() {
             <input type="checkbox" data-test="loft-ruled" checked={d.ruled} onChange={(e) => set({ ruled: e.target.checked })} />
             <span>Straight between the profiles</span>
           </label>
+          {!d.ruled && <LoftSkinBox d={d} guides={[...sketches.filter((s) => !d.sketches.includes(s.id)), ...curves]} onChange={set} />}
           <OpFields op={d.op} canCut={bodies.some((b) => !b.surface)} testPrefix="loft" onOp={(op) => set({ op })} />
           <p className="hint">In the order ticked, each sketch's one region — or its largest.</p>
         </>
@@ -1080,11 +1147,15 @@ export function FeatureEditor() {
       )
       break
     }
+    case 'curve':
+      fields = <CurveFields source={d.source} smooth={d.smooth === true} sketches={sketches} curves={features.filter((f): f is CurveFeature => f.kind === 'curve' && f.id !== d.featureId)} curve={preview.status === 'ok' ? preview.curve : undefined} onChange={(source) => set({ source })} onSmooth={(smooth) => set({ smooth })} />
+      break
     case 'sweep':
       fields = (
         <>
-          <SweepFields profile={d.profile} path={d.path} route={d.route} sketches={sketches} onChange={set} />
+          <SweepFields profile={d.profile} path={d.path} route={d.route} sketches={sketches} curves={curves} onChange={set} />
           {d.route && <Num label="Bend radius" testId="sweep-bend-radius" slot="route.bendRadius" value={d.route.bendRadius} nominal="radius" onCommit={(v) => d.route && set({ route: { ...d.route, bendRadius: Math.abs(v) } })} hint="On the centreline, for every bend without a radius of its own. A bend that does not fit its straights is refused, saying the most it takes." />}
+          <SweepSkinBox d={d} sections={sketches.filter((s) => s.id !== d.profile && s.id !== d.path)} guides={[...sketches, ...curves].filter((s) => s.id !== d.profile && s.id !== d.path && !d.sections?.includes(s.id))} onChange={set} />
           <OpFields op={d.op} canCut={bodies.some((b) => !b.surface)} testPrefix="sweep" onOp={(op) => set({ op })} />
         </>
       )
@@ -1121,12 +1192,36 @@ export function FeatureEditor() {
           )}
           <label className="field">
             <span>Kind</span>
-            <select data-test="pattern-mode" value={d.mode} onChange={(e) => set({ mode: e.target.value as 'circular' | 'linear', step: e.target.value === 'circular' ? 360 : len.fromDisplay(len.step(10)) })}>
+            <select data-test="pattern-mode" value={d.mode} onChange={(e) => set({ mode: e.target.value as 'circular' | 'linear' | 'curve', step: e.target.value === 'circular' ? 360 : e.target.value === 'curve' ? 0 : len.fromDisplay(len.step(10)), ...(e.target.value === 'curve' && d.path === undefined ? { path: [...features].reverse().find((f) => f.kind === 'curve')?.id } : {}) })}>
               <option value="circular">Circular, about an axis</option>
               <option value="linear">Linear, along a direction</option>
+              <option value="curve" disabled={!features.some((f) => f.kind === 'curve' || f.kind === 'sketch')}>
+                Along a curve
+              </option>
             </select>
           </label>
-          <label className="field">
+          {d.mode === 'curve' && (
+            <>
+              <label className="field">
+                <span>Along</span>
+                <select data-test="pattern-path" value={d.path ?? ''} onChange={(e) => set({ path: e.target.value === '' ? undefined : Number(e.target.value) })}>
+                  <option value="">Select…</option>
+                  {features
+                    .filter((f) => (f.kind === 'curve' || f.kind === 'sketch') && f.id !== d.featureId)
+                    .map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="checkrow">
+                <input type="checkbox" data-test="pattern-turn" checked={d.turn === true} onChange={(e) => set({ turn: e.target.checked })} />
+                <span>Turn the copies with it</span>
+              </label>
+            </>
+          )}
+          {d.mode !== 'curve' && <label className="field">
             <span>{d.mode === 'circular' ? 'About' : 'Along'}</span>
             <RefPicker
               value={chosen || null}
@@ -1136,12 +1231,12 @@ export function FeatureEditor() {
               onChange={(key) => set({ axis: options.find((o) => o.key === key)?.ref ?? null })}
               onHover={(key) => hintAxis(key, options, chosen)}
             />
-          </label>
+          </label>}
           <Num label="Count" unit="" testId="pattern-count" slot="count" value={d.count} onCommit={(v) => set({ count: Math.max(2, Math.round(Math.abs(v))) })} hint="Copies in all, the body itself counted" />
           {d.mode === 'circular' ? (
             <Num label="Over" unit="°" testId="pattern-step" slot="step" value={d.step} nominal="angle" onCommit={(v) => set({ step: Math.abs(v) })} hint="The angle from the first copy to the last: 360° spreads them evenly round" />
           ) : (
-            <Num label="Spacing" testId="pattern-step" slot="step" value={d.step} nominal="length" onCommit={(v) => set({ step: Math.abs(v) })} hint="The distance from one copy to the next" />
+            <Num label="Spacing" testId="pattern-step" slot="step" value={d.step} nominal="length" onCommit={(v) => set({ step: Math.abs(v) })} hint={d.mode === 'curve' ? 'The distance from one copy to the next, along the curve; 0 spreads them evenly to its end' : 'The distance from one copy to the next'} />
           )}
           {d.mode === 'linear' && (
             <>
@@ -1611,7 +1706,7 @@ export function FeatureEditor() {
       <BuildSays featureId={d.featureId} />
       {fields}
       {!planned && !leaning && <PreviewLine preview={ready ? preview : { status: 'idle' }} testPrefix={testKind} />}
-      {!planned && !leaning && <AnalysisRow testPrefix={testKind} />}
+      {!planned && !leaning && d.kind !== 'curve' && <AnalysisRow testPrefix={testKind} />}
       <button className="primary block" data-test={`${testKind}-create`} disabled={!ready} title="Enter does the same" onClick={() => re.getState().commitFeature()}>
         {d.featureId !== undefined
           ? 'Save changes'

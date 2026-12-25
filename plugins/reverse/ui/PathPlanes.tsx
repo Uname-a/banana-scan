@@ -21,8 +21,9 @@ export function PathPlanes({ onClose }: { onClose: () => void }) {
   const features = useReverse((s) => s.features)
   const elements = useStore((s) => s.elements)
   const sketches = features.filter((f): f is SketchFeature => f.kind === 'sketch')
+  const curves = features.filter((f) => f.kind === 'curve' && !f.suppressed)
   const paths = elements.filter((e) => e.fit && (e.fit.kind === 'line' || e.fit.kind === 'circle' || e.fit.kind === 'cylinder' || e.fit.kind === 'cone'))
-  const [source, setSource] = useState<string>(() => (sketches.length > 0 ? `sketch:${sketches[sketches.length - 1].id}` : paths.length > 0 ? `element:${paths[0].id}` : ''))
+  const [source, setSource] = useState<string>(() => (curves.length > 0 ? `curve:${curves[curves.length - 1].id}` : sketches.length > 0 ? `sketch:${sketches[sketches.length - 1].id}` : paths.length > 0 ? `element:${paths[0].id}` : ''))
   const [mode, setMode] = useState<Mode>('count')
   const [spacing, setSpacing] = useState(() => len.fromDisplay(len.step(10)))
   const [count, setCount] = useState(5)
@@ -33,7 +34,7 @@ export function PathPlanes({ onClose }: { onClose: () => void }) {
   const pathOf = (): PathIn | null => {
     const [kind, id] = source.split(':')
     if (!id) return null
-    return kind === 'sketch' ? { sketch: Number(id) } : { element: Number(id) }
+    return kind === 'curve' ? { curve: Number(id) } : kind === 'sketch' ? { sketch: Number(id) } : { element: Number(id) }
   }
   const make = async () => {
     const path = pathOf()
@@ -64,7 +65,16 @@ export function PathPlanes({ onClose }: { onClose: () => void }) {
       <label className="field">
         <span>Path</span>
         <select data-test="path-planes-source" value={source} onChange={(e) => setSource(e.target.value)}>
-          {sketches.length + paths.length === 0 && <option value="">Draw a sketch or measure a line, circle or axis first</option>}
+          {sketches.length + paths.length + curves.length === 0 && <option value="">Draw a sketch or measure a line, circle or axis first</option>}
+          {curves.length > 0 && (
+            <optgroup label="Curves">
+              {curves.map((c) => (
+                <option key={c.id} value={`curve:${c.id}`}>
+                  {c.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
           {sketches.length > 0 && (
             <optgroup label="A sketch's chain">
               {sketches.map((s) => (

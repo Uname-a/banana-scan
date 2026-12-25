@@ -50,11 +50,17 @@ function touches(step: BuildStep, sketchOf: (id: number) => Sketch | undefined):
     case 'wrap':
     case 'thicken':
       if (step.kind === 'thicken') reads.push(step.sheet)
+      if (step.kind === 'sweep' && step.curve !== undefined) reads.push(step.curve)
       if (step.kind === 'extrude' || step.kind === 'revolve') {
         sketches.push(step.sketchId)
         if (step.onFace) reads.push(step.onFace.body)
       }
       if (step.kind === 'loft' || step.kind === 'sweep' || step.kind === 'wrap') sketches.push(...step.sketches)
+      if ((step.kind === 'loft' || step.kind === 'sweep') && step.skin) {
+        for (const g of step.skin.guides) (g.pieces ? sketches : reads).push(g.id)
+        // On from the faces beside it: of whatever body has them.
+        if (step.kind === 'loft' && (step.skin.start?.way === 'tangent' || step.skin.end?.way === 'tangent')) all = true
+      }
       if (step.kind === 'extrude') {
         if (step.faceProfile) reads.push(step.faceProfile.body)
         const until = step.until
@@ -74,6 +80,16 @@ function touches(step: BuildStep, sketchOf: (id: number) => Sketch | undefined):
         makes = step.op === 'join'
       }
       break
+    case 'curve': {
+      const s = step.source
+      if (s.by === 'project') sketches.push(s.sketchId)
+      if (s.by === 'offset') reads.push(s.curve)
+      if (s.by === 'meet') for (const x of s.sides) if ('body' in x) reads.push(x.body)
+      if ('on' in s && typeof s.on === 'number') reads.push(s.on)
+      makes = true
+      scan = true
+      break
+    }
     case 'sheet':
       sketches.push(step.sketchId)
       makes = true
@@ -121,6 +137,11 @@ function touches(step: BuildStep, sketchOf: (id: number) => Sketch | undefined):
       reads.push(step.body, ...toolsOf(step))
       changes.push(step.body)
       break
+    case 'pattern':
+      reads.push(step.body)
+      changes.push(step.body)
+      if (step.along) (step.along.pieces ? sketches : reads).push(step.along.path)
+      break
     case 'split':
       reads.push(step.body, ...step.tools)
       changes.push(step.body)
@@ -128,6 +149,11 @@ function touches(step: BuildStep, sketchOf: (id: number) => Sketch | undefined):
       break
     case 'replaceFace':
       reads.push(step.body, step.sheet)
+      changes.push(step.body)
+      break
+    case 'rib':
+      reads.push(step.body)
+      sketches.push(step.sketchId)
       changes.push(step.body)
       break
     case 'splitFace':

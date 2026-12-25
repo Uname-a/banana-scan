@@ -294,6 +294,13 @@ export interface FaceProfile {
   face: FaceRef
 }
 
+/** A wall along a sketch's lines: how thick, and where it stands — half to
+ *  each side of the line, or all to its left or its right as it was drawn. */
+export interface ThinWall {
+  thickness: number
+  side?: 'both' | 'left' | 'right'
+}
+
 export interface ExtrudeFeature extends FeatureFlags {
   id: number
   kind: 'extrude'
@@ -312,6 +319,9 @@ export interface ExtrudeFeature extends FeatureFlags {
   regionsByPlace?: string[]
   /** A face of a body pulled as it stands, in place of a sketch's regions. */
   face?: FaceProfile
+  /** The sketch's lines given a wall, in place of its regions, which are
+   *  then empty — see thinWall.ts. */
+  thin?: ThinWall
   extent: ExtrudeExtent
   /** Degrees the sides lean in as the extrusion goes away from the sketch
    *  plane — a moulded boss's draft; absent or 0 for straight sides. The
@@ -387,6 +397,12 @@ export function revolveMaxDeg(pitch: number | undefined): number {
 
 /** Hollow a body to a wall: the faces named are taken away to open it;
  *  none named leaves it closed, hollow inside. */
+/** Faces of a shell with a wall of their own. */
+export interface ShellWall {
+  faces: FaceRef[]
+  thickness: number
+}
+
 export interface ShellFeature extends FeatureFlags {
   id: number
   kind: 'shell'
@@ -398,6 +414,8 @@ export interface ShellFeature extends FeatureFlags {
    *  edgesWhere. */
   facesWhere?: StoredPick<FaceRef>[]
   thickness: number
+  /** Faces with walls of their own, the others `thickness`. */
+  walls?: ShellWall[]
   /** The expressions driving the numbers above, by the field as the box
    *  shows it — see parameters.ts; the numbers hold what they last came
    *  to. Absent when every number was typed as one. */
@@ -429,6 +447,12 @@ export interface FilletFeature extends FeatureFlags {
    *  along each — the first at the edge's first end as body.describe lists
    *  it — beside `edges` at `radius`; each its own, after those, no chain. */
   variable?: VariableEdge[]
+  /** The tops of walls each closed by one round from side to side, at the
+   *  radius their width gives, in place of edges — see faceRound.ts. */
+  full?: FaceRef[]
+  /** Two sets of faces to round between, at `radius`, wherever a face of the
+   *  one meets a face of the other, in place of edges. */
+  between?: [FaceRef[], FaceRef[]]
   /** The expressions driving the numbers above, by the field as the box
    *  shows it — see parameters.ts; the numbers hold what they last came
    *  to. Absent when every number was typed as one. */
@@ -744,6 +768,27 @@ export interface SplitFaceFeature extends FeatureFlags {
   visible: boolean
 }
 
+/** A rib: a sketch's open lines filled in their own plane as far as the
+ *  part's next faces, and joined to the body — see rib.ts. */
+export interface RibFeature extends FeatureFlags {
+  id: number
+  kind: 'rib'
+  name: string
+  body: number
+  sketchId: number
+  thickness: number
+  /** Half to each side of the sketch plane, or all of it to the side its
+   *  normal points to (left) or away from it (right). */
+  side?: 'both' | 'left' | 'right'
+  /** Degrees each side leans out from the line on. */
+  draftDeg?: number
+  /** Filled to the line's right as it was drawn (true), to its left (false);
+   *  absent, to whichever of the two the part closes, the left first. */
+  reverse?: boolean
+  exprs?: Record<string, string>
+  visible: boolean
+}
+
 /** A body grown all round by a distance — its convex edges rounded over,
  *  as an offset rounds them — or shrunk by a negative one: the keep-out
  *  round a bought-in part, the pocket it sits in with its clearance. Kept,
@@ -999,6 +1044,81 @@ export interface LoftFeature extends FeatureFlags {
   ruled: boolean
   op: BodyOp
   target?: number
+  /** Any of these makes it a smooth skin of the app's own (loftSkin.ts):
+   *  curves or sketches it is stretched to between its sections, one or two
+   *  (`stretch`: along the line between two, or both ways); how it leaves
+   *  its first section and reaches its last; its last joined to its first;
+   *  and, `even`, no rail going past the sections it runs between. */
+  guides?: number[]
+  stretch?: 'both' | 'along'
+  start?: LoftEndWay
+  end?: LoftEndWay
+  closed?: boolean
+  even?: boolean
+  visible: boolean
+}
+
+/** How a loft leaves an end: square to its section, or on from the faces of
+ *  the bodies beside it; the weight how far it keeps to that, 1 as fast as
+ *  the loft goes. */
+export interface LoftEndWay {
+  way: 'square' | 'tangent'
+  weight?: number
+}
+
+/** How a swept section stands to its path: square to it, turning as little
+ *  as it can; keeping its own way; or square, one side kept towards `up`. */
+export type SweepStand = 'square' | 'parallel' | { up: Vec3 }
+
+/** What a curve is laid on: the scan, or a body's surface as it stands
+ *  before it. */
+export type CurveOn = 'scan' | number
+
+/** One of the two faces a curve runs along where they meet: a face of the
+ *  scan round a point, grown while it has not turned `angleDeg` from it; a
+ *  plane; a sheet, or a face of a body. */
+export type CurveSide<P = PlaneRef> = { at: Vec3; angleDeg?: number } | { plane: P } | { body: number; face?: FaceRef }
+
+/** Where a curve comes from. Points are in the part's frame, mm. */
+export type CurveSource<P = PlaneRef> =
+  /** Smoothly through points: each taken to the scan or a body, to the
+   *  `middle` of the tube it lies on or in, or left where it is (`free`).
+   *  `follow`: along the surface, or down the tube, between them too. */
+  | { by: 'points'; points: Vec3[]; on: CurveOn | 'middle' | 'free'; follow?: boolean; closed?: boolean }
+  /** Along the scan's sharp edges: of one point the whole edge it lies on,
+   *  of several the way along them from each to the next. */
+  | { by: 'crease'; points: Vec3[]; angleDeg?: number }
+  /** Round the rim of the face a point lies on — its outermost, or the one
+   *  nearest `near` — or, `open`, the open rim nearest the point. */
+  | { by: 'rim'; at: Vec3; on: CurveOn; angleDeg?: number; open?: boolean; near?: Vec3 }
+  /** Where two faces meet, each carried on past its edge: the sharp edge
+   *  there would be under a round. Kept where it is within `reach` mm of
+   *  both; of several stretches the longest, or the one nearest `near`. */
+  | { by: 'meet'; sides: [CurveSide<P>, CurveSide<P>]; reach?: number; near?: Vec3 }
+  /** A sketch's one chain dropped onto the surface along its plane's normal:
+   *  `both` ways, taking the nearest, `along` it, or `against` it. */
+  | { by: 'project'; sketchId: number; on: CurveOn; way?: 'both' | 'along' | 'against' }
+  /** Down the middle of a bent tube from a point inside it. */
+  | { by: 'tube'; start: Vec3; dir: Vec3; both?: boolean; maxLength?: number }
+  /** Another curve carried `distance` sideways along the surface, to its
+   *  left seen from outside, below zero to its right. */
+  | { by: 'offset'; curve: number; distance: number; on: CurveOn }
+
+/** A curve in 3D: no body, but what others are made along — a sweep's path,
+ *  a loft's guide, a pattern's way, the line a sheet is split along. Read
+ *  off the scan at every build (core/curveBuild.ts). */
+export interface CurveFeature extends FeatureFlags {
+  id: number
+  kind: 'curve'
+  name: string
+  source: CurveSource
+  /** How near what it is read from it is held, mm, where the scan's scatter
+   *  lets it; absent, CURVE_TOLERANCE. */
+  tolerance?: number
+  /** One smooth curve: no corner, and no straight or round stretch read into
+   *  it. */
+  smooth?: boolean
+  exprs?: Record<string, string>
   visible: boolean
 }
 
@@ -1014,11 +1134,22 @@ export interface SweepFeature extends FeatureFlags {
   /** The sketch whose largest region is swept. */
   profile: number
   /** The sketch whose one chain the profile follows, from its end nearest
-   *  the profile. Absent where the sweep has a route. */
+   *  the profile — or a Curve, read off the scan (sweepCurve.ts). Absent
+   *  where the sweep has a route. */
   path?: number
   /** The centreline in the part's frame, in place of a path: it moves with
    *  the part as a sketch's frame does, and reads no sketch. */
   route?: SweepRoute
+  /** Any of these makes it a skin of the app's own (sweepSkin.ts): further
+   *  profiles along the path, each on its own sketch; one or two curves or
+   *  sketches beside it that the section is stretched to (`stretch`, as a
+   *  loft's; one guide stretches it both ways); how it stands; and a turn
+   *  from the start to the end, degrees. */
+  sections?: number[]
+  guides?: number[]
+  stretch?: 'both' | 'along'
+  stand?: SweepStand
+  twistDeg?: number
   op: BodyOp
   target?: number
   visible: boolean
@@ -1077,14 +1208,22 @@ export interface PatternFeature extends FeatureFlags {
   kind: 'pattern'
   name: string
   body: number
-  mode: 'circular' | 'linear'
+  mode: 'circular' | 'linear' | 'curve'
   /** Circular: the axis turned about. Linear: the direction stepped
-   *  along. */
-  axis: AxisRef
+   *  along. A curve's has none. */
+  axis?: AxisRef
+  /** Curve only: what the copies stand along (patternPath.ts), a Curve or a
+   *  sketch of one chain, by id. */
+  path?: number
+  /** Curve only: each copy turned as the path's way has turned; else only
+   *  moved. */
+  turn?: boolean
   count: number
   /** Circular: the angle from the first copy to the last, degrees — 360
    *  is a full turn, `count` copies round with none on the first (see
-   *  patternPitch). Linear: the spacing, millimetres. Projects saved
+   *  patternPitch). Linear: the spacing, millimetres; along
+   *  a curve that too, measured along it, or 0 for evenly to its end — round
+   *  a closed one, evenly with none on the first. Projects saved
    *  before part version 2 held a circular pitch × count here, and are
    *  turned into the span on load. */
   step: number
@@ -1327,8 +1466,8 @@ export type TrimPrimitive = {
   footprint?: Vec3[]
 } | Exclude<Primitive, { kind: 'slab' | 'prism' | 'gear' }>
 
-export type BodyFeature = ShellFeature | FilletFeature | ChamferFeature | HoleFeature | ThreadFeature | CutPlaneFeature | MirrorFeature | BooleanFeature | SplitFeature | PatternFeature | DraftFeature | MoveFaceFeature | DeleteFaceFeature | OffsetBodyFeature | ExtendFeature | FillFeature | ReplaceFaceFeature | SplitFaceFeature
-export type Feature = SketchFeature | ExtrudeFeature | RevolveFeature | ExtractFeature | GearFeature | SheetFeature | LoftFeature | SweepFeature | WrapFeature | ThickenFeature | SurfaceFeature | NetworkFeature | TrimFeature | ImportFeature | MoveBodyFeature | BodyFeature
+export type BodyFeature = ShellFeature | FilletFeature | ChamferFeature | HoleFeature | ThreadFeature | CutPlaneFeature | MirrorFeature | BooleanFeature | SplitFeature | PatternFeature | DraftFeature | MoveFaceFeature | DeleteFaceFeature | OffsetBodyFeature | ExtendFeature | FillFeature | ReplaceFaceFeature | SplitFaceFeature | RibFeature
+export type Feature = SketchFeature | CurveFeature | ExtrudeFeature | RevolveFeature | ExtractFeature | GearFeature | SheetFeature | LoftFeature | SweepFeature | WrapFeature | ThickenFeature | SurfaceFeature | NetworkFeature | TrimFeature | ImportFeature | MoveBodyFeature | BodyFeature
 
 /** The solid an extracted element or shadow becomes, resolved to plain
  *  geometry. */
@@ -1413,14 +1552,22 @@ export function referencesOf(f: Feature): number[] {
       }
       return refs
     }
+    case 'curve': {
+      const s = f.source
+      const on = 'on' in s && typeof s.on === 'number' ? [s.on] : []
+      if (s.by === 'project') return [s.sketchId, ...on]
+      if (s.by === 'offset') return [s.curve, ...on]
+      if (s.by === 'meet') return s.sides.flatMap((x) => ('body' in x ? [x.body] : []))
+      return on
+    }
     case 'trim':
       return f.tools.filter((t) => t.kind === 'body').map((t) => t.id)
     case 'split':
       return [f.body, ...f.tools]
     case 'loft':
-      return f.target === undefined ? [...f.sketches] : [...f.sketches, f.target]
+      return [...f.sketches, ...(f.guides ?? []), ...(f.target === undefined ? [] : [f.target])]
     case 'sweep':
-      return [f.profile, ...(f.path === undefined ? [] : [f.path]), ...(f.target === undefined ? [] : [f.target])]
+      return [f.profile, ...(f.path === undefined ? [] : [f.path]), ...(f.sections ?? []), ...(f.guides ?? []), ...(f.target === undefined ? [] : [f.target])]
     case 'wrap':
       return f.target === undefined ? [f.sketchId] : [f.sketchId, f.target]
     case 'thicken':
@@ -1433,8 +1580,10 @@ export function referencesOf(f: Feature): number[] {
       return [f.body, f.sheet]
     case 'splitFace':
       return [f.body, ...(f.sketchId !== undefined ? [f.sketchId] : []), ...(f.sheet !== undefined ? [f.sheet] : [])]
+    case 'rib':
+      return [f.body, f.sketchId]
     case 'pattern':
-      return f.features ? [f.body, ...f.features] : [f.body]
+      return [f.body, ...(f.features ?? []), ...(f.path === undefined ? [] : [f.path])]
     default:
       return [f.body]
   }

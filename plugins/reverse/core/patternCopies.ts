@@ -55,7 +55,7 @@ export const isFaceKey = (key: number): boolean => key >= 0
 
 /** A pattern as the builder plays it (buildSteps.ts). */
 export interface PatternMotion {
-  mode: 'circular' | 'linear'
+  mode: 'circular' | 'linear' | 'curve'
   origin: Vec3
   dir: Vec3
   count: number

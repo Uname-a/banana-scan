@@ -161,6 +161,43 @@ export function validateFeatureJson(e: Record<string, unknown>): void {
     for (const p of array(route.points, 'sweep.route.points')) vector(p, 3, 'sweep.route.points')
     fields(route, 'bendRadius', 'number', 'sweep.route')
   }
+  if (e.kind === 'extrude' && e.thin !== undefined) fields(object(e.thin, 'extrude.thin'), 'thickness', 'number', 'extrude.thin')
+  if (e.kind === 'fillet' && e.full !== undefined) array(e.full, 'fillet.full')
+  if (e.kind === 'fillet' && e.between !== undefined) for (const x of array(e.between, 'fillet.between')) array(x, 'fillet.between')
+  if (e.kind === 'rib') for (const k of ['sketchId', 'thickness']) fields(e, k, 'number', 'rib')
+  if (e.kind === 'shell' && e.walls !== undefined)
+    for (const item of array(e.walls, 'shell.walls')) {
+      const w = object(item, 'shell.wall')
+      array(w.faces, 'shell.wall.faces')
+      fields(w, 'thickness', 'number', 'shell.wall')
+    }
+  if (e.kind === 'sweep' || e.kind === 'loft') {
+    for (const key of ['sections', 'guides']) if (e[key] !== undefined) for (const id of array(e[key], `${e.kind}.${key}`)) if (typeof id !== 'number') invalid(`${e.kind}.${key}`)
+    if (typeof e.stand === 'object') vector(object(e.stand, 'sweep.stand').up, 3, 'sweep.stand.up')
+    if (e.twistDeg !== undefined) fields(e, 'twistDeg', 'number', 'sweep')
+    for (const key of ['start', 'end']) if (e[key] !== undefined && !['square', 'tangent'].includes(object(e[key], `loft.${key}`).way as string)) invalid(`loft.${key}.way`)
+  }
+  if (e.kind === 'curve') {
+    const s = object(e.source, 'curve.source')
+    const known = ['points', 'crease', 'rim', 'meet', 'project', 'tube', 'offset']
+    if (!known.includes(s.by as string)) invalid('curve.source.by')
+    if (s.by === 'points' || s.by === 'crease') for (const p of array(s.points, 'curve.source.points')) vector(p, 3, 'curve.source.points')
+    if (s.by === 'rim') vector(s.at, 3, 'curve.source.at')
+    if (s.by === 'tube') for (const k of ['start', 'dir']) vector(s[k], 3, `curve.source.${k}`)
+    if (s.by === 'project') fields(s, 'sketchId', 'number', 'curve.source')
+    if (s.by === 'offset') fields(s, 'curve distance', 'number', 'curve.source')
+    if (s.by === 'meet') {
+      const sides = array(s.sides, 'curve.source.sides')
+      if (sides.length !== 2) invalid('curve.source.sides')
+      for (const item of sides) {
+        const x = object(item, 'curve.source.side')
+        if (x.at !== undefined) vector(x.at, 3, 'curve.source.side.at')
+        else if (x.plane !== undefined) posed(object(x.plane, 'curve.source.side.plane'), 'curve.source.side.plane.pose')
+        else fields(x, 'body', 'number', 'curve.source.side')
+      }
+    }
+    if (s.near !== undefined) vector(s.near, 3, 'curve.source.near')
+  }
   if (e.kind === 'split' && typeof e.keep === 'object') for (const p of array(object(e.keep, 'split.keep').at, 'split.keep.at')) vector(p, 3, 'split.keep.at')
   if (e.kind === 'import') {
     const file = object(e.file, 'import.file')

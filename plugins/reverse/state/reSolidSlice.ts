@@ -59,7 +59,7 @@ export const solidSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'extrude
         selection: null,
         gripField: null,
         buildVersion: s.buildVersion + 1,
-        extrudeDraft: { featureId: f.id, name: f.name, ...(f.exprs ? { exprs: f.exprs } : {}), sketchId: f.face ? null : f.sketchId, regions: [...f.regions], ...(f.face ? { face: f.face } : {}), extent: f.extent, draftDeg: f.draftDeg ?? 0, ...(f.direction ? { direction: f.direction } : {}), op: f.op },
+        extrudeDraft: { featureId: f.id, name: f.name, ...(f.exprs ? { exprs: f.exprs } : {}), sketchId: f.face ? null : f.sketchId, regions: [...f.regions], ...(f.face ? { face: f.face } : {}), extent: f.extent, draftDeg: f.draftDeg ?? 0, ...(f.direction ? { direction: f.direction } : {}), ...(f.thin ? { thin: f.thin } : {}), op: f.op },
       }
     }),
   setExtrude: (patch) =>
@@ -148,10 +148,11 @@ export const solidSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'extrude
         ...remember(s),
         features: hideSketches(s.features, taken).map((f) => {
           if (f.id !== id || f.kind !== 'extrude') return f
-          const { face: _face, direction: _direction, ...kept } = withoutTarget(f)
+          const { face: _face, direction: _direction, thin: _thin, ...kept } = withoutTarget(f)
           void _face
+          void _thin
           void _direction
-          return withExprs({ ...kept, name: d.name?.trim() || f.name, sketchId: d.face ? 0 : d.sketchId!, regions: d.face ? [] : [...d.regions], ...(d.face ? { face: d.face } : {}), extent: d.extent, draftDeg: d.draftDeg, ...(d.direction ? { direction: d.direction } : {}), op: d.op }, d.exprs)
+          return withExprs({ ...kept, name: d.name?.trim() || f.name, sketchId: d.face ? 0 : d.sketchId!, regions: d.face || d.thin ? [] : [...d.regions], ...(d.face ? { face: d.face } : d.thin ? { thin: d.thin } : {}), extent: d.extent, draftDeg: d.draftDeg, ...(d.direction ? { direction: d.direction } : {}), op: d.op }, d.exprs)
         }),
         extrudeDraft: null,
         preview: { status: 'idle' },
@@ -166,7 +167,7 @@ export const solidSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'extrude
       ...remember(s),
       features: [
         ...hideSketches(s.features, d.face ? [] : [d.sketchId!]),
-        { id, kind: 'extrude', name: d.name?.trim() || name, sketchId: d.face ? 0 : d.sketchId!, regions: d.face ? [] : [...d.regions], ...(d.face ? { face: d.face } : {}), extent: d.extent, draftDeg: d.draftDeg, ...(d.direction ? { direction: d.direction } : {}), op: d.op, ...(d.exprs ? { exprs: d.exprs } : {}), visible: true },
+        { id, kind: 'extrude', name: d.name?.trim() || name, sketchId: d.face ? 0 : d.sketchId!, regions: d.face || d.thin ? [] : [...d.regions], ...(d.face ? { face: d.face } : d.thin ? { thin: d.thin } : {}), extent: d.extent, draftDeg: d.draftDeg, ...(d.direction ? { direction: d.direction } : {}), op: d.op, ...(d.exprs ? { exprs: d.exprs } : {}), visible: true },
       ],
       nextFeatureId: id + 1,
       nextOfKind,

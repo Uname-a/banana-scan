@@ -707,6 +707,7 @@ export function useReverseWorkspace({
     if (onReverse && d && 'body' in d && d.body !== null) {
       const body = d.body
       if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace' || d.kind === 'replaceFace' || d.kind === 'splitFace') for (const f of d.faces) if (f.hash >= 0) faces.push({ bodyId: body, hash: f.hash })
+      if (d.kind === 'shell') for (const w of d.walls ?? []) for (const f of w.faces) if (f.hash >= 0) faces.push({ bodyId: body, hash: f.hash })
       if (d.kind === 'thread' && d.face && d.face.hash >= 0) faces.push({ bodyId: body, hash: d.face.hash })
       if (d.kind === 'extend' || d.kind === 'fill') for (const e of d.edges) if (e.hash >= 0) edges.push({ bodyId: body, hash: e.hash })
       if (d.kind === 'fillet' || d.kind === 'chamfer') {
@@ -750,7 +751,7 @@ export function useReverseWorkspace({
   const draftFeature = (): Feature | null => {
     if (featureDraft) return featureOfDraft(featureDraft, featureDraft.featureId ?? PREVIEW_ID, 'Preview')
     if (!draft) return null
-    if (!extrudeDraft?.face && (draft.sketchId === null || draft.regions.length === 0)) return null
+    if (!extrudeDraft?.face && (draft.sketchId === null || (draft.regions.length === 0 && !extrudeDraft?.thin))) return null
     if (extrudeDraft) {
       const e = extrudeDraft.extent
       if (e.kind === 'toPlane' && !e.plane) return null
@@ -766,7 +767,7 @@ export function useReverseWorkspace({
       // A face pulled is previewed under the feature's own id too: the
       // face is found on the body as it stood before the extrude.
       const own = onPart || extrudeDraft.face !== undefined
-      return { id: own ? (extrudeDraft.featureId ?? PREVIEW_ID) : PREVIEW_ID, kind: 'extrude', name: 'Preview', sketchId: extrudeDraft.sketchId ?? 0, regions: extrudeDraft.regions, ...(extrudeDraft.face ? { face: extrudeDraft.face } : {}), extent: e, draftDeg: extrudeDraft.draftDeg, ...(extrudeDraft.direction ? { direction: extrudeDraft.direction } : {}), op: onPart ? extrudeDraft.op : 'new', visible: true }
+      return { id: own ? (extrudeDraft.featureId ?? PREVIEW_ID) : PREVIEW_ID, kind: 'extrude', name: 'Preview', sketchId: extrudeDraft.sketchId ?? 0, regions: extrudeDraft.regions, ...(extrudeDraft.face ? { face: extrudeDraft.face } : extrudeDraft.thin ? { thin: extrudeDraft.thin } : {}), extent: e, draftDeg: extrudeDraft.draftDeg, ...(extrudeDraft.direction ? { direction: extrudeDraft.direction } : {}), op: onPart ? extrudeDraft.op : 'new', visible: true }
     }
     if (revolveDraft) {
       if (!revolveDraft.axis || !(revolveDraft.angleDeg > 0)) return null
@@ -783,6 +784,7 @@ export function useReverseWorkspace({
         const first = featureDraft.bodies[0]
         return first === undefined ? bodyColor(nextFeatureId) : (bodies.find((b) => b.id === first)?.color ?? bodyColor(first))
       }
+      if (featureDraft.kind === 'curve') return bodyColor(featureDraft.featureId ?? nextFeatureId)
       return bodyColor(featureDraft.body ?? nextFeatureId)
     }
     return !draft ? '#ffffff' : draft.op === 'cut' ? CUT_COLOR : bodyColor(draft.featureId ?? nextFeatureId)
@@ -909,7 +911,7 @@ export function useReverseWorkspace({
     // nor one swept askew, whose stretch would be a shear.
     const prism =
       step.kind === 'extrude' && typeof step.from === 'number' && typeof step.to === 'number' && !step.until && step.draftDeg === 0 && !step.along
-        ? { key: `${step.sketchId}|${extrudeDraft?.regions.join(',')}|${step.faceProfile ? `face:${step.faceProfile.body}:${step.faceProfile.face.centroid.join(',')}` : ''}|${step.draftDeg}`, origin: step.origin, dir: step.dir, from: step.from, to: step.to }
+        ? { key: `${step.sketchId}|${extrudeDraft?.regions.join(',')}|${extrudeDraft?.thin ? `${extrudeDraft.thin.side}:${extrudeDraft.thin.thickness}` : ''}|${step.faceProfile ? `face:${step.faceProfile.body}:${step.faceProfile.face.centroid.join(',')}` : ''}|${step.draftDeg}`, origin: step.origin, dir: step.dir, from: step.from, to: step.to }
         : null
     ghostWanted.current = prism
     if (prism && ghostBase.current?.key === prism.key) {
@@ -949,7 +951,7 @@ export function useReverseWorkspace({
             if (m) reScene()?.setBodyPreviewStretch(m)
           }
           if (!latest) return
-          useReverse.getState().setPreview({ status: 'ok', volume: answer.volume, closed: answer.closed, ...(answer.surface ? { surface: answer.surface } : {}), ...(answer.trim ? { trim: answer.trim } : {}), ...(answer.network ? { network: answer.network } : {}), ...(answer.sheetFaces !== undefined ? { sheetFaces: answer.sheetFaces } : {}), ...(answer.failure ? { failure: answer.failure } : {}) })
+          useReverse.getState().setPreview({ status: 'ok', volume: answer.volume, closed: answer.closed, ...(answer.surface ? { surface: answer.surface } : {}), ...(answer.trim ? { trim: answer.trim } : {}), ...(answer.network ? { network: answer.network } : {}), ...(answer.curve ? { curve: answer.curve } : {}), ...(answer.sheetFaces !== undefined ? { sheetFaces: answer.sheetFaces } : {}), ...(answer.failure ? { failure: answer.failure } : {}) })
           setGhostTick((t) => t + 1)
         })
         .catch((e) => {
@@ -993,6 +995,7 @@ export function useReverseWorkspace({
     }
     if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace' || d.kind === 'replaceFace' || d.kind === 'splitFace') {
       if (d.faces.some((f) => f.hash < 0)) re.setFeatureDraft({ faces: d.faces.map(faceOf) })
+      if (d.kind === 'shell' && d.walls?.some((w) => w.faces.some((f) => f.hash < 0))) re.setFeatureDraft({ walls: d.walls.map((w) => ({ ...w, faces: w.faces.map(faceOf) })) })
     } else if (d.kind === 'thread') {
       if (d.face && d.face.hash < 0) re.setFeatureDraft({ face: faceOf(d.face) })
     } else if (d.kind === 'fillet' || d.kind === 'chamfer' || d.kind === 'extend' || d.kind === 'fill') {
@@ -1192,7 +1195,9 @@ export function useReverseWorkspace({
     }
   }, [kernelStatus, fileName, triangleCount, appliedAlignment, session])
 
-  const liveMapOn = useRePrefs((s) => s.liveMap)
+  // A curve has no faces to hold the scan against: no map beside its box.
+  const curveOpen = useReverse((s) => s.featureDraft?.kind === 'curve')
+  const liveMapOn = useRePrefs((s) => s.liveMap) && !curveOpen
   const liveMapRange = useRePrefs((s) => s.liveMapRange)
   const colormap = usePrefs((s) => s.colormap)
   const bodyMap = useReverse((s) => s.bodyMap)

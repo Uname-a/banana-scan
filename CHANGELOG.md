@@ -60,6 +60,66 @@ the same number as `appVersion`. How a release is cut is in
   `element.construct`. A project that holds one does not open in an earlier
   version.
 
+- **Curves in 3D, read off the scan** (Reverse engineer, 2026-12-24). A new
+  feature, **Curve**: smoothly through points clicked on the scan, or down
+  the middle of the tube they lie on; along a sharp edge; round a face's rim;
+  the sharp edge two faces would meet in under a round; a sketch dropped onto
+  the surface; a tube's middle; or beside another curve along the surface. It
+  is read again at every build, says how far off the scan it runs, and its
+  points are dragged along the scan. A **Sweep** follows it — a freely bent
+  one by a skin of the app's own, held to the path within a micron, where the
+  kernel's strayed by up to a millimetre — a **Pattern** stands its copies
+  along it, turned with it or not, and a sheet is **Split** along it. A
+  project with one does not open in an earlier version. For an agent:
+  `{ kind: "curve", source }`, `path` on a sweep, a pattern
+  (`mode: "curve"`) and `reverse.plane.along_path`, and `result.curve`.
+
+- **Sweeps and lofts led by more than their sketches** (Reverse engineer,
+  2026-12-24). A **Sweep** takes further sections along its path — a duct
+  from a rectangle to a circle round a bend is one feature — one or two
+  curves it is stretched to, a twist, and a stand: square to the path, one
+  side kept towards Z, or its own way all along. A smooth **Loft** takes
+  guides too, leaves each end square to its sketch or on from the faces
+  beside it with a weight, closes on itself, and can be held even: no rail
+  then goes past the sections it runs between, where a smooth one swelled or
+  folded. **Split face** goes along a curve as well. Where a skin would fold
+  through itself it is refused, with the place. A project with one of these
+  does not open right in an earlier version. For an agent: `sections`,
+  `guides`, `stretch`, `stand` and `twistDeg` on a sweep; `guides`,
+  `stretch`, `start`, `end`, `closed` and `even` on a loft.
+
+- **A shell with several walls** (Reverse engineer, 2026-12-24). Faces picked
+  in the **Shell** box can be given a wall of their own, thicker or thinner
+  than the rest, each a number a parameter can drive. Two walls meet at an
+  edge; where a round runs on between them the refusal names the faces that
+  have to share a wall. For an agent: `walls: [{ faces, thickness }]`.
+
+- **Creases found stay on the scan** (Reverse engineer, 2026-12-24). On a
+  worn moulded part, Suggest creases drew a third of its curves off into the
+  air, up to 23 mm: a crease of few points, or one bridged over a gap, was
+  fitted with spans that no point held. Each span has its points now, and the
+  same part's curves keep within 0.6 mm of the scan. The Curve along a sharp
+  edge is read from them.
+
+- **Walls along lines, and ribs** (Reverse engineer, 2026-12-24). An
+  **Extrude** can give the lines of its sketch a wall in place of taking
+  their regions: an open line a strip, a closed one a tube, to the line's
+  left, its right or half to each, and it follows the lines as they change.
+  A **Rib** fills an open line in its own plane down to the part's next
+  faces, a thickness to each side, its sides drafted or not; where the part
+  does not close it, it is refused. A project with one does not open in an
+  earlier version. For an agent: `thin: { thickness, side }` on an extrude,
+  and `{ kind: "rib", sketchId, thickness }`.
+
+- **Rounds told by faces** (Reverse engineer, 2026-12-24). A full round
+  closes a wall's or a rib's top from side to side, its radius read off the
+  top's width and the lean of its sides at every build; and a round lies
+  between two sets of faces wherever one of each meet, across a wall split in
+  several, an old chamfer between them taken off first. Where one does not
+  build, the largest radius that would is named. Through the commands so far:
+  `full: [faces]` or `between: [[faces], [faces]]` on a fillet, in place of
+  `edges`.
+
 - **Mesh Tools: a feature taken off, an edge sharpened, a rim put right,
   even triangles, the mesh parted** (2026-12-24). A boss, lettering or a
   marker dot's scar comes off and the surface round it is carried across the
