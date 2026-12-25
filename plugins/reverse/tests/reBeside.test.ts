@@ -100,6 +100,14 @@ describe('a part with a reference beside it', () => {
     await undo()
     expect(useBeside.getState().beside).toBeNull()
     expect(undoLabels()).toHaveLength(steps)
+
+    // A STEP file, the part's own, is as good a reference: where it was
+    // modelled, so on the part exactly.
+    const { file: step } = await run<{ file: { bytes: Uint8Array } }>('reverse.export.step')
+    const { beside } = await run<{ beside: { step: object | null; triangles: number } }>('deviation.open_reference', { bytes: step.bytes, name: 'as-built.step', beside: true })
+    expect(beside.step).not.toBeNull()
+    const exact = await run<Read>('deviation.measure', { against: 'beside', of: 'part' })
+    expect(Math.max(-exact.stats.min, exact.stats.max)).toBeLessThan(1e-4)
   })
 
   it('says so with nothing modelled', async () => {

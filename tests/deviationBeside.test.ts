@@ -97,7 +97,8 @@ describe('a reference beside the part', () => {
     expect((await state()).stats).toEqual(before.stats)
     // And measured again it reads the same: the pose on it is the same one.
     near((await run<Dev>('deviation.measure')).deviation.stats, before.stats, 1e-4)
-    await undo()
+    // Measuring is no step: one undo takes the alignment back.
+    expect(undoLabels()).toHaveLength(2)
     await undo()
     expect(useStore.getState().appliedAlignment).toBeNull()
     expect(useBeside.getState().beside).toMatchObject({ fit: null })
