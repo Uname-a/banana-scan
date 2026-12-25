@@ -166,4 +166,20 @@ describe('remesh', () => {
     expect(verticesWhere(r, ([x]) => x > 9.9999).length).toBeGreaterThan(10)
     expect(() => remeshMesh(m.positions, m.indices, count(m), { size: 0.005, sharpDeg: 30 })).toThrow(/is the smallest/)
   })
+
+  it('closes no part up until two of its triangles lie on the same three points', () => {
+    // A regular tetrahedron a tenth of the size, and a double pyramid.
+    const small = [
+      { positions: Float32Array.from([1, 1, 1, 1, -1, -1, -1, 1, -1, -1, -1, 1]), indices: Uint32Array.from([0, 1, 2, 0, 3, 1, 0, 2, 3, 1, 3, 2]) },
+      { positions: Float32Array.from([1, 0, 0, -0.5, 0.87, 0, -0.5, -0.87, 0, 0, 0, 1, 0, 0, -1]), indices: Uint32Array.from([0, 1, 3, 1, 2, 3, 2, 0, 3, 1, 0, 4, 2, 1, 4, 0, 2, 4]) },
+    ]
+    for (const m of small) {
+      const r = remeshMesh(m.positions, m.indices, count(m), { size: 10, sharpDeg: null })
+      const corners = Array.from({ length: r.indices.length / 3 }, (_, t) => [...r.indices.slice(t * 3, t * 3 + 3)].sort((a, b) => a - b).join())
+      expect(new Set(corners).size).toBe(corners.length)
+      expect(corners.length).toBeGreaterThanOrEqual(4)
+      expect(figures(r)).toMatchObject({ open: 0, bad: 0, flipped: 0 })
+      expect(figures(r).volume).toBeGreaterThan(0.1)
+    }
+  })
 })

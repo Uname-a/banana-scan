@@ -49,6 +49,23 @@ describe('a rim', () => {
     }
   })
 
+  it('tells the triangles added from those of the old mesh, a circle come to ring by ring or by rows carried on', () => {
+    // So far from round that a circle cuts into the mesh here and lies well
+    // out past it there: what was laid on the way to it is trimmed again.
+    const ragged = sheetMesh(20, 20, 0.7, () => 0, (x, y) => Math.hypot(x - 2, y + 1) < 7 + 2.5 * Math.sin(3 * Math.atan2(y + 1, x - 2)))
+    const oval = sheetMesh(20, 20, 0.7, () => 0, (x, y) => Math.hypot(x, y) > 14 + 2.5 * Math.sin(2 * Math.atan2(y, x)))
+    const corners = (x: Made, t: number) => [0, 1, 2].map((k) => at(x, x.indices[t * 3 + k]).map((v) => v.toFixed(5)).join()).sort().join(' ')
+    for (const [m, s] of [[ragged, { to: 'circle', diameter: 12 }], [ragged, { to: 'circle', diameter: 15.6 }], [oval, { to: 'circle', diameter: 27 }], [oval, { to: 'circle', diameter: 28.6 }], [oval, { to: 'smooth', size: 20 }]] as const) {
+      const old = new Set(Array.from({ length: m.indices.length / 3 }, (_, t) => corners(m, t)))
+      const r = edit(m, { rim: [2, 5, 0], ...s })
+      const fresh = Array.from({ length: r.indices.length / 3 }, (_, t) => t).filter((t) => !old.has(corners(r, t)))
+      const what = JSON.stringify(s)
+      expect([...r.changed], what).toEqual(fresh)
+      expect(r.report.added, what).toBe(fresh.length)
+      expect(r.report.trimmed, what).toBe(m.indices.length / 3 - (r.indices.length / 3 - fresh.length))
+    }
+  })
+
   it('is smoothed: a ragged hole in a bent sheet ends within a third of a triangle of the true one', () => {
     const z = (x: number) => Math.sqrt(50 * 50 - x * x) - 50
     const m = holed(z)
