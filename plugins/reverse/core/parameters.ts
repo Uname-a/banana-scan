@@ -454,6 +454,28 @@ export function exprsFollowingEdges(exprs: ExprMap | undefined, from: readonly n
   return Object.keys(out).length > 0 ? out : undefined
 }
 
+/** The expressions of a shell's box after its walls were given anew: each
+ *  wall's follows it to its place in the list now, `from` as above. */
+export function exprsFollowingWalls(exprs: ExprMap | undefined, from: readonly number[]): ExprMap | undefined {
+  if (!exprs) return undefined
+  const out: ExprMap = {}
+  for (const [path, expr] of Object.entries(exprs)) {
+    const m = /^walls\.(\d+)\.(.+)$/.exec(path)
+    const at = m ? from.indexOf(Number(m[1])) : -1
+    if (!m) out[path] = expr
+    else if (at >= 0) out[`walls.${at}.${m[2]}`] = expr
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
+/** The expressions of a pattern's box without the one behind its step: an
+ *  angle about an axis is no spacing along a line. */
+export function withoutStep(exprs: ExprMap | undefined): ExprMap | undefined {
+  const { step: _step, ...rest } = exprs ?? {}
+  void _step
+  return Object.keys(rest).length > 0 ? rest : undefined
+}
+
 /** The slot of a feature or a draft at a path, or undefined. */
 export function slotAt<T extends Slotted>(x: T, path: string, kind?: string): Slot<T> | undefined {
   return slotsOf(x, kind).find((s) => s.path === path)

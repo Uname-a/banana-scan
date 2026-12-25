@@ -20,6 +20,7 @@ import { findRegions } from '../core/regions'
 import { WRAP_REGION_MAX_STRETCH_PCT } from '../core/wrapRegion'
 import { type AxisRef, type ChamferMode, constrainRefs, type CurveFeature, type ExtendWay, type FillHold, type SketchFeature, type SplitKeep, type SurfaceShape, type ThickenSide, type TrimTool } from '../core/features'
 import { INSERT_SIZES, insertHole, insertSize } from '../core/inserts'
+import { withoutStep } from '../core/parameters'
 import { copiesOf, notRepeated } from '../core/patternFeatures'
 import { snapFitKind } from '../core/snapFace'
 import { symmetryPlaneRef } from '../core/symmetryPlane'
@@ -39,6 +40,7 @@ import { CurveFields } from './CurveFields'
 import { LoftSkinBox, SweepSkinBox } from './SkinFields'
 import { SweepFields } from './SweepFields'
 import { wallRemoved, wallsCleared } from '../state/shellDraft'
+import { takenOut } from '../state/skinFields'
 import { isTrimElement } from '../state/reDrafts'
 import { NetworkFields } from './NetworkEditor'
 import type { ReactElement } from 'react'
@@ -198,7 +200,7 @@ export function FeatureEditor() {
       }
       fields = (
         <>
-          {bodySelect(d.body, (body) => set({ body, edges: [], ...(d.kind === 'fillet' ? { variable: undefined } : {}) }))}
+          {bodySelect(d.body, (body) => set({ body, edges: [], ...(d.kind === 'fillet' ? { variable: undefined, full: undefined, between: undefined } : {}) }))}
           {d.kind === 'fillet' ? (
             <label className="field">
               <span>
@@ -232,8 +234,8 @@ export function FeatureEditor() {
             </label>
           )}
           {d.kind === 'fillet' && (d.full ?? d.between) && (
-            <p className="hint" data-test="fillet-faces" title="Set through the commands (full, between); kept as they are when this box is applied">
-              {d.full ? `A full round over ${d.full.length} face${d.full.length === 1 ? '' : 's'}.` : `Between ${d.between![0].length} and ${d.between![1].length} faces.`}
+            <p className="hint" data-test="fillet-faces" title="Set through the commands (full, between); kept as they are when this box is applied, unless an edge is picked">
+              {d.full ? `A full round over ${d.full.length} face${d.full.length === 1 ? '' : 's'}.` : `Between ${d.between![0].length} and ${d.between![1].length} faces.`} Click an edge of the body and it becomes a round of that edge instead.
             </p>
           )}
           <div className="field">
@@ -1004,7 +1006,7 @@ export function FeatureEditor() {
             <span className="picked" data-test="loft-sketches">
               {sketches.map((s) => (
                 <label key={s.id} className="checkrow">
-                  <input type="checkbox" data-test="loft-sketch" checked={d.sketches.includes(s.id)} onChange={(e) => set({ sketches: e.target.checked ? [...d.sketches, s.id] : d.sketches.filter((t) => t !== s.id) })} />
+                  <input type="checkbox" data-test="loft-sketch" checked={d.sketches.includes(s.id)} onChange={(e) => set(takenOut(d, { sketches: e.target.checked ? [...d.sketches, s.id] : d.sketches.filter((t) => t !== s.id) }))} />
                   <span>{s.name}</span>
                 </label>
               ))}
@@ -1153,9 +1155,9 @@ export function FeatureEditor() {
     case 'sweep':
       fields = (
         <>
-          <SweepFields profile={d.profile} path={d.path} route={d.route} sketches={sketches} curves={curves} onChange={set} />
+          <SweepFields profile={d.profile} path={d.path} route={d.route} sketches={sketches} curves={curves} onChange={(patch) => set(takenOut(d, patch))} />
           {d.route && <Num label="Bend radius" testId="sweep-bend-radius" slot="route.bendRadius" value={d.route.bendRadius} nominal="radius" onCommit={(v) => d.route && set({ route: { ...d.route, bendRadius: Math.abs(v) } })} hint="On the centreline, for every bend without a radius of its own. A bend that does not fit its straights is refused, saying the most it takes." />}
-          <SweepSkinBox d={d} sections={sketches.filter((s) => s.id !== d.profile && s.id !== d.path)} guides={[...sketches, ...curves].filter((s) => s.id !== d.profile && s.id !== d.path && !d.sections?.includes(s.id))} onChange={set} />
+          <SweepSkinBox d={d} sections={sketches.filter((s) => s.id !== d.profile && s.id !== d.path)} guides={[...sketches, ...curves].filter((s) => s.id !== d.profile && s.id !== d.path && !d.sections?.includes(s.id))} onChange={(patch) => set(takenOut(d, patch))} />
           <OpFields op={d.op} canCut={bodies.some((b) => !b.surface)} testPrefix="sweep" onOp={(op) => set({ op })} />
         </>
       )
@@ -1192,7 +1194,7 @@ export function FeatureEditor() {
           )}
           <label className="field">
             <span>Kind</span>
-            <select data-test="pattern-mode" value={d.mode} onChange={(e) => set({ mode: e.target.value as 'circular' | 'linear' | 'curve', step: e.target.value === 'circular' ? 360 : e.target.value === 'curve' ? 0 : len.fromDisplay(len.step(10)), ...(e.target.value === 'curve' && d.path === undefined ? { path: [...features].reverse().find((f) => f.kind === 'curve')?.id } : {}) })}>
+            <select data-test="pattern-mode" value={d.mode} onChange={(e) => set({ exprs: withoutStep(d.exprs), mode: e.target.value as 'circular' | 'linear' | 'curve', step: e.target.value === 'circular' ? 360 : e.target.value === 'curve' ? 0 : len.fromDisplay(len.step(10)), ...(e.target.value === 'curve' && d.path === undefined ? { path: [...features].reverse().find((f) => f.kind === 'curve')?.id } : {}) })}>
               <option value="circular">Circular, about an axis</option>
               <option value="linear">Linear, along a direction</option>
               <option value="curve" disabled={!features.some((f) => f.kind === 'curve' || f.kind === 'sketch')}>
