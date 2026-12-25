@@ -429,6 +429,29 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
       if (has('bodies')) re().setMoveBodies((input.bodies as Ref[]).map((b) => bodyNamed(b).id))
       for (const k of ['translate', 'rotate', 'pivot', 'copy']) if (has(k)) out[k] = input[k]
       break
+    case 'replaceFace':
+      if (has('faces')) out.faces = facesPicked(s, bodyOf(), input.faces as FacePickIn[])
+      if (has('sheet')) {
+        const sheet = bodyNamed(input.sheet as Ref)
+        if (!sheet.surface) invalid(`sheet: ${sheet.name} is a solid — a face is replaced by a surface: one fitted to the scan (kind surface), or a sheet.`)
+        out.sheet = sheet.id
+      }
+      if (has('keep')) out.keep = input.keep
+      break
+    case 'splitFace': {
+      if (has('faces')) out.faces = facesPicked(s, bodyOf(), input.faces as FacePickIn[])
+      const by = ['sketchId', 'sheet', 'plane'].filter((k) => has(k))
+      if (by.length > 1 || (!editing && by.length === 0)) invalid(`A face is split along one of sketchId, sheet and plane — ${by.length === 0 ? 'none is given' : `${by.join(' and ')} are given`}.`)
+      if (by.length === 1) Object.assign(out, { sketchId: null, sheet: null, plane: null })
+      if (has('sketchId')) out.sketchId = sketchNamed(input.sketchId as Ref).id
+      if (has('sheet')) {
+        const sheet = bodyNamed(input.sheet as Ref)
+        if (!sheet.surface) invalid(`sheet: ${sheet.name} is a solid — a face is split along where a sheet crosses it.`)
+        out.sheet = sheet.id
+      }
+      if (has('plane')) out.plane = planeOf(s, input.plane as Json)
+      break
+    }
     case 'deleteFace':
       if (has('faces')) {
         const body = bodyOf()
@@ -683,6 +706,8 @@ const KEPT_QUERIES: Partial<Record<FeatureDraftKind, { field: 'edges' | 'faces';
   draft: { field: 'faces', kept: 'facesWhere' },
   moveFace: { field: 'faces', kept: 'facesWhere' },
   deleteFace: { field: 'faces', kept: 'facesWhere' },
+  replaceFace: { field: 'faces', kept: 'facesWhere' },
+  splitFace: { field: 'faces', kept: 'facesWhere' },
 }
 
 /** The queries (where) a feature's faces or edges were given by, kept on

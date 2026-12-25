@@ -121,6 +121,10 @@ export function featureDraftReady(d: FeatureDraft): boolean {
       return d.body !== null && d.faces.length > 0 && Math.abs(d.offset) > 1e-6
     case 'deleteFace':
       return d.body !== null && d.faces.length > 0
+    case 'replaceFace':
+      return d.body !== null && d.faces.length > 0 && d.sheet !== null && d.sheet !== d.body
+    case 'splitFace':
+      return d.body !== null && d.faces.length > 0 && [d.sketchId, d.sheet, d.plane].filter((x) => x !== null).length === 1
     case 'offsetBody':
       return d.body !== null && Math.abs(d.distance) > 1e-6
     case 'fill':
@@ -318,6 +322,10 @@ function drafted(d: FeatureDraft, id: number, name: string): Feature | null {
       return { id, kind: 'draft', name, body: d.body!, neutral: d.neutral!, faces: d.faces.map((f) => f.fingerprint), angleDeg: d.angleDeg, ...(d.groups?.length ? { groups: d.groups.map((g) => ({ faces: g.faces.map((f) => f.fingerprint), angleDeg: g.angleDeg })) } : {}), visible: true }
     case 'moveFace':
       return { id, kind: 'moveFace', name, body: d.body!, faces: d.faces.map((f) => f.fingerprint), offset: d.offset, visible: true }
+    case 'replaceFace':
+      return { id, kind: 'replaceFace', name, body: d.body!, faces: d.faces.map((f) => f.fingerprint), sheet: d.sheet!, ...(d.keep ? { keep: true } : {}), visible: true }
+    case 'splitFace':
+      return { id, kind: 'splitFace', name, body: d.body!, faces: d.faces.map((f) => f.fingerprint), ...(d.sketchId !== null ? { sketchId: d.sketchId } : d.sheet !== null ? { sheet: d.sheet } : { plane: d.plane! }), visible: true }
     case 'deleteFace':
       return { id, kind: 'deleteFace', name, body: d.body!, faces: d.faces.map((f) => f.fingerprint), visible: true }
     case 'offsetBody':

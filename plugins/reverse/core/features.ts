@@ -708,6 +708,42 @@ export interface DeleteFaceFeature extends FeatureFlags {
   visible: boolean
 }
 
+/** A face of a body replaced by a surface: the faces round it are carried on
+ *  or cut back along their own surfaces to meet it. */
+export interface ReplaceFaceFeature extends FeatureFlags {
+  id: number
+  kind: 'replaceFace'
+  name: string
+  body: number
+  /** The face; of several the largest is replaced and the others — the
+   *  round at its edge — are healed over first. */
+  faces: FaceRef[]
+  facesWhere?: StoredPick<FaceRef>[]
+  /** The surface it is replaced by, by the id of the feature that made it. */
+  sheet: number
+  /** The surface stays a body beside it; without, it goes into the body as
+   *  a Combine's tool does. */
+  keep?: boolean
+  visible: boolean
+}
+
+/** Faces of a body come apart along a line, each piece a face of its own to
+ *  draft, move or pick; the body stays the solid it was. The line is where
+ *  one thing crosses them: a sketch's pieces carried along its plane's
+ *  normal, a sheet, or a plane. */
+export interface SplitFaceFeature extends FeatureFlags {
+  id: number
+  kind: 'splitFace'
+  name: string
+  body: number
+  faces: FaceRef[]
+  facesWhere?: StoredPick<FaceRef>[]
+  sketchId?: number
+  sheet?: number
+  plane?: PlaneRef
+  visible: boolean
+}
+
 /** A body grown all round by a distance — its convex edges rounded over,
  *  as an offset rounds them — or shrunk by a negative one: the keep-out
  *  round a bought-in part, the pocket it sits in with its clearance. Kept,
@@ -1273,7 +1309,7 @@ export type TrimPrimitive = {
   footprint?: Vec3[]
 } | Exclude<Primitive, { kind: 'slab' | 'prism' | 'gear' }>
 
-export type BodyFeature = ShellFeature | FilletFeature | ChamferFeature | HoleFeature | ThreadFeature | CutPlaneFeature | MirrorFeature | BooleanFeature | SplitFeature | PatternFeature | DraftFeature | MoveFaceFeature | DeleteFaceFeature | OffsetBodyFeature | ExtendFeature | FillFeature
+export type BodyFeature = ShellFeature | FilletFeature | ChamferFeature | HoleFeature | ThreadFeature | CutPlaneFeature | MirrorFeature | BooleanFeature | SplitFeature | PatternFeature | DraftFeature | MoveFaceFeature | DeleteFaceFeature | OffsetBodyFeature | ExtendFeature | FillFeature | ReplaceFaceFeature | SplitFaceFeature
 export type Feature = SketchFeature | ExtrudeFeature | RevolveFeature | ExtractFeature | GearFeature | SheetFeature | LoftFeature | SweepFeature | WrapFeature | ThickenFeature | SurfaceFeature | NetworkFeature | TrimFeature | ImportFeature | MoveBodyFeature | BodyFeature
 
 /** The solid an extracted element or shadow becomes, resolved to plain
@@ -1375,6 +1411,10 @@ export function referencesOf(f: Feature): number[] {
       return []
     case 'moveBody':
       return [...f.bodies]
+    case 'replaceFace':
+      return [f.body, f.sheet]
+    case 'splitFace':
+      return [f.body, ...(f.sketchId !== undefined ? [f.sketchId] : []), ...(f.sheet !== undefined ? [f.sheet] : [])]
     case 'pattern':
       return f.features ? [f.body, ...f.features] : [f.body]
     default:

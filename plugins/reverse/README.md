@@ -377,6 +377,11 @@ the Move or takes it out.
    faces it closes in (a blind hole's floor, a boss's top) and, with
    **Tangent faces**, the rounds that run on from a round — a fillet's
    whole chain — and a second click lets all of that go.
+   **Replace face** puts a surface in a face's place — a flat roof made the
+   dome fitted to the scan: the faces round it are carried on or cut back to
+   meet it, the round at its edge, picked with it, healed over first.
+   **Split face** takes a face apart along a sketch, a sheet or a plane, to
+   lean, move or pick one part of it alone.
    **Hole** drills along a cylinder or circle element, or a round face of
    the body, through or to a depth — or into a flat face at its centre, a
    standoff's top, its **Insert** list sizing it for a heat-set insert (CNC

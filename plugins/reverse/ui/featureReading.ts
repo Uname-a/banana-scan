@@ -73,6 +73,8 @@ export const FEATURE_ICONS: Record<Feature['kind'], KeyIconName> = {
   draft: 'draft',
   moveFace: 'moveFace',
   deleteFace: 'deleteFace',
+  replaceFace: 'replaceFace',
+  splitFace: 'splitFace',
   // A body grown all round: the wall of a shell is the nearest picture.
   offsetBody: 'shell',
   extend: 'extend',
@@ -168,6 +170,10 @@ export function bodyFeatureReading(f: Exclude<Feature, { kind: 'sketch' | 'extru
       const face = f.faces[0]
       return { text: sign, title: `${faceText(face)} of ${names(f.body)} ${face.kind === 'cylinder' ? `resized by ${len(f.offset)} in radius` : `moved ${len(Math.abs(f.offset))} ${f.offset >= 0 ? 'outward' : 'inward'} along its normal`}` }
     }
+    case 'replaceFace':
+      return { text: `by ${names(f.sheet)}`, title: `${f.faces.map(faceText).join('; ')} of ${names(f.body)} replaced by ${names(f.sheet)}, the faces round it carried on or cut back to meet it` }
+    case 'splitFace':
+      return { text: `${f.faces.length} face${f.faces.length === 1 ? '' : 's'}`, title: `${f.faces.length} face${f.faces.length === 1 ? '' : 's'} of ${names(f.body)} split along ${f.sketchId !== undefined ? 'a sketch' : f.sheet !== undefined ? names(f.sheet) : 'a plane'}: ${f.faces.map(faceText).join('; ')}` }
     case 'deleteFace':
       return { text: `${f.faces.length} face${f.faces.length === 1 ? '' : 's'}`, title: `${f.faces.length} face${f.faces.length === 1 ? '' : 's'} taken off ${names(f.body)}, the faces round them run on over the gap: ${f.faces.map(faceText).join('; ')}` }
     case 'pattern':

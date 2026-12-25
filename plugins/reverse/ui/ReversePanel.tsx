@@ -343,6 +343,14 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
               <KeyIcon name="deleteFace" />
               <span>Delete face</span>
             </button>
+            <button data-test="feature-replace-face" disabled={!hasBody || !bodies.some((b) => b.surface)} title="Replace a face of the body by a surface fitted to the scan — a flat roof by the dome it is: the faces round it are carried on or cut back to meet it" onClick={() => re.getState().startFeature('replaceFace')}>
+              <KeyIcon name="replaceFace" />
+              <span>Replace face</span>
+            </button>
+            <button data-test="feature-split-face" disabled={!hasBody} title="Split a face along a sketch, a sheet or a plane, so that one part of it can be drafted or moved alone" onClick={() => re.getState().startFeature('splitFace')}>
+              <KeyIcon name="splitFace" />
+              <span>Split face</span>
+            </button>
             <button data-test="feature-hole" disabled={!hasBody} title="A hole through the body along a cylinder or circle element, or a round face of the body" onClick={() => re.getState().startFeature('hole')}>
               <Icon name="hole" />
               <span>Hole</span>

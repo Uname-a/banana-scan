@@ -10,6 +10,21 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **Replace face: a face made the surface the scan shows** (Reverse engineer,
+  2026-12-24). Pick a face of a body and a surface fitted there: the faces
+  round it are carried on, or cut back, to meet it — a flat roof becomes the
+  dome it is, in one feature that holds when the walls are made higher. The
+  round at its edge is picked with it and healed over first. Refused, with
+  why, where more than the face would go or the surface does not reach across.
+  A project with one does not open right in an earlier version. For an agent:
+  a feature of kind `replaceFace`, and `replaced` in its result.
+
+- **Split face** (Reverse engineer, 2026-12-24). A face comes apart along a
+  sketch, a sheet or a plane, so that one part of it can be drafted, moved or
+  picked alone; the body stays the solid it was. A project with one does not
+  open right in an earlier version. For an agent: a feature of kind
+  `splitFace`, and `parted` in its result, with a point on each piece.
+
 - **An alignment that takes the model along** (3D Measure, Reverse engineer,
   2026-12-24). A part modelled on its scan can be aligned anew without a
   feature made again: asked to carry the model, any alignment moves every

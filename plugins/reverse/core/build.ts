@@ -18,7 +18,8 @@
 import type { NominalSurface } from '../../../src/core/deviation/surface'
 import { emptyHit } from '../../../src/core/deviation/surface'
 import type { Vec3 } from '../../../src/core/types'
-import { addScaled, cross, dot, len, normalize, scale, sub } from '../../../src/core/vec'
+import { add, addScaled, cross, dot, len, normalize, scale, sub } from '../../../src/core/vec'
+import { orthoBasis } from '../../../src/core/fit/linalg'
 import { frameKey, sketchFrameOn } from '../../../src/core/section/frame'
 import { bodyMaker, farReach, frameMap, ISLAND_IDS, islandId, liftPoint, liftRegions, loftProfile, moveProfiles, profileMiddle, profilesMeetAxis, profileSpan, routeSweepGeometry, sketchChains, sweepPath, toolsOf, type BuildStep, type VariableEdge, type FaceProfile, type PlaneGeometry, type TrimPrimitive } from './features'
 import { grazingJoinsWords, lostPickWords, mendNearTangent, mendPoles, mendWords, type NearTangentJoin, openEndsWords, poleWords, profileAcrossAxis } from './profiles'
@@ -2463,7 +2464,7 @@ export class Builder {
     }
   }
 
-  private applyToBody(step: BodyStep): Tracked & { consumed?: number[]; edges?: EdgeBrief[]; copies?: Map<number, number>; patches?: Map<number, number>; fit?: SurfaceFitResult; offScan?: OffScanReport[]; sewn?: SewReport; filled?: FeatureResult['filled']; copied?: FeatureResult['copied'] } {
+  private applyToBody(step: BodyStep): Tracked & { consumed?: number[]; edges?: EdgeBrief[]; copies?: Map<number, number>; patches?: Map<number, number>; fit?: SurfaceFitResult; offScan?: OffScanReport[]; sewn?: SewReport; filled?: FeatureResult['filled']; replaced?: FeatureResult['replaced']; parted?: FeatureResult['parted']; copied?: FeatureResult['copied'] } {
     const k = this.kernel
     const body = this.bodyFor(step)
     switch (step.kind) {
@@ -2650,25 +2651,12 @@ export class Builder {
       case 'deleteFace': {
         const found = this.findFaces(step.body, step.faces, step.id, { asked: step.facesWhere })
         if ('lost' in found) throw new Error(`A face this feature deletes is gone (was: ${found.lost}).`)
-        const before = k.faces(body.shape)
-        const shape = k.deleteFaces(body.shape, found.hashes)
-        // The faces round the gap ran on over it, each on its own surface:
-        // found again there, each stays what it was.
-        const after = k.faces(shape)
-        const gone = new Set(found.hashes)
-        const kept = new Set(after.map((f) => f.hash))
-        const history: FaceHistory = new Map()
-        for (const f of before) {
-          if (gone.has(f.hash) || kept.has(f.hash)) continue
-          const now = sameSurface(f, after)
-          if (now) history.set(f.hash, [now.hash])
-        }
-        if (after.some((f) => gone.has(f.hash)) || (!body.surface && !(k.volume(shape) > 0))) {
-          k.release(shape)
-          throw new Error('The faces could not be taken off — the faces round them do not run on to close the gap. Pick the whole of a round, a hole or a boss: every face it is made of.')
-        }
-        return { shape, history }
+        return this.withoutFaces(body.shape, found.hashes)
       }
+      case 'replaceFace':
+        return this.replaceFaceOf(step, body)
+      case 'splitFace':
+        return this.splitFaceOf(step, body)
       case 'offsetBody':
         if (body.surface) return { shape: this.offsetSheetOf(step, body), history: new Map() }
         // Every face of an offset is new, and the offset's own.
@@ -3510,6 +3498,154 @@ export class Builder {
   /** The openings of a sheet filled, and the solid it bounds where that
    *  leaves nothing open — refused where it is no valid one, or does not
    *  come back from its STEP file. */
+  /** Faces taken off a solid, the faces round the gap run on over it, each
+   *  on its own surface: found again there, each stays what it was. */
+  private withoutFaces(from: Shape, hashes: readonly number[]): Tracked {
+    const k = this.kernel
+    const before = k.faces(from)
+    const shape = k.deleteFaces(from, hashes)
+    const after = k.faces(shape)
+    const gone = new Set(hashes)
+    const kept = new Set(after.map((f) => f.hash))
+    const history: FaceHistory = new Map()
+    for (const f of before) {
+      if (gone.has(f.hash) || kept.has(f.hash)) continue
+      const now = sameSurface(f, after)
+      if (now) history.set(f.hash, [now.hash])
+    }
+    if (after.some((f) => gone.has(f.hash)) || !(k.volume(shape) > 0)) {
+      k.release(shape)
+      throw new Error('The faces could not be taken off — the faces round them do not run on to close the gap. Pick the whole of a round, a hole or a boss: every face it is made of.')
+    }
+    return { shape, history }
+  }
+
+  /** A face replaced by a sheet — kernelReplace.ts. Of several faces the
+   *  largest is the one; the others are healed over first. */
+  private replaceFaceOf(step: Extract<BodyStep, { kind: 'replaceFace' }>, body: Body) {
+    const k = this.kernel
+    const sheetId = this.resolve(step.sheet)
+    const sheet = this.bodyById(step.sheet)
+    if (!sheet) throw new Error('The surface this face is replaced by is gone, or failed to build.')
+    if (!sheet.surface) throw new Error(`${sheet.name} is a solid — a face is replaced by a surface: one fitted to the scan, or a sheet.`)
+    const found = this.findFaces(step.body, step.faces, step.id, { asked: step.facesWhere })
+    if ('lost' in found) throw new Error(`The face this feature replaces is gone (was: ${found.lost}).`)
+    const picked = new Set(found.hashes)
+    const faces = k.faces(body.shape).filter((f) => picked.has(f.hash)).sort((a, b) => b.area - a.area)
+    let from = body.shape
+    let history: FaceHistory = new Map()
+    let face = faces[0].hash
+    try {
+      if (faces.length > 1) {
+        let healed: Tracked
+        try {
+          healed = this.withoutFaces(body.shape, faces.slice(1).map((f) => f.hash))
+        } catch (e) {
+          if (isTrap(e) || k.trapped !== null) throw e
+          throw new Error(`Of the ${faces.length} faces the largest is replaced and the others are healed over first — and those are not: ${e instanceof Error ? e.message : String(e)}`)
+        }
+        from = healed.shape
+        history = healed.history
+        const now = (history.get(face) ?? [face]).filter((h) => k.faceHashes(from).includes(h))
+        if (now.length !== 1) throw new Error('The largest of the faces is lost as the others are healed over — pick the one face to replace.')
+        face = now[0]
+      }
+      const ways = [
+        () => ({ tools: [sheet.shape], made: [] }),
+        (over: Shape) => this.reachingTools([step.sheet], over),
+        // Any other sheet: past its own open edges, straight on.
+        (over: Shape) => {
+          const open = k.oddEdges(sheet.shape).edges.filter((e) => e.kind === 'free').map((e) => e.hash)
+          if (open.length === 0) return null
+          try {
+            const wider = k.extendTracked(sheet.shape, open, 0.1 * diagonalOf(k, over), 'straight', SHEET_SEW_MM)
+            return { tools: [wider.shape], made: [wider.shape] }
+          } catch (e) {
+            if (isTrap(e) || k.trapped !== null) throw e
+            return null
+          }
+        },
+      ]
+      let made: ReturnType<ReKernel['replaceFaceTracked']>
+      try {
+        made = k.replaceFaceTracked(from, face, sheet.shape, ways)
+      } catch (e) {
+        if (!(e instanceof DraggedFaces)) throw e
+        const n = e.hashes.length
+        throw new Error(`${n === 1 ? 'A face runs' : `${n} faces run`} on smoothly from the one replaced — a round at its edge, and what lies past it — and would move with it. Pick the round${n === 1 ? '' : 's'} with the face: ${n === 1 ? 'it is' : 'they are'} healed over first, and the edge can be rounded again after.`)
+      }
+      if (!k.isClosedSolid(made.shape)) {
+        k.release(made.shape)
+        throw new Error(`Replacing the face leaves ${body.name} no closed solid.`)
+      }
+      try {
+        this.mustReadBack(body.name, made.shape, false)
+      } catch (e) {
+        k.release(made.shape)
+        throw e
+      }
+      const fresh = new Set(made.faces)
+      const area = k.faces(made.shape).filter((f) => fresh.has(f.hash)).reduce((s, f) => s + f.area, 0)
+      return {
+        shape: made.shape,
+        history: composeHistory(history, made.history),
+        consumed: step.keep ? [] : [sheetId],
+        replaced: { off: made.off, area, healed: faces.length - 1, carried: made.way > 0 },
+      }
+    } finally {
+      if (from !== body.shape) k.release(from)
+    }
+  }
+
+  /** Faces split along the line in which a sketch's sheet, a sheet or a
+   *  plane crosses them. */
+  private splitFaceOf(step: Extract<BodyStep, { kind: 'splitFace' }>, body: Body) {
+    const k = this.kernel
+    const found = this.findFaces(step.body, step.faces, step.id, { asked: step.facesWhere })
+    if ('lost' in found) throw new Error(`A face this feature splits is gone (was: ${found.lost}).`)
+    const by = step.by
+    const box = k.extent(body.shape)
+    const middle = scale(add(box.min, box.max), 0.5)
+    const reach = diagonalOf(k, body.shape) + 1
+    const cutter = ((): Shape => {
+      if ('sheet' in by) {
+        const sheet = this.bodyById(by.sheet)
+        if (!sheet) throw new Error('The sheet this face is split along is gone, or failed to build.')
+        return sheet.shape
+      }
+      if ('plane' in by) {
+        const { origin, normal } = by.plane
+        const at = addScaled(middle, normal, -dot(sub(middle, origin), normal))
+        const [u, v] = orthoBasis(normal)
+        return k.face({ outer: rectangleLoop(addScaled(addScaled(at, u, -reach), v, -reach), u, v, 2 * reach, 2 * reach), holes: [] })
+      }
+      // The sketch's lines carried right through the body, as a sheet's.
+      const placed = this.sheetPlaced({ kind: 'sheet', id: step.id, name: step.name, sketchId: by.sketchId, chains: by.chains, dir: by.dir, from: 0, to: 0 })
+      const piece = placed.chains[0][0]
+      const start = 'a' in piece ? piece.a : 'center' in piece ? piece.center : middle
+      const off = dot(sub(middle, start), placed.dir)
+      return k.sheet(placed.chains, placed.dir, off - reach, off + reach)
+    })()
+    try {
+      const made = k.splitFacesTracked(body.shape, found.hashes, [cutter])
+      try {
+        this.mustReadBack(body.name, made.shape, Boolean(body.surface))
+      } catch (e) {
+        k.release(made.shape)
+        throw e
+      }
+      const pieces = new Set(made.pieces)
+      const parted = {
+        faces: found.hashes.length,
+        length: made.length,
+        pieces: k.faces(made.shape).filter((f) => pieces.has(f.hash)).sort((a, b) => b.area - a.area).map((f) => ({ at: f.centroid, area: f.area })),
+      }
+      return { shape: made.shape, ...(body.surface ? this.sheetHistory([body], made.shape) : { history: made.history }), parted }
+    } finally {
+      if (!('sheet' in by)) k.release(cutter)
+    }
+  }
+
   private fillOf(step: Extract<BodyStep, { kind: 'fill' }>, body: Body) {
     const k = this.kernel
     if (!body.surface) throw new Error(`${body.name} is a solid, with no opening to fill — Fill closes the open edges of a sheet.`)
@@ -3910,7 +4046,7 @@ export class Builder {
         this.edgesInPlay = null
         const started = performance.now()
         try {
-          this.play(steps[i], sketchOf, into.results)
+          this.playParted(steps[i], () => this.play(steps[i], sketchOf, into.results))
           // A trap a helper caught and tried again past is a trap all the
           // same: the kernel is broken from it on.
           if (this.kernel.trapped !== null) throw new KernelTrap(this.kernel.trapped)
@@ -4107,6 +4243,27 @@ export class Builder {
 
   /** One step of a build played on the builder as it stands, what it says
    *  of its feature added to the results. */
+  /** A step played on a body with a face split (Body.parted): its faces
+   *  kept as they are cut, and what comes of the body marked so too. */
+  private playParted(step: BuildStep, play: () => void): void {
+    const parted = (ids: readonly (number | undefined)[]) => ids.some((id) => id !== undefined && this.bodies.get(this.resolve(id))?.parted)
+    const on =
+      step.kind === 'boolean'
+        ? parted([step.body, ...toolsOf(step)])
+        : step.kind === 'moveBody'
+          ? parted(step.bodies)
+          : 'body' in step
+            ? parted([step.body])
+            : 'op' in step && step.op !== 'new' && (step.target !== undefined ? parted([step.target]) : [...this.bodies.values()].some((b) => b.parted))
+    if (!on && step.kind !== 'splitFace') {
+      play()
+      return
+    }
+    const before = new Map(this.bodies)
+    this.kernel.keepingSplits(play)
+    for (const [id, b] of this.bodies) if (before.get(id) !== b) b.parted = true
+  }
+
   private play(step: BuildStep, sketchOf: (id: number) => Sketch | undefined, results: FeatureResult[]): void {
     const k = this.kernel
     // A round, a chamfer or a shell that failed says where, as far as
@@ -4332,8 +4489,8 @@ export class Builder {
       // copies; and trimmed before it is thickened: split by sheets or
       // solids, cut or intersected by a solid, sewn to another sheet. The
       // result stays a sheet.
-      if (body.surface && step.kind !== 'pattern' && step.kind !== 'split' && step.kind !== 'boolean' && step.kind !== 'extend' && step.kind !== 'fill' && step.kind !== 'offsetBody') {
-        fail(step.id, 'A sheet is not worked on as a solid — split a body with it, or thicken it first. A sheet takes a Pattern, an Extend, a Fill, an Offset body, a Split (by sheets or solids) and a Combine (trimmed by a solid, or sewn to a sheet).')
+      if (body.surface && step.kind !== 'pattern' && step.kind !== 'split' && step.kind !== 'boolean' && step.kind !== 'extend' && step.kind !== 'fill' && step.kind !== 'offsetBody' && step.kind !== 'splitFace') {
+        fail(step.id, 'A sheet is not worked on as a solid — split a body with it, or thicken it first. A sheet takes a Pattern, an Extend, a Fill, an Offset body, a Split face, a Split (by sheets or solids) and a Combine (trimmed by a solid, or sewn to a sheet).')
         return
       }
       // A Combine is held to its volume identity: the volumes before it,
@@ -4451,9 +4608,10 @@ export class Builder {
       // joined, never again one surface.
       if (trimmed && (step.kind === 'split' || step.kind === 'boolean')) trimmed.reshaped = body.reshaped === 'joined' || (step.kind === 'boolean' && step.op === 'join') ? 'joined' : 'trimmed'
       // Carried on past the patch it was fitted as: it cuts as it is.
+      if (trimmed && step.kind === 'splitFace') trimmed.reshaped = body.reshaped ?? 'trimmed'
       if (trimmed && (step.kind === 'extend' || step.kind === 'fill' || step.kind === 'offsetBody')) trimmed.reshaped = 'joined'
       if (split) this.saySplit(step.kind === 'cutPlane' ? `The cut ${planeWords(step.plane.origin, step.plane.normal)}` : 'The combine', body.name, settled, step.id)
-      results.push({ id: step.id, status: 'ok', ...(result.note ? { note: result.note } : {}), ...(result.edges ? { edges: result.edges } : {}), ...(step.kind === 'boolean' ? { took: tools.length } : {}), ...(result.offScan ? { offScan: result.offScan } : {}), ...(result.sewn ? { sewn: result.sewn } : {}), ...(result.filled ? { filled: result.filled } : {}), ...(result.copied ? { copied: result.copied } : {}) })
+      results.push({ id: step.id, status: 'ok', ...(result.note ? { note: result.note } : {}), ...(result.edges ? { edges: result.edges } : {}), ...(step.kind === 'boolean' ? { took: tools.length } : {}), ...(result.offScan ? { offScan: result.offScan } : {}), ...(result.sewn ? { sewn: result.sewn } : {}), ...(result.filled ? { filled: result.filled } : {}), ...(result.replaced ? { replaced: result.replaced } : {}), ...(result.parted ? { parted: result.parted } : {}), ...(result.copied ? { copied: result.copied } : {}) })
     } catch (e) {
       // A trap is no failure of the step's own: the kernel is broken, and
       // the build stops for it to be started again — whatever was thrown

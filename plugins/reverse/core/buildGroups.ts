@@ -125,6 +125,16 @@ function touches(step: BuildStep, sketchOf: (id: number) => Sketch | undefined):
       changes.push(step.body)
       scan = step.keep === 'scan'
       break
+    case 'replaceFace':
+      reads.push(step.body, step.sheet)
+      changes.push(step.body)
+      break
+    case 'splitFace':
+      reads.push(step.body)
+      if ('sheet' in step.by) reads.push(step.by.sheet)
+      if ('sketchId' in step.by) sketches.push(step.by.sketchId)
+      changes.push(step.body)
+      break
     case 'failed':
       break
     default:

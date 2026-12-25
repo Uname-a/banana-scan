@@ -153,7 +153,7 @@ describe('a model carried with its scan', () => {
     expect(await fit()).toBeCloseTo(before, 4)
     for (const f of useReverse.getState().features) {
       expect(f.pose, f.name).toBeUndefined()
-      if ('plane' in f && f.plane.kind === 'world') expect(f.plane).toEqual(JSON.parse(original).find((x: { id: number }) => x.id === f.id).plane)
+      if ('plane' in f && f.plane?.kind === 'world') expect(f.plane).toEqual(JSON.parse(original).find((x: { id: number }) => x.id === f.id).plane)
     }
   })
 

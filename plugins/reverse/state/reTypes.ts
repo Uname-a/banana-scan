@@ -442,6 +442,10 @@ export type FeatureDraft = { exprs?: ExprMap; pose?: Pose } & (
   | { kind: 'moveFace'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; snap: boolean; offset: number; reading: SnapReading | null; fitting: boolean; error: string | null; lean: boolean; history: boolean }
   /** Faces taken off a body and healed over; `tangent`: a click on a round
    *  takes the rounds that run on from it too (faceGroup.ts). */
+  /** A face replaced by a surface, by the surface's body. */
+  | { kind: 'replaceFace'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; sheet: number | null; keep: boolean }
+  /** Faces split along one of three: a sketch, a sheet, a plane. */
+  | { kind: 'splitFace'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; sketchId: number | null; sheet: number | null; plane: PlaneRef | null }
   | { kind: 'deleteFace'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; tangent: boolean }
   /** A body grown or shrunk all round; `keep` leaves the body as it was
    *  and makes the offset a body of its own. */
