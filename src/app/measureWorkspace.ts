@@ -457,6 +457,7 @@ export function measureWorkspace({ clientRef, sceneRef }: MeasureDeps) {
     measureCentroid,
     findAgain: lines.findAgain,
     linesSettled: lines.settled,
+    linesLooking: lines.looking,
     watch,
   }
 }

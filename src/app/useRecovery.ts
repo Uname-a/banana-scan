@@ -45,9 +45,11 @@ function hasDraft() {
     projectSections().some((p) => p.hasDraft?.())
 }
 
-export function useRecovery(capture: () => Snapshot, blocked: () => boolean, open: (file: File) => Promise<void>) {
-  const callbacks = useRef({ capture, blocked, open })
-  callbacks.current = { capture, blocked, open }
+/** `unsettled`: something measured is being looked for again and may not lie
+ *  where it stands — a checkpoint written now would bring it back as true. */
+export function useRecovery(capture: () => Snapshot, blocked: () => boolean, unsettled: () => boolean, open: (file: File) => Promise<void>) {
+  const callbacks = useRef({ capture, blocked, unsettled, open })
+  callbacks.current = { capture, blocked, unsettled, open }
   const [cache] = useState(() => new ProjectSnapshotCache(() => callbacks.current.capture()))
   const saved = useRef<string | null>(null)
   const hadContent = useRef(false)
@@ -102,7 +104,9 @@ export function useRecovery(capture: () => Snapshot, blocked: () => boolean, ope
       return dirty
     })
     const checkpoint = async () => {
-      if (!pending || writing || disposed) return
+      // Not while a line is looked for again: the last checkpoint stands
+      // until it is found.
+      if (!pending || writing || disposed || callbacks.current.unsettled()) return
       try {
         const current = inspect()
         if (!current) return

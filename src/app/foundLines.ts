@@ -243,5 +243,8 @@ export function foundLines(clientRef: RefObject<MeshWorkerClient | null>) {
     while (open.size > 0) await Promise.all(open)
   }
 
-  return { findDraftLine, findAgain, surfaceAsked, surfaceRead, settled }
+  /** Whether one is being looked for again, and may not lie where it stands. */
+  const looking = (): boolean => open.size > 0
+
+  return { findDraftLine, findAgain, surfaceAsked, surfaceRead, settled, looking }
 }

@@ -74,6 +74,7 @@ export function useProject({
   runEdgeDetect,
   runFit,
   linesSettled,
+  linesLooking,
   runDeviation,
   runThickness,
 }: {
@@ -91,6 +92,8 @@ export function useProject({
   /** Resolves once every line read off a surface stands where it was last
    *  found — see foundLines. */
   linesSettled: () => Promise<void>
+  /** Whether one is being looked for now. */
+  linesLooking: () => boolean
   runDeviation: () => Promise<void>
   runThickness: () => Promise<void>
 }) {
@@ -100,7 +103,7 @@ export function useProject({
   const saving = useRef(false)
   const client = () => (projectClient.current ??= new ProjectClient())
   const capture = () => collectProject(sources.current, elementScope.current, APP_VERSION)
-  const recovery = useRecovery(capture, () => imports.busy || useStore.getState().busy, (file) => openProject(file, true))
+  const recovery = useRecovery(capture, () => imports.busy || useStore.getState().busy, linesLooking, (file) => openProject(file, true))
 
   /** The session as a project file, and the session marked saved — what
    *  Save Project downloads and project.save hands back. */

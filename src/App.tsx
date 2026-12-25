@@ -162,6 +162,7 @@ function Workbench() {
     clearPaint,
     runFit,
     linesSettled,
+    linesLooking,
     runDraftFit,
     runPickFit,
     runDraftPaintFit,
@@ -1475,6 +1476,7 @@ function Workbench() {
     runEdgeDetect,
     runFit,
     linesSettled,
+    linesLooking,
     runDeviation,
     runThickness,
   })

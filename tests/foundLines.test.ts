@@ -337,7 +337,10 @@ describe('an answer that comes late', () => {
     await refit(m.post, 1)
     await late.asked(1)
     const other = await construct('point', 'point-coords', { params: [1, 2, 3] })
+    // Nothing is checkpointed until it is found (useRecovery).
+    expect(headless.session.measure.linesLooking()).toBe(true)
     await late.answer(0)
+    expect(headless.session.measure.linesLooking()).toBe(false)
     onAxis(element(m.axis), SECOND)
     await run('history.undo')
     expect(s().elements.some((e) => e.id === other.id)).toBe(false)
