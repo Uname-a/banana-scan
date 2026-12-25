@@ -508,6 +508,38 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
       if (has('bodies')) re().setMoveBodies((input.bodies as Ref[]).map((b) => bodyNamed(b).id))
       for (const k of ['translate', 'rotate', 'pivot', 'copy']) if (has(k)) out[k] = input[k]
       break
+    case 'untrim':
+      if (has('faces')) {
+        const faces = facesPicked(s, bodyOf(), input.faces as FacePickIn[])
+        if (faces.length > 1) invalid(`faces: ${faces.length} faces are picked, and an untrim takes one — add one for each.`)
+        out.faces = faces
+      }
+      if (has('edges')) {
+        const edges = input.edges === null ? [] : edgesPicked(s, bodyOf(), input.edges as EdgePickIn[])
+        out.edges = edges
+        out.part = edges.length > 0
+      }
+      if (has('by')) out.by = input.by ?? null
+      break
+    case 'refitBody':
+      for (const k of ['hold', 'tolerance', 'toleranceDeg', 'minCover']) if (has(k)) out[k] = input[k]
+      if (has('reach')) out.reach = input.reach ?? null
+      if (has('body') && bodyOf().surface) invalid(`body: ${bodyOf().name} is a sheet — a refit moves the faces of a solid.`)
+      if (has('holds')) {
+        const seen = new Set<number>()
+        const groups = ((input.holds as Json[] | null) ?? []).map((g, i) => {
+          const faces = facesPicked(s, bodyOf(), g.faces as FacePickIn[])
+          for (const f of faces) {
+            if (f.hash >= 0 && seen.has(f.hash)) invalid(`holds[${i}]: a face is picked twice — each face is held one way.`)
+            seen.add(f.hash)
+          }
+          return { faces, hold: g.hold }
+        })
+        out.faces = groups[0]?.faces ?? []
+        if (groups[0]) out.facesHold = groups[0].hold
+        out.others = groups.slice(1)
+      }
+      break
     case 'replaceFace':
       if (has('faces')) out.faces = facesPicked(s, bodyOf(), input.faces as FacePickIn[])
       if (has('sheet')) {
@@ -858,13 +890,15 @@ const KEPT_QUERIES: Partial<Record<FeatureDraftKind, { field: 'edges' | 'faces';
   deleteFace: { field: 'faces', kept: 'facesWhere' },
   replaceFace: { field: 'faces', kept: 'facesWhere' },
   splitFace: { field: 'faces', kept: 'facesWhere' },
+  untrim: { field: 'faces', kept: 'facesWhere' },
 }
 
 /** The queries (where) a feature's faces or edges were given by, kept on
  *  it to be run again at every build (core/where.ts) — or let go, for
  *  picks given otherwise. Written after the commit, as the inset record
- *  is: not a step of its own. An edge at a varying radius, a draft group's
- *  faces and faces taken whole keep their fingerprints alone. */
+ *  is: not a step of its own. An edge at a varying radius, an untrim's
+ *  edges, a draft group's or a refit's held faces and faces taken whole keep
+ *  their fingerprints alone. */
 function keepQueries(s: ReverseSession, id: number, kind: FeatureDraftKind, input: Json): void {
   const kept = KEPT_QUERIES[kind]
   if (!kept || input[kept.field] === undefined) return

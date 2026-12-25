@@ -94,6 +94,20 @@ const RE_ICONS = {
       <path className="i-a" d="M4 11C8 4 16 4 20 11" />
     </>
   ),
+  // A holed face, dashed, and the whole surface it lies on.
+  untrim: (
+    <>
+      <path className="i-a" d="M3 17 7 6h14l-4 11Z" />
+      <path className="i-g i-ds" d="M8 14l2-5h6l-2 5Z" />
+    </>
+  ),
+  // A block as drawn, dashed, and the same one where the scan lies.
+  refitBody: (
+    <>
+      <path className="i-th i-ds" d="M4 7h13v12H4Z" />
+      <path className="i-a" d="M6 5.5 19.5 7 18.5 19.5 5.5 18Z" />
+    </>
+  ),
   // One face, the line across it, and one half its own.
   splitFace: (
     <>

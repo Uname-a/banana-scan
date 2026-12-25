@@ -351,6 +351,14 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
               <KeyIcon name="splitFace" />
               <span>Split face</span>
             </button>
+            <button data-test="feature-untrim" disabled={!ready || bodies.length === 0} title="Take a face as a surface of its own without its edges: the whole of it, or with one hole closed or one side carried on — a sheet beside the body, to split, trim or replace a face with" onClick={() => re.getState().startFeature('untrim')}>
+              <KeyIcon name="untrim" />
+              <span>Untrim</span>
+            </button>
+            <button data-test="feature-refit-body" disabled={!hasBody || !fileName} title="Move the faces of a body onto the scan — a STEP file brought in, made the part as it is: planes, cylinders, cones and spheres fitted to what of the scan lies under them, the rounds put back, and what is parallel, square or on one axis kept so where the scan bears it out" onClick={() => re.getState().startFeature('refitBody')}>
+              <KeyIcon name="refitBody" />
+              <span>Refit body</span>
+            </button>
             <button data-test="feature-rib" disabled={!hasBody || !features.some((f) => f.kind === 'sketch')} title="A rib along an open line of a sketch, filled in its plane as far as the part’s next faces" onClick={() => re.getState().startFeature('rib')}>
               <Icon name="extrude" />
               <span>Rib</span>

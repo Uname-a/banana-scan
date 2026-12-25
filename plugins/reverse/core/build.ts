@@ -52,6 +52,7 @@ import { curveRibbon } from './curveCutter'
 import { fullRound, roundBetween } from './faceRound'
 import { WallOver, WallsApart } from './kernelShellWalls'
 import { ribbed } from './rib'
+import { refitted, untrimmed } from './buildRefit'
 import { flatChains, thinProfiles } from './thinWall'
 import { facesBeside } from './loftBeside'
 import { loftedSkin, type LoftEnd } from './loftSkin'
@@ -2801,7 +2802,7 @@ export class Builder {
     }
   }
 
-  private applyToBody(step: BodyStep): Tracked & { consumed?: number[]; edges?: EdgeBrief[]; copies?: Map<number, number>; patches?: Map<number, number>; fit?: SurfaceFitResult; offScan?: OffScanReport[]; sewn?: SewReport; filled?: FeatureResult['filled']; replaced?: FeatureResult['replaced']; parted?: FeatureResult['parted']; copied?: FeatureResult['copied'] } {
+  private applyToBody(step: BodyStep): Tracked & { consumed?: number[]; edges?: EdgeBrief[]; copies?: Map<number, number>; patches?: Map<number, number>; fit?: SurfaceFitResult; offScan?: OffScanReport[]; sewn?: SewReport; filled?: FeatureResult['filled']; replaced?: FeatureResult['replaced']; parted?: FeatureResult['parted']; copied?: FeatureResult['copied']; untrimmed?: FeatureResult['untrimmed']; refit?: FeatureResult['refit'] } {
     const k = this.kernel
     const body = this.bodyFor(step)
     switch (step.kind) {
@@ -2996,6 +2997,22 @@ export class Builder {
         return this.replaceFaceOf(step, body)
       case 'splitFace':
         return this.splitFaceOf(step, body)
+      case 'untrim': {
+        const { shape, said } = untrimmed(k, body, step, this.findFaces(step.body, step.faces, step.id, { asked: step.facesWhere }), step.edges.length > 0 ? this.findEdges(step.body, step.edges, step.id, {}) : { hashes: [] })
+        return { shape, history: new Map(), untrimmed: said }
+      }
+      case 'refitBody': {
+        const prints = new Map(this.topology(body, 1).faces.map((f) => [f.hash, f.fingerprint]))
+        const { warning, ...made } = refitted(k, body, step, this.scanSurface(), prints, (faces) => this.findFaces(step.body, faces, step.id, {}), (shape, faces) => this.withoutFaces(shape, faces))
+        try {
+          this.mustReadBack(body.name, made.shape, false)
+        } catch (e) {
+          k.release(made.shape)
+          throw e
+        }
+        if (warning !== null) this.stepWarnings.push(warning)
+        return made
+      }
       case 'rib': {
         const placed = this.placed.get(step.sketchId)
         return ribbed(k, body.shape, placed?.changed ? placed.frame : step.frame, placed?.changed ? flatChains(placed) : step.chains, step)
@@ -4858,6 +4875,13 @@ export class Builder {
         results.push({ id: step.id, status: 'ok', bodies })
         return
       }
+      // An untrimmed face is a sheet of its own beside its body.
+      if (step.kind === 'untrim') {
+        const { shape, untrimmed: said } = this.applyToBody(step)
+        const bodies = this.settle(this.freshId(step.id), step.name, shape, new Map(k.faceHashes(shape).map((h) => [h, step.id])), step.id, true)
+        results.push({ id: step.id, status: 'ok', bodies, ...(said ? { untrimmed: said } : {}) })
+        return
+      }
       // A mirror not joined is a body of its own beside its source, as an
       // offset that keeps its body is: the source stands as it was, and a
       // Combine between the two finds both.
@@ -4883,7 +4907,7 @@ export class Builder {
       // solids, cut or intersected by a solid, sewn to another sheet. The
       // result stays a sheet.
       if (body.surface && step.kind !== 'pattern' && step.kind !== 'split' && step.kind !== 'boolean' && step.kind !== 'extend' && step.kind !== 'fill' && step.kind !== 'offsetBody' && step.kind !== 'splitFace') {
-        fail(step.id, 'A sheet is not worked on as a solid — split a body with it, or thicken it first. A sheet takes a Pattern, an Extend, a Fill, an Offset body, a Split face, a Split (by sheets or solids) and a Combine (trimmed by a solid, or sewn to a sheet).')
+        fail(step.id, 'A sheet is not worked on as a solid — split a body with it, or thicken it first. A sheet takes a Pattern, an Extend, a Fill, an Offset body, a Split face, an Untrim, a Split (by sheets or solids) and a Combine (trimmed by a solid, or sewn to a sheet).')
         return
       }
       // A Combine is held to its volume identity: the volumes before it,
@@ -5004,7 +5028,7 @@ export class Builder {
       if (trimmed && step.kind === 'splitFace') trimmed.reshaped = body.reshaped ?? 'trimmed'
       if (trimmed && (step.kind === 'extend' || step.kind === 'fill' || step.kind === 'offsetBody')) trimmed.reshaped = 'joined'
       if (split) this.saySplit(step.kind === 'cutPlane' ? `The cut ${planeWords(step.plane.origin, step.plane.normal)}` : 'The combine', body.name, settled, step.id)
-      results.push({ id: step.id, status: 'ok', ...(result.note ? { note: result.note } : {}), ...(result.edges ? { edges: result.edges } : {}), ...(step.kind === 'boolean' ? { took: tools.length } : {}), ...(result.offScan ? { offScan: result.offScan } : {}), ...(result.sewn ? { sewn: result.sewn } : {}), ...(result.filled ? { filled: result.filled } : {}), ...(result.replaced ? { replaced: result.replaced } : {}), ...(result.parted ? { parted: result.parted } : {}), ...(result.copied ? { copied: result.copied } : {}) })
+      results.push({ id: step.id, status: 'ok', ...(result.note ? { note: result.note } : {}), ...(result.edges ? { edges: result.edges } : {}), ...(step.kind === 'boolean' ? { took: tools.length } : {}), ...(result.offScan ? { offScan: result.offScan } : {}), ...(result.sewn ? { sewn: result.sewn } : {}), ...(result.filled ? { filled: result.filled } : {}), ...(result.replaced ? { replaced: result.replaced } : {}), ...(result.refit ? { refit: result.refit } : {}), ...(result.parted ? { parted: result.parted } : {}), ...(result.copied ? { copied: result.copied } : {}) })
     } catch (e) {
       // A trap is no failure of the step's own: the kernel is broken, and
       // the build stops for it to be started again — whatever was thrown

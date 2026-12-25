@@ -251,7 +251,11 @@ export function useReverseWorkspace({
       case 'deleteFace':
       case 'replaceFace':
       case 'splitFace':
+      case 'refitBody':
         return { mode: 'faces', bodies }
+      // The face first; its boundaries once some are to be taken off.
+      case 'untrim':
+        return { mode: d.part && d.faces.length > 0 ? 'edges' : 'faces', bodies }
       // A thread's round face may be on any body: clicking one on another
       // moves the thread there.
       case 'thread':
@@ -706,10 +710,10 @@ export function useReverseWorkspace({
     const d = featureDraft
     if (onReverse && d && 'body' in d && d.body !== null) {
       const body = d.body
-      if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace' || d.kind === 'replaceFace' || d.kind === 'splitFace') for (const f of d.faces) if (f.hash >= 0) faces.push({ bodyId: body, hash: f.hash })
+      if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace' || d.kind === 'replaceFace' || d.kind === 'splitFace' || d.kind === 'untrim' || d.kind === 'refitBody') for (const f of d.faces) if (f.hash >= 0) faces.push({ bodyId: body, hash: f.hash })
       if (d.kind === 'shell') for (const w of d.walls ?? []) for (const f of w.faces) if (f.hash >= 0) faces.push({ bodyId: body, hash: f.hash })
       if (d.kind === 'thread' && d.face && d.face.hash >= 0) faces.push({ bodyId: body, hash: d.face.hash })
-      if (d.kind === 'extend' || d.kind === 'fill') for (const e of d.edges) if (e.hash >= 0) edges.push({ bodyId: body, hash: e.hash })
+      if (d.kind === 'extend' || d.kind === 'fill' || (d.kind === 'untrim' && d.part)) for (const e of d.edges) if (e.hash >= 0) edges.push({ bodyId: body, hash: e.hash })
       if (d.kind === 'fillet' || d.kind === 'chamfer') {
         for (const e of d.edges) if (e.hash >= 0) edges.push({ bodyId: body, hash: e.hash })
         // The edges the round will run on along, tangent to the picked
@@ -924,8 +928,10 @@ export function useReverseWorkspace({
       const sketchId = step.kind === 'extrude' || step.kind === 'revolve' ? step.sketchId : null
       const sketch = re.features.find((f): f is SketchFeature => f.kind === 'sketch' && f.id === sketchId)?.sketch
       previewBusy.current = true
-      client!
-        .preview(step, sketch, stepFilesFor([step]))
+      // A refit is read off the scan, which the kernel may not have yet.
+      const scan = step.kind === 'refitBody' ? session.syncScan().catch(() => 'none' as const) : Promise.resolve()
+      scan
+        .then(() => client!.preview(step, sketch, stepFilesFor([step])))
         .then((answer) => {
           // Another editor since, or none: the answer is for a box that is
           // shut. A newer draft of the same box: drawn all the same — it is
@@ -939,7 +945,7 @@ export function useReverseWorkspace({
           const fd = useReverse.getState().featureDraft
           // A face being moved keeps its ghost see-through: the scan under
           // it is what is being clicked.
-          const replaces = !fd || !('body' in fd) || fd.body === null || fd.kind === 'moveFace' || (fd.kind === 'mirror' && !fd.join) || (fd.kind === 'offsetBody' && fd.keep) ? [] : fd.kind === 'boolean' && fd.tool !== null && !fd.keep ? [fd.body, fd.tool] : [fd.body]
+          const replaces = !fd || !('body' in fd) || fd.body === null || fd.kind === 'moveFace' || (fd.kind === 'mirror' && !fd.join) || (fd.kind === 'offsetBody' && fd.keep) || fd.kind === 'untrim' ? [] : fd.kind === 'boolean' && fd.tool !== null && !fd.keep ? [fd.body, fd.tool] : [fd.body]
           const cutting = (draft?.op ?? (fd && 'op' in fd ? fd.op : null)) === 'cut'
           // A Move draws its own ghost; the answer is the map's.
           if (fd?.kind !== 'moveBody') reScene()?.setBodyPreview(answer.mesh, ghostColor(), { replaces, through: replaces.length === 0 && cutting, edges: answer.edges })
@@ -993,12 +999,14 @@ export function useReverseWorkspace({
       const i = matchFace(f.fingerprint, topology.faces.map((x) => x.fingerprint), tol)
       return i === null ? f : topology.faces[i]
     }
-    if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace' || d.kind === 'replaceFace' || d.kind === 'splitFace') {
+    if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace' || d.kind === 'replaceFace' || d.kind === 'splitFace' || d.kind === 'refitBody') {
       if (d.faces.some((f) => f.hash < 0)) re.setFeatureDraft({ faces: d.faces.map(faceOf) })
+      if (d.kind === 'refitBody' && d.others.some((g) => g.faces.some((f) => f.hash < 0))) re.setFeatureDraft({ others: d.others.map((g) => ({ ...g, faces: g.faces.map(faceOf) })) })
       if (d.kind === 'shell' && d.walls?.some((w) => w.faces.some((f) => f.hash < 0))) re.setFeatureDraft({ walls: d.walls.map((w) => ({ ...w, faces: w.faces.map(faceOf) })) })
     } else if (d.kind === 'thread') {
       if (d.face && d.face.hash < 0) re.setFeatureDraft({ face: faceOf(d.face) })
-    } else if (d.kind === 'fillet' || d.kind === 'chamfer' || d.kind === 'extend' || d.kind === 'fill') {
+    } else if (d.kind === 'fillet' || d.kind === 'chamfer' || d.kind === 'extend' || d.kind === 'fill' || d.kind === 'untrim') {
+      if (d.kind === 'untrim' && d.faces.some((f) => f.hash < 0)) re.setFeatureDraft({ faces: d.faces.map(faceOf) })
       const edgeOf = (e: EdgeInfo): EdgeInfo => {
         if (e.hash >= 0) return e
         const i = matchEdge(e.fingerprint, topology.edges.map((x) => x.fingerprint), tol)

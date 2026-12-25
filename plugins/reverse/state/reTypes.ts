@@ -17,6 +17,7 @@ import type { NetworkReport } from '../core/networkBody'
 import type { DimPick } from '../core/draw'
 import type { AxisRef, BodyOp, BooleanOp, ChamferMode, CurveSource, ExtendWay, ExtrudeExtent, FaceProfile, Feature, FillHold, HoleAxis, MirrorPlane, NetworkFeature, PlaneRef, RegionBox, RegionPick, SplitKeep, StepFileRef, SurfaceFitParams, SurfaceShape, ThickenSide, ThinWall, TrimTool } from '../core/features'
 import type { ExprMap, Parameter } from '../core/parameters'
+import type { RefitHold } from '../core/refitBody'
 import type { Region } from '../core/regions'
 import type { PlacedSegment } from '../core/segment'
 import type { ShareReport } from '../core/shareFit'
@@ -450,6 +451,13 @@ export type FeatureDraft = { exprs?: ExprMap; pose?: Pose } & (
    *  takes the rounds that run on from it too (faceGroup.ts). */
   /** A face replaced by a surface, by the surface's body. */
   | { kind: 'replaceFace'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; sheet: number | null; keep: boolean }
+  /** A face taken as a surface without its edges: the whole of it, or —
+   *  `part` — the face with the boundaries `edges` are of taken off. `by`
+   *  null for the usual distance past the face. */
+  | { kind: 'untrim'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; part: boolean; edges: DraftEdge[]; by: number | null; exprs?: Record<string, string> }
+  /** A body's faces moved onto the scan. The faces clicked are held
+   *  `facesHold`, those of `others` their own way, the rest `hold`. */
+  | { kind: 'refitBody'; featureId?: number; name?: string; body: number | null; hold: RefitHold; faces: DraftFace[]; facesHold: RefitHold; others: { faces: DraftFace[]; hold: RefitHold }[]; tolerance: number; toleranceDeg: number; reach: number | null; minCover: number; exprs?: Record<string, string> }
   /** Faces split along one of three: a sketch, a sheet, a plane. */
   | { kind: 'rib'; featureId?: number; name?: string; body: number | null; sketchId: number | null; thickness: number; side: 'both' | 'left' | 'right'; draftDeg: number; reverse?: boolean; exprs?: Record<string, string> }
   | { kind: 'splitFace'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; sketchId: number | null; sheet: number | null; plane: PlaneRef | null }
