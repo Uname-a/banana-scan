@@ -175,8 +175,8 @@ const ANGLE_STEP = 2
 export interface CreaseSuggestion {
   /** Nodes where suggested curves end, ends within MERGE_MM of each other merged. */
   nodes: { id: number; at: Vec3 }[]
-  /** Each suggested crease: its two nodes, a few grips along it (as NetworkCurve.via takes them — points on the scan, enough that the scan path between consecutive ones follows the crease), its length (mm) and its mean dihedral angle (deg). */
-  curves: { from: number; to: number; via: Vec3[]; length: number; angle: number; points: Float32Array }[]
+  /** Each suggested crease: its two nodes, a few grips along it (as NetworkCurve.via takes them — points on the scan, enough that the scan path between consecutive ones follows the crease), its length (mm) and its mean dihedral angle (deg); `points` the curve fitted to it, sampled, and `traced` what it was fitted to. */
+  curves: { from: number; to: number; via: Vec3[]; length: number; angle: number; points: Float32Array; traced?: Float32Array }[]
 }
 
 /** The triangles a suggestion reads, as a mesh of their own. */
@@ -1290,7 +1290,7 @@ export function chainCurve(pts: ArrayLike<number>, edge: number): { fit: CurveFi
 }
 
 function curvesOf(scan: ScanPaths, linked: Linked, weak: number, minLength: number): CreaseSuggestion {
-  type Fitted = { from: number; to: number; line: Float64Array; s: Float64Array; angle: number }
+  type Fitted = { from: number; to: number; line: Float64Array; s: Float64Array; angle: number; pts: ArrayLike<number> }
   const fitted: Fitted[] = []
   for (const c of linked.chains) {
     if (c.pts.length < 6) continue
@@ -1302,7 +1302,7 @@ function curvesOf(scan: ScanPaths, linked: Linked, weak: number, minLength: numb
     const s = new Float64Array(samples)
     for (let i = 1; i < samples; i++) s[i] = s[i - 1] + Math.hypot(line[i * 3] - line[i * 3 - 3], line[i * 3 + 1] - line[i * 3 - 2], line[i * 3 + 2] - line[i * 3 - 1])
     const angle = angleAlong(scan, line, s)
-    if (angle >= weak) fitted.push({ from: c.from, to: c.to, line, s, angle })
+    if (angle >= weak) fitted.push({ from: c.from, to: c.to, line, s, angle, pts: c.pts })
   }
   const group = linked.nodes.map((_, i) => i)
   const root = (i: number): number => {
@@ -1327,13 +1327,13 @@ function curvesOf(scan: ScanPaths, linked: Linked, weak: number, minLength: numb
     return id
   }
   const curves: CreaseSuggestion['curves'] = []
-  for (const { from, to, line, s, angle } of fitted) {
+  for (const { from, to, line, s, angle, pts } of fitted) {
     if (total[root(from)] < minLength) continue
     const via = gripsOf(line, s, GRIP_SAG_EDGES * scan.edge).map((i) => {
       const p: Vec3 = [line[i * 3], line[i * 3 + 1], line[i * 3 + 2]]
       return scan.closest(p)?.point ?? p
     })
-    curves.push({ from: idOf(from), to: idOf(to), via, length: s[s.length - 1], angle, points: Float32Array.from(line) })
+    curves.push({ from: idOf(from), to: idOf(to), via, length: s[s.length - 1], angle, points: Float32Array.from(line), traced: Float32Array.from(pts) })
   }
   return { nodes, curves }
 }

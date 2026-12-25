@@ -187,6 +187,9 @@ export function createReverseSession({
    *  own count, which no reset of the store puts back. */
   let asks = 0
   let landedAsk = 0
+  /** Takes the build waiting for the scan to be handed over off the count:
+   *  it is not sent to the kernel once a newer one has been asked for. */
+  let letGo: (() => void) | null = null
   /** Builds held back while changes are made one after another, to build
    *  once after the last of them (see hold); the timer lets them go should
    *  nothing else — a caller gone before its last change. */
@@ -275,6 +278,10 @@ export function createReverseSession({
     if (!client || re.kernelStatus !== 'ready') return
     const version = re.buildVersion
     const ask = ++asks
+    // One still waiting for the scan is for a list that no longer stands:
+    // sent after this one, it would be the kernel's latest, and this one's
+    // answer thrown away for it.
+    letGo?.()
     if (re.features.length === 0) {
       meshes.clear()
       topologies.clear()
@@ -320,6 +327,7 @@ export function createReverseSession({
     const uncount = () => {
       if (!counted) return
       counted = false
+      if (letGo === uncount) letGo = null
       running--
       kernelBuilds--
     }
@@ -327,7 +335,14 @@ export function createReverseSession({
     // build: the scan is handed over before the first that has one, or it
     // would find none.
     const sent = steps.some((step) => step.kind === 'curve' || step.kind === 'refitBody') ? syncScan().catch(() => 'none' as const) : null
-    ;(sent ? sent.then(() => (c !== client || overtaken(ask) ? null : c.build(steps, sketches, stepFilesFor(steps)))) : c.build(steps, sketches, stepFilesFor(steps)))
+    if (sent) letGo = uncount
+    ;(sent
+      ? sent.then(() => {
+          if (c !== client || ask !== asks) return null
+          letGo = null
+          return c.build(steps, sketches, stepFilesFor(steps))
+        })
+      : c.build(steps, sketches, stepFilesFor(steps)))
       .then((answer) => {
         if (c !== client) return
         // Not running any more before the store says what landed, so that
@@ -575,6 +590,7 @@ export function createReverseSession({
       c.onFailure = null
       running -= kernelBuilds
       kernelBuilds = 0
+      letGo = null
       scanSent = null
       scanSending = null
       // The new kernel builds once it has the scan — held till then, and
@@ -735,7 +751,8 @@ export function createReverseSession({
   // bodies are built in — handed over once per file and once more per
   // alignment.
   let scanSent: { fileName: string | null; triangles: number; alignment: unknown; changes: number } | null = null
-  let scanSending: Promise<void> | null = null
+  /** The hand-over under way, from the reading of the scan on. */
+  let scanSending: Promise<'sent' | 'none'> | null = null
 
   /** The scan's vertices without a viewport to read them off — every one
    *  of them, from the mesh worker, in the frame the part is measured in
@@ -760,7 +777,8 @@ export function createReverseSession({
 
   /** Give the kernel the scan as the viewport shows it — or, without a
    *  viewport, as the mesh worker holds it — if it has not got it already:
-   *  'sent', 'same' when it had it, or 'none' — no kernel, no scan. */
+   *  'sent', 'same' when it had it, or 'none' — no kernel, no scan. Asked
+   *  while it is being handed over, it answers once the kernel has it. */
   const syncScan = async (): Promise<'sent' | 'same' | 'none'> => {
     const scene = sceneRef.current
     if (!client || useReverse.getState().kernelStatus !== 'ready') return 'none'
@@ -768,23 +786,31 @@ export function createReverseSession({
     if (!scene && !s.fileName) return 'none'
     const now = { fileName: s.fileName, triangles: s.triangleCount, alignment: s.appliedAlignment, changes: scanChanges }
     if (scanSent && scanSent.fileName === now.fileName && scanSent.triangles === now.triangles && scanSent.alignment === now.alignment && scanSent.changes === now.changes) {
-      if (scanSending) await scanSending
-      return 'same'
+      return scanSending && (await scanSending) === 'none' ? 'none' : 'same'
     }
     scanSent = now
-    const fromWorker = scene ? null : await scanFromWorker()
-    const positions = scene ? scene.scanPositions() : (fromWorker?.positions ?? null)
-    const sending = client.setScan(positions ? positions.slice() : null, null, scene ? scene.scanIndices() : null, fromWorker?.normals ?? null, fromWorker?.triangles ?? null)
+    const c = client
+    const handOver = async (): Promise<'sent' | 'none'> => {
+      const fromWorker = scene ? null : await scanFromWorker()
+      // A kernel let go meanwhile takes no scan; and a scan changed since is
+      // handed over by whoever asked for it as it is now — this one, sent
+      // after it, would put the old one back.
+      if (c !== client) return 'none'
+      if (scanSent !== now) return scanSending ?? 'none'
+      const positions = scene ? scene.scanPositions() : (fromWorker?.positions ?? null)
+      await c.setScan(positions ? positions.slice() : null, null, scene ? scene.scanIndices() : null, fromWorker?.normals ?? null, fromWorker?.triangles ?? null)
+      return 'sent'
+    }
+    const sending = handOver()
     scanSending = sending
     try {
-      await sending
+      return await sending
     } catch (e) {
       if (scanSent === now) scanSent = null
       throw e
     } finally {
       if (scanSending === sending) scanSending = null
     }
-    return 'sent'
   }
 
   // ---- out of the kernel ------------------------------------------------------------------

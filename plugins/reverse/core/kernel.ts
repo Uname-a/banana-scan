@@ -43,7 +43,7 @@ import { type Thickened, thickenSheet, type ThickenWay } from './kernelThicken'
 import { type Extended, extendSheet } from './kernelExtend'
 import { offsetSheet } from './kernelOffsetSheet'
 import { type Filled, fillOpenings } from './kernelFill'
-import { shellWalls, WallsApart } from './kernelShellWalls'
+import { shellWalls, WallOver, WallsApart } from './kernelShellWalls'
 import { facesAt, pointsOn } from './kernelFaceAt'
 import { type Cutters, type FaceReplaced, type FacesSplit, replaceFace, splitFaces } from './kernelReplace'
 import { refitBody, type RefitAsk, type RefitMade } from './refitBody'
@@ -1478,16 +1478,16 @@ export class ReKernel {
    *  kernelShellWalls.ts. Throws WallsApart where one does not meet the
    *  walls beside it. */
   shellWallsTracked(solid: Shape, open: readonly number[], thickness: number, walls: readonly { faces: readonly number[]; thickness: number }[]): Tracked {
-    const done = run('Shelling', (): Tracked | WallsApart => {
+    const done = run('Shelling', (): Tracked | WallsApart | WallOver => {
       try {
         return shellWalls(this.occt, this, solid, open, thickness, walls)
       } catch (e) {
         // Handed out past the wrapping, which would make plain words of it.
-        if (e instanceof WallsApart) return e
+        if (e instanceof WallsApart || e instanceof WallOver) return e
         throw e
       }
     })
-    if (done instanceof WallsApart) throw done
+    if (done instanceof WallsApart || done instanceof WallOver) throw done
     return done
   }
 

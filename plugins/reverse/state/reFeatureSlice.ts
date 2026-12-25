@@ -69,6 +69,12 @@ function withVaryingExprs(before: FeatureDraft, after: FeatureDraft): FeatureDra
   return kept ? { ...rest, exprs: kept } : rest
 }
 
+/** An edge picked in the box of a full round, or of one between two sets of
+ *  faces, makes it a round of that edge: a round is told by its edges or by
+ *  its faces, and the edge picked last would else be left out without a
+ *  word. The box says so beforehand. */
+const EDGES_NOT_FACES = { full: undefined, between: undefined }
+
 type StoreSet = StoreApi<ReState>['setState']
 type StoreGet = StoreApi<ReState>['getState']
 
@@ -562,9 +568,9 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
       const varying = d.kind === 'fillet' && d.body === bodyId ? (d.variable ?? []) : []
       const fresh = added.filter((e) => !edges.some((x) => x.hash === e.hash) && !varying.some((v) => v.edge.hash === e.hash))
       if (fresh.length === 0) return {}
-      if (d.kind === 'fillet' && d.mode === 'variable') return { featureDraft: withVaryingExprs(d, { ...d, body: bodyId, edges, variable: withVarying(d, varying, fresh) }) }
+      if (d.kind === 'fillet' && d.mode === 'variable') return { featureDraft: withVaryingExprs(d, { ...d, ...EDGES_NOT_FACES, body: bodyId, edges, variable: withVarying(d, varying, fresh) }) }
       const next = [...edges, ...fresh]
-      if (d.kind === 'fillet') return { featureDraft: withVaryingExprs(d, { ...d, body: bodyId, edges: next, variable: varying.length > 0 ? varying : undefined, estimate: d.edges.length === 0 ? { status: 'idle' } : d.estimate }) }
+      if (d.kind === 'fillet') return { featureDraft: withVaryingExprs(d, { ...d, ...EDGES_NOT_FACES, body: bodyId, edges: next, variable: varying.length > 0 ? varying : undefined, estimate: d.edges.length === 0 ? { status: 'idle' } : d.estimate }) }
       return { featureDraft: { ...d, body: bodyId, edges: next } }
     }),
   addDraftFaces: (bodyId, added) =>
@@ -593,8 +599,8 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
         const varies = varying.some((v) => v.edge.hash === edge.hash)
         const rest = varying.filter((v) => v.edge.hash !== edge.hash)
         if (has || varies) return { featureDraft: withVaryingExprs(d, { ...d, body: bodyId, edges: edges.filter((e) => e.hash !== edge.hash), variable: rest.length > 0 ? rest : undefined }) }
-        if (d.mode === 'variable') return { featureDraft: withVaryingExprs(d, { ...d, body: bodyId, edges, variable: withVarying(d, varying, [edge]) }) }
-        return { featureDraft: withVaryingExprs(d, { ...d, body: bodyId, edges: [...edges, edge], variable: varying.length > 0 ? varying : undefined, estimate: { status: 'idle' } }) }
+        if (d.mode === 'variable') return { featureDraft: withVaryingExprs(d, { ...d, ...EDGES_NOT_FACES, body: bodyId, edges, variable: withVarying(d, varying, [edge]) }) }
+        return { featureDraft: withVaryingExprs(d, { ...d, ...EDGES_NOT_FACES, body: bodyId, edges: [...edges, edge], variable: varying.length > 0 ? varying : undefined, estimate: { status: 'idle' } }) }
       }
       const next = has ? edges.filter((e) => e.hash !== edge.hash) : [...edges, edge]
       return { featureDraft: { ...d, body: bodyId, edges: next } }

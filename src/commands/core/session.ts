@@ -45,6 +45,7 @@ const reset: Command<{ discard?: boolean }> = {
       await session.clientRef.current!.commitImport({ scan: null, nominal: null })
       session.scan.commitScan(null)
       session.deviation.commitNominal(null)
+      session.beside.clear()
       flat?.closeImage()
       useStore.getState().setProjectName(null)
     })
