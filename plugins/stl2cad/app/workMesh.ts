@@ -5,7 +5,7 @@
 
 import { wordsOf } from '../../../src/i18n'
 import type { SceneManager } from '../../../src/viewer/SceneManager'
-import type { Closing, Opening } from '../core/openings'
+import type { Closing } from '../core/openings'
 import { useStlCad, type ClosedMesh, type ClosingOffer } from '../state/stlCadStore'
 import { stlCadClient } from '../worker/stlCadClient'
 import { msg } from '../words'
@@ -61,10 +61,4 @@ export function closeOpenings(): boolean {
   if (!offer || offer.closing.patches.length === 0) return false
   closeMesh(withPatches(offer.of, offer.closing))
   return true
-}
-
-/** Bring an opening left open into view. */
-export function goToOpening(scene: SceneManager | null, { centre, across }: Opening): void {
-  const h = 0.8 * across
-  scene?.fitBox([centre[0] - h, centre[1] - h, centre[2] - h], [centre[0] + h, centre[1] + h, centre[2] + h])
 }

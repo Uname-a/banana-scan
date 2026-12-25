@@ -30,6 +30,8 @@ export interface Opening {
   across: number
   edges: number
   centre: Vec3
+  /** The way a patch over it faces, out of the part: zero for a slit. */
+  facing: Vec3
   /** Its rim lies in one plane. */
   flat: boolean
 }
@@ -105,7 +107,9 @@ export function closeOpenings(positions: Float32Array, indices: Uint32Array, opt
     const flat = plane !== null && plane.off <= tolerance
     const centre: Vec3 = [0, 0, 0]
     for (const v of loop.vertices) for (let k = 0; k < 3; k++) centre[k] += positions[3 * v + k] / loop.vertices.length
-    return { loop, plane, opening: { across: loopSize(positions, loop.vertices), edges: loop.vertices.length, centre, flat } }
+    // The rim runs as the mesh's own triangles do, the patch the other way.
+    const facing: Vec3 = plane ? [0 - plane.n[0], 0 - plane.n[1], 0 - plane.n[2]] : [0, 0, 0]
+    return { loop, plane, opening: { across: loopSize(positions, loop.vertices), edges: loop.vertices.length, centre, facing, flat } }
   })
 
   const adjacency = buildAdjacency(indices, nVerts)
@@ -185,12 +189,13 @@ export function closeOpenings(positions: Float32Array, indices: Uint32Array, opt
 }
 
 /** The same with the mesh moved: the patches are by its vertices, and only
- *  where each opening was moves. */
+ *  where each opening was, and the way it faces, move. */
 export function movedClosing(closing: Closing, by: Rigid): Closing {
-  const out = new Float64Array(3)
+  const to = new Float64Array(3), ahead = new Float64Array(3)
   const moved = (o: Opening): Opening => {
-    rigidApply(by, ...o.centre, out)
-    return { ...o, centre: [out[0], out[1], out[2]] }
+    rigidApply(by, ...o.centre, to)
+    rigidApply(by, o.centre[0] + o.facing[0], o.centre[1] + o.facing[1], o.centre[2] + o.facing[2], ahead)
+    return { ...o, centre: [to[0], to[1], to[2]], facing: [ahead[0] - to[0], ahead[1] - to[1], ahead[2] - to[2]] }
   }
   return { ...closing, closed: closing.closed.map(moved), left: closing.left.map(moved) }
 }

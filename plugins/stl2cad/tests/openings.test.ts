@@ -3,9 +3,10 @@
 // known, with triangles taken out of their mesh.
 
 import { beforeAll, describe, expect, it } from 'vitest'
+import { rigidFromAxisAngle } from '../../../src/core/deviation/rigid'
 import { closedShells } from '../../../src/core/geometry/closedShells'
 import { faceCounts, findFaces } from '../core/faces'
-import { closeOpenings } from '../core/openings'
+import { closeOpenings, movedClosing } from '../core/openings'
 import { buildSolid } from '../core/solid'
 import { kernel, stlOf, type Kernel } from './kit'
 
@@ -51,6 +52,10 @@ describe('closing the openings', () => {
       [40, true],
       [24, true],
     ])
+    expect(closed[0].facing[2]).toBeCloseTo(1, 6)
+    const turned = movedClosing({ patches, closed, left, stray, size: 1 }, rigidFromAxisAngle([1, 0, 0], Math.PI / 2)).closed[0]
+    expect(turned.facing[1]).toBeCloseTo(-1, 6)
+    expect(turned.centre[1]).toBeCloseTo(-30, 4)
     const back = shut(mesh, patches)
     expect(isClosed(back)).toBe(true)
     expect(back.indices.length).toBe(whole.indices.length)

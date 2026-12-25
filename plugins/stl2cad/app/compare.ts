@@ -6,6 +6,7 @@ import { wordsOf } from '../../../src/i18n'
 import type { SceneManager } from '../../../src/viewer/SceneManager'
 import { STANDARD_VIEWS, type StandardView } from '../../../src/viewer/orthoViewport'
 import type { MapPlace, MapSide } from '../core/deviationMap'
+import type { Opening } from '../core/openings'
 import { mapOf, useCompare, type SideMap } from '../state/compareStore'
 import { useStlCad } from '../state/stlCadStore'
 import { stlCadClient } from '../worker/stlCadClient'
@@ -60,6 +61,14 @@ export function viewOf(normal: readonly number[]): StandardView {
     }
   }
   return best
+}
+
+/** Go and look at an opening of the mesh, from the side it faces. */
+export function goToOpening(scene: SceneManager | null, { centre, across, facing }: Opening): void {
+  if (!scene) return
+  scene.viewFrom(viewOf(facing))
+  const h = 0.8 * across
+  scene.fitBox([centre[0] - h, centre[1] - h, centre[2] - h], [centre[0] + h, centre[1] + h, centre[2] + h])
 }
 
 /** Go and look at a place on the map: from the side it faces, close enough

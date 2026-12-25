@@ -14,11 +14,11 @@ import { mapOf, readingOf, useCompare } from '../state/compareStore'
 import { STL_CAD_WORKSPACE, useStlCad } from '../state/stlCadStore'
 import { CompareLegend } from '../ui/Compare'
 import { usePrefs } from '../../../src/state/prefsStore'
-import { compare, goTo } from './compare'
+import { compare, goTo, goToOpening } from './compare'
 import { useT } from '../useT'
 import { clickTriangle, editFaces, growSelection } from './faceEdit'
 import { boundaryLoops } from '../../../src/core/develop/boundary'
-import { closeOpenings, goToOpening, lookAtOpenings, workMesh } from './workMesh'
+import { closeOpenings, lookAtOpenings, workMesh } from './workMesh'
 import { buildSolid, findFaces, meshPutInPlace, saveStep } from './stlCadActions'
 
 export function useStlCadPlugin(host: PluginHost): PluginRuntime {

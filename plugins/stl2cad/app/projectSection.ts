@@ -74,6 +74,7 @@ function closingOf(value: unknown, members: ReadonlyMap<string, Uint8Array>): Cl
       const o = object(x, path)
       positive(o, 'across edges', path)
       vector(o.centre, 3, path)
+      vector(o.facing, 3, path)
       fields(o, 'flat', 'boolean', path)
     })
   }
