@@ -8,6 +8,7 @@ import { useStore } from '../../../src/state/store'
 import { InfoDot } from '../../../src/ui/InfoDot'
 import { ModelSlot } from '../../../src/ui/ModelSlot'
 import { NumberField } from '../../../src/ui/NumberField'
+import { stopWork } from '../app/stlCadActions'
 import { looseCount, readsAsCad, wholeFace } from '../app/faceEdit'
 import { surfaceWords } from '../app/surfaceWords'
 import type { FaceEdit as Edit } from '../core/edit'
@@ -77,6 +78,12 @@ export function StlCadPanel({ onOpenModel, openings, onFind, onEdit, onGrow, onB
     { id: 'mesh', label: t('stl2cad.show.mesh'), enabled: hasMesh },
   ]
 
+  const stop = (
+    <button onClick={stopWork} data-test="stl2cad-stop">
+      {t('stl2cad.stop')}
+    </button>
+  )
+
   return (
     <aside className="panel stl2cad-panel" data-test="stl2cad-panel">
       <div className="group">
@@ -126,6 +133,7 @@ export function StlCadPanel({ onOpenModel, openings, onFind, onEdit, onGrow, onB
           <button className="primary" disabled={busy || !hasMesh} onClick={onFind} data-test="stl2cad-find">
             {t(found ? 'stl2cad.faces.again' : 'stl2cad.faces.find')}
           </button>
+          {running === 'find' && stop}
         </div>
         {found && (
           <>
@@ -188,6 +196,7 @@ export function StlCadPanel({ onOpenModel, openings, onFind, onEdit, onGrow, onB
           <button className="primary" disabled={busy || !found} onClick={onBuild} data-test="stl2cad-build">
             {t(solid ? 'stl2cad.solid.again' : 'stl2cad.solid.build')}
           </button>
+          {running === 'build' && stop}
         </div>
         {solid && <SolidSummary />}
         {solid?.step && <StepLine />}
@@ -236,6 +245,9 @@ function StepLine() {
   )
 }
 
+/** The most faces named by number in one line. */
+const MOST_LISTED = 8
+
 function SolidSummary() {
   const t = useT()
   const len = useLength()
@@ -250,6 +262,7 @@ function SolidSummary() {
     )
   }
   const count = (n: number) => t('number.count', { n })
+  const listed = (ids: number[]) => ids.slice(0, MOST_LISTED).map((id) => count(id + 1)).join(', ') + (ids.length > MOST_LISTED ? ', …' : '')
   // The triangles kept are planes to the kernel; here they are what they are.
   const faces = Object.entries({ ...r.faces, plane: (r.faces.plane ?? 0) - r.facets })
     .filter(([, n]) => n > 0)
@@ -283,8 +296,14 @@ function SolidSummary() {
         </dd>
         {r.facets > 0 && (
           <>
-            <dt>{t('stl2cad.solid.freeform')}</dt>
+            <dt>{t(r.kept.length > 0 ? 'stl2cad.solid.asMesh' : 'stl2cad.solid.freeform')}</dt>
             <dd data-test="stl2cad-kept">{t('stl2cad.solid.kept', { n: r.facets })}</dd>
+          </>
+        )}
+        {r.kept.length > 0 && (
+          <>
+            <dt>{t('stl2cad.solid.resisted')}</dt>
+            <dd data-test="stl2cad-resisted">{t('stl2cad.solid.resisted.faces', { n: r.kept.length, ids: listed(r.kept) })}</dd>
           </>
         )}
         <dt>{t('stl2cad.solid.volume')}</dt>

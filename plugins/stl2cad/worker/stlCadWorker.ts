@@ -213,7 +213,7 @@ self.onmessage = async (ev: MessageEvent<StlCadRequest>) => {
         let step: StepCheck | null = null
         if (solid !== null) {
           progress(words('stl2cad.progress.step'))
-          const written = checkedStep(k, solid, built.report, sizeOf(mesh))
+          const written = checkedStep(k, solid, built.report)
           stepText = written.text
           step = written.check
         }

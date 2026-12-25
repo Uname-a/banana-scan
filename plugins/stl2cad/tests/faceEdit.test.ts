@@ -99,6 +99,12 @@ it('takes few faces of many triangles for a CAD part, and slivers or freeform fa
   expect(readsAsCad(of(30, [plane, plane]))).toBe(false)
   expect(readsAsCad(of(4000, [plane, { ...plane, surface: { kind: 'freeform' } }]))).toBe(false)
   expect(readsAsCad(of(4000, []))).toBe(false)
+  // A part that is mostly one freeform face still has exact ones beside it; a
+  // scan cut flat at its foot has that one.
+  const freeform = { ...plane, surface: { kind: 'freeform' as const }, triangles: 3800 }
+  const exact = { ...plane, triangles: 40 }
+  expect(readsAsCad(of(4000, [freeform, exact, exact, exact]))).toBe(true)
+  expect(readsAsCad(of(4000, [freeform, exact, plane, plane]))).toBe(false)
 })
 
 describe('editing', () => {

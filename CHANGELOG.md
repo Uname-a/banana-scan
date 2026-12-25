@@ -10,6 +10,22 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **STL to CAD: real parts come back** (2026-12-25, beta). Of the meshes our
+  own exports were tried on only a plate built; now flanges, brackets, a
+  charger's housing and threaded parts do, with their planes, cylinders,
+  cones, balls, tori and threads as they were. How exact a mesh is, is
+  measured on it instead of taken from the part's size, which read flat faces
+  as cones and cylinders as balls. The edges are laid where the faces'
+  surfaces meet, so that a feature a thousandth of a millimetre high is no
+  longer sewn away. A face that will not be cut out on its surface is kept as
+  its triangles and named, instead of the whole part refused. A rounded
+  box comes back the same however finely it was exported. A mesh of several
+  bodies, or with hollows, or wound inside out in part, gives them all; one that
+  runs through itself is refused in words, where it could be called good, and so
+  is one of more than 500,000 triangles. Freeform faces are found several times
+  faster, and a part that is mostly one is no longer said to look like a scan.
+  Finding the faces and building the solid can be stopped (`stl2cad.stop`).
+
 - **STL to CAD: a freeform face no longer stops the solid** (2026-12-25,
   beta). Its triangles are kept as the mesh has them, each a flat face sewn to
   the exact ones, up to 5,000 in a solid, and the panel says how many. Facets

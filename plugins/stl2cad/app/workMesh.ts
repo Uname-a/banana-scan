@@ -5,6 +5,7 @@
 
 import { wordsOf } from '../../../src/i18n'
 import type { SceneManager } from '../../../src/viewer/SceneManager'
+import { MOST_TRIANGLES } from '../core/faces'
 import type { Closing } from '../core/openings'
 import { useStlCad, type ClosedMesh, type ClosingOffer } from '../state/stlCadStore'
 import { stlCadClient } from '../worker/stlCadClient'
@@ -37,6 +38,10 @@ export async function lookAtOpenings(scene: SceneManager | null): Promise<Closin
   const mesh = scene?.scanMesh()
   if (!mesh) {
     st.setError(msg('stl2cad.error.noMesh'))
+    return null
+  }
+  if (mesh.indices.length / 3 > MOST_TRIANGLES) {
+    st.setError(msg('stl2cad.error.large', { n: mesh.indices.length / 3, most: MOST_TRIANGLES }))
     return null
   }
   st.setError(null)

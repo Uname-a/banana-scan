@@ -29,6 +29,9 @@ exactly. Model a scan in the Reverse engineer instead.
    cut the rounds' chords) is the part. `step.readBack` says the STEP file,
    written and opened again by the kernel, holds the same solid; when false,
    `step.why` says what came back instead.
+   A mesh of several bodies gives them all, its hollows taken out. One that
+   runs through itself is refused: join it in Mesh Tools first. A search or a
+   build that takes too long is ended by `stl2cad.stop`, the faces kept.
 6. `stl2cad.deviation` measures how far mesh and solid lie apart and paints
    it. `on: mesh` holds every vertex of the mesh to the solid: with every
    face right, `within` is 1 and `farthest` a few micrometres at the most.
@@ -48,13 +51,16 @@ exactly. Model a scan in the Reverse engineer instead.
   — 60° takes most coarse exports. A real spline surface is not fitted:
   `stl2cad.build_solid` keeps the face's triangles in the solid, each a flat
   face, and says how many in `facets`. Say so to the user: those faces are
-  the mesh's, not the CAD model's. Past 5,000 triangles it is refused. Where
+  the mesh's, not the CAD model's. The same goes for the faces in
+  `keptFaces`, on a simple surface the kernel could not trim them on. Past
+  5,000 triangles it is refused. Where
   the faces will not sew, look for a small cone or torus at the freeform
   face's border and merge it with `stl2cad.make_face`, kind `freeform`.
 - **Too many small faces of one kind** — tens of little cylinders round a
-  fillet — mean a round was not taken whole. Try a larger `tolerance` (by
-  default a fifty-thousandth of the part's size): an STL written with few
-  digits holds its vertices less exactly.
+  fillet — mean a round was not taken whole. Try a larger `tolerance`. By
+  default it is measured from the mesh, and `tolerance` in the answer says
+  what came out: some 0.00001 mm for an STL straight from CAD, a few
+  thousandths where the file's numbers were rounded.
 - `farthest` on each face is how far its farthest vertex lies off the
   surface. On a mesh exported from CAD it is far below a micrometre; much
   more than that is a face read on the wrong surface.

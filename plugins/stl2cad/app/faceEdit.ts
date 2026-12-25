@@ -43,11 +43,20 @@ export function wholeFace(found: FoundFaces | null, selected: Uint32Array): numb
 /** How many of the triangles are on no face. */
 export const looseCount = (found: FoundFaces): number => found.faceOf.length - found.faces.reduce((n, f) => n + f.triangles, 0)
 
+/** How many triangles a face has on average, or an exact one by itself, for it
+ *  to say anything, and how many exact ones there are beside a freeform face:
+ *  a scan cut flat at its foot has one. */
+const MANY = 20
+const EXACT_FACES = 3
+
 /** Whether the faces found speak for a CAD part, whatever its triangles looked
- *  like: none freeform, and each of many triangles. A threaded rod has next to
- *  no two neighbours in one plane, as a scan has, and yet a handful of faces. */
+ *  like: a handful, each of many triangles. A threaded rod has next to no two
+ *  neighbours in one plane, as a scan has, nor has a part that is mostly one
+ *  freeform face; but no scan has many triangles on one exact surface. */
 export function readsAsCad(found: FoundFaces): boolean {
-  return found.faces.length > 0 && !found.faces.some((f) => f.surface.kind === 'freeform') && found.faceOf.length >= 20 * found.faces.length
+  if (found.faces.length === 0 || found.faceOf.length < MANY * found.faces.length) return false
+  const exact = found.faces.filter((f) => f.surface.kind !== 'freeform')
+  return exact.length === found.faces.length || exact.filter((f) => f.triangles >= MANY).length >= EXACT_FACES
 }
 
 /** The triangles of one or more faces, ascending. */

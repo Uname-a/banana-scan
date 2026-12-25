@@ -10,6 +10,7 @@ import type { SceneManager } from '../../../src/viewer/SceneManager'
 import { useStore } from '../../../src/state/store'
 import { stlCadClient } from '../worker/stlCadClient'
 import type { Rigid } from '../../../src/core/deviation/rigid'
+import { MOST_TRIANGLES } from '../core/faces'
 import { facesFit, movedSurface } from '../core/keptFaces'
 import { movedClosing } from '../core/openings'
 import { useStlCad, type FoundFaces } from '../state/stlCadStore'
@@ -23,6 +24,10 @@ export async function findFaces(scene: SceneManager | null): Promise<FoundFaces 
   const mesh = workMesh(scene)
   if (!mesh) {
     st.setError(msg('stl2cad.error.noMesh'))
+    return null
+  }
+  if (mesh.indices.length / 3 > MOST_TRIANGLES) {
+    st.setError(msg('stl2cad.error.large', { n: mesh.indices.length / 3, most: MOST_TRIANGLES }))
     return null
   }
   st.setError(null)
@@ -63,6 +68,15 @@ export async function buildSolid(scene: SceneManager | null) {
   } finally {
     useStlCad.getState().setRunning(null)
   }
+}
+
+/** Stop what the workspace is at, whichever it is; whether it was at anything.
+ *  Faces and openings stay as they were. A solid built before goes with the
+ *  worker that held it, and is said to be gone where it is asked for. */
+export function stopWork(): boolean {
+  if (useStlCad.getState().running === null) return false
+  stlCadClient().stop()
+  return true
 }
 
 /** The file's name without its extension, for the STEP's. */

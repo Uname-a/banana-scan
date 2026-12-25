@@ -23,7 +23,7 @@ import { farthest, mapOf, readingOf, useCompare } from '../state/compareStore'
 import { compare } from './compare'
 import type { Opening } from '../core/openings'
 import { closeOpenings, lookAtOpenings } from './workMesh'
-import { buildSolid, findFaces, stepFile } from './stlCadActions'
+import { buildSolid, findFaces, stepFile, stopWork } from './stlCadActions'
 
 const r6 = (v: number) => Number(v.toPrecision(6))
 const v6 = (v: readonly number[]) => v.map(r6)
@@ -88,6 +88,7 @@ function solidOut() {
     bodies: r.solids,
     faces: r.faces,
     facets: r.facets,
+    keptFaces: r.kept,
     volume: r6(r.volume),
     meshVolume: r6(r.meshVolume),
     route: r.route,
@@ -158,7 +159,7 @@ const find: Command<{ smoothDeg?: number; tolerance?: number }> = {
   name: 'find_faces',
   title: 'Find the faces',
   description:
-    'Split the open mesh — an STL exported from CAD, not a scan — into the faces of the part it came from, each named by its surface: plane, cylinder, cone, sphere, torus, helix (a thread’s flank), or freeform where none holds every vertex. smoothDeg (default 40) is the sharpest edge still read as one facet of a round running into the next; tolerance (mm, default a fifty-thousandth of the mesh’s size) how far a vertex may lie off its face’s surface. Returns every face with its surface’s figures (mm, degrees), its triangle count, its area and how far its farthest vertex lies off. The faces show in the STL to CAD workspace; a solid built before goes, and so does what was edited by hand.',
+    'Split the open mesh — an STL exported from CAD, not a scan — into the faces of the part it came from, each named by its surface: plane, cylinder, cone, sphere, torus, helix (a thread’s flank), or freeform where none holds every vertex. smoothDeg (default 40) is the sharpest edge still read as one facet of a round running into the next; tolerance (mm, by default measured from the mesh: as far as the file’s rounding put its corners off flat, 0.00001 to 0.01) how far a vertex may lie off its face’s surface. Returns every face with its surface’s figures (mm, degrees), its triangle count, its area and how far its farthest vertex lies off. The faces show in the STL to CAD workspace; a solid built before goes, and so does what was edited by hand.',
   input: obj({
     smoothDeg: num('The sharpest edge still smooth, in degrees (5–80).', { minimum: 5, maximum: 80 }),
     tolerance: num('How far a vertex may lie off its surface, in mm.', { exclusiveMinimum: 0 }),
@@ -323,7 +324,7 @@ const build: Command = {
   name: 'build_solid',
   title: 'Build the solid',
   description:
-    'Build the faces stl2cad.find_faces found, as edited, into one closed solid, every face on its exact surface. A freeform face is not exact: its triangles are kept as the mesh has them, each a flat face — facets says how many of the planes are such — and past 5,000 of them the solid is refused. Refused too (built: false, with why) while a triangle is on no face. A thread’s flank is a spline surface (bspline in the faces it answers). Returns whether it is valid, its bodies, its faces per surface kind as the CAD kernel reads them, its volume beside the mesh’s (mm³), how it was built — route sewn: its faces trimmed on their surfaces and sewn together; cut: the space round it cut up by the surfaces, with how many pieces were inside — and the time taken. step: its STEP file, written and read back by the kernel at once — readBack true when it holds the same solid, closed and valid, with the same faces per kind and volumeOff (a share of the volume) no more than 0.00001; else why, and stl2cad.export_step gives no file.',
+    'Build the faces stl2cad.find_faces found, as edited, into one closed solid, every face on its exact surface. A freeform face is not exact: its triangles are kept as the mesh has them, each a flat face — facets says how many of the planes are such — and past 5,000 of them the solid is refused. A face the kernel could not trim on its surface is kept as its triangles too, and named by id in keptFaces. Refused too (built: false, with why) while a triangle is on no face. A thread’s flank is a spline surface (bspline in the faces it answers). Returns whether it is valid, its bodies, its faces per surface kind as the CAD kernel reads them, its volume beside the mesh’s (mm³), how it was built — route sewn: its faces trimmed on their surfaces and sewn together; cut: the space round it cut up by the surfaces, with how many pieces were inside — and the time taken. step: its STEP file, written and read back by the kernel at once — readBack true when it holds the same solid, closed and valid, with the same faces per kind and volumeOff (a share of the volume) no more than 0.00001; else why, and stl2cad.export_step gives no file.',
   input: obj({}),
   history: false,
   long: true,
@@ -371,4 +372,14 @@ const exportStep: Command = {
   },
 }
 
-export const stlCadCommands: readonly Command<never>[] = [closeCommand, find, listFaces, makeFace, addToFace, removeFromFace, absorbLoose, build, deviation, exportStep] as unknown as readonly Command<never>[]
+const stop: Command = {
+  name: 'stop',
+  title: 'Stop',
+  description:
+    'Stop what the STL to CAD workspace is at: closing openings, finding faces, building the solid or measuring it. Runs at once, while the session is busy; the call it stops then fails saying so. The faces and openings stay as they were before it; a solid built before has to be built again. Returns stopped: whether there was anything to stop.',
+  input: obj({}),
+  interrupts: true,
+  run: () => Promise.resolve({ stopped: stopWork() }),
+}
+
+export const stlCadCommands: readonly Command<never>[] = [closeCommand, find, stop, listFaces, makeFace, addToFace, removeFromFace, absorbLoose, build, deviation, exportStep] as unknown as readonly Command<never>[]
