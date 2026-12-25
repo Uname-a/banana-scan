@@ -43,6 +43,7 @@ import { readStateBriefs, readStateSections } from './stateSections'
 import { guideRead, listGuides } from './guides'
 import { describeView } from './core/view'
 import { serverTooOld } from './agentLink'
+import { describeSystem } from './systems'
 import { pageStale, STALE_PAGE } from './stalePage'
 import { english, type Words } from '../i18n'
 
@@ -558,6 +559,8 @@ export async function sessionState() {
           appliedAlignment: rigidJson(s.appliedAlignment),
           // The reference points it was last laid on, and how each came out.
           ...(s.appliedReferences ? { appliedReferences: referencesOut(s.appliedReferences) } : {}),
+          // The coordinate systems named beside the part's own.
+          ...(s.systems.length > 0 ? { systems: s.systems.map(describeSystem) } : {}),
           ...scanSizeOut(s),
         }
       : null,

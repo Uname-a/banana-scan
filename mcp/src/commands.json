@@ -1,6 +1,6 @@
 {
   "app": "0.15.11",
-  "saved": "2026-12-24T22:02:40.980Z",
+  "saved": "2026-12-25T02:45:15.200Z",
   "commands": [
     {
       "name": "align.auto",
@@ -16,6 +16,10 @@
               "largest"
             ],
             "description": "settled (the default): all faces at once, by area. largest: the largest flat face exactly, the rest settled about its normal."
+          },
+          "carry": {
+            "type": "boolean",
+            "description": "Carry the model with the scan: every feature goes, so that the bodies are the same, moved, and fit the scan as before — what is told on the axes (a coordinate plane, an axis, a Move’s numbers, an imported STEP) keeps its numbers, on the axes it was made on. Without it only the sketches and what they hold go. Off by default."
           },
           "detail": {
             "type": "string",
@@ -39,6 +43,10 @@
       "input": {
         "type": "object",
         "properties": {
+          "carry": {
+            "type": "boolean",
+            "description": "Carry the model with the scan: every feature goes, so that the bodies are the same, moved, and fit the scan as before — what is told on the axes (a coordinate plane, an axis, a Move’s numbers, an imported STEP) keeps its numbers, on the axes it was made on. Without it only the sketches and what they hold go. Off by default."
+          },
           "detail": {
             "type": "string",
             "enum": [
@@ -57,7 +65,7 @@
     {
       "name": "align.datum",
       "title": "Align the part to datums",
-      "description": "A 3-2-1 alignment, as the panel’s alignment box sets it up: primary levels the part — a plane (or 3 points, or plane { origin, normal }: a level’s plane from scan.heightmap { levels: true }) whose outward normal becomes primaryAxis (default z-); secondary turns it — a line or axis (or 2 points) laid along secondaryAxis (default x+), or a plane; origin is the zero point — a point, sphere or circle (or 1 point). Elements by id or name, or points in mm used as given, not snapped. Trap: a plane as secondary puts its outward NORMAL on secondaryAxis, not its face along it. Each datum zeroes the coordinates it owns, the origin only those left open; an origin alone moves without turning. On a first alignment the coordinates nothing sets are centred on the scan’s box (keepFree: true leaves them). Returns the transform applied, how many elements moved, centred, origin { set, at, note } and parallelFace when a face parallel to the levelling plane, 0.3 to 5 mm off it (further on a noisy scan), holds more of the scan. Trap: on an embossed or warped sheet a plane fitted to the outermost faces lies on the bead crowns or the high spots, not the sheet — level on the largest level’s plane instead. One undo step.",
+      "description": "A 3-2-1 alignment, as the panel’s alignment box sets it up: primary levels the part — a plane (or 3 points, or plane { origin, normal }: a level’s plane from scan.heightmap { levels: true }) whose outward normal becomes primaryAxis (default z-); secondary turns it — a line or axis (or 2 points) laid along secondaryAxis (default x+), or a plane; origin is the zero point — a point, sphere or circle (or 1 point). Elements by id or name, or points in mm used as given, not snapped. Trap: a plane as secondary puts its outward NORMAL on secondaryAxis, not its face along it. Each datum zeroes the coordinates it owns, the origin only those left open; an origin alone moves without turning. On a first alignment the coordinates nothing sets are centred on the scan’s box (keepFree: true leaves them). Returns the transform applied, how many elements moved, centred, origin { set, at, note } and parallelFace when a face parallel to the levelling plane, 0.3 to 5 mm off it (further on a noisy scan), holds more of the scan. Trap: on an embossed or warped sheet a plane fitted to the outermost faces lies on the bead crowns or the high spots, not the sheet — level on the largest level’s plane instead. carry: true takes the model along whole, and answers carried { features, elements, sections, notes, systems }. One undo step.",
       "input": {
         "type": "object",
         "properties": {
@@ -280,6 +288,10 @@
             "type": "boolean",
             "description": "First alignment: leave the coordinates nothing sets where they are instead of centring."
           },
+          "carry": {
+            "type": "boolean",
+            "description": "Carry the model with the scan: every feature goes, so that the bodies are the same, moved, and fit the scan as before — what is told on the axes (a coordinate plane, an axis, a Move’s numbers, an imported STEP) keeps its numbers, on the axes it was made on. Without it only the sketches and what they hold go. Off by default."
+          },
           "detail": {
             "type": "string",
             "enum": [
@@ -447,6 +459,10 @@
             ],
             "description": "The X direction; the part’s own by default."
           },
+          "carry": {
+            "type": "boolean",
+            "description": "Carry the model with the scan: every feature goes, so that the bodies are the same, moved, and fit the scan as before — what is told on the axes (a coordinate plane, an axis, a Move’s numbers, an imported STEP) keeps its numbers, on the axes it was made on. Without it only the sketches and what they hold go. Off by default."
+          },
           "detail": {
             "type": "string",
             "enum": [
@@ -544,6 +560,10 @@
             "description": "The references, three or more that do not stand on one line.",
             "minItems": 3
           },
+          "carry": {
+            "type": "boolean",
+            "description": "Carry the model with the scan: every feature goes, so that the bodies are the same, moved, and fit the scan as before — what is told on the axes (a coordinate plane, an axis, a Move’s numbers, an imported STEP) keeps its numbers, on the axes it was made on. Without it only the sketches and what they hold go. Off by default."
+          },
           "detail": {
             "type": "string",
             "enum": [
@@ -569,6 +589,10 @@
       "input": {
         "type": "object",
         "properties": {
+          "carry": {
+            "type": "boolean",
+            "description": "Carry the model with the scan: every feature goes, so that the bodies are the same, moved, and fit the scan as before — what is told on the axes (a coordinate plane, an axis, a Move’s numbers, an imported STEP) keeps its numbers, on the axes it was made on. Without it only the sketches and what they hold go. Off by default."
+          },
           "detail": {
             "type": "string",
             "enum": [
@@ -578,6 +602,195 @@
             "description": "brief (the default): the transform and how many elements moved. full: every element where it now is."
           }
         },
+        "additionalProperties": false
+      },
+      "readOnly": false,
+      "returnsFile": false,
+      "returnsImage": false
+    },
+    {
+      "name": "align.system.add",
+      "title": "Name a coordinate system",
+      "description": "Make a coordinate system beside the part’s own and name it, moving nothing: origin its zero point, z its Z and x its X, as align.frame takes them, in the coordinates the part is in now. With a name alone it is the frame the part stands in now — keep the assembly’s before the part is laid square to its own faces. It goes with the scan under every alignment after and is saved with the project. A coordinate plane or axis takes it as system (a sketch on { kind: \"world\", axis: \"z\", system: \"Assembly\" } counts from its zero along its axes), and reverse.export.step { system } writes the file in it. The scanner’s own frame is always there as \"scanner\". Returns system { name, origin, x, y, z } — its zero and axes in the part’s coordinates — and systems, all of them. One undo step.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Its name, told apart from the others’ whatever the case.",
+            "minLength": 1
+          },
+          "origin": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "element": {
+                    "oneOf": [
+                      {
+                        "type": "integer",
+                        "description": "Its id.",
+                        "minimum": 1
+                      },
+                      {
+                        "type": "string",
+                        "description": "Its name — \"Sphere 1\".",
+                        "minLength": 1
+                      }
+                    ],
+                    "description": "A sphere, circle, torus, slot or point."
+                  }
+                },
+                "required": [
+                  "element"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "point": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "A point, mm.",
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                },
+                "required": [
+                  "point"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "The zero point; 0, 0, 0 by default."
+          },
+          "z": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "element": {
+                    "oneOf": [
+                      {
+                        "type": "integer",
+                        "description": "Its id.",
+                        "minimum": 1
+                      },
+                      {
+                        "type": "string",
+                        "description": "Its name — \"Sphere 1\".",
+                        "minLength": 1
+                      }
+                    ],
+                    "description": "A plane (its normal) or an axis."
+                  }
+                },
+                "required": [
+                  "element"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "direction": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "A direction, of any length.",
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                },
+                "required": [
+                  "direction"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "The Z direction; the part’s own by default."
+          },
+          "x": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "element": {
+                    "oneOf": [
+                      {
+                        "type": "integer",
+                        "description": "Its id.",
+                        "minimum": 1
+                      },
+                      {
+                        "type": "string",
+                        "description": "Its name — \"Sphere 1\".",
+                        "minLength": 1
+                      }
+                    ],
+                    "description": "A plane (its normal) or an axis."
+                  }
+                },
+                "required": [
+                  "element"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "direction": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "A direction, of any length.",
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                },
+                "required": [
+                  "direction"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null",
+                "description": "No X: the least turn that brings Z round."
+              }
+            ],
+            "description": "The X direction; the part’s own by default."
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "readOnly": false,
+      "returnsFile": false,
+      "returnsImage": false
+    },
+    {
+      "name": "align.system.remove",
+      "title": "Take a coordinate system away",
+      "description": "Take a coordinate system made with align.system.add away. A sketch or a feature laid on it stays where it is: it keeps the frame it was given. Returns systems, those left. One undo step.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The system, by name.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "name"
+        ],
         "additionalProperties": false
       },
       "readOnly": false,

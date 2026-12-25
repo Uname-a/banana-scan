@@ -15,6 +15,7 @@ import type { ProjectSection } from '../../../src/app/projectSections'
 import { array, fields, invalid, object } from '../../../src/core/project/validation'
 import { useStore } from '../../../src/state/store'
 import { usePrefs } from '../../../src/state/prefsStore'
+import { SHAPE_TOOLS, type ShapeTool } from '../core/shapeEdits'
 import { DEFAULT_TRIANGLE_LIMIT, useMeshTools, type ScanEdit } from '../state/meshStore'
 import { msg } from '../words'
 
@@ -106,6 +107,7 @@ export type ScanEditJson =
   | { kind: 'repair'; fixed: number; kinds: string[] }
   | { kind: 'smooth'; size: number; limit: number; maxMove: number; region?: number }
   | { kind: 'densify'; maxEdge: number; added: number; triangles: number }
+  | { kind: 'shape'; tool: ShapeTool; triangles: number }
   | { kind: 'merge'; name: string; added: number; doubled: number; overlap: number; rms: number }
   | { kind: 'bore'; bore: 'hole' | 'boss'; from: number; to: number; mode?: 'move' | 'boolean' }
   | { kind: 'boolean'; op: 'subtract' | 'add' | 'intersect'; solid: string; removed: number; added: number; volume: number }
@@ -282,6 +284,9 @@ function validateMeshPart(raw: unknown): MeshPart {
         if (edit.region !== undefined && typeof edit.region !== 'number') invalid(`${where}.region`)
       } else if (edit.kind === 'densify') {
         fields(edit, 'maxEdge added triangles', 'number', where) // i18n-ok: the file's own field names
+      } else if (edit.kind === 'shape') {
+        fields(edit, 'triangles', 'number', where)
+        if (!SHAPE_TOOLS.includes(edit.tool as ShapeTool)) invalid(`${where}.tool`)
       } else if (edit.kind === 'merge') {
         fields(edit, 'name', 'string', where)
         fields(edit, 'added doubled overlap rms', 'number', where) // i18n-ok: the file's own field names
@@ -352,6 +357,8 @@ function scanEditOf(e: ScanEditJson): ScanEdit {
       return { kind: e.kind, size: e.size, limit: e.limit, maxMove: e.maxMove, ...(e.region !== undefined ? { region: e.region } : {}) }
     case 'densify':
       return { kind: e.kind, maxEdge: e.maxEdge, added: e.added, triangles: e.triangles }
+    case 'shape':
+      return { kind: e.kind, tool: e.tool, triangles: e.triangles }
     case 'merge':
       return { kind: e.kind, name: e.name, added: e.added, doubled: e.doubled, overlap: e.overlap, rms: e.rms }
     case 'bore':

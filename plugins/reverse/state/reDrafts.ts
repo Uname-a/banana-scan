@@ -5,6 +5,7 @@
 // what a grip's field reads. No state here; the store calls these.
 
 import type { FitData, Vec3 } from '../../../src/core/types'
+import { unposedPoint } from '../../../src/core/systems'
 import { gearProblem } from '../../../src/core/geometry/gear'
 import type { DisplayUnits } from '../../../src/core/units'
 import { addScaled, cross, normalize } from '../../../src/core/vec'
@@ -43,9 +44,10 @@ export function mostOn(items: readonly { bodyId: number }[]): number | null {
  *  its first edges are any sheet's, as its first click is, and only those it
  *  can go on past are taken. */
 export function windowEdges(d: FeatureDraft, hits: readonly { bodyId: number; edge: EdgeInfo }[]): { body: number; edges: EdgeInfo[] } | null {
-  if (d.kind !== 'fillet' && d.kind !== 'chamfer' && d.kind !== 'extend') return null
-  const within = d.kind === 'extend' ? hits.filter((e) => isOpenEdge(e.edge)) : hits
-  const body = d.kind === 'extend' && d.edges.length === 0 ? mostOn(within) : (d.body ?? mostOn(within))
+  if (d.kind !== 'fillet' && d.kind !== 'chamfer' && d.kind !== 'extend' && d.kind !== 'fill') return null
+  const open = d.kind === 'extend' || d.kind === 'fill'
+  const within = open ? hits.filter((e) => isOpenEdge(e.edge)) : hits
+  const body = open && d.edges.length === 0 ? mostOn(within) : (d.body ?? mostOn(within))
   const edges = within.filter((e) => e.bodyId === body).map((e) => e.edge)
   return body !== null && edges.length > 0 ? { body, edges } : null
 }
@@ -92,11 +94,11 @@ export function featureDraftReady(d: FeatureDraft): boolean {
     case 'mirror':
       return d.body !== null && d.plane !== null
     case 'boolean':
-      return d.body !== null && d.tool !== null && d.body !== d.tool && !(d.moreTools ?? []).includes(d.body)
+      return d.body !== null && d.tool !== null && d.body !== d.tool && !(d.moreTools ?? []).includes(d.body) && (d.tolerance === undefined || d.tolerance > 0)
     case 'sheet':
       return d.sketchId !== null && Math.abs(d.to - d.from) > 1e-9
     case 'split':
-      return d.body !== null && d.tools.length > (d.keep === 'between' ? 1 : 0) && !d.tools.includes(d.body) && d.tolerance > 0 && d.overlap > 0 && d.overlap <= 1
+      return d.body !== null && (typeof d.keep !== 'object' || d.keep.at.length > 0) && d.tools.length > (d.keep === 'between' ? 1 : 0) && !d.tools.includes(d.body) && d.tolerance > 0 && d.overlap > 0 && d.overlap <= 1
     case 'thicken':
       return d.sheet !== null && d.thickness > 0
     case 'wrap':
@@ -106,7 +108,7 @@ export function featureDraftReady(d: FeatureDraft): boolean {
     case 'sweep':
       return d.profile !== null && (d.route ? d.route.points.length >= 2 : d.path !== null && d.profile !== d.path)
     case 'pattern':
-      return d.body !== null && d.axis !== null && d.count >= 2 && d.step > 0 && (d.mode === 'circular' || d.axis2 === null || d.count2 < 2 || d.step2 > 0)
+      return d.body !== null && d.axis !== null && d.count >= 2 && d.step > 0 && (d.mode === 'circular' || d.axis2 === null || d.count2 < 2 || d.step2 > 0) && (d.features === undefined || d.features.length > 0)
     case 'surface':
       return d.region.length >= SURFACE_MIN_REGION
     case 'network':
@@ -119,8 +121,14 @@ export function featureDraftReady(d: FeatureDraft): boolean {
       return d.body !== null && d.faces.length > 0 && Math.abs(d.offset) > 1e-6
     case 'deleteFace':
       return d.body !== null && d.faces.length > 0
+    case 'replaceFace':
+      return d.body !== null && d.faces.length > 0 && d.sheet !== null && d.sheet !== d.body
+    case 'splitFace':
+      return d.body !== null && d.faces.length > 0 && [d.sketchId, d.sheet, d.plane].filter((x) => x !== null).length === 1
     case 'offsetBody':
       return d.body !== null && Math.abs(d.distance) > 1e-6
+    case 'fill':
+      return d.body !== null && d.edges.length > 0
     case 'extend':
       return d.body !== null && d.edges.length > 0 && d.distance > 0
     case 'import':
@@ -207,7 +215,7 @@ export function movePivot(bodies: readonly BodyInfo[], ids: readonly number[]): 
 /** A Move's bodies changed: the pivot follows them to their middle, and
  *  stays where it was with none picked. */
 export function withMoveBodies(d: Extract<FeatureDraft, { kind: 'moveBody' }>, bodies: number[], all: readonly BodyInfo[]): FeatureDraft {
-  return { ...d, bodies, pivot: bodies.length > 0 ? movePivot(all, bodies) : d.pivot }
+  return { ...d, bodies, pivot: bodies.length > 0 ? unposedPoint(d.pose, movePivot(all, bodies)) : d.pivot }
 }
 
 /** The slot a gizmo grip's number is: a distance along an axis, an angle
@@ -227,6 +235,11 @@ function draftTools(d: Extract<FeatureDraft, { kind: 'boolean' }>): number | num
 /** The feature a draft stands for, ready to be built, or null while it is
  *  not — the preview and the commit read the same thing. */
 export function featureOfDraft(d: FeatureDraft, id: number, name: string): Feature | null {
+  const f = drafted(d, id, name)
+  return f && d.pose ? { ...f, pose: d.pose } : f
+}
+
+function drafted(d: FeatureDraft, id: number, name: string): Feature | null {
   // A network with curves and no region filled yet is built all the same —
   // for the preview, whose reading of the regions the curves close is what
   // a click fills and Fill all fills; Create still waits for a cell.
@@ -286,7 +299,7 @@ export function featureOfDraft(d: FeatureDraft, id: number, name: string): Featu
     case 'mirror':
       return { id, kind: 'mirror', name, body: d.body!, plane: d.plane!, join: d.join, visible: true }
     case 'boolean':
-      return { id, kind: 'boolean', name, op: d.op, body: d.body!, tool: draftTools(d), ...(d.keep ? { keep: true } : {}), visible: true }
+      return { id, kind: 'boolean', name, op: d.op, body: d.body!, tool: draftTools(d), ...(d.keep ? { keep: true } : {}), ...(d.op === 'join' && d.tolerance !== undefined ? { tolerance: d.tolerance } : {}), ...(d.op === 'join' && d.solid ? { solid: true } : {}), visible: true }
     case 'sheet':
       return { id, kind: 'sheet', name, sketchId: d.sketchId!, from: d.from, to: d.to, visible: true }
     case 'split':
@@ -300,19 +313,25 @@ export function featureOfDraft(d: FeatureDraft, id: number, name: string): Featu
     case 'wrap':
       return { id, kind: 'wrap', name, sketchId: d.sketchId!, regions: [...d.regions], ...(d.regionPick ? { regionPick: d.regionPick } : {}), surface: d.region?.length ? 0 : d.surface!, ...(d.region?.length ? { region: d.region } : {}), ...(d.maxStretchPct !== undefined ? { maxStretchPct: d.maxStretchPct } : {}), depth: d.depth, ...(d.flip ? { flip: true } : {}), op: d.op, ...(d.exprs ? { exprs: d.exprs } : {}), visible: true }
     case 'pattern':
-      return { id, kind: 'pattern', name, body: d.body!, mode: d.mode, axis: d.axis!, count: d.count, step: d.step, ...(d.mode === 'linear' && d.axis2 && d.count2 >= 2 ? { axis2: d.axis2, count2: d.count2, step2: d.step2 } : {}), visible: true }
+      return { id, kind: 'pattern', name, body: d.body!, mode: d.mode, axis: d.axis!, count: d.count, step: d.step, ...(d.mode === 'linear' && d.axis2 && d.count2 >= 2 ? { axis2: d.axis2, count2: d.count2, step2: d.step2 } : {}), ...(d.features?.length ? { features: [...d.features] } : {}), ...(d.skip?.length ? { skip: [...d.skip] } : {}), visible: true }
     case 'surface':
       return { id, kind: 'surface', name, region: d.region, fit: { ...d.fit, net: d.fit.net ? { ...d.fit.net } : null }, shape: d.shape, constrain: { ...d.constrain }, ...(d.regionBox ? { regionBox: d.regionBox } : {}), ...(d.regionStale ? { regionStale: d.regionStale } : {}), visible: true }
     case 'trim':
-      return { id, kind: 'trim', name, tools: d.tools.map((t) => ({ ...t })), tolerance: d.tolerance, overlap: d.overlap, visible: true }
+      return { id, kind: 'trim', name, tools: d.tools.map((t) => ({ ...t })), tolerance: d.tolerance, overlap: d.overlap, ...(d.take ? { take: true } : {}), visible: true }
     case 'draft':
       return { id, kind: 'draft', name, body: d.body!, neutral: d.neutral!, faces: d.faces.map((f) => f.fingerprint), angleDeg: d.angleDeg, ...(d.groups?.length ? { groups: d.groups.map((g) => ({ faces: g.faces.map((f) => f.fingerprint), angleDeg: g.angleDeg })) } : {}), visible: true }
     case 'moveFace':
       return { id, kind: 'moveFace', name, body: d.body!, faces: d.faces.map((f) => f.fingerprint), offset: d.offset, visible: true }
+    case 'replaceFace':
+      return { id, kind: 'replaceFace', name, body: d.body!, faces: d.faces.map((f) => f.fingerprint), sheet: d.sheet!, ...(d.keep ? { keep: true } : {}), visible: true }
+    case 'splitFace':
+      return { id, kind: 'splitFace', name, body: d.body!, faces: d.faces.map((f) => f.fingerprint), ...(d.sketchId !== null ? { sketchId: d.sketchId } : d.sheet !== null ? { sheet: d.sheet } : { plane: d.plane! }), visible: true }
     case 'deleteFace':
       return { id, kind: 'deleteFace', name, body: d.body!, faces: d.faces.map((f) => f.fingerprint), visible: true }
     case 'offsetBody':
       return { id, kind: 'offsetBody', name, body: d.body!, distance: d.distance, keep: d.keep, visible: true }
+    case 'fill':
+      return { id, kind: 'fill', name, body: d.body!, edges: d.edges.map((e) => e.fingerprint), hold: d.hold, ...(d.except?.length ? { except: d.except.map((e) => e.fingerprint) } : {}), visible: true }
     case 'extend':
       return { id, kind: 'extend', name, body: d.body!, edges: d.edges.map((e) => e.fingerprint), distance: d.distance, way: d.way, visible: true }
     case 'import':

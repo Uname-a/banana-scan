@@ -19,7 +19,7 @@ import type { Vec3 } from '../../../src/core/types'
 import { type Command, CommandError } from '../../../src/plugins/api'
 import { useStore } from '../../../src/state/store'
 import type { NetworkCurve, NetworkFeature } from '../core/features'
-import { traceNetwork } from '../core/network'
+import { type NetworkBodies, traceNetwork } from '../core/network'
 import type { NetworkReport } from '../core/networkBody'
 import { readCells } from '../core/networkCells'
 import { type AutoLayout, autoLayout, type AutoOptions } from '../core/networkAuto'
@@ -28,13 +28,14 @@ import type { EvenlyLaid } from '../core/regionMesh'
 import { G2_SHARE } from '../core/networkFit'
 import { suggestCreases } from '../core/networkCreases'
 import { TimeUp, withinTime } from '../core/timeLimit'
+import { matchEdge } from '../core/topo'
 import { type CurveTrace, SPANS_MAX, SPANS_MIN, traceCurve } from '../core/networkCurve'
 import { addCurve, addSeeds, cloneData, emptyNetworkDraft, insertGrip, moveGrip, moveNode, networkDraftOf, networkReady, removeCurve, removeGrip, removeNode, removeSeed, setNetworkFit, setStripSpans, splitCurve, toggleCrease } from '../state/reNetworkDraft'
 import type { NetworkDraft } from '../state/reTypes'
 import { networkStatus } from '../ui/NetworkEditor'
 import { barOut, bodiesChanged, bodyRows, failures } from './reCommandAnswers'
 import { evenDraft, evenOut, offScan } from './reEvenNetwork'
-import { bodyNamed, change, edgePicked, type EdgePickIn, facePicked, type FacePickIn, facePickIn, featureNamed, type Json, re, ready, type Ref, session, withLimit } from './reCommandCore'
+import { bodyNamed, change, edgePicked, type EdgePickIn, facePicked, type FacePickIn, facePickIn, featureNamed, type Json, re, ready, type Ref, session, toleranceFor, topologyFor, withLimit } from './reCommandCore'
 import { limitNow, requireFreeName } from './reFeatureCommands'
 import { featureBrief, resultOut } from './reReadout'
 import { bodyRef, featureRef } from './reSchemas'
@@ -351,10 +352,24 @@ function picksOf(s: ReverseSession, input: Pick<CurveIn, 'along' | 'side'>, at: 
 
 // ---- filling -----------------------------------------------------------------------
 
+/** The bodies' edges as the page holds them, for a curve that runs along
+ *  one: without them such a curve has no path. The faces' normals are the
+ *  fit's to read. */
+function shownBodies(s: ReverseSession): NetworkBodies {
+  return {
+    edge: (id, fp) => {
+      const t = topologyFor(s, id)
+      const i = t ? matchEdge(fp, t.edges.map((e) => e.fingerprint), toleranceFor(s, id)) : null
+      return t && i !== null ? t.edges[i].polyline : null
+    },
+    normals: () => null,
+  }
+}
+
 /** The regions the draft's curves close, read off the scan as the build
  *  reads them, with its seeds. */
-function cellsOf(p: ScanPaths, d: NetworkDraft) {
-  const traced = traceNetwork(p, d.nodes, d.curves)
+function cellsOf(p: ScanPaths, d: NetworkDraft, bodies: NetworkBodies) {
+  const traced = traceNetwork(p, d.nodes, d.curves, bodies)
   return { traced, cells: readCells(p, traced.nodes, traced.curves, d.cells.map((c) => c.seed)) }
 }
 
@@ -367,9 +382,9 @@ function openEnds(d: Pick<NetworkDraft, 'nodes' | 'curves'>): { node: number; at
 
 /** The draft with regions filled: every closed one not filled yet, or the
  *  regions the points given lie in. */
-function filled(pl: Placing, fill: FillIn): NetworkDraft {
+function filled(s: ReverseSession, pl: Placing, fill: FillIn): NetworkDraft {
   if (fill === 'all') {
-    const { cells } = cellsOf(pl.paths, pl.d)
+    const { cells } = cellsOf(pl.paths, pl.d, shownBodies(s))
     return addSeeds(pl.d, cells.unfilled.map((u) => u.seed))
   }
   return addSeeds(pl.d, fill.map((p) => pl.onScan(p)))
@@ -377,12 +392,14 @@ function filled(pl: Placing, fill: FillIn): NetworkDraft {
 
 /** Why a draft has nothing to build: no region filled — and what the
  *  curves close, or why they close nothing. */
-function nothingFilled(pl: Placing): never {
-  const { traced, cells } = cellsOf(pl.paths, pl.d)
+function nothingFilled(s: ReverseSession, pl: Placing): never {
+  const { traced, cells } = cellsOf(pl.paths, pl.d, shownBodies(s))
   const why: string[] = []
   const open = openEnds(pl.d)
   if (open.length > 0) why.push(`${open.length} curve end${open.length === 1 ? '' : 's'} meet${open.length === 1 ? 's' : ''} no other — at ${open.slice(0, 6).map((o) => `node ${o.node} (${o.at.join(', ')})`).join(', ')}${open.length > 6 ? ', …' : ''}: end each curve on a node or on another curve, within snap`)
-  if (traced.lost.length > 0) why.push(`curve${traced.lost.length === 1 ? '' : 's'} ${traced.lost.join(', ')} found no path along the scan`)
+  for (const id of traced.lost.filter((x) => traced.lostWhy?.has(x)).slice(0, 4)) why.push(`curve ${id}: ${traced.lostWhy!.get(id)}`)
+  const lost = traced.lost.filter((x) => !traced.lostWhy?.has(x))
+  if (lost.length > 0) why.push(`curve${lost.length === 1 ? '' : 's'} ${lost.join(', ')} found no path along the scan`)
   const refused = cells.cells.filter((c) => c.status === 'refused')
   if (refused.length > 0) why.push(`the regions asked for: ${refused.slice(0, 4).map((c) => `at (${at4(c.seed).join(', ')}) ${'message' in c ? c.message : ''}`).join('; ')}`)
   return invalid(`The curves close no region of three to six sides to fill, so there is no network to make${why.length > 0 ? ` — ${why.join('; ')}` : ' — round each region with curves that end on one another'}. Nothing was changed.`)
@@ -510,8 +527,8 @@ export const networkCreate: Command<{ name?: string; curves: CurveIn[]; fill?: F
     const pl = new Placing(scanPaths(s), emptyNetworkDraft(), snap)
     if (fit) pl.d = setNetworkFit(pl.d, fit)
     curves.forEach((c, i) => pl.place(c, i, picksOf(s, c, `curves[${i}]`)))
-    pl.d = filled(pl, fill)
-    if (!networkReady(pl.d)) nothingFilled(pl)
+    pl.d = filled(s, pl, fill)
+    if (!networkReady(pl.d)) nothingFilled(s, pl)
     const before = bodyRows(s)
     const id = await commitNetwork(s, pl.d, { ...(name !== undefined ? { name } : {}) })
     return changedAnswer(s, id, placedOut(pl, 'curves'), detail, before)
@@ -698,12 +715,12 @@ export const networkEdit: Command<EditIn> = {
     // unfill, then fill.
     if (unfill === 'all') pl.d = { ...pl.d, cells: [] }
     else for (const i of [...(unfill ?? [])].sort((a, b) => b - a)) pl.d = removeSeed(pl.d, i)
-    if (fill !== undefined) pl.d = filled(pl, fill)
+    if (fill !== undefined) pl.d = filled(s, pl, fill)
     if (fit) pl.d = setNetworkFit(pl.d, fit)
     if (pl.d.curves.length === 0 && !pl.d.region?.laid) invalid(`That leaves ${f.name} with no curves — remove the feature instead (reverse.feature.remove).`)
     if (!networkReady(pl.d)) {
       if (unfill !== undefined && fill === undefined) invalid(`That leaves no region of ${f.name} filled, and a network keeps one at least — fill one, or remove the feature (reverse.feature.remove).`)
-      nothingFilled(pl)
+      nothingFilled(s, pl)
     }
     const before = bodyRows(s)
     const id = await commitNetwork(s, pl.d, { edit: f.id, ...(name !== undefined ? { name } : {}) })

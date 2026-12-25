@@ -52,7 +52,7 @@ export function thickenWay(side: ThickenSide): string {
  * cross to draw red. Null when every face takes it. `upTo` is the largest
  * thickness all the faces named take.
  */
-export function thickenFolds(kernel: ReKernel, sheet: Body, thickness: number, side: ThickenSide): (Diagnosis & { upTo: number }) | null {
+export function thickenFolds(kernel: ReKernel, sheet: Body, thickness: number, side: ThickenSide, does: 'thicken' | 'offset' = 'thicken'): (Diagnosis & { upTo: number }) | null {
   const t = thickness
   const distances = side === 'out' ? [t] : side === 'in' ? [-t] : [t / 2, -t / 2]
   // Each face once, at the side it reaches least far to — as a thickness.
@@ -93,8 +93,8 @@ export function thickenFolds(kernel: ReKernel, sheet: Body, thickness: number, s
   const more = failing.length > named.length ? `; and ${failing.length - named.length} more` : ''
   const n = failing.length
   const upTo = failing[0].upTo
-  const can = upTo > 0 ? `It thickens ${thickenWay(side)} by up to ${mm(upTo)}${side === 'both' ? '' : '; or thicken it the other way, or both ways'}.` : `It does not thicken ${thickenWay(side)} at any thickness.`
-  const message = `The sheet does not thicken ${thickenWay(side)} by ${mm(t)}: ${n === 1 ? 'a face of it takes' : `${n} faces of it take`} less alone: ${named.join('; ')}${more} — outlined red on the part. ${can}`
+  const can = upTo > 0 ? `It ${does}s ${thickenWay(side)} by up to ${mm(upTo)}${side === 'both' ? '' : does === 'offset' ? '; or offset it the other way' : '; or thicken it the other way, or both ways'}.` : `It does not ${does} ${thickenWay(side)} at any ${does === 'offset' ? 'distance' : 'thickness'}.`
+  const message = `The sheet does not ${does} ${thickenWay(side)} by ${mm(t)}: ${n === 1 ? 'a face of it takes' : `${n} faces of it take`} less alone: ${named.join('; ')}${more} — outlined red on the part. ${can}`
   const hashes = new Set(failing.map((x) => x.face.hash))
   const outlines = kernel
     .edges(sheet.shape, meshDeflection(diagonalOf(kernel, sheet.shape)))

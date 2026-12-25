@@ -15,6 +15,7 @@
 // example by reverse.feature.schema. A client turns a tool with a schema
 // that large down (see SCHEMA_BUDGET in src/commands/schema.ts).
 
+import { systemIn } from '../../../src/commands/systems'
 import { anyObject, arr, bool, enumOf, int, num, obj, oneOf, str, vec3, type JsonSchema } from '../../../src/commands/schema'
 import { SURFACE_MIN_REGION } from '../core/features'
 import { NET_MAX, NET_MIN } from '../core/surfaceFit'
@@ -148,16 +149,26 @@ const projectIn = arr(
 /** `up` on a plane: the sketch's u is then up × normal. */
 const upIn = enumOf(['x', 'y', 'z'], 'The coordinate axis the sketch’s v runs up, as near as the plane lets it: u = up × normal, so a standing plane has that axis up whichever way its normal points. The plane’s own u by default.')
 
+/** The axes a plane or an axis is told on, handed back as the list gave them. */
+const poseIn = arr(num(), 'The axes, as reverse.feature.list gives them.', { minItems: 12, maxItems: 12 })
+
+/** And by name. */
+const systemOn = systemIn('The axes it is told on: the part’s own by default')
+
 const worldPlane = obj(
   {
     kind: kind('world'),
     axis: enumOf(['x', 'y', 'z'], 'The axis the plane stands square to: z for the XY plane, x for YZ, y for XZ.'),
     offset: num('Where the plane lies along that axis, mm — 0, through the origin, by default.'),
     up: upIn,
+    system: systemOn,
+    pose: poseIn,
   },
   ['kind', 'axis'],
   'A coordinate plane. The sketch’s u and v: on XY (axis z) u = X, v = Y; on YZ (axis x) u = Y, v = Z; on XZ (axis y) u = Z, v = X. The sheet’s zero is the part’s origin, projected onto the plane.',
 )
+
+const worldAxisIn = obj({ kind: kind('world'), axis: enumOf(['x', 'y', 'z']), system: systemOn, pose: poseIn }, ['kind', 'axis'], 'A coordinate axis through the origin.')
 
 const planeOffsetIn = num('mm the plane is moved along its normal — out of a face is positive; 0 by default.')
 
@@ -167,12 +178,13 @@ const radialPlane = obj(
     axis: byKind(
       [
         obj({ kind: kind('element'), id: int('The element’s id.'), name: str('Or its name.', { minLength: 1 }) }, ['kind'], 'A line, cylinder, cone or circle element of 3D Measure, by id or name.'),
-        obj({ kind: kind('world'), axis: enumOf(['x', 'y', 'z']) }, ['kind', 'axis'], 'A coordinate axis through the origin.'),
+        worldAxisIn,
       ],
       'The axis the plane goes through.',
     ),
     angleDeg: num('Degrees about the axis: 0 is the coordinate axis next round (X about Z, Y about X, Z about Y), turning by the right hand — about Z, from +X towards +Y.'),
     offset: planeOffsetIn,
+    pose: poseIn,
   },
   ['kind', 'axis', 'angleDeg'],
   'A plane through an axis, turned angleDeg about it — a half section of a turned part. u runs out along the radius, v up the axis (towards the + end of the coordinate axis it lies nearest), the normal u × v, at every angle; the sheet’s zero is on the axis, level with the part’s origin.',
@@ -184,8 +196,8 @@ const planeName: JsonSchema = { ...str('A coordinate plane by name: "XY" (as { k
 const planeBranches: JsonSchema[] = [
   planeName,
   worldPlane,
-  obj({ kind: kind('section'), id: int('A section of 3D Measure.'), name: str('Or its name.', { minLength: 1 }), offset: planeOffsetIn, up: upIn }, ['kind'], 'A section’s plane, by id or name.'),
-  obj({ kind: kind('plane'), id: int('A plane element of 3D Measure.'), name: str('Or its name.', { minLength: 1 }), offset: planeOffsetIn, up: upIn }, ['kind'], 'A measured plane, by id or name. Its sketch counts from the part’s origin projected onto it, not the element’s centre, and the element’s own basisU/V may point the other way: the answer’s element gives its centre in [u, v].'),
+  obj({ kind: kind('section'), id: int('A section of 3D Measure.'), name: str('Or its name.', { minLength: 1 }), offset: planeOffsetIn, up: upIn, pose: poseIn }, ['kind'], 'A section’s plane, by id or name.'),
+  obj({ kind: kind('plane'), id: int('A plane element of 3D Measure.'), name: str('Or its name.', { minLength: 1 }), offset: planeOffsetIn, up: upIn, pose: poseIn }, ['kind'], 'A measured plane, by id or name. Its sketch counts from the part’s origin projected onto it, not the element’s centre, and the element’s own basisU/V may point the other way: the answer’s element gives its centre in [u, v].'),
   obj({ kind: kind('bodyFace'), body: bodyRef, face: facePick, offset: planeOffsetIn, up: upIn }, ['kind', 'body', 'face'], 'A flat face of a body; a sketch on it follows the face when an earlier feature moves it, standing off it by the offset. Its u and v: the coordinate axes flattened onto the face, as on the coordinate plane it is nearest to.'),
   radialPlane,
   obj(
@@ -206,7 +218,7 @@ const mirrorPlaneIn = byKind(
 
 const axisIn = byKind(
   [
-    obj({ kind: kind('world'), axis: enumOf(['x', 'y', 'z']) }, ['kind', 'axis'], 'A coordinate axis through the origin.'),
+    worldAxisIn,
     obj({ kind: kind('sketchLine'), entity: int('The line’s id in the sketch.') }, ['kind', 'entity'], 'A line of the sketch itself — a construction line is the usual axis.'),
     obj({ kind: kind('element'), id: int('A line, cylinder, cone or circle element of 3D Measure, by id.'), name: str('Or its name.', { minLength: 1 }) }, ['kind'], 'A measured element’s axis, by id or name.'),
   ],
@@ -850,10 +862,10 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
   ),
   cutPlane: obj({ kind: kind('cutPlane'), name: nameIn, body: bodyRef, plane: planeIn, keep: enumOf([1, -1], '1 keeps the side the plane’s normal points to, −1 the other.'), exprs: exprsIn('plane.offset — the plane’s offset, a coordinate plane’s coordinate: the cut follows the parameters it reads') }, ['kind', 'body', 'plane'], 'Cut a body at a plane.'),
   mirror: obj({ kind: kind('mirror'), name: nameIn, body: bodyRef, plane: mirrorPlaneIn, join: bool('Joined with the original (the default), or a body of its own.'), exprs: exprsIn('plane.offset — the plane’s offset, a coordinate plane’s coordinate; a face of the body has none') }, ['kind', 'body', 'plane'], 'Mirror a body.'),
-  boolean: obj({ kind: kind('boolean'), name: nameIn, op: enumOf(['join', 'cut', 'intersect'], 'For a sheet as the body: intersect keeps the sheet inside a solid tool, cut keeps it outside, join sews it to a sheet tool where the two meet edge to edge.'), body: bodyRef, tool: oneOf([...bodyRef.oneOf!, arr(bodyRef, 'Several, each once.', { minItems: 1 })], 'A body by id or name, or a list of them: joined all at once, or cut or intersected by each in turn.'), keep: bool('Keep the tools as bodies of their own. With a sheet as the body, a solid tool stays a body whatever this says — one outline prism trims several sheets; a sheet joined goes into the result unless kept.') }, ['kind', 'op', 'body', 'tool'], 'Combine two bodies, or a body with several tools (tool: [a, b]). A feature that made several bodies — a new extrude of four tabs — named as body or tool takes every piece. A sheet (a fitted surface, a sheet) as the body is trimmed before it is thickened: intersected with an outline prism, its ends stand square to the wall once thickened; two sheets trimmed to each other (split, keep scan) are joined into one, and thicken as one wall.'),
+  boolean: obj({ kind: kind('boolean'), name: nameIn, op: enumOf(['join', 'cut', 'intersect'], 'For a sheet as the body: intersect keeps the sheet inside a solid tool, cut keeps it outside, join sews it to a sheet tool where the two meet edge to edge.'), body: bodyRef, tool: oneOf([...bodyRef.oneOf!, arr(bodyRef, 'Several, each once.', { minItems: 1 })], 'A body by id or name, or a list of them: joined all at once, or cut or intersected by each in turn.'), keep: bool('Keep the tools as bodies of their own. With a sheet as the body, a solid tool stays a body whatever this says — one outline prism trims several sheets; a sheet joined goes into the result unless kept.'), tolerance: nullable(num('', { exclusiveMinimum: 0, maximum: 1 }), 'mm, sheets joined: how far apart two of their edges may lie and still be sewn. Left out (null takes it off): within 0.05, the closest that leaves one sheet.'), solid: nullable(bool(), 'Sheets joined: the solid they bound where they close; where they do not, the sheet stands and a warning says what is open. result.sewn: { joined, tolerance, widestGap, faces, solid, closed, openEdges, openLength, open: [{ length, line }] }.') }, ['kind', 'op', 'body', 'tool'], 'Combine two bodies, or a body with several tools (tool: [a, b]). A feature that made several bodies — a new extrude of four tabs — named as body or tool takes every piece. A sheet (a fitted surface, a sheet) as the body is trimmed before it is thickened: intersected with an outline prism, its ends stand square to the wall once thickened; two sheets trimmed to each other (split, keep scan) are joined into one, and thicken as one wall.'),
   sheet: obj({ kind: kind('sheet'), name: nameIn, sketchId: featureRef('sketch'), from: num(), to: num(), exprs: exprsIn('from, to') }, ['kind', 'sketchId', 'from', 'to'], 'A sketch’s pieces extruded as a surface, to split a body with.'),
   split: obj(
-    { kind: kind('split'), name: nameIn, body: bodyRef, tools: arr(bodyRef, 'The sheets or bodies cutting it.', { minItems: 1 }), keep: enumOf(['scan', 'largest', 'smallest', 'between'], 'Which pieces stay: those on the scan (the default; largest and smallest say nothing of the part), the largest, the smallest — by volume, a sheet’s by area — or between: those with a face on every tool, on one side of each — the wall between two fitted skins (tools: [outer, inner]), refused where the skins meet inside the body, and for a sheet.'), tolerance: num('mm', { exclusiveMinimum: 0 }), overlap: num('', { exclusiveMinimum: 0, maximum: 1 }), within: nullable(num('', { minimum: 0 }), 'mm. Cut within the freeform fitted surfaces’ regions: each trimmed to its region’s outline grown by this much before it cuts, the body outside the outlines left as it was — only what was fitted cuts, not the margin or the carrying on. For a band or a swage across a face the rest of the part keeps. Left out (null takes it off): the whole sheet, carried on to the body’s sides.'), exprs: exprsIn('tolerance, overlap') },
+    { kind: kind('split'), name: nameIn, body: bodyRef, tools: arr(bodyRef, 'The sheets or bodies cutting it.', { minItems: 1 }), keep: oneOf([enumOf(['scan', 'largest', 'smallest', 'between']), obj({ at: arr(vec3('[x, y, z] in the scan’s frame.'), 'A point on each piece kept.', { minItems: 1 }) }, ['at'])], 'Which pieces stay: { at: [[x, y, z], …] } the pieces those points lie on (the nearest, at every build; preview: true on reverse.feature.add answers a point on each piece) — or those on the scan (the default; largest and smallest say nothing of the part), the largest, the smallest — by volume, a sheet’s by area — or between: those with a face on every tool, on one side of each — the wall between two fitted skins (tools: [outer, inner]), refused where the skins meet inside the body, and for a sheet.'), tolerance: num('mm', { exclusiveMinimum: 0 }), overlap: num('', { exclusiveMinimum: 0, maximum: 1 }), within: nullable(num('', { minimum: 0 }), 'mm. Cut within the freeform fitted surfaces’ regions: each trimmed to its region’s outline grown by this much before it cuts, the body outside the outlines left as it was — only what was fitted cuts, not the margin or the carrying on. For a band or a swage across a face the rest of the part keeps. Left out (null takes it off): the whole sheet, carried on to the body’s sides.'), exprs: exprsIn('tolerance, overlap') },
     ['kind', 'body', 'tools'],
     'Split a body with sheets or bodies. A fitted surface that stops short of the body’s sides is carried on to them for the cut — a plane as itself, a freeform along its slope at its edge — so its expandPct need not reach; result.offScan says how much of the cut face then lies off the scan past each fitted surface’s region ({ tool, max, area, at }), and a warning past tolerance — split within the region where it does. A sheet as the body is trimmed: its pieces kept as a body’s fragments are, and sewn into one sheet for Thicken — a skin fitted past the part’s edge loses its overshoot with keep scan. The faces kept stay their makers’.',
   ),
@@ -957,10 +969,12 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
       axis2: nullable(axisIn, 'Linear only: a second direction the row is repeated along — a grid; null for none.'),
       count2: int('Rows along axis2, the first counted.', { minimum: 1 }),
       step2: num('The spacing along axis2, mm.', { exclusiveMinimum: 0 }),
+      features: nullable(arr(featureRef(), '', { minItems: 1 }), 'Features repeated on the body they work on, by id or name, in place of the whole body copied: a hole with its chamfer, a boss with the round at its foot — what each took from the body and put on it, at every copy. body can be left out. null: the whole body again.'),
+      skip: nullable(arr(int('', { minimum: 1 }), ''), 'Copies left out, by number: 0 is the original, then 1, 2, … along axis; row j of a grid goes on from j × count. null: none.'),
       exprs: exprsIn('count, step, count2, step2'),
     },
-    ['kind', 'body', 'mode', 'axis', 'count', 'step'],
-    'Copies of a body about an axis or along it — or, linear with a second direction, in a grid. Copies apart from one another are bodies of their own.',
+    ['kind', 'mode', 'axis', 'count', 'step'],
+    'Copies of a body, or of features on it, about an axis or along it — or, linear with a second direction, in a grid. Copies apart from one another are bodies of their own.',
   ),
   draft: obj(
     {
@@ -984,12 +998,24 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
       kind: kind('offsetBody'),
       name: nameIn,
       body: bodyRef,
-      distance: num('mm all round: out, or in with a negative one. Convex edges come out rounded.'),
+      distance: num('mm all round: out, or in with a negative one. Convex edges come out rounded. A sheet: along its normal, or against it with a negative one.'),
       keep: bool('Leave the body as it was and make the offset a body of its own (the default true) — a keep-out, or a tool to cut a pocket with clearance (boolean cut, keep). false: the body becomes the offset.'),
       exprs: exprsIn('distance'),
     },
     ['kind', 'body', 'distance'],
-    'Grow a body all round by a distance, or shrink it.',
+    'Grow a body all round by a distance, or shrink it — or offset a sheet or a fitted surface along its normal: a sheet still, every face of it that far off. Refused where a face curves tighter than the distance, with the most it takes.',
+  ),
+  fill: obj(
+    {
+      kind: kind('fill'),
+      name: nameIn,
+      body: { ...bodyRef, description: 'The sheet with the opening, by id or name. It stays the body it was; with nothing left open it is a solid.' },
+      edges: arr(edgePick, 'Every edge round the opening, each with one face to it; several openings give a patch each. { open: true } takes them all. A query is kept and run again at every rebuild.', { minItems: 1 }),
+      hold: enumOf(['contact', 'tangent'], 'contact (the default): the patch ends on the edges. tangent: it leaves on the sheet’s tangent plane along them too.'),
+      except: oneOf([arr(edgePick, 'The edges among them held the other way.', { minItems: 1 }), { type: 'null' }], 'Edges held the other way than hold says; null: none.'),
+    },
+    ['kind', 'body', 'edges'],
+    'Fill openings of a sheet with patches, with no scan under them: each ring of open edges closed by one face — flat where the ring is and nothing is held off its plane — sewn in, and the body made a solid where nothing stays open. Refused where the edges close no ring, or the patch misses an edge or comes off tangent by more than 1°.',
   ),
   extend: obj(
     {
@@ -1003,6 +1029,31 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
     },
     ['kind', 'body', 'edges', 'distance'],
     'Carry a sheet on past its edges by a distance, straight or following its curvature — so that sheets made short of one another cross, to be split by each other and sewn (boolean join). Neighbouring edges carried on together meet at their corner. Refused, with the most that goes, where the sheet would fold over itself.',
+  ),
+  replaceFace: obj(
+    {
+      kind: kind('replaceFace'),
+      name: nameIn,
+      body: bodyRef,
+      faces: arr(facePick, 'The face. Given with others — the round at its edge, the flats a crowned face was built of — the largest is replaced and the others are healed over first. A query is kept and run again at every rebuild.', { minItems: 1 }),
+      sheet: { ...bodyRef, description: 'The surface it is replaced by, by id or name: one fitted to the scan (kind surface), or any sheet. Short of the body’s sides it is carried on to them.' },
+      keep: bool('Keep the surface as a body beside it (default false: it goes into the body, as a Combine’s tool does).'),
+    },
+    ['kind', 'body', 'faces', 'sheet'],
+    'Replace a face of a solid by a surface: the faces round it are carried on, or cut back, each on its own surface, to meet it — a flat roof made the dome the scan shows. At a rebuild the neighbours meet it wherever they then stand. What stands on the face is made after it. Refused where more than the face would go, where the surface does not reach across, and where the solid is not valid or does not come back whole from a STEP file.',
+  ),
+  splitFace: obj(
+    {
+      kind: kind('splitFace'),
+      name: nameIn,
+      body: bodyRef,
+      faces: arr(facePick, 'The faces split; no other is. A query is kept and run again at every rebuild.', { minItems: 1 }),
+      sketchId: { ...featureRef('sketch'), description: 'Along a sketch’s pieces, carried along its plane’s normal through the body: an open line across the face, or a closed outline on it.' },
+      sheet: { ...bodyRef, description: 'Along where a sheet crosses them, by id or name; it stays a body.' },
+      plane: { ...planeIn, description: 'Along where a plane crosses them.' },
+    },
+    ['kind', 'body', 'faces'],
+    'Split faces of a body along a line — one of sketchId, sheet and plane — each piece a face of its own to draft, move or pick; the body stays the solid it was. The line has to run from edge to edge of the face, or close on it. From then on the body’s faces that lie on one surface are kept apart where another feature would make them one.',
   ),
   deleteFace: obj(
     {
@@ -1113,6 +1164,7 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
       tools: arr(oneOf([obj({ kind: kind('body'), id: bodyRef }, ['kind', 'id']), obj({ kind: kind('element'), id: oneOf([int('The element’s id.'), str('The element’s name, whole, case aside.', { minLength: 1 })], 'A plane, cylinder, cone, sphere or torus element of 3D Measure, by id or name.') }, ['kind', 'id'])]), 'The surfaces and elements closing the solid.', { minItems: 1 }),
       tolerance: num('mm', { exclusiveMinimum: 0 }),
       overlap: num('', { exclusiveMinimum: 0, maximum: 1 }),
+      take: bool('The sheets it closes go into the solid, as a join takes its tools, and stand beside it no more. Left out, they stay bodies of their own. A set that does not close takes none.'),
       exprs: exprsIn('tolerance, overlap'),
     },
     ['kind', 'tools'],
@@ -1159,6 +1211,8 @@ const SHARED: Record<string, JsonSchema> = {
   expr: dimension('mm').expr,
   up: upIn,
   planeOffset: planeOffsetIn,
+  system: systemOn,
+  pose: poseIn,
 }
 
 /** The shared parts by the names reverse.feature.schema { def } takes. */
@@ -1310,6 +1364,9 @@ export const FEATURE_EXAMPLES: Record<string, Record<string, unknown>> = {
   shell: { kind: 'shell', body: 'Solid 1', faces: [2], thickness: 1.2 },
   hole: { kind: 'hole', body: 'Solid 1', axis: { kind: 'point', face: 5 }, insert: 'M3' },
   gear: { kind: 'gear', name: 'Gear', teeth: 34, module: 2.25, pressureDeg: 20, helixDeg: 15, shift: 0, tipDiameter: 83.7, rootDiameter: 73.6, origin: [0, 0, 0], dir: [0, 0, 1], zeroDir: [1, 0, 0], from: 0, to: 12, phaseDeg: 0, bore: 20, op: 'new' },
+  replaceFace: { kind: 'replaceFace', name: 'Crowned roof', body: 'Housing', faces: [{ near: { at: [0, 0, 30], radius: 1 } }], sheet: 'Roof fit' },
+  splitFace: { kind: 'splitFace', name: 'Parting line', body: 'Housing', faces: [{ near: { at: [40, 0, 12], radius: 1 } }], plane: { kind: 'world', axis: 'z', offset: 12 } },
+  fill: { kind: 'fill', name: 'Window closed', body: 'Flange skin', edges: [{ open: true, near: { at: [40, 0, 12], radius: 8 } }], hold: 'tangent' },
   extend: { kind: 'extend', name: 'Skin carried on', body: 'Flange skin', edges: [{ open: true }], distance: 3, way: 'curved' },
   thicken: { kind: 'thicken', name: 'Flange', sheet: 'Flange skin', thickness: 1.8, side: 'in' },
   wrap: { kind: 'wrap', name: 'Label', sketchId: 'Label text', regions: 'all', surface: 'Cylinder 1', depth: 0.6, op: 'join' },
@@ -1333,6 +1390,9 @@ export const EXAMPLE_NOTES: Record<string, string> = {
   chamfer: 'Edge 0 of Solid 1 bevelled 0.3 mm.',
   shell: 'Solid 1 hollowed to a 1.2 mm wall, open at its face 2.',
   wrap: 'Every closed region of the sketch “Label text” — drawn on a plane tangent to the measured “Cylinder 1”, its v along the axis — wrapped round it with their lengths kept and stood 0.6 mm out of it, joined to the body they meet: raised lettering. op "cut" sinks them in instead.',
+  replaceFace: 'The flat roof of “Housing” made the surface fitted to the scan there; its walls are carried on, or cut back, to meet it.',
+  splitFace: 'The wall of “Housing” at x = 40 split at z = 12, so that what lies above can be drafted alone.',
+  fill: 'The hole in “Flange skin” about (40, 0, 12) closed with a patch that runs on smoothly from the skin all round it, where the scan shows nothing.',
   extend: 'The fitted surface “Flange skin” carried on 3 mm past every open edge, bending on as it bends there — then split it by the sheets it now crosses and sew them (boolean join).',
   thicken: 'The fitted surface “Flange skin” made a 1.8 mm wall against its normal — inward, where the skin was fitted to the part’s outside — as a body of its own. Trim the skin first — a boolean intersect with the outline prism, or a split keeping what lies on the scan — so the wall’s ends stand square to it. With an outer and an inner skin both fitted, split a block by tools [outer, inner] with keep "between" instead.',
   loft: 'A moulded wing lofted smooth through four stations: “Wing 1”, its outer skin fitted on the plane z = 0 and closed by a line across the ends of its walls, and the scan’s outer skin at z = 20, 40 and 60 (the rim below v = −13 left out) fitted like it — the same lines and arcs in the same order, tangent where it is, its base line copied — into “Wing station 2” to “Wing station 4”. With inner, every station moved in by the 2 mm wall, its base line kept, into “Wing inner 1” to “Wing inner 4”, lofted into “Wing inner”, a body of its own to cut from the wing.',

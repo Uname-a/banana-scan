@@ -11,6 +11,8 @@
 import { commandHost } from '../../../src/commands/host'
 import { requireMarked } from '../../../src/commands/marked'
 import type { Vec3 } from '../../../src/core/types'
+import { rigidApplyToPoints, rigidInvert } from '../../../src/core/deviation/rigid'
+import { type Pose, posedDir, posedPoint, rigidOfPose } from '../../../src/core/systems'
 import { CommandError } from '../../../src/plugins/api'
 import { useStore } from '../../../src/state/store'
 import { evaluateFor } from '../core/expression'
@@ -28,7 +30,7 @@ export const SURFACE_REGION_MAX = 200_000
 const WITHIN_DEG = 30
 
 type Box = { min: Vec3; max: Vec3 }
-type RegionQuery = { marked?: boolean; box?: Box; normal?: { dir: Vec3; withinDeg?: number }; exclude?: Box[]; limit?: number }
+type RegionQuery = { marked?: boolean; box?: Box; normal?: { dir: Vec3; withinDeg?: number }; exclude?: Box[]; limit?: number; pose?: Pose }
 
 /** A region query with its box's numbers read through the expressions
  *  given for them (`region.box.min.x` …) — the rest of the query as it
@@ -56,6 +58,21 @@ export function asksRegion(kind: string, input: Record<string, unknown>): boolea
 const inBox = (p: Float32Array, i: number, b: Box) =>
   p[i * 3] >= b.min[0] && p[i * 3] <= b.max[0] && p[i * 3 + 1] >= b.min[1] && p[i * 3 + 1] <= b.max[1] && p[i * 3 + 2] >= b.min[2] && p[i * 3 + 2] <= b.max[2]
 
+/** The box square to the part's axes round one told on others, with room
+ *  for the points' single precision. */
+function boxRound(box: Box, pose: Pose): Box {
+  const min: Vec3 = [Infinity, Infinity, Infinity]
+  const max: Vec3 = [-Infinity, -Infinity, -Infinity]
+  for (let c = 0; c < 8; c++) {
+    const p = posedPoint(pose, [0, 1, 2].map((k) => ((c >> k) & 1 ? box.max[k] : box.min[k])) as Vec3)
+    for (let k = 0; k < 3; k++) {
+      min[k] = Math.min(min[k], p[k] - 1e-3)
+      max[k] = Math.max(max[k], p[k] + 1e-3)
+    }
+  }
+  return { min, max }
+}
+
 /** The vertices a region query names, on the scan as it is now. */
 export async function regionOf(asked: RegionQuery): Promise<number[]> {
   if (!useStore.getState().fileName) throw new CommandError('no_scan', 'A region is read off the scan, and none is open.')
@@ -67,14 +84,24 @@ export async function regionOf(asked: RegionQuery): Promise<number[]> {
     vertices = Array.from(m.vertices)
     what = `marked by ${m.from}`
   } else {
-    const { box, normal, exclude = [], limit = SURFACE_REGION_LIMIT } = asked
+    const { box, normal, exclude = [], limit = SURFACE_REGION_LIMIT, pose } = asked
     if (!box) throw new CommandError('invalid_input', 'region: give the vertices, { marked: true } or { box }.')
     for (const b of [box, ...exclude]) for (let k = 0; k < 3; k++) if (!(b.min[k] <= b.max[k])) throw new CommandError('invalid_input', 'region: a box’s min lies past its max.')
     if (normal && !(Math.hypot(...normal.dir) > 0)) throw new CommandError('invalid_input', 'region.normal.dir: give a direction, not a zero vector.')
     const client = commandHost().session.clientRef.current
     if (!client) throw new CommandError('unavailable', 'The mesh worker is not running.')
     const cosLimit = Math.cos(((normal?.withinDeg ?? WITHIN_DEG) * Math.PI) / 180)
-    const found = await client.query({ min: box.min, max: box.max, ...(normal ? { normal: { dir: normal.dir, cosLimit } } : {}), limit: Math.max(1, useStore.getState().vertexCount) })
+    // A box told on other axes than the part's (a model carried with its
+    // scan): what lies in the box round it, read on its own axes.
+    const round = pose ? boxRound(box, pose) : box
+    const found = await client.query({ min: round.min, max: round.max, ...(normal ? { normal: { dir: posedDir(pose, normal.dir), cosLimit } } : {}), limit: Math.max(1, useStore.getState().vertexCount) })
+    if (pose) {
+      const back = rigidInvert(rigidOfPose(pose))
+      rigidApplyToPoints(back, found.positions)
+      const inside = Array.from(found.vertices, (_, i) => i).filter((i) => inBox(found.positions, i, box))
+      found.vertices = found.vertices.filter((_, i) => inBox(found.positions, i, box))
+      found.positions = Float32Array.from(inside.flatMap((i) => [found.positions[i * 3], found.positions[i * 3 + 1], found.positions[i * 3 + 2]]))
+    }
     const kept: number[] = []
     for (let i = 0; i < found.vertices.length; i++) if (!exclude.some((b) => inBox(found.positions, i, b))) kept.push(found.vertices[i])
     const step = Math.max(1, Math.ceil(kept.length / limit))

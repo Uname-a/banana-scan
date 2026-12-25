@@ -8,6 +8,7 @@
 // thread (reLocal.ts), so a test or a script builds exactly as the page does.
 
 import type { Vec3 } from '../../../src/core/types'
+import type { Pose } from '../../../src/core/systems'
 import type { Rigid } from '../../../src/core/deviation/rigid'
 import type { NominalSurface } from '../../../src/core/deviation/surface'
 import { computeVertexNormals } from '../../../src/core/geometry/normals'
@@ -24,6 +25,7 @@ import { DEFAULT_FACING_DEG, liveMap, liveMapReach, sheetTriangles, surfaceOfMes
 import { kernelTeller, type ReWorkerEvent } from './reEvents'
 import { createParallel, type HelperPool } from './reParallel'
 import type { Sketch } from './sketch'
+import type { SplitPieces } from './splitPieces'
 
 export type ReWorkerRequest =
   /** Load the kernel. Answered once it is ready to build. */
@@ -50,7 +52,7 @@ export type ReWorkerRequest =
    *  and topology, for editing that feature on the body it was made on. */
   | { type: 'stage'; requestId: number; stepId: number; bodyId: number }
   /** One STEP file of the given bodies from the last build. */
-  | { type: 'export-step'; requestId: number; bodyIds: number[]; labels?: StepLabel[]; verify?: boolean; schema?: StepSchema }
+  | { type: 'export-step'; requestId: number; bodyIds: number[]; labels?: StepLabel[]; verify?: boolean; schema?: StepSchema; into?: Pose }
   | { type: 'section-cut'; requestId: number; bodyIds: number[]; origin: Vec3; normal: Vec3; deflection: number }
   | { type: 'clearance'; requestId: number; a: number; b: number }
   /** The given bodies of the last build cut by a plane, as the kernel's
@@ -84,6 +86,9 @@ export type ReWorkerRequest =
   /** A round or a chamfer of the last build tried at other sizes, nothing
    *  kept — see Builder.filletTry. */
   | { type: 'fillet-try'; requestId: number; stepId: number; sizes: number[] }
+  /** The pieces a split would cut, on the bodies of the last build, none
+   *  kept — see Builder.splitPieces. */
+  | { type: 'split-pieces'; requestId: number; step: BuildStep }
   /** The given solid bodies of the last build meshed to a chord, for the
    *  Deviation workspace to measure against — see compare.ts. With
    *  `sheets`, the sheets among them too. */
@@ -114,6 +119,7 @@ export type ReWorkerResponse =
   | { type: 'compare-ok'; requestId: number; detail: CompareDetail }
   | { type: 'check-ok'; requestId: number; check: BodyCheck | null }
   | { type: 'fillet-try-ok'; requestId: number; tried: FilletTries }
+  | { type: 'split-pieces-ok'; requestId: number; cut: SplitPieces }
   | { type: 'reference-ok'; requestId: number; meshes: KernelMesh[] }
   /** A build or a preview overtaken by another of its kind before it was
    *  played (reQueue.ts). */
@@ -388,6 +394,10 @@ export function createReService(loadKernel: () => Promise<ReKernel>, loadManifol
         if (tried.crashed !== undefined) await restart().catch(() => {})
         return answer({ type: 'fillet-try-ok', requestId: msg.requestId, tried })
       }
+      if (msg.type === 'split-pieces') {
+        const cut = b.splitPieces(msg.step)
+        return answer({ type: 'split-pieces-ok', requestId: msg.requestId, cut }, cut.pieces.flatMap((p) => [p.positions.buffer, p.indices.buffer]))
+      }
       if (msg.type === 'reference') {
         // A sheet is meshed as a solid is when it is asked for: meshes()
         // leaves sheets out of a reference, which has an inside.
@@ -416,8 +426,8 @@ export function createReService(loadKernel: () => Promise<ReKernel>, loadManifol
         return answer({ type: 'section-cut-ok', requestId: msg.requestId, bodies }, bodies.flatMap((x) => x.polylines.map((p) => p.buffer)))
       }
       // A file mended has been checked: that check stands.
-      const { text, mended, check } = b.exportStepMended(msg.bodyIds, msg.labels, msg.schema)
-      return answer({ type: 'step-ok', requestId: msg.requestId, text, ...(msg.verify ? { check: check ?? b.verifyStep(msg.bodyIds, text) } : {}), ...(mended.length > 0 ? { mended } : {}) })
+      const { text, mended, check } = b.exportStepMended(msg.bodyIds, msg.labels, msg.schema, msg.into)
+      return answer({ type: 'step-ok', requestId: msg.requestId, text, ...(msg.verify ? { check: check ?? b.verifyStep(msg.bodyIds, text, msg.into) } : {}), ...(mended.length > 0 ? { mended } : {}) })
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
       if ((isTrap(e) || kernel?.trapped != null) && msg.type !== 'init') {

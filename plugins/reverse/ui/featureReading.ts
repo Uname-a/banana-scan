@@ -6,6 +6,7 @@
 
 import { unitWord, type DisplayUnits } from '../../../src/core/units'
 import { type ExtrudeExtent, type Feature, toolsOf } from '../core/features'
+import { copiesOf } from '../core/patternFeatures'
 import { describePlaneRef } from '../core/resolve'
 import { threadName } from '../core/thread'
 import { describeEdgeIn, describeFaceIn } from '../core/topo'
@@ -72,9 +73,12 @@ export const FEATURE_ICONS: Record<Feature['kind'], KeyIconName> = {
   draft: 'draft',
   moveFace: 'moveFace',
   deleteFace: 'deleteFace',
+  replaceFace: 'replaceFace',
+  splitFace: 'splitFace',
   // A body grown all round: the wall of a shell is the nearest picture.
   offsetBody: 'shell',
   extend: 'extend',
+  fill: 'fill',
   import: 'importStep',
   moveBody: 'moveBody',
   surface: 'surface',
@@ -142,7 +146,7 @@ export function bodyFeatureReading(f: Exclude<Feature, { kind: 'sketch' | 'extru
     case 'sheet':
       return { text: `Surface · ${len(Math.abs(f.to - f.from))}`, title: `${names(f.sketchId)}'s pieces extruded as a surface from ${len(f.from)} to ${len(f.to)} along its normal — a cutter, not exported on its own` }
     case 'split':
-      return { text: `by ${f.tools.map(names).join(', ')} · ${f.keep === 'scan' ? 'on the scan' : f.keep}`, title: `${names(f.body)} split by ${f.tools.map(names).join(', ')}, the fragments ${f.keep === 'scan' ? `lying on the scan within ${len(f.tolerance)} over ${Math.round(f.overlap * 100)} % of their faces` : f.keep === 'between' ? 'lying between the sheets' : `the ${f.keep}`} kept` }
+      return { text: `by ${f.tools.map(names).join(', ')} · ${f.keep === 'scan' ? 'on the scan' : typeof f.keep === 'object' ? 'by points' : f.keep}`, title: `${names(f.body)} split by ${f.tools.map(names).join(', ')}, the fragments ${f.keep === 'scan' ? `lying on the scan within ${len(f.tolerance)} over ${Math.round(f.overlap * 100)} % of their faces` : f.keep === 'between' ? 'lying between the sheets' : typeof f.keep === 'object' ? `named by ${f.keep.at.length} point${f.keep.at.length === 1 ? '' : 's'} on them` : `the ${f.keep}`} kept` }
     case 'loft':
       return { text: `${f.op === 'new' ? 'New body' : f.op === 'join' ? 'Join' : 'Cut'} · ${f.sketches.length} sketches${f.ruled ? '' : ', smooth'}`, title: `A ${f.ruled ? 'ruled' : 'smooth'} loft through ${f.sketches.map(names).join(', ')}` }
     case 'sweep':
@@ -166,14 +170,26 @@ export function bodyFeatureReading(f: Exclude<Feature, { kind: 'sketch' | 'extru
       const face = f.faces[0]
       return { text: sign, title: `${faceText(face)} of ${names(f.body)} ${face.kind === 'cylinder' ? `resized by ${len(f.offset)} in radius` : `moved ${len(Math.abs(f.offset))} ${f.offset >= 0 ? 'outward' : 'inward'} along its normal`}` }
     }
+    case 'replaceFace':
+      return { text: `by ${names(f.sheet)}`, title: `${f.faces.map(faceText).join('; ')} of ${names(f.body)} replaced by ${names(f.sheet)}, the faces round it carried on or cut back to meet it` }
+    case 'splitFace':
+      return { text: `${f.faces.length} face${f.faces.length === 1 ? '' : 's'}`, title: `${f.faces.length} face${f.faces.length === 1 ? '' : 's'} of ${names(f.body)} split along ${f.sketchId !== undefined ? 'a sketch' : f.sheet !== undefined ? names(f.sheet) : 'a plane'}: ${f.faces.map(faceText).join('; ')}` }
     case 'deleteFace':
       return { text: `${f.faces.length} face${f.faces.length === 1 ? '' : 's'}`, title: `${f.faces.length} face${f.faces.length === 1 ? '' : 's'} taken off ${names(f.body)}, the faces round them run on over the gap: ${f.faces.map(faceText).join('; ')}` }
     case 'pattern':
+      if (f.features || f.skip?.length) {
+        const n = copiesOf(f)
+        const out = f.skip?.length ? `, without ${f.skip.join(', ')}` : ''
+        const what = f.features ? `${f.features.length} feature${f.features.length === 1 ? '' : 's'}` : 'the body'
+        return { text: `${n - (f.skip?.length ?? 0)} of ${n}${f.features ? ` · ${what}` : ''}`, title: `${f.features ? `${what} of ${names(f.body)}` : names(f.body)} ${f.mode === 'circular' ? 'turned about' : 'stepped along'} the axis, ${n} in all${out}` }
+      }
       return f.mode === 'linear' && f.axis2 && (f.count2 ?? 1) > 1
         ? { text: `${f.count} × ${f.count2} · ${len(f.step)} × ${len(f.step2 ?? 0)}`, title: `${names(f.body)} in a grid: ${f.count} along its first direction every ${len(f.step)}, ${f.count2} rows every ${len(f.step2 ?? 0)}` }
         : { text: `${f.count} × ${f.mode === 'circular' ? `over ${Math.round(f.step * 100) / 100}°` : `every ${len(f.step)}`}`, title: `${names(f.body)} ${f.mode === 'circular' ? 'turned about' : 'stepped along'} its axis, ${f.count} in all` }
     case 'offsetBody':
       return { text: `${f.distance >= 0 ? '+' : '−'}${len(Math.abs(f.distance))}${f.keep ? ' · new body' : ''}`, title: `${names(f.body)} ${f.distance >= 0 ? 'grown' : 'shrunk'} ${len(Math.abs(f.distance))} all round${f.keep ? ', the body kept as it was and the offset a body of its own' : ''}` }
+    case 'fill':
+      return { text: `${f.edges.length} edge${f.edges.length === 1 ? '' : 's'} · ${f.hold}`, title: `An opening of ${names(f.body)} closed with a patch, ${f.hold === 'tangent' ? 'tangent to it' : 'in contact'} along ${f.edges.length} edge${f.edges.length === 1 ? '' : 's'}${f.except?.length ? `, ${f.except.length} the other way` : ''}: ${f.edges.map(edgeText).join('; ')}` }
     case 'extend':
       return { text: `+${len(f.distance)} · ${f.way} · ${f.edges.length} edge${f.edges.length === 1 ? '' : 's'}`, title: `${names(f.body)} carried on ${len(f.distance)} ${f.way === 'curved' ? 'as it bends' : 'straight'} past ${f.edges.length} edge${f.edges.length === 1 ? '' : 's'}: ${f.edges.map(edgeText).join('; ')}` }
     case 'trim':

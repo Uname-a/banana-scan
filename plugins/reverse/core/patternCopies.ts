@@ -111,7 +111,7 @@ const print = (f: RawFace): FaceFingerprint => ({ kind: f.kind, centroid: f.cent
  * result that is no face before moved — cut where two copies overlap — is
  * in neither, and stays the pattern's own.
  */
-export function traceCopies(before: readonly RawFace[], after: readonly RawFace[], motions: readonly Rigid[], diagonal: number): { history: FaceHistory; copies: Map<number, number> } {
+export function traceCopies(before: readonly RawFace[], after: readonly RawFace[], motions: readonly Rigid[], diagonal: number, skip?: ReadonlySet<number>): { history: FaceHistory; copies: Map<number, number> } {
   const tol = copyTolerance(diagonal)
   const cell = tol.position * 4
   const keyOf = (p: Vec3) => p.map((v) => Math.floor(v / cell))
@@ -128,6 +128,7 @@ export function traceCopies(before: readonly RawFace[], after: readonly RawFace[
   const copies = new Map<number, number>()
   const taken = new Set<number>()
   motions.forEach((m, instance) => {
+    if (skip?.has(instance)) return
     for (const b of before) {
       const moved = transformFingerprint(print(b), m)
       const [x, y, z] = keyOf(moved.centroid)

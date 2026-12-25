@@ -4,19 +4,22 @@
 // back. Each is set up in the panel's alignment box and confirmed, as a
 // person does it — the elements, dimensions and sections move with the part.
 
-import { ALIGN_PICK_COUNT, axisIndex, fitFromAlignPicks, HOLDS, parallelFaceNear, type AxisDir, type HoldId } from '../../core/alignment'
+import { ALIGN_PICK_COUNT, AlignmentError, axisIndex, fitFromAlignPicks, HOLDS, parallelFaceNear, type AxisDir, type HoldId } from '../../core/alignment'
 import type { AutoAlignLevel, AutoAlignTilts } from '../../core/autoAlign'
-import { rigidApply, type Rigid } from '../../core/deviation/rigid'
+import { rigidApply, rigidInvert, type Rigid } from '../../core/deviation/rigid'
 import { orthoBasis } from '../../core/fit/linalg'
 import { roundTo } from '../../core/round'
 import type { Vec3 } from '../../core/types'
 import { normalize } from '../../core/vec'
-import { english } from '../../i18n'
+import { english, wordsOf } from '../../i18n'
 import { providesRole, type RefRole } from '../../core/elements/refs'
-import { alignCenterOf, alignmentPreview, freshReference, useStore, type AlignPreview, type AlignSlot, type FrameSlot } from '../../state/store'
+import { alignCenterOf, alignmentPreview, framePreview, freshReference, useStore, type AlignPreview, type AlignSlot, type FrameSlot } from '../../state/store'
 import { commandHost } from '../host'
 import { elementRefSchema, measuredElement, requireScan, type ElementRef } from '../refs'
-import { arr, bool, enumOf, num, obj, oneOf, vec3, type JsonSchema } from '../schema'
+import { projectSections } from '../../app/projectSections'
+import { poseOf, SCANNER_SYSTEM } from '../../core/systems'
+import { arr, bool, enumOf, num, obj, oneOf, str, vec3, type JsonSchema } from '../schema'
+import { describeSystem, systemNamed, systemTaken } from '../systems'
 import { describeElement, referencesOut, rigidJson } from '../state'
 import { CommandError, type Command } from '../types'
 import { lastError, requireMeasureFree, showWorkspace } from './common'
@@ -94,15 +97,15 @@ async function fillSlot(slot: AlignSlot, value: Slot) {
 /** Confirm the pose the box holds — the Confirm alignment button. With
  *  `keepFree`, a first alignment leaves the coordinates no datum sets where
  *  they are instead of centring the part on them. */
-const applyOpenBox = async (keepFree = false): Promise<Rigid> => (await confirmBox(keepFree)).rigid
+const applyOpenBox = async (opts: { keepFree?: boolean; carry?: boolean } = {}): Promise<Rigid> => (await confirmBox(opts)).rigid
 
-async function confirmBox(keepFree = false): Promise<AlignPreview> {
+async function confirmBox({ keepFree = false, carry = false }: { keepFree?: boolean; carry?: boolean } = {}): Promise<AlignPreview> {
   const s = useStore.getState()
   const ad = s.alignDraft
   if (!ad) throw new CommandError('internal', 'The alignment box is not open.')
   const { preview, error } = alignmentPreview(ad, s.elements, s.modelSize, keepFree ? null : alignCenterOf(s))
   if (!preview) throw new CommandError('invalid_input', error ? english(error) : 'The alignment needs a levelling face or a zero point.')
-  if (!(await commandHost().session.alignment.applyAlignment(preview.rigid, preview.references))) {
+  if (!(await commandHost().session.alignment.applyAlignment(preview.rigid, preview.references, carry))) {
     throw new CommandError('failed', lastError('The alignment could not be applied.'))
   }
   return preview
@@ -115,6 +118,24 @@ const closeBox = () => {
 type Detail = 'brief' | 'full'
 
 const detailIn = enumOf(['brief', 'full'], 'brief (the default): the transform and how many elements moved. full: every element where it now is.')
+
+const carryIn = bool('Carry the model with the scan: every feature goes, so that the bodies are the same, moved, and fit the scan as before — what is told on the axes (a coordinate plane, an axis, a Move’s numbers, an imported STEP) keeps its numbers, on the axes it was made on. Without it only the sketches and what they hold go. Off by default.')
+
+/** What is open in another workspace cannot be carried, and would be left
+ *  behind. */
+function requireCarried(carry: boolean | undefined): void {
+  if (!carry) return
+  const open = projectSections().filter((p) => p.hasDraft?.()).map((p) => p.key)
+  if (open.length > 0) throw new CommandError('invalid_state', `Finish or cancel what is open in ${open.join(', ')} first: it cannot be carried with the scan.`)
+}
+
+/** What an alignment that carries the model took along. */
+function carriedOut(carry: boolean | undefined): { carried?: Record<string, number> } {
+  if (!carry) return {}
+  const s = useStore.getState()
+  const held: Record<string, number> = Object.assign({ features: 0, notes: 0 }, ...projectSections().map((p) => p.holds?.() ?? {}))
+  return { carried: { features: held.features, elements: s.elements.length, sections: s.sections.length, notes: held.notes, systems: s.systems.length } }
+}
 
 /** The elements after an alignment: how many moved with the part — or,
  *  with detail full, each where it now is. */
@@ -240,12 +261,13 @@ const datum: Command<{
   secondaryAxis?: AxisDir
   origin?: Slot
   keepFree?: boolean
+  carry?: boolean
   detail?: Detail
 }> = {
   name: 'datum',
   title: 'Align the part to datums',
   description:
-    'A 3-2-1 alignment, as the panel’s alignment box sets it up: primary levels the part — a plane (or 3 points, or plane { origin, normal }: a level’s plane from scan.heightmap { levels: true }) whose outward normal becomes primaryAxis (default z-); secondary turns it — a line or axis (or 2 points) laid along secondaryAxis (default x+), or a plane; origin is the zero point — a point, sphere or circle (or 1 point). Elements by id or name, or points in mm used as given, not snapped. Trap: a plane as secondary puts its outward NORMAL on secondaryAxis, not its face along it. Each datum zeroes the coordinates it owns, the origin only those left open; an origin alone moves without turning. On a first alignment the coordinates nothing sets are centred on the scan’s box (keepFree: true leaves them). Returns the transform applied, how many elements moved, centred, origin { set, at, note } and parallelFace when a face parallel to the levelling plane, 0.3 to 5 mm off it (further on a noisy scan), holds more of the scan. Trap: on an embossed or warped sheet a plane fitted to the outermost faces lies on the bead crowns or the high spots, not the sheet — level on the largest level’s plane instead. One undo step.',
+    'A 3-2-1 alignment, as the panel’s alignment box sets it up: primary levels the part — a plane (or 3 points, or plane { origin, normal }: a level’s plane from scan.heightmap { levels: true }) whose outward normal becomes primaryAxis (default z-); secondary turns it — a line or axis (or 2 points) laid along secondaryAxis (default x+), or a plane; origin is the zero point — a point, sphere or circle (or 1 point). Elements by id or name, or points in mm used as given, not snapped. Trap: a plane as secondary puts its outward NORMAL on secondaryAxis, not its face along it. Each datum zeroes the coordinates it owns, the origin only those left open; an origin alone moves without turning. On a first alignment the coordinates nothing sets are centred on the scan’s box (keepFree: true leaves them). Returns the transform applied, how many elements moved, centred, origin { set, at, note } and parallelFace when a face parallel to the levelling plane, 0.3 to 5 mm off it (further on a noisy scan), holds more of the scan. Trap: on an embossed or warped sheet a plane fitted to the outermost faces lies on the bead crowns or the high spots, not the sheet — level on the largest level’s plane instead. carry: true takes the model along whole, and answers carried { features, elements, sections, notes, systems }. One undo step.',
   input: obj({
     primary: primarySchema,
     primaryAxis: enumOf(AXES, 'The axis the primary’s outward normal becomes; default z-.'),
@@ -253,12 +275,14 @@ const datum: Command<{
     secondaryAxis: enumOf(AXES, 'The axis the secondary runs along (a plane: its normal); default x+.'),
     origin: slotSchema('the zero point', 1, ''),
     keepFree: bool('First alignment: leave the coordinates nothing sets where they are instead of centring.'),
+    carry: carryIn,
     detail: detailIn,
   }),
   label: () => 'datum alignment',
   run: async (input) => {
     requireScan()
     requireMeasureFree()
+    requireCarried(input.carry)
     if (!input.primary && !input.origin) throw new CommandError('invalid_input', 'Give a primary (levelling) datum, an origin, or both.')
     showWorkspace('elements')
     try {
@@ -271,8 +295,8 @@ const datum: Command<{
       const before = input.origin ? originPoint(input.origin) : null
       const centred = centredCoords(input)
       const parallel = await parallelFace()
-      const step = await applyOpenBox(input.keepFree)
-      return applied(step, input.detail, { ...(centred.length ? { centred } : {}), ...originReport(input, before, step), ...parallel })
+      const step = await applyOpenBox({ keepFree: input.keepFree, carry: input.carry })
+      return applied(step, input.detail, { ...carriedOut(input.carry), ...(centred.length ? { centred } : {}), ...originReport(input, before, step), ...parallel })
     } finally {
       closeBox()
     }
@@ -314,19 +338,21 @@ async function facesIn(largest: NonNullable<AutoAlignTilts['largest']>): Promise
   return hit.length >= INSIDE_HITS ? { clear: hit[Math.floor(hit.length / 2)] + off, hits: hit.length } : null
 }
 
-const auto: Command<{ level?: AutoAlignLevel; detail?: Detail }> = {
+const auto: Command<{ level?: AutoAlignLevel; carry?: boolean; detail?: Detail }> = {
   name: 'auto',
   title: 'Auto-align the part',
   description:
     'Read a coordinate system off the scan and apply it, as Auto-align then Confirm alignment do: the directions most faces are square to and the axis round walls run along, the part standing on its base, its long side along X. level: settled (the default) lays all the faces on the axes at once, by area; largest squares the largest flat face exactly and settles the rest about its normal. Returns what the pose was read from, the transform, how many elements moved, and square — how square it came out: largest (the largest flat face’s axis, area, tiltDeg) and per axis the faces square to it with their tilts; largestInside when that face looks into the part (the scan stands in front of it: a rib’s wall, not a mating face — level on the mating face with align.datum). Trap: a drafted wall reads as its draft, not as an alignment error. One undo step.',
   input: obj({
     level: enumOf(['settled', 'largest'], 'settled (the default): all faces at once, by area. largest: the largest flat face exactly, the rest settled about its normal.'),
+    carry: carryIn,
     detail: detailIn,
   }),
   label: () => 'auto-align',
-  run: async ({ level, detail }) => {
+  run: async ({ level, carry, detail }) => {
     requireScan()
     requireMeasureFree()
+    requireCarried(carry)
     showWorkspace('elements')
     try {
       const tilts = await commandHost().session.alignment.proposeAutoAlign({ level })
@@ -345,52 +371,54 @@ const auto: Command<{ level?: AutoAlignLevel; detail?: Detail }> = {
             },
           }
         : {}
-      return applied(await applyOpenBox(), detail, { note, square, ...warning })
+      return applied(await applyOpenBox({ carry }), detail, { note, square, ...warning, ...carriedOut(carry) })
     } finally {
       closeBox()
     }
   },
 }
 
-const symmetry: Command<{ detail?: Detail }> = {
+const symmetry: Command<{ carry?: boolean; detail?: Detail }> = {
   name: 'symmetry',
   title: 'Align the part on its symmetry plane',
   description:
     'Settle the part’s pose on its mirror plane and apply it, as Use symmetry then Confirm alignment do: the pose is Auto-align’s, the mirror plane a measured symmetry plane or one searched for on the scan; the axis nearest its normal is turned onto it and the zero point put on it. Refuses when the scan has no symmetry plane. Returns the note on what it settled on, the transform and how many elements moved. One undo step.',
-  input: obj({ detail: detailIn }),
+  input: obj({ carry: carryIn, detail: detailIn }),
   label: () => 'symmetry alignment',
-  run: async ({ detail }) => {
+  run: async ({ carry, detail }) => {
     requireScan()
     requireMeasureFree()
+    requireCarried(carry)
     showWorkspace('elements')
     try {
       if (!(await commandHost().session.alignment.proposeSymmetry())) {
         throw new CommandError('failed', lastError('No symmetry plane was found.'))
       }
       const note = proposalNote()
-      return applied(await applyOpenBox(), detail, { note })
+      return applied(await applyOpenBox({ carry }), detail, { note, ...carriedOut(carry) })
     } finally {
       closeBox()
     }
   },
 }
 
-const clear: Command<{ detail?: Detail }> = {
+const clear: Command<{ carry?: boolean; detail?: Detail }> = {
   name: 'clear',
   title: 'Reset the alignment',
   description: 'Put the part back in the coordinates the scanner delivered it in, with everything measured on it. Returns how many elements moved with it. One undo step.',
-  input: obj({ detail: detailIn }),
+  input: obj({ carry: carryIn, detail: detailIn }),
   label: () => 'reset alignment',
-  run: async ({ detail }) => {
+  run: async ({ carry, detail }) => {
     requireScan()
     requireMeasureFree()
+    requireCarried(carry)
     const total = useStore.getState().appliedAlignment
     if (!total) throw new CommandError('invalid_state', 'The part is in scan coordinates already.')
     showWorkspace('elements')
-    if (!(await commandHost().session.alignment.resetAlignment())) {
+    if (!(await commandHost().session.alignment.resetAlignment(carry))) {
       throw new CommandError('failed', lastError('The alignment could not be reset.'))
     }
-    return { appliedAlignment: null, elements: elementsOut(detail) }
+    return { appliedAlignment: null, ...carriedOut(carry), elements: elementsOut(detail) }
   },
 }
 
@@ -411,7 +439,7 @@ interface ReferenceIn {
   weight?: number
 }
 
-const references: Command<{ references: ReferenceIn[]; detail?: Detail }> = {
+const references: Command<{ references: ReferenceIn[]; carry?: boolean; detail?: Detail }> = {
   name: 'references',
   title: 'Align the part on reference points',
   description:
@@ -433,14 +461,16 @@ const references: Command<{ references: ReferenceIn[]; detail?: Detail }> = {
         'The references, three or more that do not stand on one line.',
         { minItems: 3 },
       ),
+      carry: carryIn,
       detail: detailIn,
     },
     ['references'],
   ),
   label: () => 'reference-point alignment',
-  run: async ({ references: given, detail }) => {
+  run: async ({ references: given, carry, detail }) => {
     requireScan()
     requireMeasureFree()
+    requireCarried(carry)
     const rows = given.map((r, i) => {
       if ((r.element === undefined) === (r.point === undefined)) throw new CommandError('invalid_input', `Reference ${i + 1}: give an element or a point.`)
       if (r.direction && r.hold !== undefined && r.hold !== 'dir') throw new CommandError('invalid_input', `Reference ${i + 1}: a direction goes with hold "dir".`)
@@ -459,8 +489,8 @@ const references: Command<{ references: ReferenceIn[]; detail?: Detail }> = {
     try {
       useStore.getState().startAlignment('references')
       useStore.getState().setAlignmentReferences(rows)
-      const done = await confirmBox()
-      return applied(done.rigid, detail, referencesOut(done.references!))
+      const done = await confirmBox({ carry })
+      return applied(done.rigid, detail, { ...referencesOut(done.references!), ...carriedOut(carry) })
     } finally {
       closeBox()
     }
@@ -472,51 +502,112 @@ type FrameIn<K extends string> = { element: ElementRef } | { [k in K]: Vec3 }
 const directionSchema = (what: string): JsonSchema =>
   oneOf([obj({ element: elementRefSchema('A plane (its normal) or an axis.') }, ['element']), obj({ direction: vec3('A direction, of any length.') }, ['direction'])], what)
 
-const frame: Command<{ origin?: FrameIn<'point'>; z?: FrameIn<'direction'>; x?: FrameIn<'direction'> | null; detail?: Detail }> = {
+interface FrameInput {
+  origin?: FrameIn<'point'>
+  z?: FrameIn<'direction'>
+  x?: FrameIn<'direction'> | null
+}
+
+/** What align.frame and align.system.add make a frame of. */
+const frameFields = {
+  origin: oneOf([obj({ element: elementRefSchema('A sphere, circle, torus, slot or point.') }, ['element']), obj({ point: vec3('A point, mm.') }, ['point'])], 'The zero point; 0, 0, 0 by default.'),
+  z: directionSchema('The Z direction; the part’s own by default.'),
+  x: oneOf(
+    [
+      obj({ element: elementRefSchema('A plane (its normal) or an axis.') }, ['element']),
+      obj({ direction: vec3('A direction, of any length.') }, ['direction']),
+      { type: 'null', description: 'No X: the least turn that brings Z round.' },
+    ],
+    'The X direction; the part’s own by default.',
+  ),
+}
+
+/** The frame given, as the alignment box holds one made by hand. */
+function frameSlots({ origin, z, x }: FrameInput) {
+  const direction = (given: FrameIn<'direction'>): FrameSlot =>
+    'element' in given
+      ? { ref: elementFor(given.element, ['axis', 'plane'], 'a direction is a plane’s normal or an axis'), typed: [0, 0, 1] }
+      : { ref: null, typed: given.direction }
+  return {
+    origin: !origin
+      ? { ref: null, typed: [0, 0, 0] as Vec3 }
+      : 'element' in origin
+        ? { ref: elementFor(origin.element, ['point'], 'a zero point is a sphere, a circle, a torus, a slot or a point'), typed: [0, 0, 0] as Vec3 }
+        : { ref: null, typed: origin.point },
+    z: z ? direction(z) : { ref: null, typed: [0, 0, 1] as Vec3 },
+    x: x === null ? null : x ? direction(x) : { ref: null, typed: [1, 0, 0] as Vec3 },
+  }
+}
+
+const frame: Command<FrameInput & { carry?: boolean; detail?: Detail }> = {
   name: 'frame',
   title: 'Align the part to a coordinate system made by hand',
   description:
     'Make a coordinate system by hand and lay it on X, Y, Z: origin its zero point (an element’s centre or a point, mm), z its Z and x its X (an element’s direction — a plane’s outward normal, a cylinder’s axis — or a vector), all in the coordinates the part is in now. What is left out stays as the part has it: the zero point, Z, X; x null turns the part no further about Z than Z itself asks. Z is kept exactly and X squared to it. Unlike align.datum an element here gives its direction alone and sets no coordinate: the origin sets all three. Returns the transform applied and how many elements moved. One undo step.',
   input: obj({
-    origin: oneOf([obj({ element: elementRefSchema('A sphere, circle, torus, slot or point.') }, ['element']), obj({ point: vec3('A point, mm.') }, ['point'])], 'The zero point; 0, 0, 0 by default.'),
-    z: directionSchema('The Z direction; the part’s own by default.'),
-    x: oneOf(
-      [
-        obj({ element: elementRefSchema('A plane (its normal) or an axis.') }, ['element']),
-        obj({ direction: vec3('A direction, of any length.') }, ['direction']),
-        { type: 'null', description: 'No X: the least turn that brings Z round.' },
-      ],
-      'The X direction; the part’s own by default.',
-    ),
+    ...frameFields,
+    carry: carryIn,
     detail: detailIn,
   }),
   label: () => 'coordinate system alignment',
-  run: async ({ origin, z, x, detail }) => {
+  run: async ({ origin, z, x, carry, detail }) => {
     requireScan()
     requireMeasureFree()
+    requireCarried(carry)
     if (!origin && !z && !x) throw new CommandError('invalid_input', 'Give an origin, a z or an x: without any the coordinate system is the one the part has.')
-    const direction = (given: FrameIn<'direction'>): FrameSlot =>
-      'element' in given
-        ? { ref: elementFor(given.element, ['axis', 'plane'], 'a direction is a plane’s normal or an axis'), typed: [0, 0, 1] }
-        : { ref: null, typed: given.direction }
-    const slots = {
-      origin: !origin
-        ? { ref: null, typed: [0, 0, 0] as Vec3 }
-        : 'element' in origin
-          ? { ref: elementFor(origin.element, ['point'], 'a zero point is a sphere, a circle, a torus, a slot or a point'), typed: [0, 0, 0] as Vec3 }
-          : { ref: null, typed: origin.point },
-      z: z ? direction(z) : { ref: null, typed: [0, 0, 1] as Vec3 },
-      x: x === null ? null : x ? direction(x) : { ref: null, typed: [1, 0, 0] as Vec3 },
-    }
+    const slots = frameSlots({ origin, z, x })
     showWorkspace('elements')
     try {
       useStore.getState().startAlignment('frame')
       useStore.getState().setAlignmentFrame(slots)
-      return applied(await applyOpenBox(), detail)
+      return applied(await applyOpenBox({ carry }), detail, carriedOut(carry))
     } finally {
       closeBox()
     }
   },
 }
 
-export const alignCommands = [datum, auto, symmetry, references, frame, clear]
+/** Every system there is, the scanner's own with them. */
+const systemsOut = () => [...useStore.getState().systems, systemNamed(SCANNER_SYSTEM)].map(describeSystem)
+
+const addSystem: Command<FrameInput & { name: string }> = {
+  name: 'system.add',
+  title: 'Name a coordinate system',
+  description:
+    'Make a coordinate system beside the part’s own and name it, moving nothing: origin its zero point, z its Z and x its X, as align.frame takes them, in the coordinates the part is in now. With a name alone it is the frame the part stands in now — keep the assembly’s before the part is laid square to its own faces. It goes with the scan under every alignment after and is saved with the project. A coordinate plane or axis takes it as system (a sketch on { kind: "world", axis: "z", system: "Assembly" } counts from its zero along its axes), and reverse.export.step { system } writes the file in it. The scanner’s own frame is always there as "scanner". Returns system { name, origin, x, y, z } — its zero and axes in the part’s coordinates — and systems, all of them. One undo step.',
+  input: obj({ name: str('Its name, told apart from the others’ whatever the case.', { minLength: 1 }), ...frameFields }, ['name']),
+  label: ({ name }) => `coordinate system ${name}`,
+  run: async ({ name: given, origin, z, x }) => {
+    requireScan()
+    const name = given.trim()
+    if (!name) throw new CommandError('invalid_input', 'name: give the system a name.')
+    if (systemTaken(name)) throw new CommandError('invalid_input', `There is a coordinate system called ${name} already — give another name, or take it away first (align.system.remove).`)
+    const slots = frameSlots({ origin, z, x })
+    const elements = useStore.getState().elements
+    let into: Rigid
+    try {
+      into = framePreview(slots, elements).rigid
+    } catch (e) {
+      if (e instanceof AlignmentError) throw new CommandError('invalid_input', english(wordsOf(e)))
+      throw e
+    }
+    useStore.getState().addSystem({ name, pose: poseOf(rigidInvert(into)) })
+    return { system: describeSystem(systemNamed(name)), systems: systemsOut() }
+  },
+}
+
+const removeSystem: Command<{ name: string }> = {
+  name: 'system.remove',
+  title: 'Take a coordinate system away',
+  description: 'Take a coordinate system made with align.system.add away. A sketch or a feature laid on it stays where it is: it keeps the frame it was given. Returns systems, those left. One undo step.',
+  input: obj({ name: str('The system, by name.', { minLength: 1 }) }, ['name']),
+  label: ({ name }) => `remove coordinate system ${name}`,
+  run: async ({ name }) => {
+    const system = systemNamed(name)
+    if (system.name === SCANNER_SYSTEM) throw new CommandError('invalid_input', 'The scanner’s frame is the scan’s own and stays.')
+    useStore.getState().removeSystem(system.name)
+    return { systems: systemsOut() }
+  },
+}
+
+export const alignCommands = [datum, auto, symmetry, references, frame, clear, addSystem, removeSystem]

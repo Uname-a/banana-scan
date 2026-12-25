@@ -13,6 +13,7 @@ import type { SectionFrame, WorldAxis } from '../../../src/core/section/frame'
 import { sketchFrameOn } from '../../../src/core/section/frame'
 import type { Vec2 } from '../../../src/core/flat/types'
 import type { Vec3 } from '../../../src/core/types'
+import { posedDir, posedPoint, type Pose } from '../../../src/core/systems'
 import { addScaled, scale } from '../../../src/core/vec'
 import { type Sketch } from './sketch'
 import type { EdgeFingerprint, FaceFingerprint } from './topo'
@@ -66,6 +67,15 @@ export function withKeptQueries(old: Feature, next: Feature): Feature {
  *  the corner gap the fit tolerates. */
 export const FACE_SLICE_INSET_MM = 0.25
 
+/** The axes a plane or an axis is told on, where they are not the part's
+ *  own: `pose` takes theirs to the part's — kept as the scan is laid
+ *  elsewhere and the model carried with it (carry.ts), or a named
+ *  coordinate system's (src/core/systems.ts), `system` its name. */
+interface OnAxes {
+  pose?: Pose
+  system?: string
+}
+
 /** Where a sketch lies: a section's plane, a plane element, or a coordinate
  *  plane at an offset along its axis. A section's plane, a plane element's
  *  and a body's face take an `offset` too: millimetres the plane is moved
@@ -74,15 +84,15 @@ export const FACE_SLICE_INSET_MM = 0.25
  *  its u is then `up` × the normal (see resolvePlaneFrame), so a sketch on
  *  a standing plane has Z up whichever way the plane's normal points. */
 export type PlaneRef =
-  | { kind: 'section'; id: number; offset?: number; up?: WorldAxis }
-  | { kind: 'plane'; id: number; offset?: number; up?: WorldAxis }
-  | { kind: 'world'; axis: WorldAxis; offset: number; up?: WorldAxis }
+  | ({ kind: 'section'; id: number; offset?: number; up?: WorldAxis } & OnAxes)
+  | ({ kind: 'plane'; id: number; offset?: number; up?: WorldAxis } & OnAxes)
+  | ({ kind: 'world'; axis: WorldAxis; offset: number; up?: WorldAxis } & OnAxes)
   /** A plane through an axis — a line, cylinder, cone or circle element's,
    *  or a coordinate axis through the origin — turned `angleDeg` about it:
    *  u out along the radius, v up the axis, at every angle (radialFrame in
    *  core/section/frame). The sheet's zero is on the axis, level with the
    *  part's origin. */
-  | { kind: 'radial'; axis: Extract<AxisRef, { kind: 'element' | 'world' }>; angleDeg: number; offset?: number }
+  | ({ kind: 'radial'; axis: Extract<AxisRef, { kind: 'element' | 'world' }>; angleDeg: number; offset?: number } & OnAxes)
   /** A plane fitted through a face of the scan that was clicked to sketch
    *  on — belonging to no element, so the element list is not littered
    *  with one plane per sketch. The frame is the plane; it moves with the
@@ -101,7 +111,7 @@ export type PlaneRef =
 export type AxisRef =
   | { kind: 'element'; id: number }
   | { kind: 'sketchLine'; entity: number }
-  | { kind: 'world'; axis: WorldAxis }
+  | ({ kind: 'world'; axis: WorldAxis } & OnAxes)
 
 /** What a solid feature does with what it makes. Join makes one with
  *  every solid body it meets — a new body where it meets none, and one body
@@ -204,6 +214,11 @@ export interface FeatureFlags {
    *  to be built again. Absent: built. Saved with the project; `visible`
    *  is the viewport's alone. */
   suppressed?: boolean
+  /** The axes the feature's own numbers are told on, where the model was
+   *  carried with the scan since they were given (carry.ts): a Move's, an
+   *  Import's file's, those a fitted plane is held square to, those a
+   *  thread's start is counted from. Absent: the part's own. */
+  pose?: Pose
 }
 
 export interface SketchFeature extends FeatureFlags {
@@ -693,6 +708,42 @@ export interface DeleteFaceFeature extends FeatureFlags {
   visible: boolean
 }
 
+/** A face of a body replaced by a surface: the faces round it are carried on
+ *  or cut back along their own surfaces to meet it. */
+export interface ReplaceFaceFeature extends FeatureFlags {
+  id: number
+  kind: 'replaceFace'
+  name: string
+  body: number
+  /** The face; of several the largest is replaced and the others — the
+   *  round at its edge — are healed over first. */
+  faces: FaceRef[]
+  facesWhere?: StoredPick<FaceRef>[]
+  /** The surface it is replaced by, by the id of the feature that made it. */
+  sheet: number
+  /** The surface stays a body beside it; without, it goes into the body as
+   *  a Combine's tool does. */
+  keep?: boolean
+  visible: boolean
+}
+
+/** Faces of a body come apart along a line, each piece a face of its own to
+ *  draft, move or pick; the body stays the solid it was. The line is where
+ *  one thing crosses them: a sketch's pieces carried along its plane's
+ *  normal, a sheet, or a plane. */
+export interface SplitFaceFeature extends FeatureFlags {
+  id: number
+  kind: 'splitFace'
+  name: string
+  body: number
+  faces: FaceRef[]
+  facesWhere?: StoredPick<FaceRef>[]
+  sketchId?: number
+  sheet?: number
+  plane?: PlaneRef
+  visible: boolean
+}
+
 /** A body grown all round by a distance — its convex edges rounded over,
  *  as an offset rounds them — or shrunk by a negative one: the keep-out
  *  round a bought-in part, the pocket it sits in with its clearance. Kept,
@@ -788,6 +839,11 @@ export interface BooleanFeature extends FeatureFlags {
    *  turn. A project from before several keeps one. */
   tool: number | number[]
   keep?: boolean
+  /** Sheets joined: how far apart two of their edges may lie and still be
+   *  sewn, millimetres. Absent: within 0.05, the closest first. */
+  tolerance?: number
+  /** Sheets joined: made a solid where they close. */
+  solid?: boolean
   visible: boolean
 }
 
@@ -819,7 +875,13 @@ export interface SheetFeature extends FeatureFlags {
  *  part), simply the largest or the smallest, or those lying between the
  *  sheets — a fragment with a face on every one of the tools: the wall
  *  between a part's outer and inner skin, each fitted to the scan. */
-export type SplitKeep = 'scan' | 'largest' | 'smallest' | 'between'
+export type SplitKeep = 'scan' | 'largest' | 'smallest' | 'between' | SplitKeepAt
+
+/** The fragments kept named by points on them, in the scan's frame: at every
+ *  build the piece nearest each point (splitPieces.ts piecesAt). */
+export interface SplitKeepAt {
+  at: Vec3[]
+}
 
 /** Which way a sheet is thickened: along its normal (out), against it
  *  (in), or half the thickness each way (both). */
@@ -873,6 +935,29 @@ export interface ExtendFeature extends FeatureFlags {
    *  shows it — see parameters.ts; the numbers hold what they last came
    *  to. Absent when every number was typed as one. */
   exprs?: Record<string, string>
+  visible: boolean
+}
+
+/** How a patch meets the sheet along an edge: on it, or on its tangent
+ *  plane there too. */
+export type FillHold = 'contact' | 'tangent'
+
+/** Openings of a sheet filled: each ring its open edges picked make closed
+ *  with one patch that follows them, sewn in — no scan read. The sheet
+ *  stays the body it was; with nothing left open it is a solid. */
+export interface FillFeature extends FeatureFlags {
+  id: number
+  kind: 'fill'
+  name: string
+  /** The sheet filled, by the id of the feature that made it. */
+  body: number
+  /** Edges with one face to them, all of those round each opening. */
+  edges: EdgeRef[]
+  /** As a fillet's. */
+  edgesWhere?: StoredPick<EdgeRef>[]
+  hold: FillHold
+  /** The edges among them held the other way. */
+  except?: EdgeRef[]
   visible: boolean
 }
 
@@ -1009,6 +1094,13 @@ export interface PatternFeature extends FeatureFlags {
   axis2?: AxisRef
   count2?: number
   step2?: number
+  /** Features of the body repeated on it, by id, in place of the whole
+   *  body copied: what each took from it and put on it, moved. */
+  features?: number[]
+  /** Copies left out, by number: 0 is the original and is not left out;
+   *  along the first direction 1, 2, …, and a grid's next row goes on from
+   *  `count`. */
+  skip?: number[]
   /** The expressions driving the numbers above, by the field as the box
    *  shows it — see parameters.ts; the numbers hold what they last came
    *  to. Absent when every number was typed as one. */
@@ -1063,6 +1155,8 @@ export interface RegionBox {
   normal?: { dir: Vec3; withinDeg?: number }
   exclude?: { min: Vec3; max: Vec3 }[]
   limit?: number
+  /** The axes the boxes and the way faced are told on, once carried. */
+  pose?: Pose
 }
 
 /** A freeform surface fitted through a region of the scan — a body of its
@@ -1183,8 +1277,8 @@ export type SurfaceShape = 'freeform' | 'plane' | 'cylinder'
  *  as the feature list's own context knows it: the part's coordinate planes
  *  and the measured planes, cylinders and cones. The surfaces fitted before
  *  it are the builder's to add — their fits are made there. */
-export function constrainRefs(elements: ResolveContext['elements']): ConstrainRef[] {
-  const refs: ConstrainRef[] = DATUM_PLANES.map((p) => ({ key: `datum:${p.plane}`, kind: 'plane', name: p.name, origin: [0, 0, 0], normal: p.normal }))
+export function constrainRefs(elements: ResolveContext['elements'], pose?: Pose): ConstrainRef[] {
+  const refs: ConstrainRef[] = DATUM_PLANES.map((p) => ({ key: `datum:${p.plane}`, kind: 'plane', name: p.name, origin: posedPoint(pose, [0, 0, 0]), normal: posedDir(pose, p.normal) }))
   for (const e of elements) {
     const fit = e.fit
     if (!fit) continue
@@ -1214,6 +1308,9 @@ export interface TrimFeature extends FeatureFlags {
   tolerance: number
   /** The share of a face's samples that must lie on the scan. */
   overlap: number
+  /** The sheets it closed go into the solid, as a Combine's tools do.
+   *  Absent, they stay beside it. One that does not close takes none. */
+  take?: boolean
   /** The expressions driving the numbers above, by the field as the box
    *  shows it — see parameters.ts; the numbers hold what they last came
    *  to. Absent when every number was typed as one. */
@@ -1230,7 +1327,7 @@ export type TrimPrimitive = {
   footprint?: Vec3[]
 } | Exclude<Primitive, { kind: 'slab' | 'prism' | 'gear' }>
 
-export type BodyFeature = ShellFeature | FilletFeature | ChamferFeature | HoleFeature | ThreadFeature | CutPlaneFeature | MirrorFeature | BooleanFeature | SplitFeature | PatternFeature | DraftFeature | MoveFaceFeature | DeleteFaceFeature | OffsetBodyFeature | ExtendFeature
+export type BodyFeature = ShellFeature | FilletFeature | ChamferFeature | HoleFeature | ThreadFeature | CutPlaneFeature | MirrorFeature | BooleanFeature | SplitFeature | PatternFeature | DraftFeature | MoveFaceFeature | DeleteFaceFeature | OffsetBodyFeature | ExtendFeature | FillFeature | ReplaceFaceFeature | SplitFaceFeature
 export type Feature = SketchFeature | ExtrudeFeature | RevolveFeature | ExtractFeature | GearFeature | SheetFeature | LoftFeature | SweepFeature | WrapFeature | ThickenFeature | SurfaceFeature | NetworkFeature | TrimFeature | ImportFeature | MoveBodyFeature | BodyFeature
 
 /** The solid an extracted element or shadow becomes, resolved to plain
@@ -1332,6 +1429,12 @@ export function referencesOf(f: Feature): number[] {
       return []
     case 'moveBody':
       return [...f.bodies]
+    case 'replaceFace':
+      return [f.body, f.sheet]
+    case 'splitFace':
+      return [f.body, ...(f.sketchId !== undefined ? [f.sketchId] : []), ...(f.sheet !== undefined ? [f.sheet] : [])]
+    case 'pattern':
+      return f.features ? [f.body, ...f.features] : [f.body]
     default:
       return [f.body]
   }

@@ -13,6 +13,7 @@
 import { strFromU8, strToU8 } from 'fflate'
 import type { CollectContext, ProjectSection, RestoreContext } from '../../../src/app/projectSections'
 import { array, entries, fields, indices, invalid, object, vector } from '../../../src/core/project/validation'
+import { isPose } from '../../../src/core/systems'
 import { fullTurn, type FaceRef, type Feature, type MoveFaceFeature } from '../core/features'
 import { validateFolders, type BodyFolder } from '../core/bodyFolders'
 import { evaluateParameters, type Parameter } from '../core/parameters'
@@ -98,6 +99,13 @@ export const STEP_MEMBER = 'reverse-steps.json'
  *  handed in to as well. Throws on what would not load. */
 export function validateFeatureJson(e: Record<string, unknown>): void {
   fields(e, 'kind name', 'string', 'feature')
+  // The axes the model's numbers are told on, wherever one is kept.
+  const posed = (x: unknown, path: string) => {
+    if (typeof x === 'object' && x !== null && (x as { pose?: unknown }).pose !== undefined && !isPose((x as { pose?: unknown }).pose)) invalid(path)
+  }
+  posed(e, 'feature.pose')
+  for (const key of ['plane', 'axis', 'axis2', 'neutral', 'regionBox']) posed(e[key], `feature.${key}.pose`)
+  if (typeof e.extent === 'object' && e.extent !== null) for (const key of ['plane', 'a', 'b']) posed((e.extent as Record<string, unknown>)[key], `feature.extent.${key}.pose`)
   if (e.kind === 'sketch') {
     const sketch = object(e.sketch, 'feature.sketch')
     entries(sketch.entities, 'sketch.entities')
@@ -140,7 +148,7 @@ export function validateFeatureJson(e: Record<string, unknown>): void {
     if (e[key] !== undefined)
       for (const item of array(e[key], `${e.kind as string}.${key}`)) {
         const q = object(item, `${key}`)
-        object(q.where, `${key}.where`)
+        posed(object(q.where, `${key}.where`), `${key}.where.pose`)
         array(q.found, `${key}.found`)
       }
   if (e.regionPick !== undefined) {
@@ -153,6 +161,7 @@ export function validateFeatureJson(e: Record<string, unknown>): void {
     for (const p of array(route.points, 'sweep.route.points')) vector(p, 3, 'sweep.route.points')
     fields(route, 'bendRadius', 'number', 'sweep.route')
   }
+  if (e.kind === 'split' && typeof e.keep === 'object') for (const p of array(object(e.keep, 'split.keep').at, 'split.keep.at')) vector(p, 3, 'split.keep.at')
   if (e.kind === 'import') {
     const file = object(e.file, 'import.file')
     fields(file, 'key name', 'string', 'import.file')

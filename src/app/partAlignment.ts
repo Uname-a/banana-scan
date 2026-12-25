@@ -61,7 +61,7 @@ export function partAlignment({ clientRef, sceneRef, imports, maps, clearPreview
    *  changes, so painted regions and fit seeds stay valid. A scan→reference
    *  best fit was measured in the old frame and is invalidated along with the
    *  deviation map on it. True when it went through. */
-  const applyRigidToPart = (m: Rigid, { reset = false, on = null }: { reset?: boolean; on?: AppliedReferences | null } = {}) => imports.run(() => historyAsync(msg('history.alignPart'), async () => {
+  const applyRigidToPart = (m: Rigid, { reset = false, on = null, carry = false }: { reset?: boolean; on?: AppliedReferences | null; carry?: boolean } = {}) => imports.run(() => historyAsync(msg('history.alignPart'), async () => {
     useStore.setState({ busy: true })
     try {
       clearPreview()
@@ -72,7 +72,7 @@ export function partAlignment({ clientRef, sceneRef, imports, maps, clearPreview
       // The real transform goes on and the preview of it comes off together.
       sceneRef.current?.applyTransform(m)
       sceneRef.current?.setAlignPreview(null)
-      useStore.getState().applyAlignment(m, on)
+      useStore.getState().applyAlignment(m, on, carry)
       if (reset) useStore.getState().clearAppliedAlignment()
       // Thickness is invariant under a rigid move; its pins move with the scan.
       const moved = new Float64Array(3)
@@ -96,10 +96,11 @@ export function partAlignment({ clientRef, sceneRef, imports, maps, clearPreview
   })
 
   /** Confirm alignment: the pose the editor holds, applied — with the
-   *  reference points it stands on, if it does. */
-  const applyAlignment = async (m: Rigid, on: AppliedReferences | null = null): Promise<boolean> => {
+   *  reference points it stands on, if it does. `carry` takes the model
+   *  along whole. */
+  const applyAlignment = async (m: Rigid, on: AppliedReferences | null = null, carry = false): Promise<boolean> => {
     const { rotationDeg, translation } = describeRigid(m)
-    if (!await applyRigidToPart(m, { on })) return false
+    if (!await applyRigidToPart(m, { on, carry })) return false
     useStore
       .getState()
       .setStatus(msg('align.status.aligned', { deg: rotationDeg.toFixed(2), moved: shownLength().fmt(translation, 3) }))
@@ -117,10 +118,10 @@ export function partAlignment({ clientRef, sceneRef, imports, maps, clearPreview
   }
 
   /** Back to the frame the scanner delivered the part in. */
-  const resetAlignment = async (): Promise<boolean> => {
+  const resetAlignment = async (carry = false): Promise<boolean> => {
     const total = useStore.getState().appliedAlignment
     if (!total) return false
-    if (!await applyRigidToPart(rigidInvert(total), { reset: true })) return false
+    if (!await applyRigidToPart(rigidInvert(total), { reset: true, carry })) return false
     useStore.getState().setStatus(msg('align.status.reset'))
     return true
   }

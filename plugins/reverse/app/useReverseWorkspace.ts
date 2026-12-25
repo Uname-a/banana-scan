@@ -14,28 +14,29 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { EDGE_MIN_FEATURE_MM, type EdgeChains } from '../../../src/core/flat/edges'
 import type { Vec2 } from '../../../src/core/flat/types'
 import type { Vec3 } from '../../../src/core/types'
-import { rigidApply, rigidCompose, rigidInvert, type Rigid } from '../../../src/core/deviation/rigid'
+import { type Rigid } from '../../../src/core/deviation/rigid'
 import type { KernelMesh } from '../core/kernel'
 import type { EdgeInfo, FaceInfo, PreviewStep } from '../core/build'
 import { liveMapScale, paintedSparse, sparseSummary } from '../core/liveMap'
 import { curvatureRange } from '../../../src/core/geometry/curvature'
 import { cornerUnreadable, readCornerCut } from '../core/filletEstimate'
-import { FACE_SLICE_INSET_MM, liftPoint, type Feature, type PlaneRef, type SketchFeature } from '../core/features'
+import { FACE_SLICE_INSET_MM, liftPoint, type Feature, type SketchFeature } from '../core/features'
 import { resolveAxis, resolveFeatures, resolvePlaneFrame } from '../core/resolve'
 import { chainsOfEdges } from '../core/segment'
 import { imageCorners } from '../core/sketchImage'
 import { edgeGrip, extrudeGrips, extrudeGripsAt, faceGrip, moveGrip, moveGrips, prismStretch, revolveGrip, taperGrip, type FeatureGrip } from '../core/preview'
+import { followAlignment } from './alignFollow'
 import { matrix4Of, mergeMeshes, movedFaceMesh, moveMatrix } from '../core/move'
 import { bodiesOfPick } from '../core/bodyFolders'
 import { projectEdge, projectSketchEntity, type Projectable } from '../core/project'
-import { matchEdge, matchFace, matchTolerance, movedFingerprints, splitEdges, tangentChain } from '../core/topo'
+import { matchEdge, matchFace, matchTolerance, splitEdges, tangentChain } from '../core/topo'
 import { PreviewFailure } from '../core/reClient'
 import { symmetryPlaneRef } from '../core/symmetryPlane'
 import type { SymmetryPlane } from '../../../src/core/symmetry'
 import { COMPARE_CHORD_MM, COMPARE_REFERENCE_NAME, compareReferenceStl, mergeMeshes as mergeCompared } from '../core/compare'
 import { entityPolyline, type EntityInput, type Sketch } from '../core/sketch'
 import { threadFaceReading } from '../core/thread'
-import { frameKey, transformFrame, type SectionFrame } from '../../../src/core/section/frame'
+import { frameKey, type SectionFrame } from '../../../src/core/section/frame'
 import { normalize } from '../../../src/core/vec'
 import { projectCut } from '../../../src/core/section/slice'
 import type { MeshWorkerClient } from '../../../src/core/workerClient'
@@ -45,7 +46,6 @@ import { fmtLen, toDisplay, unitWord } from '../../../src/core/units'
 import { useRePrefs } from '../state/rePrefs'
 import { bodyColor, draftRegion, featureOfDraft, gripFieldValue, historyEditOf, reEditorOpen, selectionItems, sketchesUsedBy, snapDraftOf, useFeatureDraftInputs, useReverse, type BodyPick } from '../state/reStore'
 import { isTrimElement } from '../state/reDrafts'
-import type { NetworkData } from '../state/reTypes'
 import { useShell } from '../../../src/state/shellStore'
 import { useStore } from '../../../src/state/store'
 import { shownPlaneAxes, useOrigin } from '../../../src/state/originStore'
@@ -183,76 +183,19 @@ export function useReverseWorkspace({
 
   // ---- a datum alignment carries the sketches with the part ------------------------
   const appliedAlignment = useStore((s) => s.appliedAlignment)
-  // Move document state synchronously with the scan. A deferred effect can
-  // run after history captures its after-state, or move already-restored
-  // sketch frames a second time during undo.
-  useEffect(() => useStore.subscribe((state, previous) => {
-    const appliedAlignment = state.appliedAlignment
-    const before = previous.appliedAlignment
-    if (before === appliedAlignment) return
-    symmetryCache.current = null
-    symmetryStamp.current++
-    // Both are cumulative from the scanner's frame; what moved the part
-    // since is the new one after the old one is undone.
-    const delta = appliedAlignment
-      ? before
-        ? rigidCompose(appliedAlignment, rigidInvert(before))
-        : appliedAlignment
-      : before
-        ? rigidInvert(before)
-        : null
-    if (!delta) return
-    const re = useReverse.getState()
-    if (re.features.length + re.rolledBack.length === 0 && !re.sketchDraft && re.featureDraft?.kind !== 'network') return
-    // A plane fitted on a face belongs to no element and moves with the
-    // part here, as the sketch's own frame does; so does a body's face's
-    // frame. The faces and edges the features name by fingerprint — a
-    // body's face, a projected piece's edge, a fillet's edges and the rest —
-    // move with the bodies, which are rebuilt from the moved sketches, or
-    // they would not be found again: movedFingerprints carries every one.
-    const movePlane = (p: PlaneRef): PlaneRef =>
-      p.kind === 'fitted' || p.kind === 'bodyFace' ? { ...p, frame: transformFrame(p.frame, delta) } : p
-    const moveAt = (p: Vec3): Vec3 => {
-      const out = new Float64Array(3)
-      rigidApply(delta, p[0], p[1], p[2], out)
-      return [out[0], out[1], out[2]]
-    }
-    const turnBy = (d: Vec3): Vec3 => {
-      const o = moveAt([0, 0, 0])
-      const p = moveAt(d)
-      return [p[0] - o[0], p[1] - o[1], p[2] - o[2]]
-    }
-    // A network's points are on the scan, in its frame: they go with it.
-    const movedNetwork = <T extends NetworkData>(n: T): T => ({
-      ...n,
-      nodes: n.nodes.map((x) => ({ ...x, at: moveAt(x.at) })),
-      curves: n.curves.map((c) => ({ ...c, via: c.via.map(moveAt) })),
-      cells: n.cells.map((c) => ({ ...c, seed: moveAt(c.seed), ...(c.centre ? { centre: moveAt(c.centre) } : {}) })),
-      ...(n.region ? { region: { ...n.region, seed: moveAt(n.region.seed), planes: n.region.planes.map((q) => ({ origin: moveAt(q.origin), normal: turnBy(q.normal) })) } } : {}),
-    })
-    const framed = (f: Feature): Feature =>
-      f.kind === 'network'
-        ? movedNetwork(f)
-        : f.kind === 'sketch'
-        ? { ...f, frame: transformFrame(f.frame, delta), plane: movePlane(f.plane) }
-        : f.kind === 'cutPlane'
-          ? { ...f, plane: movePlane(f.plane) }
-          : f.kind === 'mirror' && f.plane.kind !== 'face'
-            ? { ...f, plane: movePlane(f.plane) }
-            : f.kind === 'sweep' && f.route
-              ? { ...f, route: { ...f.route, points: f.route.points.map(moveAt) } }
-              : f
-    const moved = (f: Feature): Feature => movedFingerprints(framed(f), delta)
-    useReverse.setState((s) => ({
-      features: s.features.map(moved),
-      // Those below the rollback bar are of the same part.
-      rolledBack: s.rolledBack.map(moved),
-      sketchDraft: s.sketchDraft ? movedFingerprints({ ...s.sketchDraft, frame: transformFrame(s.sketchDraft.frame, delta), plane: movePlane(s.sketchDraft.plane) }, delta) : null,
-      ...(s.featureDraft?.kind === 'network' ? { featureDraft: { ...movedNetwork(s.featureDraft), placing: null, history: [], future: [], suggested: null } } : {}),
-      buildVersion: s.buildVersion + 1,
-    }))
-    chainsRef.current = null
-  }), [])
+  useEffect(
+    () =>
+      followAlignment({
+        turned: () => {
+          symmetryCache.current = null
+          symmetryStamp.current++
+        },
+        moved: () => {
+          chainsRef.current = null
+        },
+      }),
+    [],
+  )
 
   // ---- a new scan starts the workspace over ----------------------------------------
   // As the scan is put in place: a project being opened puts its own
@@ -306,6 +249,8 @@ export function useReverseWorkspace({
       case 'mirror':
       case 'draft':
       case 'deleteFace':
+      case 'replaceFace':
+      case 'splitFace':
         return { mode: 'faces', bodies }
       // A thread's round face may be on any body: clicking one on another
       // moves the thread there.
@@ -322,6 +267,7 @@ export function useReverseWorkspace({
         return { mode: 'edges', bodies }
       // A sheet's edges: any sheet's for the first.
       case 'extend':
+      case 'fill':
         return { mode: 'edges', bodies: d.edges.length > 0 ? bodies : useReverse.getState().bodies.filter((b) => b.surface).map((b) => b.id) }
       // A patch network's curve along a body's edge: any body's edge,
       // while its curves are drawn.
@@ -760,9 +706,9 @@ export function useReverseWorkspace({
     const d = featureDraft
     if (onReverse && d && 'body' in d && d.body !== null) {
       const body = d.body
-      if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace') for (const f of d.faces) if (f.hash >= 0) faces.push({ bodyId: body, hash: f.hash })
+      if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace' || d.kind === 'replaceFace' || d.kind === 'splitFace') for (const f of d.faces) if (f.hash >= 0) faces.push({ bodyId: body, hash: f.hash })
       if (d.kind === 'thread' && d.face && d.face.hash >= 0) faces.push({ bodyId: body, hash: d.face.hash })
-      if (d.kind === 'extend') for (const e of d.edges) if (e.hash >= 0) edges.push({ bodyId: body, hash: e.hash })
+      if (d.kind === 'extend' || d.kind === 'fill') for (const e of d.edges) if (e.hash >= 0) edges.push({ bodyId: body, hash: e.hash })
       if (d.kind === 'fillet' || d.kind === 'chamfer') {
         for (const e of d.edges) if (e.hash >= 0) edges.push({ bodyId: body, hash: e.hash })
         // The edges the round will run on along, tangent to the picked
@@ -926,7 +872,7 @@ export function useReverseWorkspace({
         moveGhost.current = drawn
         reSceneOf(scene).setBodyPreview(mergeMeshes(ids.map((id) => meshes.get(id)!)), ghostColor(), { replaces: featureDraft.copy ? [] : ids, edges: true })
       }
-      const matrix = moveMatrix(featureDraft)
+      const matrix = moveMatrix(featureDraft, featureDraft.pose)
       reSceneOf(scene).setBodyPreviewStretch(matrix4Of(matrix))
       if (!client || re.kernelStatus !== 'ready') return
       moveStep = { kind: 'moveBody', id: featureDraft.featureId ?? PREVIEW_ID, name: 'Preview', bodies: ids, matrix, copy: featureDraft.copy }
@@ -1045,11 +991,11 @@ export function useReverseWorkspace({
       const i = matchFace(f.fingerprint, topology.faces.map((x) => x.fingerprint), tol)
       return i === null ? f : topology.faces[i]
     }
-    if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace') {
+    if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace' || d.kind === 'replaceFace' || d.kind === 'splitFace') {
       if (d.faces.some((f) => f.hash < 0)) re.setFeatureDraft({ faces: d.faces.map(faceOf) })
     } else if (d.kind === 'thread') {
       if (d.face && d.face.hash < 0) re.setFeatureDraft({ face: faceOf(d.face) })
-    } else if (d.kind === 'fillet' || d.kind === 'chamfer' || d.kind === 'extend') {
+    } else if (d.kind === 'fillet' || d.kind === 'chamfer' || d.kind === 'extend' || d.kind === 'fill') {
       const edgeOf = (e: EdgeInfo): EdgeInfo => {
         if (e.hash >= 0) return e
         const i = matchEdge(e.fingerprint, topology.edges.map((x) => x.fingerprint), tol)

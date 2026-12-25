@@ -25,6 +25,7 @@ import { asksFit, FIT, type FitReading, markFitted, refitInput, resolveFits, unm
 import { bodiesOut, featureBrief, featureOut, regionsOut, resultOut } from './reReadout'
 import { EXAMPLE_NOTES, FEATURE_EXAMPLES, FEATURE_IN, FEATURE_KINDS, featureInBrief, featureOf, featureRef, handOut, partialOf, SHARED_NAMES, sharedPart, sketchAddIn, sketchFieldsNamed } from './reSchemas'
 import { BUILD_LIMIT_MS, reverseSession } from './reSession'
+import { splitPreview } from './reSplitPieces'
 import { failedWith, recordRemoved, REMOVED_SAY, usePlan } from './rePlan'
 import { acceptOnDraft, draftOffsetDraft, fitDraftShared, fitLimitMs, type FitIn, type FittedOut, givenOut, madeOut, movedFar, movedPieces, offPieceOut, piecesSetOut, setPieces, type PreparedFit, prepareFit, projectDraft, type ProjectIn, putLanded, putSketch, renumberClashes, sketchOf } from './reSketchInput'
 
@@ -99,7 +100,7 @@ export function limitNow(limit: number | undefined, deferred: boolean | undefine
   if (limit !== undefined && deferred) invalid('limit holds the build this call waits for, and a batch run deferred builds at its end — give the change on its own, or leave limit out.')
 }
 
-export const add: Command<{ feature?: Json; features?: Json[]; detail?: Detail; after?: Ref; limit?: number }> = {
+export const add: Command<{ feature?: Json; features?: Json[]; detail?: Detail; after?: Ref; limit?: number; preview?: boolean | 'brief' }> = {
   name: 'add',
   title: 'Add a feature',
   description:
@@ -110,10 +111,15 @@ export const add: Command<{ feature?: Json; features?: Json[]; detail?: Detail; 
     detail: detailIn,
     after: featureRef(),
     limit: limitIn('s added'),
+    preview: oneOf([bool(), enumOf(['brief'])], 'For a split alone: nothing is added; the answer is the pieces it would cut, the largest first (100 at most) — each with a point on it (at, to keep it by: keep { at }), its volume (a sheet’s: area), box, faces, whether it would be kept, its openEdges ({ length, line }, a sheet’s rim) and triangles ({ count, positions, indices }, flat). "brief": the lines and triangles counted only. refused says why the split as asked would keep none.'),
   }),
-  label: ({ feature, features }) => (features ? `add ${features.length} features` : `add ${feature?.kind === 'moveFace' ? 'move face' : String(feature?.kind)}${typeof feature?.name === 'string' ? ` “${feature.name}”` : ''}`),
-  run: async ({ feature, features, detail = 'brief', after, limit }, ctx) => {
+  label: ({ feature, features, preview }) => preview ? 'look at the pieces of a split' : (features ? `add ${features.length} features` : `add ${feature?.kind === 'moveFace' ? 'move face' : String(feature?.kind)}${typeof feature?.name === 'string' ? ` “${feature.name}”` : ''}`),
+  run: async ({ feature, features, detail = 'brief', after, limit, preview }, ctx) => {
     if ((feature === undefined) === (features === undefined)) invalid('Give feature, or features — one of them.')
+    if (preview) {
+      if (!feature || after !== undefined) invalid('preview looks at one split on the part as it stands — give feature, without features or after.')
+      return splitPreview(feature!, preview)
+    }
     limitNow(limit, ctx?.deferred)
     // What the limit holds: the features this call adds.
     const there = new Set(allFeatures().map((f) => f.id))

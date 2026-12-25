@@ -51,6 +51,109 @@ the same number as `appVersion`. How a release is cut is in
   `element.construct`. A project that holds one does not open in an earlier
   version.
 
+- **Mesh Tools: a feature taken off, an edge sharpened, a rim put right,
+  even triangles, the mesh parted** (2026-12-24). A boss, lettering or a
+  marker dot's scar comes off and the surface round it is carried across the
+  place. An edge the scanner rounded over is made sharp by carrying the
+  surfaces on either side on until they meet. The whole surface can be laid
+  anew in even triangles of one size, its sharp edges kept. An open rim is
+  smoothed, carried on by a distance, or made the circle or the straight line
+  it stands for. And the mesh comes apart along a curve drawn on it or by a
+  plane, each side a piece of its own. They are an agent's so far, with no
+  tool in the panel; each is one undo step and can be looked at first. A
+  project whose copy holds one does not open right in an earlier version. For
+  an agent: `mesh.defeature`, `mesh.sharpen`, `mesh.remesh`,
+  `mesh.edit_rim` and `mesh.split`, each with `preview`.
+
+- **Replace face: a face made the surface the scan shows** (Reverse engineer,
+  2026-12-24). Pick a face of a body and a surface fitted there: the faces
+  round it are carried on, or cut back, to meet it — a flat roof becomes the
+  dome it is, in one feature that holds when the walls are made higher. The
+  round at its edge is picked with it and healed over first. Refused, with
+  why, where more than the face would go or the surface does not reach across.
+  A project with one does not open right in an earlier version. For an agent:
+  a feature of kind `replaceFace`, and `replaced` in its result.
+
+- **Split face** (Reverse engineer, 2026-12-24). A face comes apart along a
+  sketch, a sheet or a plane, so that one part of it can be drafted, moved or
+  picked alone; the body stays the solid it was. A project with one does not
+  open right in an earlier version. For an agent: a feature of kind
+  `splitFace`, and `parted` in its result, with a point on each piece.
+
+- **An alignment that takes the model along** (3D Measure, Reverse engineer,
+  2026-12-24). A part modelled on its scan can be aligned anew without a
+  feature made again: asked to carry the model, any alignment moves every
+  feature, element, section and note with the scan, in one undo step, and the
+  bodies are the same solids, as close to the scan as before. Numbers told on
+  the axes — a cut at a height, a pattern along X, a Move — keep what they
+  read, on the axes they were given on. Without it, nothing changes. A project
+  aligned so does not build right in an earlier version. For an agent:
+  `carry: true` on every `align.*`, and `carried` in the answer.
+
+- **Named coordinate systems, and a STEP file written in one** (3D Measure,
+  Reverse engineer, 2026-12-24). A second frame beside the part's own — the
+  assembly's, say — named without moving anything, kept with the scan under
+  every alignment and saved with the project. A sketch or an axis can be laid
+  on it, and the STEP written in its coordinates, or the scanner's, so a part
+  modelled square to its own faces goes back where it belongs. An earlier
+  version opens such a project without its systems, and builds what is laid
+  on one on X, Y and Z. For an agent: `align.system.add` and
+  `align.system.remove`, `system` on a coordinate plane or axis and on
+  `reverse.export.step`, and `scan.systems` in the session's state.
+
+- **Sheets sewn over a gap, and into a solid** (Reverse engineer,
+  2026-12-24). Combine, Join takes a **Tolerance** for sheets whose edges do
+  not quite meet, up to 1 mm, and makes **a solid where they close**: until
+  now only a trim did, and it dropped a side the scan does not show. What
+  does not close stays a sheet, its open edges said; a solid that is not
+  valid, or whose STEP does not read back, is refused. A project with either
+  does not open right in an earlier version. For an agent: `tolerance` and
+  `solid` on a `boolean` of `op: "join"`, and `sewn` in the result — what
+  was joined, the widest gap closed and every edge still open.
+
+- **A pattern of features, and copies left out** (Reverse engineer,
+  2026-12-24). A Pattern repeats features on the body they work on — a hole
+  with its chamfer, a boss with the round at its foot — and not only whole
+  bodies: change the first and every copy follows. Any copy can be left out,
+  of either kind. A copy that lands off the part is said; one that would stand
+  apart from it is refused. A project with either does not open right in an
+  earlier version. For an agent: `features` and `skip` on a `pattern`, and
+  `copied` in its result.
+
+- **Fill: an opening closed with no scan under it** (Reverse engineer,
+  2026-12-24). Pick the open edges round an opening of a sheet and one patch
+  closes it: flat where the ring is flat, else a smooth face that ends on the
+  edges, or is tangent to the sheet along them, all or some. With nothing left
+  open the sheet becomes a solid. A patch that misses an edge, or comes off
+  tangent by more than a degree, is refused. A project with a Fill does not
+  open right in an earlier version. For an agent: a feature of kind `fill`,
+  and `filled` in its result.
+
+- **A sheet offset** (Reverse engineer, 2026-12-24). Offset body takes a
+  fitted surface or a sheet: every face of it moved the distance along its
+  normal, or against it by a negative one, a sheet still. A face that curves
+  tighter than the distance is refused with the most it takes. For an agent:
+  `offsetBody` with a sheet as its `body`.
+
+- **A trim can take the surfaces it closes** (Reverse engineer, 2026-12-24).
+  Ticked, they go into the solid as a Combine's tools do, and no longer stand
+  beside it or in the exports; a trim made before stays as it was. For an
+  agent: `take: true` on a `trim`.
+
+- **Fill all along the edge of a body** (Reverse engineer, 2026-12-24). An
+  agent's `fill: "all"` left out every region with a side `along` a body's
+  edge, saying the curve found no path along the scan; it now reads the edge
+  as the build does.
+
+- **The pieces of a cut, seen before one is kept** (Reverse engineer,
+  2026-12-24). A split can now keep the pieces named by points on them: at
+  every rebuild the piece nearest each point stays, whichever is largest or
+  lies on the scan. A project with such a split does not open right in an
+  earlier version. For an agent: `preview: true` on `reverse.feature.add`
+  with a feature of kind `split` adds nothing and answers every piece — a
+  point on it, its volume or area, its rim and its triangles — and
+  `keep: { at: [[x, y, z], …] }` keeps those.
+
 - **Extend: a sheet carried on past its edges** (Reverse engineer,
   2026-12-24). A fitted surface, a sheet or a patch network's skin goes on
   past the edges you click, or all of them, by a distance: **straight**, along
