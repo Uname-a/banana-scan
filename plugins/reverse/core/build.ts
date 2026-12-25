@@ -4129,6 +4129,7 @@ export class Builder {
     const tangent = new Set(found.hashes.filter((h) => (step.hold === 'tangent') !== turned.has(h)))
     const chord = meshDeflection(diagonalOf(k, body.shape))
     const made = k.fillOpenings(body.shape, found.hashes, tangent, chord)
+    this.stepWarnings.push(...made.notes)
     let shape = made.shape
     try {
       const { counts } = k.oddEdges(shape, { limit: 0 })

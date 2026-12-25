@@ -20,8 +20,9 @@ export interface OcctLike {
   makeWire(edges: number[]): number
   makeFace(wire: number): number
   /** A closed boundary filled with a smooth face, tangent to the support
-   *  of each edge given with one. */
-  fillSurface(boundary: (number | { edge: number; support: number; continuity?: 'G1' | 'G2' })[], options?: { pointsOnCurve?: number; iterations?: number; tolerance3d?: number; maxDegree?: number; maxSegments?: number }): number
+   *  of each edge given with one, worked out from `initSurface` where one is
+   *  given and from the plane nearest the boundary where not. */
+  fillSurface(boundary: (number | { edge: number; support: number; continuity?: 'G1' | 'G2' })[], options?: { initSurface?: number; pointsOnCurve?: number; iterations?: number; tolerance3d?: number; maxDegree?: number; maxSegments?: number }): number
   addHolesInFace(face: number, holes: number[]): number
   extrude(shape: number, dx: number, dy: number, dz: number): number
   draftPrism(shape: number, dx: number, dy: number, dz: number, angleDeg: number): number

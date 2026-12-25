@@ -108,6 +108,37 @@ describe('openings of a sheet filled', () => {
     expect(contact.filled!.offTangentDeg).toBeUndefined()
   })
 
+  it('closes a tube tangent to its upright walls with a dome, and says where none can be', async () => {
+    const shape = async (name: string, sketch: Record<string, unknown>) => {
+      await add({ kind: 'sketch', name, plane: { kind: 'world', axis: 'z', offset: 0 }, sketch })
+      await add({ kind: 'sheet', name: `${name} walls`, sketchId: name, from: 0, to: 10 })
+      return `${name} walls`
+    }
+    const top = [{ open: true, box: { min: [-40, -40, 9], max: [40, 40, 11] } }]
+    // A half ball on a round tube: it leaves the walls where they stand.
+    const tubed = await shape('Ring', { shapes: [{ kind: 'circle', id: 1, center: [0, 0], radius: 10 }] })
+    const wall = await area(tubed)
+    const ball = await add({ kind: 'fill', body: tubed, edges: top, hold: 'tangent' })
+    expect(ball.filled!.patches).toBe(1)
+    expect(ball.filled!.offTangentDeg).toBeLessThan(0.01)
+    expect(ball.warning).toBeUndefined()
+    expect((await area(tubed)) - wall).toBeCloseTo(2 * Math.PI * 100, 3)
+    // A slot's opening: a dome too, a little off tangent, and told.
+    const s = { kind: 'line', fixed: true }
+    const slot = await shape('Slot', { entities: [{ ...s, id: 1, a: [20, -5], b: [30, -5] }, { id: 2, kind: 'arc', c: [30, 0], r: 5, start: -Math.PI / 2, sweep: Math.PI, fixed: true }, { ...s, id: 3, a: [30, 5], b: [20, 5] }, { id: 4, kind: 'arc', c: [20, 0], r: 5, start: Math.PI / 2, sweep: Math.PI, fixed: true }] })
+    const dome = await add({ kind: 'fill', body: slot, edges: top, hold: 'tangent' })
+    expect(dome.filled!.gap).toBeLessThan(0.01)
+    expect(dome.filled!.offTangentDeg).toBeLessThan(2)
+    expect(dome.warning).toMatch(/leaves them up to 1\.\d° off tangent/)
+    expect(Math.max(...Array.from(session.meshes.get(bodies().at(-1)!.id)!.positions).filter((_, i) => i % 3 === 2))).toBeGreaterThan(14)
+    // At a corner two walls ask for two planes at once.
+    await run('history.undo', {})
+    await tube()
+    const corners = await tried({ kind: 'fill', body: 'Walls', edges: top, hold: 'tangent' })
+    expect(corners.status).toBe('failed')
+    expect(corners.message).toMatch(/hold one of them in contact|Hold it in contact/)
+  })
+
   it('refuses edges that close no ring, a solid, an inner edge, and an exception not picked', async () => {
     await tube()
     const open = await tried({ kind: 'fill', body: 'Walls', edges: [{ open: true, near: { at: [10, 0, 10], radius: 1 } }] })

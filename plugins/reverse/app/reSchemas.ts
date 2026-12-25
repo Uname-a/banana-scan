@@ -1072,7 +1072,7 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
       except: oneOf([arr(edgePick, 'The edges among them held the other way.', { minItems: 1 }), { type: 'null' }], 'Edges held the other way than hold says; null: none.'),
     },
     ['kind', 'body', 'edges'],
-    'Fill openings of a sheet with patches, with no scan under them: each ring of open edges closed by one face — flat where the ring is and nothing is held off its plane — sewn in, and the body made a solid where nothing stays open. Refused where the edges close no ring, or the patch misses an edge or comes off tangent by more than 1°.',
+    'Fill openings of a sheet with patches, with no scan under them: each ring of open edges closed by one face — flat where the ring is and nothing is held off its plane — sewn in, and the body made a solid where nothing stays open. Refused where the edges close no ring, or the patch misses an edge or comes off tangent by more than 1°. Over walls that stand steep to a round opening — a tube’s end — tangent is a dome: a ball’s piece on a round tube, exact, and on another opening with no corner one up to 2° off, which a warning says.',
   ),
   extend: obj(
     {
