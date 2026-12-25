@@ -50,7 +50,7 @@ export const evidence: Command<{ element: ElementRef; points?: number }> = {
       throw new CommandError('invalid_input', `${el.name} was ${el.source.type === 'picked' ? 'picked' : 'made from other elements or numbers'}, not fitted to a surface of the scan: it rests on no points of its own.`)
     }
     if (!surface) throw new CommandError('unavailable', `The surface ${el.name} was fitted on is not at hand — this needs the page with the scan shown, and the element fitted.`)
-    const r = fitEvidence(fit, surface.points, el.source.settings)
+    const r = fitEvidence(fit, surface.points)
     if (!r) throw new CommandError('invalid_input', `A ${fit.kind} is not fitted to a surface.`)
     const count = r.used.length
     const given = Math.min(points, count)

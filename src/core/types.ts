@@ -345,6 +345,11 @@ export type ElementSource =
 
 interface WithRegion {
   region: Uint32Array
+  /** The points of the region the fit rests on, where its cut-off left some
+   *  out: the very ones its sigma and its form error were taken over. Not
+   *  found again from the fit, since the clipping stops with points still
+   *  outside where too few would be left. Never kept with the fit either. */
+  used?: Uint32Array
   /** What the fit has to say beyond its numbers, for the answer that reports
    *  it; like the region, never kept with the fit. */
   told?: FitTold

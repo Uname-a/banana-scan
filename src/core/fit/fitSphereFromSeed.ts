@@ -11,6 +11,7 @@ import { msg, type Message } from '../../i18n'
 import { FitError } from './errors'
 import { guidedEstimate, guidedSeeds, guideRefusal, hasGuide, judgeRound, radialFrom, type FitGuide, type GuideSeen } from './guide'
 import { heldRadius, heldRefusal as heldRefusalOf, heldTooFar as heldTooFarAt } from './held'
+import { usedOf } from './clip'
 import { growSphereRegion, seededFit } from './regionGrow'
 import { ransacSphere } from './ransac'
 import { requireSelection } from './selection'
@@ -130,5 +131,6 @@ function sphereOutput(fin: NonNullable<ReturnType<typeof fitSphereClipped>>, reg
     residualMin: fin.min,
     residualMax: fin.max,
     region,
+    ...usedOf(fin, region),
   }
 }

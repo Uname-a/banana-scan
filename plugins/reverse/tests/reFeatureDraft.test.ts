@@ -7,7 +7,7 @@ import type { EdgeInfo, FaceInfo } from '../core/build'
 import { findRegions } from '../core/regions'
 import { addRectangle, emptySketch } from '../core/sketch'
 import { useStore } from '../../../src/state/store'
-import { DEFAULT_FILLET_MM, DEFAULT_WALL_MM, editingFeatureId, featureDraftReady, featureOfDraft, historyEditOf, openFeatureEditor, reEditorOpen, snapFaceOf, snapPlanOf, trimToleranceFor, useReverse } from '../state/reStore'
+import { DEFAULT_FILLET_MM, DEFAULT_WALL_MM, editingFeatureId, featureDraftReady, featureOfDraft, historyEditOf, openFeatureEditor, reEditorOpen, snapFaceOf, snapPlanOf, trimToleranceFor, useReverse, windowEdges } from '../state/reStore'
 
 const face = (hash: number, dir: [number, number, number]): FaceInfo => ({ hash, fingerprint: { kind: 'plane', centroid: [0, 0, 5], dir, area: 100, origin: 2 } })
 const edge = (hash: number): EdgeInfo => ({ hash, fingerprint: { kind: 'line', mid: [20, 0, 10], dir: [1, 0, 0], length: 40, faces: [{ kind: 'plane', dir: [0, -1, 0] }, { kind: 'plane', dir: [0, 0, 1] }], origin: 2 }, faces: [], ends: [[0, 0, 10], [40, 0, 10]], endTangents: [[1, 0, 0], [1, 0, 0]], polyline: new Float32Array(0) })
@@ -31,6 +31,34 @@ describe('the feature drafts', () => {
     useReverse.getState().commitFeature()
     expect(useStore.getState().elements.find((e) => e.id === 4)?.visible).toBe(true)
     useStore.setState({ elements: [] })
+  })
+
+  it('takes a window’s first edges for an Extend from the sheet most of them are on, open ones alone', () => {
+    const sheet = (id: number) => ({ id, name: `Sheet ${id}`, visible: true, volume: 0, faces: 2, closed: false, surface: true, triangles: 2 })
+    useReverse.setState({ bodies: [sheet(2), sheet(3)] })
+    const re = useReverse.getState()
+    re.startFeature('extend')
+    const rim = (bodyId: number, hash: number) => ({ bodyId, edge: { ...edge(hash), faces: [1] }, distance: 0 })
+    const inner = (bodyId: number, hash: number) => ({ bodyId, edge: { ...edge(hash), faces: [1, 2] }, distance: 0 })
+    const draft = () => { const d = useReverse.getState().featureDraft!; return d.kind === 'extend' ? { body: d.body, edges: d.edges.map((e) => e.hash) } : null }
+    const drag = (hits: ReturnType<typeof rim>[]) => {
+      const took = windowEdges(useReverse.getState().featureDraft!, hits)
+      if (took) re.addDraftEdges(took.body, took.edges)
+    }
+    // The box starts on the last sheet; the window is over the other.
+    expect(draft()).toEqual({ body: 3, edges: [] })
+    drag([inner(2, 5)])
+    expect(draft()).toEqual({ body: 3, edges: [] })
+    drag([rim(2, 7), inner(3, 5), inner(3, 6), rim(2, 8), rim(3, 4)])
+    expect(draft()).toEqual({ body: 2, edges: [7, 8] })
+    // From then on, of that sheet.
+    drag([rim(3, 4), rim(3, 3), rim(2, 9)])
+    expect(draft()).toEqual({ body: 2, edges: [7, 8, 9] })
+    re.cancelFeature()
+    // A fillet's body stays the one it has.
+    useReverse.getState().startFeature('fillet')
+    re.setFeatureDraft({ body: 3 })
+    expect(windowEdges(useReverse.getState().featureDraft!, [inner(2, 7), inner(2, 8), inner(3, 5)])).toMatchObject({ body: 3, edges: [{ hash: 5 }] })
   })
 
   it('opens a shell on the last body and is ready once a face is picked', () => {

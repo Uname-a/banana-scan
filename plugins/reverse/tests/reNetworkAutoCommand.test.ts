@@ -153,6 +153,29 @@ describe('reverse.network.auto', () => {
     expect(instead).toMatchObject({ closed: true, layout: { even: 'mechanical', instead: 'a count of patches was asked' } })
   })
 
+  it('gives the build what the layout leaves of the limit, and no more', async () => {
+    await open(can, 'can.stl')
+    const settled = session.settled
+    const given: number[] = []
+    // The layout done in no time: the build has the whole half second.
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now())
+    const wait = vi.spyOn(session, 'settled').mockImplementation((ms, budget) => {
+      if (budget) {
+        given.push(budget.ms)
+        clock.mockRestore()
+      }
+      return settled(ms, budget)
+    })
+    try {
+      await run('reverse.network.auto', { limit: 0.5 }).catch(() => {})
+    } finally {
+      clock.mockRestore()
+      wait.mockRestore()
+    }
+    expect(given.length).toBeGreaterThan(0)
+    for (const ms of given) expect(ms).toBeCloseTo(500, 6)
+  })
+
   it('refuses an open sheet, saying why, and changes nothing', async () => {
     await open(sheet, 'sheet.stl')
     const before = undoLabels().length

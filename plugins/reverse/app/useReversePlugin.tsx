@@ -33,7 +33,7 @@ import { isFeatureSide } from '../core/preview'
 import { VIEW_MESH_MAP_SPACING } from '../core/compare'
 import { useReverseWorkspace } from './useReverseWorkspace'
 import { useSketchSceneSync } from './useSketchSceneSync'
-import { bodyColor, chainArcStart, draftRegion, reEditorOpen, snapFaceOf, useReverse } from '../state/reStore'
+import { bodyColor, chainArcStart, draftRegion, mostOn, reEditorOpen, snapFaceOf, useReverse, windowEdges } from '../state/reStore'
 import { useRePrefs } from '../state/rePrefs'
 import type { TangentEdges } from '../core/edgeLines'
 import { installCompareInDeviation, reverseSession } from './reSession'
@@ -353,16 +353,9 @@ export function useReversePlugin(host: PluginHost): PluginRuntime {
       // of them lie on — or, with no editor open, into the selection.
       const re = useReverse.getState()
       const d = re.featureDraft
-      const mostOn = <T extends { bodyId: number }>(items: T[]): number | null => {
-        const counts = new Map<number, number>()
-        for (const i of items) counts.set(i.bodyId, (counts.get(i.bodyId) ?? 0) + 1)
-        let best: number | null = null
-        for (const [id, n] of counts) if (best === null || n > (counts.get(best) ?? 0)) best = id
-        return best
-      }
       if (d && (d.kind === 'fillet' || d.kind === 'chamfer' || d.kind === 'extend')) {
-        const body = d.body ?? mostOn(hit.edges)
-        if (body !== null) re.addDraftEdges(body, hit.edges.filter((e) => e.bodyId === body).map((e) => e.edge))
+        const took = windowEdges(d, hit.edges)
+        if (took) re.addDraftEdges(took.body, took.edges)
       } else if (d && (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace')) {
         const body = d.body ?? mostOn(hit.faces)
         if (body !== null) re.addDraftFaces(body, hit.faces.filter((f) => f.bodyId === body).map((f) => f.face))

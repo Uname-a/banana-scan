@@ -193,10 +193,10 @@ export function withJaw(c: CaliperDraft, jaw: CaliperJaw): CaliperDraft {
   return along >= 0 ? { ...c, a: jaw, b: null } : { ...c, b: jaw }
 }
 
-/** The region is a large typed array only the scene needs, so it is stripped
- *  before a fit goes into the store. */
+/** The region and the points used of it are large typed arrays only the scene
+ *  needs, so they are stripped before a fit goes into the store. */
 export function withoutRegion(r: FitOutput): FitData {
-  const { region: _region, told: _told, ...fit } = r
+  const { region: _region, used: _used, told: _told, ...fit } = r
   return fit
 }
 

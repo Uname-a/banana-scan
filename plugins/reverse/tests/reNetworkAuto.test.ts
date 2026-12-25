@@ -21,7 +21,7 @@
 // not tangent; and curvature is not held across a curve at all. An open
 // sheet is left out, and said why.
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { NominalSurface } from '../../../src/core/deviation/surface'
 import { ScanPaths } from '../../../src/core/geometry/scanPath'
 import type { Vec3 } from '../../../src/core/types'
@@ -30,6 +30,7 @@ import type { NetworkFeature } from '../core/features'
 import { ReKernel } from '../core/kernel'
 import { type AutoLayout, autoLayout } from '../core/networkAuto'
 import { traceCurve } from '../core/networkCurve'
+import { TimeUp, withinTime } from '../core/timeLimit'
 import { blendedBoxScan, gridScan, meshVolume, roundedBoxScan } from './networkMeshes'
 import { build } from './reKit'
 
@@ -171,5 +172,20 @@ describe('a patch network laid out by itself', () => {
     expect(l.cells).toEqual([])
     expect(l.regions).toMatchObject([{ kind: 'open', action: 'left' }])
     expect(l.left[0].why).toMatch(/rim/)
+  })
+
+  it('is not handed on where its last step ran past its time', () => {
+    // The clock stands still, and springs forward the last time it is read.
+    let reads = 0
+    let last = Infinity
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (++reads >= last ? 1e6 : 0))
+    try {
+      withinTime(1000, () => autoLayout(scanOf(can)))
+      last = reads
+      reads = 0
+      expect(() => withinTime(1000, () => autoLayout(scanOf(can)))).toThrow(TimeUp)
+    } finally {
+      clock.mockRestore()
+    }
   })
 })

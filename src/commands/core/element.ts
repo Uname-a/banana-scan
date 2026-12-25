@@ -389,7 +389,7 @@ const fit: Command<{ kind: FitKind; at?: Location | Location[]; rim?: number; ma
         told = await m.runDraftFit(input.kind, picks, guide)
       }
       // The region goes to the element as it is created; it is read first.
-      const region = input.kind === 'point' || input.kind === 'circle' ? null : m.draftRegion.current
+      const region = input.kind === 'point' || input.kind === 'circle' ? null : (m.draftRegion.current?.region ?? null)
       const id = finishAndCreate(input)
       if (!region) return { element: created(id), seeds: spots.map(spotJson) }
       const seeded = seedsAnswer(spots, input.kind, region, id)
@@ -517,16 +517,26 @@ function planeOrSectionRef(ref: ElementRef): number {
   return r.id
 }
 
+const coordinatePlaneParams = (axis: WorldAxis): number[] => [...worldAxisDir(axis), 0, 0, 0]
+
+/** The element a coordinate plane has been made already, whatever it is
+ *  called, or null. */
+function madeCoordinatePlane(axis: WorldAxis): number | null {
+  const params = coordinatePlaneParams(axis)
+  const same = useStore.getState().elements.find(
+    (e) => e.source.type === 'constructed' && e.source.method === 'plane-coords' && e.source.params.length === 6 && e.source.params.every((v, i) => Math.abs(v - params[i]) < 1e-9),
+  )
+  return same?.id ?? null
+}
+
 /** The coordinate plane as an element a construction can be built on — a
  *  plane from coordinates through the origin, as a person makes one first:
  *  one already made so is taken again, else it is made, named "XY plane"
  *  while that name is free, and listed in `made`. */
 function coordinatePlane(axis: WorldAxis, made: { id: number; name: string }[]): number {
-  const params = [...worldAxisDir(axis), 0, 0, 0]
-  const same = useStore.getState().elements.find(
-    (e) => e.source.type === 'constructed' && e.source.method === 'plane-coords' && e.source.params.length === 6 && e.source.params.every((v, i) => Math.abs(v - params[i]) < 1e-9),
-  )
-  if (same) return same.id
+  const same = madeCoordinatePlane(axis)
+  if (same !== null) return same
+  const params = coordinatePlaneParams(axis)
   const name = worldPlaneName(axis)
   const taken = useStore.getState().elements.some((e) => e.name.trim().toLowerCase() === name.toLowerCase())
   const m = commandHost().session.measure
@@ -606,8 +616,9 @@ const construct: Command<{
     if (method.repeat ? refs.length < method.slots.length : refs.length !== method.slots.length) {
       throw new CommandError('invalid_input', `${english(method.label)} takes ${method.slots.length}${method.repeat ? ' or more' : ''} source element${method.slots.length === 1 ? '' : 's'} (${method.slots.map((s) => english(s.label)).join(', ') || 'none'}), not ${refs.length}.`)
     }
-    // A coordinate plane by name stands in a plane's slot: made a plane
-    // element (coordinatePlane) once the whole input has passed.
+    // A coordinate plane by name stands in a plane's slot: the element made of
+    // it already, else made one (coordinatePlane) once the whole input has
+    // passed.
     const sources = refs.map((ref, i): number | WorldAxis => {
       const slot = slotAt(method, i)!
       const axis = coordinatePlaneRef(ref)
@@ -620,7 +631,7 @@ const construct: Command<{
       if (!plays || (slot.kinds && !slot.kinds.includes(kind))) {
         throw new CommandError('invalid_input', `${el?.name ?? name} cannot be “${english(slot.label)}” — that takes ${slot.kinds?.join(' or ') ?? slotRoles(slot).map((r) => (r === 'axis' ? 'an axis' : `a ${r}`)).join(' or ')}.`)
       }
-      return el ? el.id : axis!
+      return el ? el.id : (madeCoordinatePlane(axis!) ?? axis!)
     })
     const twice = method.repeat ? sources.find((s, i) => sources.indexOf(s) !== i) : undefined
     if (twice !== undefined) {

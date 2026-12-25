@@ -23,6 +23,7 @@ import { solveLinear } from './linalg'
 import { axialExtents } from './extents'
 import { readCylinderSlices, type CylinderSlices } from './cylinderSlices'
 import { axisAgrees, axisOff, guidedEstimate, guidedSeeds, guideRefusal, hasGuide, judgeRound, keepWhere, radialOff, type FitGuide, type GuideSeen } from './guide'
+import { usedOf } from './clip'
 import { growCylinderRegion, seededFit } from './regionGrow'
 import { MIN_SELECTED, requireSelection } from './selection'
 
@@ -63,6 +64,7 @@ function cylinderResult(
     residualMin: fin.min,
     residualMax: fin.max,
     region: used,
+    ...usedOf(fin, used),
   }
 }
 

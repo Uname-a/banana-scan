@@ -913,8 +913,8 @@ function continuityOut(f: NetworkFeature | undefined, report: NetworkReport | un
 /** An even network made (reEvenNetwork.ts), and its answer: whether it is a
  *  closed solid the kernel finds valid, how it follows the scan, the worst
  *  patch and the worst angle. */
-async function evenMade(s: ReverseSession, p: EvenPiece, input: AutoIn, remains: () => number | undefined, before: ReturnType<typeof bodyRows>, instead: string | null): Promise<Json> {
-  let made = await evenOnce(s, p, input, remains(), before, instead)
+async function evenMade(s: ReverseSession, p: EvenPiece, input: AutoIn, time: LayoutTime, before: ReturnType<typeof bodyRows>, instead: string | null): Promise<Json> {
+  let made = await evenOnce(s, p, input, time.left(), before, instead)
   const count = (made.layout as { patches?: number } | undefined)?.patches
   if (made.closed || count === undefined) return made
   // Two corners put on one spot, at a slit of no width, and the kernel sews
@@ -924,8 +924,10 @@ async function evenMade(s: ReverseSession, p: EvenPiece, input: AutoIn, remains:
     const patches = Math.round(count * share)
     const q = evenPiece(scanPaths(s), { ...laid, patches })
     if (typeof q === 'string') continue
+    // Out of time, what there is stands, open as it is.
+    if (time.spent()) break
     await change(() => re().undoFeatures())
-    made = await evenOnce(s, q, input, remains(), before, instead)
+    made = await evenOnce(s, q, input, time.left(), before, instead)
     const layout = made.layout as Json | undefined
     if (layout) {
       if (laid.patches === undefined) delete layout.patchesAsked
@@ -971,25 +973,36 @@ async function evenOnce(s: ReverseSession, p: EvenPiece, input: AutoIn, left: nu
   }
 }
 
-/** The least of its limit a layout leaves the build, s: past it the build
- *  is stopped at once, and said, rather than never begun. */
-const BUILD_LEAST_S = 1
+/** A layout's time: its `limit` seconds — the engine's own limit on a step
+ *  where none is given — what is left of them for the build when it is asked,
+ *  none without a limit, and whether nothing is; past them the call is
+ *  refused, with nothing changed: a layout is worked out whole, before the
+ *  feature is made. */
+interface LayoutTime { rest: () => number; left: () => number | undefined; spent: () => boolean; over: () => CommandError }
 
-/** The layout within `limit` seconds — the engine's own limit on a step
- *  where none is given — and what that leaves the build; refused past it,
- *  with nothing changed: a layout is worked out whole, before the feature
- *  is made. */
-function layoutWithin(s: ReverseSession, limit: number | undefined, opts: AutoOptions): { layout: AutoLayout; left: number | undefined } {
+function layoutTime(s: ReverseSession, limit: number | undefined): LayoutTime {
   const began = performance.now()
   // The scan's own preparing counted: a large one's search tree is seconds.
   const scan = scanPaths(s)
   const ms = limit !== undefined ? limit * 1000 : BUILD_LIMIT_MS
+  const over = () => new CommandError('timeout', `The network was still being laid out after ${ms / 1000} s${limit === undefined ? ', the engine’s own limit,' : ''} and the layout was stopped, before any patch was fitted; nothing was changed. The scan has ${scan.triangleCount} triangles: reduce it, lay out one region (reverse.freeform.body, or curves given to reverse.network.create)${limit === undefined ? '' : ', or give it longer (limit)'}.`)
+  const rest = () => ms - (performance.now() - began)
+  const left = () => {
+    if (limit === undefined) return undefined
+    const secs = rest() / 1000
+    if (!(secs > 0)) throw over()
+    return secs
+  }
+  return { rest, left, spent: () => limit !== undefined && !(rest() > 0), over }
+}
+
+/** The layout by the creases within its time. */
+function layoutWithin(s: ReverseSession, time: LayoutTime, opts: AutoOptions): AutoLayout {
+  const scan = scanPaths(s)
   try {
-    const layout = withinTime(ms - (performance.now() - began), () => autoLayout(scan, opts))
-    return { layout, left: limit === undefined ? undefined : Math.max(BUILD_LEAST_S, limit - (performance.now() - began) / 1000) }
+    return withinTime(time.rest(), () => autoLayout(scan, opts))
   } catch (e) {
-    if (!(e instanceof TimeUp)) throw e
-    throw new CommandError('timeout', `The network was still being laid out after ${ms / 1000} s${limit === undefined ? ', the engine’s own limit,' : ''} and the layout was stopped, before any patch was fitted; nothing was changed. The scan has ${scan.triangleCount} triangles: reduce it, lay out one region (reverse.freeform.body, or curves given to reverse.network.create)${limit === undefined ? '' : ', or give it longer (limit)'}.`)
+    throw e instanceof TimeUp ? time.over() : e
   }
 }
 
@@ -1018,13 +1031,12 @@ export const networkAuto: Command<AutoIn> = {
     limitNow(limit, ctx?.deferred)
     requireFreeName(name)
     const s = await ready()
-    const began = performance.now()
-    const remains = () => (limit === undefined ? undefined : Math.max(BUILD_LEAST_S, limit - (performance.now() - began) / 1000))
+    const time = layoutTime(s, limit)
     const laidAs = (even: EvenlyLaid['even']): EvenlyLaid => ({ even, ...(patches !== undefined ? { patches } : {}) })
     if (mode === 'organic') {
       const p = evenPiece(scanPaths(s), laidAs('organic'))
       if (typeof p === 'string') invalid(`${p} Nothing was changed.`)
-      return evenMade(s, p as EvenPiece, input, remains, bodyRows(s), null)
+      return evenMade(s, p as EvenPiece, input, time, bodyRows(s), null)
     }
     /** The even net that stands in for one by the creases, where the scan is
      *  of a whole part. */
@@ -1033,11 +1045,11 @@ export const networkAuto: Command<AutoIn> = {
       const p = evenPiece(scanPaths(s), laidAs('mechanical'))
       return typeof p !== 'string' && isWhole(p) ? p : null
     }
-    const { layout, left } = layoutWithin(s, limit, { ...(creases !== undefined ? { creases } : {}), ...(strongDeg !== undefined ? { strongDeg } : {}), ...(weakDeg !== undefined ? { weakDeg } : {}) })
+    const layout = layoutWithin(s, time, { ...(creases !== undefined ? { creases } : {}), ...(strongDeg !== undefined ? { strongDeg } : {}), ...(weakDeg !== undefined ? { weakDeg } : {}) })
     if (patches !== undefined || layout.cells.length === 0 || layout.left.length > 0 || layout.buildRefused > 0) {
       const p = standIn()
       const lost = layout.left.length + layout.buildRefused
-      if (p) return evenMade(s, p, input, remains, bodyRows(s), patches !== undefined ? 'a count of patches was asked' : `by the creases ${lost} region${lost === 1 ? '' : 's'} would be left out${layout.left[0] ? `: ${layout.left[0].why}` : ''}`)
+      if (p) return evenMade(s, p, input, time, bodyRows(s), patches !== undefined ? 'a count of patches was asked' : `by the creases ${lost} region${lost === 1 ? '' : 's'} would be left out${layout.left[0] ? `: ${layout.left[0].why}` : ''}`)
     }
     if (layout.cells.length === 0) {
       const why = layout.left.slice(0, 4).map((l) => `at (${l.at.join(', ')}) ${l.why}`)
@@ -1048,15 +1060,15 @@ export const networkAuto: Command<AutoIn> = {
     const before = bodyRows(s)
     // What the limit holds: the network this call makes.
     const there = new Set(re().features.map((x) => x.id))
-    const id = await withLimit(left, (x) => !there.has(x), () => commitNetwork(s, d, { ...(name !== undefined ? { name } : {}) }), { whole: true })
+    const id = await withLimit(time.left(), (x) => !there.has(x), () => commitNetwork(s, d, { ...(name !== undefined ? { name } : {}) }), { whole: true })
     const f = re().features.find((x) => x.id === id) as NetworkFeature | undefined
     const report = reportOf(id)
     if (report && !report.closed && layout.left.length === 0) {
       const p = standIn()
-      if (p) {
+      if (p && !time.spent()) {
         // In its place, one step of the undo history as asked.
         await change(() => re().undoFeatures())
-        return evenMade(s, p, input, remains, before, 'laid out by the creases, the network did not close')
+        return evenMade(s, p, input, time, before, 'laid out by the creases, the network did not close')
       }
     }
     const answer = changedAnswer(s, id, {}, detail, before)

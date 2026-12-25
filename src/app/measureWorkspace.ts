@@ -14,7 +14,7 @@ import { fitWindow } from '../core/elements/extend'
 import { circleFromPoints, withCircleZone } from '../core/fit/circle'
 import type { FitGuide } from '../core/fit/guide'
 import { baseSeedPlane } from '../core/symmetry'
-import type { ElementKind, FitTold, Vec3 } from '../core/types'
+import type { ElementKind, FitOutput, FitTold, Vec3 } from '../core/types'
 import type { MeshWorkerClient } from '../core/workerClient'
 import { draftColorOf, useStore } from '../state/store'
 import { useMark } from '../state/markStore'
@@ -33,7 +33,7 @@ export interface MeasureDeps {
 export function measureWorkspace({ clientRef, sceneRef }: MeasureDeps) {
   // Region of the pending preview fit, kept out of the store because it is a
   // large typed array that only the scene needs.
-  const draftRegion: { current: Uint32Array | null } = { current: null }
+  const draftRegion: { current: FitOutput | null } = { current: null }
   // Bumped whenever the draft changes, so a fit that resolves after the user
   // has already picked again (or cancelled) is discarded.
   const draftSeq = { current: 0 }
@@ -95,7 +95,7 @@ export function measureWorkspace({ clientRef, sceneRef }: MeasureDeps) {
       if (!stillCurrent()) return null
       // The surface goes on record before the fit does, so whatever re-reads
       // the elements on the fit landing finds the points already there.
-      rememberSurface(elementId, result.region)
+      rememberSurface(elementId, result)
       if (!regionsOnly || !el?.fit) useStore.getState().resolveFit(elementId, result)
       const fitted = useStore.getState().elements.find((e) => e.id === elementId)
       if (fitted) sceneRef.current?.applyRegion(elementId, fitted.color, result.region)
@@ -135,7 +135,7 @@ export function measureWorkspace({ clientRef, sceneRef }: MeasureDeps) {
     try {
       const result = await clientRef.current!.fit(kind, seeds, settings, window, guide)
       if (seq !== draftSeq.current || !useStore.getState().draft) return undefined
-      draftRegion.current = result.region
+      draftRegion.current = result
       sceneRef.current?.setPreviewRegion(result.region, draftColorOf(useStore.getState()))
       useStore.getState().resolveDraft(result)
       return result.told
@@ -172,7 +172,7 @@ export function measureWorkspace({ clientRef, sceneRef }: MeasureDeps) {
     try {
       const result = await clientRef.current!.fitSelection(kind, selection, settings, window)
       if (seq !== draftSeq.current || !useStore.getState().draft) return
-      draftRegion.current = result.region
+      draftRegion.current = result
       useStore.getState().resolveDraft(result)
     } catch (e) {
       if (seq !== draftSeq.current || !useStore.getState().draft) return
@@ -199,7 +199,7 @@ export function measureWorkspace({ clientRef, sceneRef }: MeasureDeps) {
         ? await clientRef.current!.fitSelection(d.kind, d.selection, settings, window)
         : await clientRef.current!.fit(d.kind, d.picks.flat(), settings, window, d.guide)
       if (seq !== draftSeq.current || !useStore.getState().draft) return
-      draftRegion.current = result.region
+      draftRegion.current = result
       // A hand-marked surface is already tinted by the marking itself, which
       // sits above any preview; a grown one shows what the fit now rests on.
       if (!d.selection)
@@ -234,7 +234,7 @@ export function measureWorkspace({ clientRef, sceneRef }: MeasureDeps) {
   /** Create the element the draft holds — or write the edit back. Returns the
    *  element's id, or null when the draft was not ready. */
   const confirmDraft = (): number | null => {
-    const region = draftRegion.current
+    const preview = draftRegion.current
     const editing = useStore.getState().draft?.editId !== undefined
     const id = useStore.getState().commitDraft()
     if (id === null) return null
@@ -243,9 +243,9 @@ export function measureWorkspace({ clientRef, sceneRef }: MeasureDeps) {
     // clear it first, so the element's own tint is what stays on the part.
     clearPaint()
     const el = useStore.getState().elements.find((e) => e.id === id)
-    if (el && region) {
-      rememberSurface(id, region)
-      sceneRef.current?.applyRegion(id, el.color, region)
+    if (el && preview) {
+      rememberSurface(id, preview)
+      sceneRef.current?.applyRegion(id, el.color, preview.region)
     }
     // An element that has stopped being fitted — re-made from coordinates or
     // from other elements — leaves the surface it used to own behind.
