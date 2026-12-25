@@ -18,7 +18,12 @@ import { useStlCad, type FoundFaces } from '../state/stlCadStore'
 import type { FaceSummary } from '../worker/stlCadWorker'
 import { editFaces, growSelection, looseCount, reach, trianglesOf } from './faceEdit'
 import { flankAngle } from './surfaceWords'
-import { buildSolid, findFaces, stepFile } from './stlCadActions'
+import type { MapSide } from '../core/deviationMap'
+import { farthest, mapOf, readingOf, useCompare } from '../state/compareStore'
+import { compare } from './compare'
+import type { Opening } from '../core/openings'
+import { closeOpenings, lookAtOpenings } from './workMesh'
+import { buildSolid, findFaces, stepFile, stopWork } from './stlCadActions'
 
 const r6 = (v: number) => Number(v.toPrecision(6))
 const v6 = (v: readonly number[]) => v.map(r6)
@@ -61,9 +66,11 @@ export function describeStlCad(): unknown {
   for (const k of SURFACE_KINDS) counts[k] = 0
   for (const f of st.found?.faces ?? []) counts[f.surface.kind]++
   return {
-    faces: st.found ? { count: st.found.faces.length, byKind: counts, loose: looseCount(st.found), tolerance: r6(st.found.tolerance), smoothDeg: st.found.smoothDeg } : null,
+    openings: st.closed ? { closed: st.closed.closing.closed.length, patchTriangles: st.closed.closing.patches.length / 3, left: st.closed.closing.left.length } : null,
+    faces: st.found ? { count: st.found.faces.length, byKind: counts, loose: looseCount(st.found), tolerance: r6(st.found.tolerance), smoothDeg: st.found.smoothDeg, editsByHand: st.found.edits } : null,
     selected: st.selected.length,
     solid: st.solid ? solidOut() : null,
+    deviation: deviationOut(),
     shown: st.show,
     running: st.running,
     error: st.error && english(st.error),
@@ -71,27 +78,88 @@ export function describeStlCad(): unknown {
 }
 
 function solidOut() {
-  const r = useStlCad.getState().solid?.report
-  if (!r) return null
+  const solid = useStlCad.getState().solid
+  if (!solid) return null
+  const r = solid.report, step = solid.step
   return {
     built: r.ok,
     why: r.why && english(r.why),
     valid: r.valid,
     bodies: r.solids,
     faces: r.faces,
+    facets: r.facets,
+    keptFaces: r.kept,
     volume: r6(r.volume),
     meshVolume: r6(r.meshVolume),
     route: r.route,
     pieces: r.route === 'cut' ? { inside: r.cellsInside, all: r.cells } : undefined,
     seconds: r6(r.seconds),
+    step: step ? { readBack: step.ok, why: step.why && english(step.why), faces: step.faces, volumeOff: Number.isFinite(step.volumeOff) ? r6(step.volumeOff) : null } : null,
   }
+}
+
+/** The map shown, in figures; null while there is none. */
+function deviationOut(places = 0) {
+  const s = useCompare.getState()
+  const map = mapOf(s, useStlCad.getState().solid)
+  if (!map) return null
+  const { stats, tolerance, scale, ...worst } = readingOf(map, s, places)
+  return {
+    on: map.side,
+    points: stats.measured,
+    tolerance: r6(tolerance),
+    within: r6(stats.withinTolerance / Math.max(1, stats.measured)),
+    outside: stats.measured - stats.withinTolerance,
+    rms: r6(stats.rms),
+    farthest: r6(farthest(stats)),
+    mean: r6(stats.mean),
+    scale: v6([scale.low, scale.high]),
+    solidReadWithin: r6(map.within),
+    ...(places > 0
+      ? {
+          patches: worst.found,
+          places: worst.places.map((p) => ({ at: v6(p.at), value: r6(p.value), points: p.count, min: v6(p.min), max: v6(p.max) })),
+        }
+      : {}),
+  }
+}
+
+/** What a picture of the workspace says of its colours. */
+export function stlCadMapReport() {
+  const st = useStlCad.getState()
+  const map = st.show === 'map' ? deviationOut() : null
+  return map ? { map: { kind: 'mesh against solid', ...map } } : { map: null, mapWhy: 'The colours are kinds of surface, not a measurement — stl2cad.deviation paints how far mesh and solid lie apart.' }
+}
+
+const openingOut = (o: Opening) => ({ across: r6(o.across), edges: o.edges, centre: v6(o.centre), flat: o.flat })
+
+const closeCommand: Command<{ size?: number; preview?: boolean }> = {
+  name: 'close_openings',
+  title: 'Close the openings',
+  description:
+    'Close the openings of the mesh before its faces are found: a solid needs a mesh that closes. An opening whose rim lies in one plane is closed flat whatever its size, those in one plane together (a tube’s end as a ring); one that is not flat only up to size (mm across; a twentieth of the part’s size by default, and it stays as given), by the patch that bends least. No vertex is added, and the mesh loaded is not changed: the patches are kept beside it for this workspace. preview: true only shows them on the part, in orange, and changes nothing. Returns closed and left, each opening with how far across it is, its rim’s edges, centre and whether it is flat, triangles (how many the patches have) and stray (open edges that run round no opening). Faces found before go: find them on the closed mesh. One undo step, which opens them again.',
+  input: obj({
+    size: num('The largest opening closed that is not flat, mm across.', { exclusiveMinimum: 0 }),
+    preview: bool('Show how they would be closed, and leave them.'),
+  }),
+  long: true,
+  run: async ({ size, preview }) => {
+    requireScan()
+    if (useStlCad.getState().closed) throw new CommandError('invalid_state', 'The openings are closed already — history.undo opens them again.')
+    if (size !== undefined) useStlCad.getState().setOpeningSize(size)
+    const offer = await lookAtOpenings(requireScene('Closing the openings'))
+    if (!offer) throw new CommandError('failed', failed('The openings could not be closed.'))
+    const { closed, left, patches, stray } = offer.closing
+    if (!preview && !closeOpenings()) useStlCad.getState().setOffer(null)
+    return { [preview ? 'wouldClose' : 'closed']: closed.map(openingOut), left: left.map(openingOut), triangles: patches.length / 3, stray, size: r6(offer.closing.size) }
+  },
 }
 
 const find: Command<{ smoothDeg?: number; tolerance?: number }> = {
   name: 'find_faces',
   title: 'Find the faces',
   description:
-    'Split the open mesh — an STL exported from CAD, not a scan — into the faces of the part it came from, each named by its surface: plane, cylinder, cone, sphere, torus, helix (a thread’s flank), or freeform where none holds every vertex. smoothDeg (default 40) is the sharpest edge still read as one facet of a round running into the next; tolerance (mm, default a fifty-thousandth of the mesh’s size) how far a vertex may lie off its face’s surface. Returns every face with its surface’s figures (mm, degrees), its triangle count, its area and how far its farthest vertex lies off. The faces show in the STL to CAD workspace; a solid built before goes, and so does what was edited by hand.',
+    'Split the open mesh — an STL exported from CAD, not a scan — into the faces of the part it came from, each named by its surface: plane, cylinder, cone, sphere, torus, helix (a thread’s flank), or freeform where none holds every vertex. smoothDeg (default 40) is the sharpest edge still read as one facet of a round running into the next; tolerance (mm, by default measured from the mesh: as far as the file’s rounding put its corners off flat, 0.00001 to 0.01) how far a vertex may lie off its face’s surface. Returns every face with its surface’s figures (mm, degrees), its triangle count, its area and how far its farthest vertex lies off. The faces show in the STL to CAD workspace; a solid built before goes, and so does what was edited by hand.',
   input: obj({
     smoothDeg: num('The sharpest edge still smooth, in degrees (5–80).', { minimum: 5, maximum: 80 }),
     tolerance: num('How far a vertex may lie off its surface, in mm.', { exclusiveMinimum: 0 }),
@@ -256,7 +324,7 @@ const build: Command = {
   name: 'build_solid',
   title: 'Build the solid',
   description:
-    'Build the faces stl2cad.find_faces found, as edited, into one closed solid, every face on its exact surface. Refused (built: false, with why) while any face is freeform or a triangle is on none. A thread’s flank is a spline surface (bspline in the faces it answers). Returns whether it is valid, its bodies, its faces per surface kind as the CAD kernel reads them, its volume beside the mesh’s (mm³), how it was built — route sewn: its faces trimmed on their surfaces and sewn together; cut: the space round it cut up by the surfaces, with how many pieces were inside — and the time taken.',
+    'Build the faces stl2cad.find_faces found, as edited, into one closed solid, every face on its exact surface. A freeform face is not exact: its triangles are kept as the mesh has them, each a flat face — facets says how many of the planes are such — and past 5,000 of them the solid is refused. A face the kernel could not trim on its surface is kept as its triangles too, and named by id in keptFaces. Refused too (built: false, with why) while a triangle is on no face. A thread’s flank is a spline surface (bspline in the faces it answers). Returns whether it is valid, its bodies, its faces per surface kind as the CAD kernel reads them, its volume beside the mesh’s (mm³), how it was built — route sewn: its faces trimmed on their surfaces and sewn together; cut: the space round it cut up by the surfaces, with how many pieces were inside — and the time taken. step: its STEP file, written and read back by the kernel at once — readBack true when it holds the same solid, closed and valid, with the same faces per kind and volumeOff (a share of the volume) no more than 0.00001; else why, and stl2cad.export_step gives no file.',
   input: obj({}),
   history: false,
   long: true,
@@ -268,10 +336,31 @@ const build: Command = {
   },
 }
 
+const deviation: Command<{ on?: MapSide; tolerance?: number; patches?: number }> = {
+  name: 'deviation',
+  title: 'Mesh against solid',
+  description:
+    'Measure how far the mesh and the solid built from it lie apart, and paint it. on mesh (default): every vertex of the mesh to the solid — next to nothing where every face lies on its right surface. on solid: the solid’s own surface to the mesh, which a round stands off by the chord height the export cut it with; more than that is a face bulging where the mesh has no vertex. Positive is the mesh outside the solid, on both. Returns points, within (the share of them inside ±tolerance) and outside (how many are not), rms, farthest (signed), mean, solidReadWithin (how closely the solid was turned into triangles to be measured: no reading is better), patches (how many places lie past the tolerance) and places, the worst of them first, each with its farthest point, value and box — with none past it, the farthest point there is. mm.',
+  input: obj({
+    on: enumOf(['mesh', 'solid'], 'Whose surface is measured and painted.'),
+    tolerance: num('± mm; a ten-thousandth of the part’s size by default. It stays as given.', { exclusiveMinimum: 0 }),
+    patches: int('How many places to name; 8 by default.', { minimum: 1, maximum: 50 }),
+  }),
+  history: false,
+  long: true,
+  run: async ({ on, tolerance, patches }) => {
+    requireFaces()
+    if (!useStlCad.getState().solid?.report.ok) throw new CommandError('invalid_state', 'No solid has been built — stl2cad.build_solid first.')
+    if (tolerance !== undefined) useCompare.getState().setTolerance(tolerance)
+    if (!(await compare(requireScene('Comparing mesh and solid'), on ?? 'mesh'))) throw new CommandError('failed', failed('Mesh and solid could not be compared.'))
+    return deviationOut(patches ?? 8)
+  },
+}
+
 const exportStep: Command = {
   name: 'export_step',
   title: 'Export the solid as STEP',
-  description: 'The solid stl2cad.build_solid built, as a STEP file (AP214, millimetres). Returns the file’s bytes and the name the panel would save it under.',
+  description: 'The solid stl2cad.build_solid built, as a STEP file (AP214, millimetres) that has been read back as the same solid; refused, with why, when it was not. Returns the file’s bytes and the name the panel would save it under.',
   input: obj({}),
   readOnly: true,
   returnsFile: true,
@@ -283,4 +372,14 @@ const exportStep: Command = {
   },
 }
 
-export const stlCadCommands: readonly Command<never>[] = [find, listFaces, makeFace, addToFace, removeFromFace, absorbLoose, build, exportStep] as unknown as readonly Command<never>[]
+const stop: Command = {
+  name: 'stop',
+  title: 'Stop',
+  description:
+    'Stop what the STL to CAD workspace is at: closing openings, finding faces, building the solid or measuring it. Runs at once, while the session is busy; the call it stops then fails saying so. The faces and openings stay as they were before it; a solid built before has to be built again. Returns stopped: whether there was anything to stop.',
+  input: obj({}),
+  interrupts: true,
+  run: () => Promise.resolve({ stopped: stopWork() }),
+}
+
+export const stlCadCommands: readonly Command<never>[] = [closeCommand, find, stop, listFaces, makeFace, addToFace, removeFromFace, absorbLoose, build, deviation, exportStep] as unknown as readonly Command<never>[]

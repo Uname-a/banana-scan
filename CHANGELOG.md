@@ -10,6 +10,61 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **STL to CAD: real parts come back** (2026-12-25, beta). Of the meshes our
+  own exports were tried on only a plate built; now flanges, brackets, a
+  charger's housing and threaded parts do, with their planes, cylinders,
+  cones, balls, tori and threads as they were. How exact a mesh is, is
+  measured on it instead of taken from the part's size, which read flat faces
+  as cones and cylinders as balls. The edges are laid where the faces'
+  surfaces meet, so that a feature a thousandth of a millimetre high is no
+  longer sewn away. A face that will not be cut out on its surface is kept as
+  its triangles and named, instead of the whole part refused. A rounded
+  box comes back the same however finely it was exported. A mesh of several
+  bodies, or with hollows, or wound inside out in part, gives them all; one that
+  runs through itself is refused in words, where it could be called good, and so
+  is one of more than 500,000 triangles. Freeform faces are found several times
+  faster, and a part that is mostly one is no longer said to look like a scan.
+  Finding the faces and building the solid can be stopped (`stl2cad.stop`).
+
+- **STL to CAD: a freeform face no longer stops the solid** (2026-12-25,
+  beta). Its triangles are kept as the mesh has them, each a flat face sewn to
+  the exact ones, up to 5,000 in a solid, and the panel says how many. Facets
+  at the rim of such a face, and stretches of it that lie on a cone or a torus
+  by chance, are found as part of it. And a thin bore is no longer read as a
+  ball through its two rims.
+
+- **STL to CAD: the mesh's openings closed** (2026-12-25, beta). A mesh that
+  does not close is told of, with how many openings it has. Flat ones of any
+  size and small ones are closed by Mesh Tools' own fill, with no point added:
+  the patches are drawn on the part first, what would be left is listed, and
+  taking them is one step of undo. The mesh loaded is not changed. For an
+  agent: `stl2cad.close_openings`, with `preview`.
+
+- **STL to CAD: the faces kept with the project** (2026-12-25, beta). The
+  faces found and changed by hand are saved in the project and come back with
+  it, and one saved before opens as it did. On a mesh that is no longer the one
+  they were found on they are not shown, and the tab says so. An alignment now
+  moves the faces with the mesh — they stayed behind, and a solid built after
+  one stood where the mesh had been — and undoing an edit of the mesh brings
+  them back.
+
+- **STL to CAD: how far mesh and solid lie apart** (2026-12-25, beta). The
+  deviation between the mesh and the solid built from it, painted on either of
+  them in the Deviation workspace's colours and scale, with the share within a
+  tolerance, the RMS, the farthest, and the worst places to click and go to.
+  For an agent: `stl2cad.deviation`. And a wrong solid is no longer called
+  good: where the faces' surfaces did not cut the part out of the space round
+  it, the block left over was closed and valid and was offered; a solid
+  whose volume is off the mesh's by more than the chords of its rounds and
+  half a percent is now refused.
+
+- **STL to CAD: the STEP file read back** (2026-12-25, beta). Once the solid is
+  built its STEP file is written and opened again by the CAD kernel, and the
+  tab says in a line what came back: closed, valid, the same faces of every
+  kind, the same volume within a hundred-thousandth. A file that comes back as
+  anything else is not offered, with the reason. For an agent: `step` in what
+  `stl2cad.build_solid` answers.
+
 - **A project with the newer features is refused by earlier versions**, which
   say that a later one saved it (2026-12-25). They would have opened it with a
   curve, a rib, a refitted body, a filled opening or a wall of its own left out,
