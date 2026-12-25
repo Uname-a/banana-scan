@@ -4,10 +4,11 @@
 // pulled back out with any archive tool should the app ever go away.
 
 import { MessageError, msg } from '../../i18n'
-import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
+import { strFromU8, strToU8, unzipSync } from 'fflate'
 import { MANIFEST_NAME, validateManifest, type ProjectManifest } from './manifest'
 import { readSourceFile } from '../sourceFile'
 import { isMemberName } from './validation'
+import { deflated, deflatedNatively, writeZip, type Deflated } from './zip'
 
 /** A member as the session hands it over: the scan and the reference are
  *  the files they were opened from (see core/sourceFile), read only when the
@@ -21,6 +22,13 @@ export interface ArchiveMember {
 export interface ArchiveFile {
   name: string
   bytes: Uint8Array
+}
+
+/** A member deflated already: kept from an earlier save, or deflated by the
+ *  worker's own compressor (projectWorker.ts). */
+export interface PackedFile {
+  name: string
+  packed: Deflated
 }
 
 /** Every member's bytes, the files among them read now — a copy that lives
@@ -45,25 +53,43 @@ export function manifestText(manifest: ProjectManifest, prettyLimit = PRETTY_LIM
   return compact.length > prettyLimit ? compact : JSON.stringify(manifest, null, 2)
 }
 
-/** Build the archive. The manifest is pretty-printed while it is small — it
- *  is the one member a person might open — and every model file is deflated
- *  at a level that gets most of the gain without waiting on the last few
- *  percent. */
-export function packProject(manifest: ProjectManifest, members: ArchiveFile[], limits = PROJECT_LIMITS): Uint8Array {
+type ToPack = readonly (ArchiveFile | PackedFile)[]
+
+/** The manifest's bytes, once it and the members are known to fit in a
+ *  project — before anything of them is deflated. */
+function manifestToPack(manifest: ProjectManifest, members: ToPack, limits: typeof PROJECT_LIMITS): Uint8Array {
   const manifestBytes = strToU8(manifestText(manifest))
-  const total = members.reduce((sum, member) => sum + member.bytes.byteLength, manifestBytes.byteLength)
+  const total = members.reduce((sum, m) => sum + ('packed' in m ? m.packed.size : m.bytes.byteLength), manifestBytes.byteLength)
   if (members.length + 1 > limits.members || manifestBytes.byteLength > limits.manifestBytes || total > limits.totalBytes) {
     throw new MessageError(msg('project.tooLarge'))
   }
-  const entries: Zippable = {
-    [MANIFEST_NAME]: [manifestBytes, { level: 6 }],
-  }
-  for (const m of members) {
-    // Refused here rather than written into a file that will not open.
-    if (!isMemberName(m.name)) throw new MessageError(msg('project.badMember', { name: m.name }))
-    entries[m.name] = [m.bytes, { level: 6 }]
-  }
-  return zipSync(entries)
+  // Refused here rather than written into a file that will not open.
+  for (const m of members) if (!isMemberName(m.name)) throw new MessageError(msg('project.badMember', { name: m.name }))
+  return manifestBytes
+}
+
+/** The archive of a manifest and members deflated: the manifest first, by
+ *  which it is known for a project (startsAsProject), and no name twice. */
+function archiveOf(manifest: Deflated, members: readonly PackedFile[]): Uint8Array {
+  const entries = new Map<string, Deflated>([[MANIFEST_NAME, manifest]])
+  for (const m of members) entries.set(m.name, m.packed)
+  return writeZip([...entries].map(([name, content]) => ({ name, content })))
+}
+
+/** Build the archive. The manifest is pretty-printed while it is small — it
+ *  is the one member a person might open. */
+export function packProject(manifest: ProjectManifest, members: ToPack, limits = PROJECT_LIMITS): Uint8Array {
+  const manifestBytes = manifestToPack(manifest, members, limits)
+  return archiveOf(deflated(manifestBytes), members.map((m) => ('packed' in m ? m : { name: m.name, packed: deflated(m.bytes) })))
+}
+
+/** The same by the browser's own compressor, with every member as it was
+ *  deflated, for the next save to take over (projectClient.ts). */
+export async function packProjectNatively(manifest: ProjectManifest, members: ToPack, limits = PROJECT_LIMITS): Promise<{ bytes: Uint8Array; members: PackedFile[] }> {
+  const manifestBytes = manifestToPack(manifest, members, limits)
+  const packed: PackedFile[] = []
+  for (const m of members) packed.push('packed' in m ? m : { name: m.name, packed: await deflatedNatively(m.bytes) })
+  return { bytes: archiveOf(await deflatedNatively(manifestBytes), packed), members: packed }
 }
 
 export interface UnpackedProject {

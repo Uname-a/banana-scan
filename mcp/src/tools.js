@@ -9,7 +9,8 @@
 // image, and which is written to a file only when it gives a path — or, in
 // a batch, where it cannot be shown, always.
 
-import { readdir, readFile, stat, writeFile, mkdir } from 'node:fs/promises'
+import { randomBytes } from 'node:crypto'
+import { open, readdir, readFile, realpath, rename, rm, stat, writeFile, mkdir } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 
 export const toolName = (command) => command.name.replace(/\./g, '_')
@@ -361,12 +362,55 @@ export async function imageContent(result, args, { cwd, outDir }) {
   ]
 }
 
+/** How often, and how long apart (ms, times the try), a rename is tried that
+ *  the system refuses: on Windows a virus scanner or an indexer holds a file
+ *  just written for a moment. */
+const RENAME_TRIES = 6
+const RENAME_WAIT_MS = 40
+
+/** `data` written to `target` whole or not at all: into a file beside it,
+ *  put on the disk, then renamed to its name — so a full disk, a crash or a
+ *  server stopped midway leaves the file that was there as it was. A target
+ *  that is a link is written where it leads. `fresh` refuses a name already
+ *  taken (EEXIST), which is held by an empty file while the data is
+ *  written. */
+export async function writeWhole(target, data, { fresh = false } = {}) {
+  if (fresh) await (await open(target, 'wx')).close()
+  const file = fresh ? target : await realpath(target).catch(() => target)
+  const was = fresh ? null : await stat(file).catch(() => null)
+  // A device or a pipe has no name to be taken over.
+  if (was && !was.isFile() && !was.isDirectory()) return writeFile(file, data)
+  const part = `${file}.${randomBytes(4).toString('hex')}.part`
+  try {
+    const handle = await open(part, 'wx', was?.isFile() ? was.mode : undefined)
+    try {
+      await handle.writeFile(data)
+      await handle.sync()
+    } finally {
+      await handle.close()
+    }
+    for (let n = 1; ; n++) {
+      try {
+        await rename(part, file)
+        return
+      } catch (e) {
+        if (n >= RENAME_TRIES || !['EPERM', 'EACCES', 'EBUSY'].includes(e?.code)) throw e
+        await new Promise((resolve) => setTimeout(resolve, RENAME_WAIT_MS * n))
+      }
+    }
+  } catch (e) {
+    await rm(part, { force: true }).catch(() => {})
+    if (fresh) await rm(target, { force: true }).catch(() => {})
+    throw e
+  }
+}
+
 /** How many numbered names writeNew tries before it gives up. */
 const NUMBERED_MOST = 10_000
 
 /** `data` written to a new file in `folder` under `name` — or, a file of
  *  that name being there, as `stem-2.ext`, `stem-3.ext` …: each is made
- *  with `wx`, which refuses one that is there, so two written at once —
+ *  `fresh`, which refuses one that is there, so two written at once —
  *  pictures rendered side by side, answers spilled together — never take
  *  the same name, and nothing earlier is written over. Returns its path. */
 export async function writeNew(folder, name, data) {
@@ -376,7 +420,7 @@ export async function writeNew(folder, name, data) {
   for (let n = 1; n <= NUMBERED_MOST; n++) {
     const target = join(folder, n === 1 ? name : `${stem}-${n}${ext}`)
     try {
-      await writeFile(target, data, { flag: 'wx' })
+      await writeWhole(target, data, { fresh: true })
       return target
     } catch (e) {
       if (e?.code !== 'EEXIST') throw e
@@ -433,7 +477,7 @@ export async function saveFileResult(result, args, { cwd, outDir }) {
     // without asking, so it never replaces a file that is there.
     const picture = String(file.mimeType ?? '').startsWith('image/')
     try {
-      await writeFile(target, file.bytes, picture ? { flag: 'wx' } : undefined)
+      await writeWhole(target, file.bytes, { fresh: picture })
     } catch (e) {
       if (picture && e?.code === 'EEXIST') throw { code: 'invalid_input', message: `${target} is already there and a picture is not written over a file: give a new path, or a folder.` }
       throw e

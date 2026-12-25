@@ -245,6 +245,13 @@ export function useProject({
           ...(unowned.length > 0 ? [msg('project.unowned')] : []),
         ]),
       })
+      // What of the scan and the reference lies deflated in the project's
+      // file, for the next save to take over.
+      const { scan: scanNow, reference: referenceNow } = sources.current
+      client().keepFrom(file, [
+        ...(manifest.scan && scanNow ? [{ member: manifest.scan.member, source: scanNow.file }] : []),
+        ...(ref && referenceNow ? [{ member: ref.member, source: referenceNow.file }] : []),
+      ])
       if (recovered) recovery.restored()
       else recovery.markSaved(capture())
       // Recovery files have synthetic names, not the last user-saved revision.

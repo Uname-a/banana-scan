@@ -10,6 +10,15 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **Large scans wait less** (2026-12-25). For scans of millions of triangles:
+  - **Saving a project** packs the scan once. It is kept packed while it
+    stays the same, and taken over from the file of a project just opened, so
+    saving a change to the part takes about what the change takes; the first
+    pack is the browser's own compressor, about three times as quick. The
+    file is the same plain zip, read by every earlier version. The MCP server
+    writes a file beside the one it replaces and then renames it: a full disk
+    or a crash midway leaves the earlier save whole.
+
 - **Curves in 3D, read off the scan** (Reverse engineer, 2026-12-24). A new
   feature, **Curve**: smoothly through points clicked on the scan, or down
   the middle of the tube they lie on; along a sharp edge; round a face's rim;
