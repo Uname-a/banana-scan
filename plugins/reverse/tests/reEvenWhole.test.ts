@@ -21,6 +21,7 @@ import { TimeUp } from '../core/timeLimit'
 import plugin from '../plugin'
 import { emptyNetworkDraft, removeReportedPatch } from '../state/reNetworkDraft'
 import { useReverse } from '../state/reStore'
+import { besidesCheck } from '../ui/featureFields'
 import { networkStatus, networkWarnings } from '../ui/NetworkEditor'
 import { gridScan, roundedBoxScan } from './networkMeshes'
 import { loop, scanOf, type Scan, type Sdf } from './regionScans'
@@ -116,6 +117,9 @@ describe('a body beside its scan', () => {
     const full = { ...report, patches: [{}] } as unknown as NetworkReport
     expect(networkStatus(full, { curves: [] } as never)).toMatch(/closed, but not the part as scanned$/)
     expect(networkWarnings(full, 'in')[0]).toMatch(/0\.3\d* in/)
+    // Said once in the box, with what else the build says left.
+    expect(besidesCheck({ network: full }, undefined)).toBe('')
+    expect(besidesCheck({ network: full }, ['Not sewn.', ...bodyWords(c, 1), 'A step.'].join(' '))).toBe('Not sewn. A step.')
     // The other way: a body with a pin the scan has not.
     const plain = await scanned(plate)
     const more = bodyCheck(pieceOf(plain).mesh, plain, m, NO_NET)

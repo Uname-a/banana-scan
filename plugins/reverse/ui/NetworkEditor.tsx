@@ -330,7 +330,7 @@ export function NetworkFields({ d }: { d: NetworkDraftOpen }) {
           ⚠ {w}
         </p>
       ))}
-      {!d.placing && d.tool === 'draw' && report && report.patches.length > 0 && (
+      {!d.placing && d.tool === 'draw' && !d.region?.laid && report && report.patches.length > 0 && (
         <p className="hint" data-test="network-editing">
           Drag a corner or an edge to change a patch; click a patch to pick it.
         </p>
