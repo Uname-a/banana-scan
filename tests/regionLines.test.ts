@@ -145,3 +145,73 @@ describe('the way walls are pulled', () => {
     expect(why(pullOf([piece((s, t) => [20 * Math.cos(2 * s) * Math.cos(t), 20 * Math.sin(2 * s) * Math.cos(t), 20 * Math.sin(t)], 80, 50)]))).toBe('ball')
   })
 })
+
+/** A sheet put aside, and tipped about Y by an angle. */
+const moved = (at: Sheet, [dx, dy]: [number, number], tilt = 0): Sheet => (s, t) => {
+  const [x, y, z] = at(s, t)
+  const [c, k] = [Math.cos((tilt * Math.PI) / 180), Math.sin((tilt * Math.PI) / 180)]
+  return [x * c + z * k + dx, y + dy, z * c - x * k]
+}
+/** Two cylinders one above the other, over a turn. */
+const lower = (turn = 360) => piece(turnedSheet((t) => [20, 15 * t], turn), Math.round(turn / 2.25), 30)
+const upper = (aside: number, tilt = 0, turn = 360) => piece(moved(turnedSheet((t) => [15, 15 + 15 * t], turn), [aside, 0], tilt), Math.round(turn / 3), 30)
+const oval = (a: number, b: number, turn: number) => piece((s, t) => [a * Math.cos((s * turn * Math.PI) / 180), b * Math.sin((s * turn * Math.PI) / 180), 30 * t], 80, 60)
+
+describe('an answer that is no part’s own', () => {
+  const mixed: Record<string, Piece[]> = {
+    'two cylinders 0.2 mm aside of each other': [lower(), upper(0.2)],
+    'two cylinders 1 mm aside of each other': [lower(), upper(1)],
+    'two cylinders tipped by half a degree': [lower(), upper(0, 0.5)],
+    'a third of a turn of two tipped by a degree': [lower(120), upper(0, 1, 120)],
+    'a third of an oval': [oval(20, 18, 120)],
+  }
+  for (const [name, pieces] of Object.entries(mixed)) {
+    it(`is called a guess, with an error that covers the miss: the axis of ${name}`, () => {
+      for (const seed of SEEDS) {
+        const f = axisOf(pieces, seed)
+        if ('why' in f) continue
+        expect(f, `seed ${seed}`).toMatchObject({ guess: true, parts: 'apart' })
+        // “About”: within twice what is said.
+        expect(mmOff(f.at), `mm, seed ${seed}`).toBeLessThan(2 * f.errorMm + 0.02)
+        expect(degOff(f.dir), `degrees, seed ${seed}`).toBeLessThan(2 * f.errorDeg + 0.02)
+      }
+    })
+  }
+
+  const wallOf = (i: number, lean: number) => box(lean, 4)[i]
+  const coaxial = (a: number, b: number) => [piece(pulledSheet(round(20, 0, 120), 30, a), 80, 60), piece(pulledSheet(round(10, 0, 120), 30, b), 60, 60)]
+  const leaning: Record<string, Piece[]> = {
+    'two rounds of 0° and 1°': coaxial(0, 1),
+    'two rounds of 1° and 2°': coaxial(1, 2),
+    'three walls of 1.5° and one of 0°': [wallOf(0, 1.5), wallOf(1, 1.5), wallOf(2, 1.5), wallOf(3, 0)],
+    'three walls of 1° and one of 0°': [wallOf(0, 1), wallOf(1, 1), wallOf(2, 1), wallOf(3, 0)],
+    // One leans in as it rises and the other out.
+    'two rounds that lean opposite ways': [piece(turnedSheet((t) => [20 - 0.262 * t, 15 * t], 360), 160, 30), piece(turnedSheet((t) => [19 + 0.262 * t, 15 + 15 * t], 360), 160, 30)],
+  }
+  for (const [name, pieces] of Object.entries(leaning)) {
+    it(`is called a guess: the lean of ${name}`, () => {
+      for (const seed of SEEDS) {
+        const f = pullOf(pieces, seed)
+        if ('why' in f) continue
+        expect(f, `seed ${seed}`).toMatchObject({ guess: true, parts: 'apart' })
+        expect(degOff(f.dir), `degrees, seed ${seed}`).toBeLessThan(2 * f.errorDeg + 0.02)
+      }
+    })
+  }
+
+  it('is not said of one shape, nor of walls that do lean alike', () => {
+    for (const seed of SEEDS) {
+      for (const [name, pieces] of Object.entries(shapes)) expect(axisOf(pieces, seed), `${name}, seed ${seed}`).toMatchObject({ guess: false, parts: 'agree' })
+      for (const lean of [0, 1, 3]) expect(pullOf(box(lean, 4), seed), `walls of ${lean}°, seed ${seed}`).toMatchObject({ guess: false, parts: 'agree' })
+    }
+  })
+
+  it('cannot be told of walls that face three ways only: any leans fit, and that is said', () => {
+    expect(pullOf(box(1.5, 3))).toMatchObject({ guess: false, parts: 'unchecked' })
+    // Which is why: these lean by 1°, 1° and 2°, and fold as thin.
+    const f = pullOf([wallOf(0, 1), wallOf(1, 1), wallOf(2, 2)])
+    if ('why' in f) throw new Error(f.why)
+    expect(f.parts).toBe('unchecked')
+    expect(degOff(f.dir)).toBeGreaterThan(0.5)
+  })
+})

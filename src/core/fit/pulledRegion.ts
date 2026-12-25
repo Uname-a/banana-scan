@@ -15,8 +15,9 @@
 import type { MeshGraph, Vec3 } from '../types'
 import { add, addScaled, dot, normalize, scale } from '../vec'
 import { orthoBasis, symmetricEigen3 } from './linalg'
-import { agreeWithin, cellFor, foldedFor, FIRST_LOOK, regionPoints, solveCells, spreadOf, thinned, type RegionPoints, type Solved } from './profileCells'
-import { GUESS_DEG, largest, LEAST_POINTS, LEAST_SCATTER, LEAST_SHARE, OFF_DEG, plainer, pointed, type Finding, type NoFinding } from './turnedRegion'
+import { pulledApart, unchecked } from './partsAgree'
+import { agreeWithin, cellFor, foldedFor, FIRST_LOOK, regionPoints, solveCells, spreadOf, thinned, type Folded, type RegionPoints, type Solved } from './profileCells'
+import { GUESS_DEG, largest, LEAST_POINTS, LEAST_SCATTER, LEAST_SHARE, OFF_DEG, plainer, pointed, widened, type Finding, type NoFinding } from './turnedRegion'
 
 export interface PulledWay extends Finding {
   /** How far the walls lean off the direction, degrees: positive where they
@@ -98,6 +99,9 @@ export function pulledWay(g: MeshGraph, vertices: Uint32Array, starts: readonly 
     deg += s.miss[i] ** 2
   }
   const leanDeg = Math.atan(lean) / DEG
+  const heights = Float64Array.from({ length: r.n }, (_, i) => r.p[i * 3] * dir[0] + r.p[i * 3 + 1] * dir[1] + r.p[i * 3 + 2] * dir[2])
+  const { errorDeg, apart } = widened(0, t.errorDeg, pulledApart(r, s.f, heights, s.use, cell, Math.max(t.spreadMm, LEAST_SCATTER)))
+  if (errorDeg > NONE_DEG) return { why: 'none' }
   const leanTold = !assumed && Math.abs(leanDeg) > LEAN_TOLD_DEG
   const way = !like && leanTold ? (lean < 0 ? scale(dir, -1) : dir) : pointed(dir, like)
   return {
@@ -109,8 +113,9 @@ export function pulledWay(g: MeshGraph, vertices: Uint32Array, starts: readonly 
     share: t.n / r.n,
     points: t.n,
     errorMm: 0,
-    errorDeg: t.errorDeg,
-    guess: assumed || t.errorDeg > GUESS_DEG,
+    errorDeg,
+    guess: assumed || errorDeg > GUESS_DEG,
+    parts: apart ? 'apart' : unchecked(s.f, s.use) ? 'unchecked' : 'agree',
     leanDeg: dot(way, dir) < 0 ? -leanDeg : leanDeg,
     assumed,
   }
@@ -129,6 +134,8 @@ interface Settled {
   miss: Float64Array
   /** How many normals are within reach of the way. */
   good: number
+  f: Folded
+  use: Uint8Array
 }
 
 /** The direction, and with `free` the lean, moved until the outline is as
@@ -181,7 +188,7 @@ function settle(r: RegionPoints, cell: number, from: Way, free: boolean, most: n
     }
     if (Math.hypot(...step) < 1e-7) break
   }
-  return { way, solved, all, miss, good }
+  return { way, solved, all, miss, good, f, use }
 }
 
 /** Whether every normal of the region looks one way, or one way and back. */

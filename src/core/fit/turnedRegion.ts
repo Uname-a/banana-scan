@@ -18,7 +18,8 @@
 import type { MeshGraph, Vec3 } from '../types'
 import { add, addScaled, cross, dot, len, normalize, scale, sub } from '../vec'
 import { orthoBasis, solveLinear, symmetricEigen3 } from './linalg'
-import { agreeWithin, cellFor, foldedFor, FIRST_LOOK, regionPoints, solveCells, spreadOf, thinned, type RegionPoints, type Solved } from './profileCells'
+import { turnedApart, type Apart } from './partsAgree'
+import { agreeWithin, cellFor, foldedFor, FIRST_LOOK, regionPoints, solveCells, spreadOf, thinned, type Folded, type RegionPoints, type Solved } from './profileCells'
 
 /** Why a region has no answer. */
 export type NoFinding =
@@ -48,13 +49,18 @@ export interface Finding {
   /** The share of the region that agrees, 0 to 1, and the points read. */
   share: number
   points: number
-  /** The standard error of the line, from the scatter: beside itself in the
-   *  region's middle, mm (nothing for a direction, which has no place), and
-   *  in its direction, degrees. */
+  /** The standard error of the line, from the scatter and from how far the
+   *  region's own parts stand apart: beside itself in the region's middle, mm
+   *  (nothing for a direction, which has no place), and in its direction,
+   *  degrees. */
   errorMm: number
   errorDeg: number
   /** The scan tells it so weakly that it is a guess. */
   guess: boolean
+  /** Whether the parts of the region bear the answer out: they `agree`; they
+   *  are `apart`, each telling a line or a lean of its own, and the answer
+   *  lies between them; or nothing in the region says (`unchecked`). */
+  parts: 'agree' | 'apart' | 'unchecked'
 }
 
 export interface TurnedAxis extends Finding {
@@ -136,8 +142,8 @@ export function turnedAxis(g: MeshGraph, vertices: Uint32Array, starts: readonly
 
   const scatter = Math.max(spreadMm, LEAST_SCATTER)
   const cov = s.solved.cov
-  const errorDeg = (scatter * Math.sqrt(largest(cov[2][2], cov[3][3], cov[2][3]))) / r.size / DEG
-  const errorMm = scatter * Math.sqrt(largest(cov[0][0], cov[1][1], cov[0][1]))
+  const scatterDeg = (scatter * Math.sqrt(largest(cov[2][2], cov[3][3], cov[2][3]))) / r.size / DEG
+  const scatterMm = scatter * Math.sqrt(largest(cov[0][0], cov[1][1], cov[0][1]))
   // Flat faces square to the axis and nothing else, one behind the other:
   // the direction is told, the place is not.
   let along = 0
@@ -145,8 +151,11 @@ export function turnedAxis(g: MeshGraph, vertices: Uint32Array, starts: readonly
   if (along > 0.98) return { why: 'flat' }
   if (len(at) > FAR * r.size) return { why: 'none' }
   const turnDeg = covered(round)
-  if (turnDeg < LEAST_TURN_DEG || !(errorDeg < NONE_DEG) || !(errorMm < r.size)) return { why: 'shallow' }
+  if (turnDeg < LEAST_TURN_DEG || !(scatterDeg < NONE_DEG) || !(scatterMm < r.size)) return { why: 'shallow' }
   const way = pointed(dir, like)
+  const { errorMm, errorDeg, apart } = widened(scatterMm, scatterDeg, turnedApart(r, s.f, s.phi, s.use, cellFor(r), scatter, turnDeg))
+  // Parts that far off one another are of no one axis.
+  if (errorDeg > NONE_DEG || errorMm > r.size) return { why: 'none' }
   const h0 = dot(at, dir)
   return {
     at: add(r.middle, addScaled(at, dir, (lo + hi) / 2 - h0)),
@@ -159,6 +168,7 @@ export function turnedAxis(g: MeshGraph, vertices: Uint32Array, starts: readonly
     errorMm,
     errorDeg,
     guess: errorMm > GUESS_MM || errorDeg > GUESS_DEG,
+    parts: apart ? 'apart' : 'agree',
     turnDeg,
   }
 }
@@ -183,6 +193,14 @@ export function largest(a: number, b: number, c: number): number {
   return Math.max(0, (a + b) / 2 + Math.hypot((a - b) / 2, c))
 }
 
+/** An error with what the parts are apart by, and whether they are what makes
+ *  the answer a guess. */
+export function widened(mm: number, deg: number, apart: Apart): { errorMm: number; errorDeg: number; apart: boolean } {
+  const errorMm = Math.max(mm * apart.factor, Math.hypot(mm, apart.mm))
+  const errorDeg = Math.max(deg * apart.factor, Math.hypot(deg, apart.deg))
+  return { errorMm, errorDeg, apart: (errorMm > GUESS_MM && errorMm > 2 * mm) || (errorDeg > GUESS_DEG && errorDeg > 2 * deg) }
+}
+
 /** A line has two ways to point: as `like` does, else up its largest axis,
  *  so that a line found again points as it did. */
 export function pointed(dir: Vec3, like: Vec3 | null): Vec3 {
@@ -203,6 +221,7 @@ interface Settled {
   phi: Float64Array
   /** How far each normal passes the axis by, radians. */
   miss: Float64Array
+  f: Folded
 }
 
 /** The axis moved until the half profile is as thin as it gets. */
@@ -259,7 +278,7 @@ function settle(r: RegionPoints, cell: number, from: Line, most: number): Settle
     line = { at: addScaled(moved, dirNew, -dot(moved, dirNew)), dir: dirNew }
     if (Math.hypot(a, b, c, d) < 1e-6 * r.size) break
   }
-  return { line, solved, use, all, phi, miss }
+  return { line, solved, use, all, phi, miss, f }
 }
 
 /** The line along `dir` the normals come nearest to all meeting. */

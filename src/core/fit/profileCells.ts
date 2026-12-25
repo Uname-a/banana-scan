@@ -190,6 +190,11 @@ export interface Solved {
    *  facings along and across, as a 2 × 2 scatter [xx, xy, yy]. */
   facing: [number, number, number]
   cells: number
+  /** How much the squared distances off the curves shrink by that change,
+   *  mm², and over how many unknowns that are told: a scatter's square to
+   *  each where the points only scatter. */
+  gain: number
+  rank: number
 }
 
 /** The curve's own freedoms in a cell. */
@@ -291,6 +296,8 @@ export function solveCells(f: Folded, cell: number, use: Uint8Array): Solved {
   const eigen = symmetricEigenN(k, nn)
   const step = new Array<number>(k).fill(0)
   const cov = Array.from({ length: k }, () => new Array<number>(k).fill(0))
+  let gain = 0
+  let rank = 0
   eigen.values.forEach((value, j) => {
     const v = eigen.vectors[j]
     if (!(value > SAYS_NOTHING * points)) {
@@ -299,6 +306,8 @@ export function solveCells(f: Folded, cell: number, use: Uint8Array): Solved {
     }
     let g = 0
     for (let a = 0; a < k; a++) g -= v[a] * left[a * (k + 1) + k]
+    gain += (g * g) / value
+    rank++
     for (let a = 0; a < k; a++) {
       step[a] += (g / value) * v[a]
       for (let b = 0; b < k; b++) cov[a][b] += (v[a] * v[b]) / value
@@ -320,7 +329,7 @@ export function solveCells(f: Folded, cell: number, use: Uint8Array): Solved {
     }
     off[i] = e
   }
-  return { step, cov, off, facing, cells }
+  return { step, cov, off, facing, cells, gain, rank }
 }
 
 /** The middle of the distances off the curve, as a standard deviation. */
