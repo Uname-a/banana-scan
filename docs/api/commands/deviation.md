@@ -2,7 +2,7 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # `deviation.*` commands
 
-9 commands, from the app, Banana Scan 0.15.11. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
+10 commands, from the app, Banana Scan 0.15.11. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
 
 - [`deviation.align`](#deviation_align) — Best-fit the scan onto the reference
 - [`deviation.export`](#deviation_export) — Export the deviation as data
@@ -10,6 +10,7 @@
 - [`deviation.measure`](#deviation_measure) — Measure the deviation map
 - [`deviation.open_reference`](#deviation_open_reference) — Open the reference part
 - [`deviation.pre_deform`](#deviation_pre_deform) — Export the reference pre-deformed
+- [`deviation.remove_beside`](#deviation_remove_beside) — Take the reference beside the part away
 - [`deviation.set_target`](#deviation_set_target) — Measure against an element
 - [`deviation.settings`](#deviation_settings) — Set how the deviation is read
 - [`deviation.volume`](#deviation_volume) — Volume error
@@ -20,10 +21,12 @@
 **Best-fit the scan onto the reference** · change — one undo step  
 MCP tool `deviation_align` — adds `wait`, `timings`
 
-Rigid best fit (no scale) of the scan onto the reference part, then the deviation map under it. mode auto (the default) finds the pose on its own; points starts from three or more pairs of corresponding points (scan and reference, mm) then refines; local refines the fit in hand on part of the scan only — vertices, or elements: the surface the named planes, cylinders, cones, spheres and tori were fitted on — within searchDistance mm. placed runs no fit: the part is compared where its own alignment put it (align.references, align.frame, align.datum), for a reference drawn in those coordinates; local can refine from there. Elements that leave the part free are refused, naming the freedom. Returns the alignment (RMS, points matched, transform; after elements fittedOn: how far each stands off the reference, mean and rms) and the map’s statistics. One undo step.
+Rigid best fit (no scale) of the scan onto the reference part, then the deviation map under it. mode auto (the default) finds the pose on its own; points starts from three or more pairs of corresponding points (scan and reference, mm) then refines; local refines the fit in hand on part of the scan only — vertices, or elements: the surface the named planes, cylinders, cones, spheres and tori were fitted on — within searchDistance mm. placed runs no fit: the part is compared where its own alignment put it (align.references, align.frame, align.datum), for a reference drawn in those coordinates; local can refine from there. Elements that leave the part free are refused, naming the freedom. Returns the alignment (RMS, points matched, transform; after elements fittedOn: how far each stands off the reference, mean and rms) and the map’s statistics. onto: "beside" fits the scan onto the reference opened beside the part instead (mode auto, points or local; pairs in that file’s coordinates) and bakes the move into the scan, as align.datum does: elements and sections go along, the model too with carry: true, and the comparison with the reference part keeps its numbers. Returns applied, carried, beside with its fit, and the deviation. One undo step.
 
 | Field | Type | Req. | Description |
 |---|---|:-:|---|
+| `onto` | "reference" \| "beside" |  | What the scan is fitted onto: the reference part (the default), or the reference beside the part. |
+| `carry` | boolean |  | onto "beside": Carry the model with the scan: every feature goes, so that the bodies are the same, moved, and fit the scan as before — what is told on the axes (a coordinate plane, an axis, a Move’s numbers, an imported STEP) keeps its numbers, on the axes it was made on. Without it only the sketches and what they hold go. Off by default. |
 | `mode` | "auto" \| "points" \| "local" \| "placed" |  | auto (the default), points, local or placed. |
 | `pairs` | object[] |  | points: the corresponding pairs. (*at least 3 items*) |
 | `pairs[].scan` | number[3] | ✓ | On the scan, mm. |
@@ -66,9 +69,13 @@ The deviation map read as patches: the vertices past the tolerance gathered into
 **Measure the deviation map** · change — one undo step  
 MCP tool `deviation_measure` — adds `wait`, `timings`
 
-Measure the deviation map again under the alignment in hand — after a change of facing limit or search distance, say. deviation.align measures it already. Returns the map’s statistics (min, max, mean, RMS, sigma, share within the tolerance, points matched). One undo step.
+Measure the deviation map again under the alignment in hand — after a change of facing limit or search distance, say. deviation.align measures it already. Returns the map’s statistics (min, max, mean, RMS, sigma, share within the tolerance, points matched). One undo step. against: "beside" reads the scan — or, of: "part", the solids modelled — against the reference beside the part where they stand, positive outside it, the main map untouched and no undo step taken; the scale and search distance are deviation.settings’, or its own while those are automatic. Returns stats, range, maxDistance and, of the part, spacing, areaMm2 and withinTolerancePct of that area. show: true paints it in the Deviation workspace in the main map’s place, show: false gives that back.
 
-*No input.*
+| Field | Type | Req. | Description |
+|---|---|:-:|---|
+| `against` | "reference" \| "beside" |  | What is read against: the reference part (the default), or the reference beside the part. |
+| `of` | "scan" \| "part" |  | against "beside": what is read, the scan (the default) or the part modelled — its visible solids. |
+| `show` | boolean |  | against "beside": paint its colours (true), or put them away and show the main map again (false). |
 
 <a id="deviation_open_reference"></a>
 ### `deviation.open_reference`
@@ -76,13 +83,14 @@ Measure the deviation map again under the alignment in hand — after a change o
 **Open the reference part** · change — one undo step  
 MCP tool `deviation_open_reference` — takes `path` in place of `bytes` — adds `wait`, `timings`
 
-Open the nominal part the scan is compared with — STEP from CAD, or STL, PLY, OBJ, 3MF or GLB — in place of the one there is; any alignment and map against the old one go, the elements measured on the scan stay. Returns the deviation state. Not undoable: a new reference starts a new history.
+Open the nominal part the scan is compared with — STEP from CAD, or STL, PLY, OBJ, 3MF or GLB — in place of the one there is; any alignment and map against the old one go, the elements measured on the scan stay. Returns the deviation state. Not undoable: a new reference starts a new history. beside: true opens it beside the part instead — a second reference, in the scan’s own frame at its file’s coordinates, in place of one already beside: the reference part, its alignment and its maps stay, as does the history, and it is one undo step. deviation.align { onto: "beside" } then fits the scan onto it, deviation.measure { against: "beside" } reads the scan or the part against it, deviation.remove_beside takes it away; an alignment with carry: true takes it along. Returns beside { fileName, triangles, shown, pose, fit, readings }.
 
 | Field | Type | Req. | Description |
 |---|---|:-:|---|
 | `bytes` | bytes | ✓ | The file’s contents. |
 | `name` | string | ✓ | The file's name with its extension — "bracket.step". |
 | `units` | "mm" \| "cm" \| "m" \| "in" |  | The file’s units: mm (the default), cm, m or in. Everything is measured in mm once read. |
+| `beside` | boolean |  | Open it beside the part, leaving the reference part and its comparison as they are. |
 
 <a id="deviation_pre_deform"></a>
 ### `deviation.pre_deform`
@@ -97,6 +105,16 @@ The reference part moved the opposite way to the deformation the map shows, as a
 | `scale` | number |  | How many times the measured deformation is undone, 0.1–10; 1 (the panel’s) by default. (*≥ 0.1*, *≤ 10*) |
 | `maxEdge` | number |  | The longest edge left in the model, mm; a hundredth of the part’s diagonal by default. (*> 0*) |
 | `smoothing` | number |  | How far the deformation is averaged over the part, mm; the panel’s by default, a hundredth of the part’s diagonal until set. Held to 0.2 % to 20 % of the diagonal. (*> 0*) |
+
+<a id="deviation_remove_beside"></a>
+### `deviation.remove_beside`
+
+**Take the reference beside the part away** · change — one undo step  
+MCP tool `deviation_remove_beside` — adds `wait`, `timings`
+
+Close the reference opened beside the part (deviation.open_reference { beside: true }) with its readings. The scan stays where it is aligned, and the reference part and its comparison as they are. Refused with none open. Returns the deviation state. One undo step.
+
+*No input.*
 
 <a id="deviation_set_target"></a>
 ### `deviation.set_target`

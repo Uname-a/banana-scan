@@ -92,13 +92,33 @@ export interface ReversePart {
   stepFiles?: string
 }
 
-/** The project schema that knows of a surface's net direction and held
- *  edges and of an even network (PROJECT_SCHEMA): an older build would leave
- *  them out and build another part. */
-const HELD_SCHEMA = 3
+/** The project schema that knows of the features and of the ways of them
+ *  below (PROJECT_SCHEMA): an older build would pass them over and build
+ *  another part. */
+const LATER_SCHEMA = 3
+/** The features only the later schema knows. */
+const LATER_KINDS: ReadonlySet<string> = new Set<Feature['kind']>(['extend', 'fill', 'replaceFace', 'splitFace', 'curve', 'rib', 'refitBody', 'untrim'])
+/** What the features there were before have learnt since. */
+const LATER_KEYS: Partial<Record<Feature['kind'], readonly string[]>> = {
+  extrude: ['thin'],
+  shell: ['walls'],
+  fillet: ['full', 'between'],
+  sweep: ['sections', 'guides', 'stretch', 'stand', 'twistDeg'],
+  loft: ['guides', 'stretch', 'start', 'end', 'closed', 'even'],
+  pattern: ['path', 'features', 'skip'],
+  trim: ['take'],
+  boolean: ['tolerance', 'solid'],
+}
+const isLater = (f: FeatureJson): boolean =>
+  LATER_KINDS.has(f.kind) ||
+  // Carried with the scan: numbers told on axes that are not the part's.
+  JSON.stringify(f).includes('"pose":') ||
+  (f.kind === 'split' && typeof f.keep === 'object') ||
+  (LATER_KEYS[f.kind] ?? []).some((key) => key in f && (f as unknown as Record<string, unknown>)[key] !== undefined) ||
+  (f.kind === 'surface' && Boolean(f.fit?.along || f.fit?.sides?.length)) ||
+  (f.kind === 'network' && f.region?.laid !== undefined && 'even' in f.region.laid)
 function schemaOf(part: ReversePart): number {
-  const needs = part.features.some((f) => (f.kind === 'surface' && Boolean(f.fit?.along || f.fit?.sides?.length)) || (f.kind === 'network' && f.region?.laid !== undefined && 'even' in f.region.laid))
-  return needs ? HELD_SCHEMA : 0
+  return part.features.some(isLater) ? LATER_SCHEMA : 0
 }
 
 /** The member the imported STEP files travel in. */

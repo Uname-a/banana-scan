@@ -28,6 +28,9 @@ export interface Grouped {
   dirty: boolean[]
 }
 
+/** Whether a step reads the scan. */
+export const readsScan = (step: BuildStep): boolean => touches(step, () => undefined).scan
+
 /** What one step reads and does to the bodies, by the step's fields. */
 function touches(step: BuildStep, sketchOf: (id: number) => Sketch | undefined): { reads: number[]; changes: number[]; makes: boolean; all: boolean; sketches: number[]; scan: boolean } {
   const reads: number[] = []
@@ -150,6 +153,15 @@ function touches(step: BuildStep, sketchOf: (id: number) => Sketch | undefined):
     case 'replaceFace':
       reads.push(step.body, step.sheet)
       changes.push(step.body)
+      break
+    case 'untrim':
+      reads.push(step.body)
+      makes = true
+      break
+    case 'refitBody':
+      reads.push(step.body)
+      changes.push(step.body)
+      scan = true
       break
     case 'rib':
       reads.push(step.body)

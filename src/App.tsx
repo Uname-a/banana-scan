@@ -32,7 +32,7 @@ import {
 } from './core/section/frame'
 import { chainBounds, projectCut } from './core/section/slice'
 import { shadowFlatFits } from './core/section/shadow'
-import { creationMethod, openSlot, slotRoles, takesSurface } from './core/elements/construct'
+import { creationMethod, holdsSurface, openSlot, slotRoles, takesSurface } from './core/elements/construct'
 import { extensionOf, fitWindow, isExtendable, sideValue } from './core/elements/extend'
 import { providesRole, roleOf, type RefRole } from './core/elements/refs'
 import { evaluateDimensions } from './core/dimensions'
@@ -65,6 +65,7 @@ import { SettingsModal } from './ui/SettingsModal'
 import { UnitsModal } from './ui/UnitsModal'
 import { SupportAsk, SupportCard } from './ui/SupportCard'
 import { ViewBar } from './ui/ViewBar'
+import { ViewLineTool } from './ui/ViewLineTool'
 import { DeviationPanel } from './ui/DeviationPanel'
 import { ThicknessPanel } from './ui/ThicknessPanel'
 import { FlatPanel } from './ui/FlatPanel'
@@ -84,6 +85,8 @@ import { formatSigned } from './ui/format'
 import { HoverReadout, type HoverReading } from './ui/HoverReadout'
 import type { WindowExtreme } from './viewer/extremeWindow'
 import { SplitPicker } from './ui/SplitPicker'
+import { useBeside } from './state/besideStore'
+import { BesideLegend } from './ui/BesideLegend'
 import { MARK_COLOR, mapHeld, useDeviation } from './state/deviationStore'
 import { usePrefs } from './state/prefsStore'
 import { boundLength, useLength } from './app/useUnits'
@@ -158,6 +161,8 @@ function Workbench() {
     clearPreview,
     clearPaint,
     runFit,
+    linesSettled,
+    linesLooking,
     runDraftFit,
     runPickFit,
     runDraftPaintFit,
@@ -225,6 +230,7 @@ function Workbench() {
         transform: useStore.getState().appliedAlignment,
       } : null,
       nominal: sources.current.reference,
+      beside: useBeside.getState().beside?.source ?? null,
     })
     clientRef.current!.onProgress = (text, fraction) => useStore.setState({ statusText: text, progress: fraction ?? null })
     // Each refinement pose, straight onto the scan's group. The reference is
@@ -774,7 +780,12 @@ function Workbench() {
         : { ...at, text: t('deviation.app.hover.noScan'), muted: true }
     }
     const onThickness = workspace === 'thickness'
-    const values = onThickness
+    // The colours of the reading against the reference beside the part.
+    const against = workspace === 'deviation' && useBeside.getState().painted ? session.beside.readings.scan : null
+    const reach = against ? session.beside.readBy(against).maxDistance : dev.maxDistance
+    const values = against
+      ? against.values
+      : onThickness
       ? thickness.current
       : dev.source === 'element'
         ? elementField.current
@@ -788,12 +799,12 @@ function Workbench() {
     // Written in the units shown at the moment of the reading.
     const len = boundLength(usePrefs.getState().units)
     if (onThickness) return { ...at, text: len.fmt(value, 3), muted: false }
-    const matched = Math.abs(value) <= dev.maxDistance
+    const matched = Math.abs(value) <= reach
     return {
       ...at,
       text: matched
         ? `${formatSigned(value, len.units)} ${len.word()}`
-        : dev.source === 'element'
+        : dev.source === 'element' && !against
           ? t('deviation.app.hover.offElement')
           : t('deviation.app.hover.noReference'),
       muted: !matched,
@@ -827,6 +838,8 @@ function Workbench() {
     if (commandRunning()) return
     const workspace = useShell.getState().workspace
     if (workspace !== 'deviation' && workspace !== 'thickness') return
+    // A pin holds a reading of the main map, which is not the one shown.
+    if (workspace === 'deviation' && useBeside.getState().painted) return
     const dev = useDeviation.getState()
     // Each map's values, and the window of them that is a measurement — the
     // same one the map is painted through.
@@ -876,6 +889,7 @@ function Workbench() {
       return
     }
     if (workspace !== 'elements') {
+      if (workspace === 'deviation' && useBeside.getState().painted) return
       const reading = readingAt(hit)
       if (!reading || !Number.isFinite(reading.value)) return
       if (workspace === 'thickness') useThickness.getState().addProbe(hit.point, reading.value)
@@ -1039,7 +1053,7 @@ function Workbench() {
       // round, so slots of either kind take them: the one for the role it
       // plays first, where both are open.
       const open = (plays: (role: RefRole) => boolean) =>
-        openSlot(method, store.draft!.refs, (sl) => slotRoles(sl).some(plays) && (!sl.kinds || sl.kinds.includes(el.kind)))
+        openSlot(method, store.draft!.refs, (sl) => slotRoles(sl).some(plays) && (!sl.kinds || sl.kinds.includes(el.kind)) && (sl.role !== 'surface' || holdsSurface(el)))
       const own = open((role) => role === roleOf(el.kind))
       const slot = own >= 0 ? own : open((role) => providesRole(el.kind, role))
       if (slot >= 0) store.setDraftRef(slot, id)
@@ -1461,6 +1475,8 @@ function Workbench() {
     commitImage,
     runEdgeDetect,
     runFit,
+    linesSettled,
+    linesLooking,
     runDeviation,
     runThickness,
   })
@@ -1602,6 +1618,8 @@ function Workbench() {
   // cursor still reports it, and the scale comes back exactly as it was.
   const showMap = useDeviation((s) => s.showMap)
   const onDeviation = workspace === 'deviation'
+  // The colours of a reading against the reference beside the part.
+  const besidePainted = useBeside((s) => s.painted)
   const onThickness = workspace === 'thickness'
   const onFlat = workspace === 'flat'
   // Opened once, kept from then on (hidden and paused while another workspace
@@ -1611,6 +1629,14 @@ function Workbench() {
   if (onFlat && !flatEverOpened) setFlatEverOpened(true)
   const flatImageName = useFlat((s) => s.imageName)
   const flatCalSource = useFlat((s) => s.calSource)
+
+  /** A figure typed at an end of the deviation scale — see its legend. */
+  const limitDeviation = (end: 'high' | 'low', v: number) => {
+    const dev = useDeviation.getState()
+    if (dev.rangeLow === null) dev.setRange(Math.abs(v))
+    else if (end === 'high') dev.setRangeEnds(dev.rangeLow, v)
+    else dev.setRangeEnds(v, dev.range)
+  }
 
   // The two legends, built from the same instrument — they differ in the scale
   // they are read through and in which figures belong underneath.
@@ -1761,6 +1787,8 @@ function Workbench() {
           <DeviationPanel
             onOpenScan={(f) => void openFile(f)}
             onOpenNominal={(f) => void openNominalAsking(f)}
+            onOpenBeside={(f) => void session.beside.open(f)}
+            onRemoveBeside={() => void session.beside.remove()}
             onAlign={() => void runAlign(false)}
             onStopAlign={abortAlign}
             onPickPoints={startPicking}
@@ -1884,6 +1912,7 @@ function Workbench() {
               elementRgb={elementRgb}
               elementScope={elementScope}
               fieldDirections={fieldDirections}
+              beside={session.beside}
               thickness={thickness}
               thicknessRgb={thicknessRgb}
               thickScale={thickScale}
@@ -1969,7 +1998,8 @@ function Workbench() {
               onCancel={stopPicking}
             />
           )}
-          {!picking && onDeviation && mapReady && showMap && (
+          {!picking && onDeviation && <BesideLegend beside={session.beside} onLimit={limitDeviation} />}
+          {!picking && onDeviation && mapReady && showMap && !besidePainted && (
             <MapLegend
               id="deviation"
               kind="length"
@@ -1982,12 +2012,7 @@ function Workbench() {
               // A figure typed at either end of the scale: while the ends are
               // linked it sets the half-width, whichever end it was typed at
               // and whatever its sign; set apart, it moves that end alone.
-              onLimit={(end, v) => {
-                const dev = useDeviation.getState()
-                if (dev.rangeLow === null) dev.setRange(Math.abs(v))
-                else if (end === 'high') dev.setRangeEnds(dev.rangeLow, v)
-                else dev.setRangeEnds(v, dev.range)
-              }}
+              onLimit={limitDeviation}
               // The sign is the one thing a deviation map cannot leave implicit.
               // Against a reference part it names a side of that surface; against
               // a fitted element there is no solid to be outside of, only more or
@@ -2067,6 +2092,7 @@ function Workbench() {
               combinator, which only reaches forwards. The point picker takes
               the stage and both go with it; the 2D sheet has no surface for
               the bar's switches to act on. */}
+          {!picking && !onFlat && <ViewLineTool scene={() => sceneRef.current} />}
           <div className="stagecorner">
             {!picking && !only && <SupportCard />}
             {!picking && !onFlat && <ViewBar partKeys={active?.partKeys} sideKeys={active?.viewKeys} scanKey={active?.scanKey} hideModelKeys={active?.hideModelKeys} viewDirection={() => sceneRef.current?.viewDirection() ?? [0, 0, -1]} stageCentre={() => sceneRef.current?.stageCentre() ?? [0, 0, 0]} />}

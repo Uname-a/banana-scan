@@ -3,7 +3,8 @@
 // rides along while a surface fit is open. Renders nothing without a draft.
 
 import { hasDiameter } from '../core/elements/assumed'
-import { creationMethod, methodsForKind, scanFreeMethods, slotAt, slotCount, slotRoles, takesSurface } from '../core/elements/construct'
+import { creationMethod, holdsSurface, methodsForKind, scanFreeMethods, slotAt, slotCount, slotRoles, takesSurface } from '../core/elements/construct'
+import { foundWords } from '../core/elements/found'
 import { isExtendable } from '../core/elements/extend'
 import { isOrientable } from '../core/elements/orient'
 import { elementKindInfo } from '../core/elements/kinds'
@@ -12,7 +13,7 @@ import { BASE_PLANE_SEEDS } from '../core/symmetry'
 import type { SigmaPreset } from '../core/types'
 import { useMark } from '../state/markStore'
 import { blockedRefs, draftColorOf, orientedDraft, useStore, type SelectMode } from '../state/store'
-import { unlinkedSource } from '../state/elementModel'
+import { nextElementName, unlinkedSource } from '../state/elementModel'
 import { constructionRefsOf, dimensionRefsOf } from '../state/sectionModel'
 import { usePulse } from '../app/useHints'
 import { AssumedField } from './AssumedField'
@@ -66,6 +67,7 @@ export function DraftEditor({
   const setDraftRef = useStore((s) => s.setDraftRef)
   const beginDraftPick = useStore((s) => s.beginDraftPick)
   const setDraftParam = useStore((s) => s.setDraftParam)
+  const setDraftParams = useStore((s) => s.setDraftParams)
   // Readings and typed lengths in the units shown; the draft holds
   // millimetres.
   const len = useLength()
@@ -83,6 +85,8 @@ export function DraftEditor({
   const method = draft && creationMethod(draft.kind, draft.method)
   // With no scan, only what is built from elements and numbers alone.
   const hasScan = useStore((s) => s.fileName !== null)
+  // How well a line read off a region is told rides along with its numbers.
+  const note = draft && (draft.note ?? foundWords(draft.method, draft.params, len.units))
   const kindMethods = draft ? (hasScan ? methodsForKind(draft.kind) : scanFreeMethods(draft.kind)) : []
   // The element the open draft writes back to, if it is an edit rather than a
   // new element, and what such a draft must not be built on.
@@ -141,7 +145,7 @@ export function DraftEditor({
             value={draft.name ?? ''}
             testId="draft-name"
             // i18n-ok: a kind and its number, the name the store gives it
-            fallback={draft.editId === undefined ? `${t(`kind.${draft.kind}`)} ${nextOfKind}` : undefined}
+            fallback={draft.editId === undefined ? nextElementName(draft.kind, draft.method, nextOfKind, elements).name : undefined}
             onChange={(name) => setDraftName(name)}
           />
 
@@ -205,8 +209,14 @@ export function DraftEditor({
               <span>
                 {t('draft.search')}
                 <InfoDot title={t('draft.search.info.title')}>
-                  <p>{t.rich('draft.search.info.whole')}</p>
-                  <p>{t.rich('draft.search.info.marked')}</p>
+                  {method.region ? (
+                    <p>{t.rich('draft.search.info.region')}</p>
+                  ) : (
+                    <>
+                      <p>{t.rich('draft.search.info.whole')}</p>
+                      <p>{t.rich('draft.search.info.marked')}</p>
+                    </>
+                  )}
                 </InfoDot>
               </span>
               <select
@@ -214,8 +224,8 @@ export function DraftEditor({
                 value={selectMode}
                 onChange={(e) => onSelectMode(e.target.value as SelectMode)}
               >
-                <option value="auto">{t('draft.search.auto')}</option>
-                <option value="paint">{t('draft.search.paint')}</option>
+                <option value="auto">{t(method.region ? 'draft.search.elements' : 'draft.search.auto')}</option>
+                <option value="paint">{t(method.region ? 'draft.search.alsoMarked' : 'draft.search.paint')}</option>
               </select>
             </label>
           )}
@@ -231,6 +241,16 @@ export function DraftEditor({
           {method.mode === 'construct' ? (
             <>
               <p className="hint">{t.words(method.hint)}</p>
+              {method.id === 'plane-view-line' &&
+                (draft.params.some(Number.isFinite) ? (
+                  <button data-test="view-line-again" onClick={() => setDraftParams(method.params.map(() => NaN))}>
+                    {t('draft.viewLine.again')}
+                  </button>
+                ) : (
+                  <p className="hint" data-test="view-line-draw">
+                    {t('status.viewLine.draw')}
+                  </p>
+                ))}
               {method.id === 'plane-symmetry' && (
                 <>
                   <RefSelect
@@ -251,9 +271,9 @@ export function DraftEditor({
                   </button>
                 </>
               )}
-              {draft.note && (
+              {note && (
                 <p className="hint" data-test="draft-note">
-                  {t.words(draft.note)}
+                  {t.words(note)}
                 </p>
               )}
               {Array.from({ length: slotCount(method, draft.refs) }, (_, i) => slotAt(method, i)!).map((slot, i) => (
@@ -261,7 +281,9 @@ export function DraftEditor({
                   key={i}
                   label={slot.label}
                   // A construction of any number takes each once.
-                  options={providersFor(slotRoles(slot), slotPool, blocked, slot.kinds).filter((e) => !method.repeat || !draft.refs.some((r, j) => j !== i && r === e.id))}
+                  options={providersFor(slotRoles(slot), slotPool, blocked, slot.kinds).filter(
+                    (e) => (!method.repeat || !draft.refs.some((r, j) => j !== i && r === e.id)) && (slot.role !== 'surface' || holdsSurface(e)),
+                  )}
                   value={draft.refs[i] ?? null}
                   testId={`draft-ref-${i}`}
                   picking={draft.pickSlot === i}
@@ -272,7 +294,7 @@ export function DraftEditor({
                 />
               ))}
               {method.params.map((p, i) => {
-                if (p.hidden) return null
+                if (p.hidden || p.drawn) return null
                 // A length is typed in the units shown, rounded far below
                 // anything shown so the text reads back as typed.
                 const length = p.unit === 'mm'

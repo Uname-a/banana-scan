@@ -175,7 +175,7 @@ export function collectProject(
   const kept = keptParts()
   Object.assign(manifest, kept.parts)
   manifest.schemaVersion = Math.max(manifest.schemaVersion, kept.schema)
-  const ctx = { sources, scanSaved: manifest.scan !== null, addMember: (name: string, bytes: Uint8Array) => members.push({ name, bytes }) }
+  const ctx = { sources, scanSaved: manifest.scan !== null, addMember: (name: string, bytes: Uint8Array) => members.push({ name, bytes }), addFile: (name: string, file: Blob) => members.push({ name, bytes: file }) }
   for (const section of projectSections()) {
     const part = section.collect(ctx)
     if (part === undefined) continue

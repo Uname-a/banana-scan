@@ -8,6 +8,7 @@ import type { Hotspot } from '../../core/deviation/hotspots'
 import { FEATURE_DEPTH, FEATURE_MIN_AREA, FEATURE_MIN_SPACINGS, type PatchKind } from '../../core/deviation/patchKind'
 import { rigidApply } from '../../core/deviation/rigid'
 import type { Vec3 } from '../../core/types'
+import type { BesideOf } from '../../state/besideStore'
 import { useDeviation, type MapSide } from '../../state/deviationStore'
 import { usePrefs } from '../../state/prefsStore'
 import { COLORMAPS, type ColormapId } from '../../core/field/colormap'
@@ -19,7 +20,9 @@ import { elementRefSchema, measuredElement, requireScan, type ElementRef } from 
 import { arr, bool, bytes, enumOf, int, num, obj, oneOf, vec3, type JsonSchema } from '../schema'
 import { describeDeviation } from '../state'
 import { CommandError, type Command } from '../types'
+import { carryIn } from './carry'
 import { fileNameSchema, fileOf, lastError, mapSettled, showWorkspace, waitFor } from './common'
+import { alignOntoBeside, measureAgainstBeside, openBeside, removeBeside } from './deviationBeside'
 import { unitsSchema } from './scan'
 import { round3 } from '../../core/round'
 import { deviationFileBytes, isMeasured, type DeviationFormat } from '../../core/deviation/exportDeviation'
@@ -42,14 +45,15 @@ function onReference() {
   if (useDeviation.getState().source !== 'reference') useDeviation.getState().setSource('reference')
 }
 
-const openReference: Command<{ bytes: Uint8Array; name: string; units?: MeshUnits }> = {
+const openReference: Command<{ bytes: Uint8Array; name: string; units?: MeshUnits; beside?: boolean }> = {
   name: 'open_reference',
   title: 'Open the reference part',
   description:
-    'Open the nominal part the scan is compared with — STEP from CAD, or STL, PLY, OBJ, 3MF or GLB — in place of the one there is; any alignment and map against the old one go, the elements measured on the scan stay. Returns the deviation state. Not undoable: a new reference starts a new history.',
-  input: obj({ bytes: bytes('The file’s contents.'), name: fileNameSchema('"bracket.step"'), units: unitsSchema }, ['bytes', 'name']),
+    'Open the nominal part the scan is compared with — STEP from CAD, or STL, PLY, OBJ, 3MF or GLB — in place of the one there is; any alignment and map against the old one go, the elements measured on the scan stay. Returns the deviation state. Not undoable: a new reference starts a new history. beside: true opens it beside the part instead — a second reference, in the scan’s own frame at its file’s coordinates, in place of one already beside: the reference part, its alignment and its maps stay, as does the history, and it is one undo step. deviation.align { onto: "beside" } then fits the scan onto it, deviation.measure { against: "beside" } reads the scan or the part against it, deviation.remove_beside takes it away; an alignment with carry: true takes it along. Returns beside { fileName, triangles, shown, pose, fit, readings }.',
+  input: obj({ bytes: bytes('The file’s contents.'), name: fileNameSchema('"bracket.step"'), units: unitsSchema, beside: bool('Open it beside the part, leaving the reference part and its comparison as they are.') }, ['bytes', 'name']),
   history: false,
-  run: async ({ bytes: data, name, units }) => {
+  run: async ({ bytes: data, name, units, beside }) => {
+    if (beside) return openBeside(data, name, units)
     const { session } = commandHost()
     onReference()
     const before = session.clientRef.current!.nominalVersion
@@ -63,12 +67,14 @@ const openReference: Command<{ bytes: Uint8Array; name: string; units?: MeshUnit
 
 interface Pair { scan: [number, number, number]; reference: [number, number, number] }
 
-const align: Command<{ mode?: 'auto' | 'points' | 'local' | 'placed'; pairs?: Pair[]; vertices?: number[]; elements?: ElementRef[]; searchDistance?: number }> = {
+const align: Command<{ mode?: 'auto' | 'points' | 'local' | 'placed'; pairs?: Pair[]; vertices?: number[]; elements?: ElementRef[]; searchDistance?: number; onto?: 'reference' | 'beside'; carry?: boolean }> = {
   name: 'align',
   title: 'Best-fit the scan onto the reference',
   description:
-    'Rigid best fit (no scale) of the scan onto the reference part, then the deviation map under it. mode auto (the default) finds the pose on its own; points starts from three or more pairs of corresponding points (scan and reference, mm) then refines; local refines the fit in hand on part of the scan only — vertices, or elements: the surface the named planes, cylinders, cones, spheres and tori were fitted on — within searchDistance mm. placed runs no fit: the part is compared where its own alignment put it (align.references, align.frame, align.datum), for a reference drawn in those coordinates; local can refine from there. Elements that leave the part free are refused, naming the freedom. Returns the alignment (RMS, points matched, transform; after elements fittedOn: how far each stands off the reference, mean and rms) and the map’s statistics. One undo step.',
+    'Rigid best fit (no scale) of the scan onto the reference part, then the deviation map under it. mode auto (the default) finds the pose on its own; points starts from three or more pairs of corresponding points (scan and reference, mm) then refines; local refines the fit in hand on part of the scan only — vertices, or elements: the surface the named planes, cylinders, cones, spheres and tori were fitted on — within searchDistance mm. placed runs no fit: the part is compared where its own alignment put it (align.references, align.frame, align.datum), for a reference drawn in those coordinates; local can refine from there. Elements that leave the part free are refused, naming the freedom. Returns the alignment (RMS, points matched, transform; after elements fittedOn: how far each stands off the reference, mean and rms) and the map’s statistics. onto: "beside" fits the scan onto the reference opened beside the part instead (mode auto, points or local; pairs in that file’s coordinates) and bakes the move into the scan, as align.datum does: elements and sections go along, the model too with carry: true, and the comparison with the reference part keeps its numbers. Returns applied, carried, beside with its fit, and the deviation. One undo step.',
   input: obj({
+    onto: enumOf(['reference', 'beside'], 'What the scan is fitted onto: the reference part (the default), or the reference beside the part.'),
+    carry: { ...carryIn, description: `onto "beside": ${carryIn.description}` },
     mode: enumOf(['auto', 'points', 'local', 'placed'], 'auto (the default), points, local or placed.'),
     pairs: arr(
       obj({ scan: vec3('On the scan, mm.'), reference: vec3('The same point on the reference, mm.') }, ['scan', 'reference']),
@@ -79,8 +85,10 @@ const align: Command<{ mode?: 'auto' | 'points' | 'local' | 'placed'; pairs?: Pa
     elements: arr(elementRefSchema('A fitted element.'), 'local: or the elements to refine on.', { minItems: 1 }),
     searchDistance: num('local: how far a point may lie from the reference to count, mm.', { exclusiveMinimum: 0 }),
   }),
-  label: ({ mode = 'auto', elements }) => (mode === 'placed' ? 'compare as placed' : mode === 'local' ? (elements ? 'fit on elements' : 'local fine fit') : 'best-fit alignment'),
-  run: async ({ mode = 'auto', pairs, vertices, elements, searchDistance }) => {
+  label: ({ mode = 'auto', elements, onto }) => (onto === 'beside' ? 'align onto the reference beside the part' : mode === 'placed' ? 'compare as placed' : mode === 'local' ? (elements ? 'fit on elements' : 'local fine fit') : 'best-fit alignment'),
+  run: async ({ mode = 'auto', pairs, vertices, elements, searchDistance, onto, carry }) => {
+    if (onto === 'beside') return alignOntoBeside({ mode, pairs, vertices, elements, searchDistance, carry })
+    if (carry !== undefined) throw new CommandError('invalid_input', 'carry goes with onto: "beside": the fit onto the reference part moves nothing in the scan’s frame.')
     requireReference()
     onReference()
     const { session } = commandHost()
@@ -122,14 +130,20 @@ const align: Command<{ mode?: 'auto' | 'points' | 'local' | 'placed'; pairs?: Pa
   },
 }
 
-const measure: Command = {
+const measure: Command<{ against?: 'reference' | 'beside'; of?: BesideOf; show?: boolean }> = {
   name: 'measure',
   title: 'Measure the deviation map',
   description:
-    'Measure the deviation map again under the alignment in hand — after a change of facing limit or search distance, say. deviation.align measures it already. Returns the map’s statistics (min, max, mean, RMS, sigma, share within the tolerance, points matched). One undo step.',
-  input: obj({}),
+    'Measure the deviation map again under the alignment in hand — after a change of facing limit or search distance, say. deviation.align measures it already. Returns the map’s statistics (min, max, mean, RMS, sigma, share within the tolerance, points matched). One undo step. against: "beside" reads the scan — or, of: "part", the solids modelled — against the reference beside the part where they stand, positive outside it, the main map untouched and no undo step taken; the scale and search distance are deviation.settings’, or its own while those are automatic. Returns stats, range, maxDistance and, of the part, spacing, areaMm2 and withinTolerancePct of that area. show: true paints it in the Deviation workspace in the main map’s place, show: false gives that back.',
+  input: obj({
+    against: enumOf(['reference', 'beside'], 'What is read against: the reference part (the default), or the reference beside the part.'),
+    of: enumOf(['scan', 'part'], 'against "beside": what is read, the scan (the default) or the part modelled — its visible solids.'),
+    show: bool('against "beside": paint its colours (true), or put them away and show the main map again (false).'),
+  }),
   label: () => 'measure deviation',
-  run: async () => {
+  run: async ({ against, of, show }) => {
+    if (against === 'beside') return measureAgainstBeside({ of, show })
+    if (of !== undefined || show !== undefined) throw new CommandError('invalid_input', 'of and show go with against: "beside" — the main map is on the scan, and deviation.settings { show } paints it.')
     requireReference()
     onReference()
     if (!useDeviation.getState().align) throw new CommandError('invalid_state', 'The scan is not aligned to the reference — run deviation.align first.')
@@ -536,4 +550,4 @@ const preDeform: Command<{ scale?: number; maxEdge?: number; smoothing?: number 
   },
 }
 
-export const deviationCommands = [openReference, align, measure, setTarget, settings, hotspotsCommand, exportCommand, preDeform]
+export const deviationCommands = [openReference, align, measure, setTarget, settings, hotspotsCommand, exportCommand, preDeform, removeBeside]

@@ -342,6 +342,14 @@ export function slotsOf<T extends Slotted>(x: T, kind: string | undefined = x.ki
       return [field('distance', 'Distance', 'length')]
     case 'extend':
       return [field('distance', 'Distance', 'length', positive)]
+    case 'untrim':
+      return typeof f.by === 'number' ? [field('by', 'Past the face', 'length', (v) => Math.abs(v))] : []
+    case 'refitBody':
+      return [
+        ...(f.tolerance !== undefined ? [field('tolerance', 'Relations within', 'length', positive) as Slot<T>] : []),
+        ...(f.toleranceDeg !== undefined ? [field('toleranceDeg', 'Relations within, angle', 'angle', positive) as Slot<T>] : []),
+        ...(typeof f.reach === 'number' ? [field('reach', 'Reach', 'length', positive) as Slot<T>] : []),
+      ]
     case 'moveBody': {
       // Each of the six numbers on its own: `translate.x`, `rotate.z`.
       const axis = (key: 'translate' | 'rotate', i: number): Slot<T> => ({
@@ -452,6 +460,28 @@ export function exprsFollowingEdges(exprs: ExprMap | undefined, from: readonly n
     else if (at >= 0) out[`variable.${at}.${m[2]}`] = expr
   }
   return Object.keys(out).length > 0 ? out : undefined
+}
+
+/** The expressions of a shell's box after its walls were given anew: each
+ *  wall's follows it to its place in the list now, `from` as above. */
+export function exprsFollowingWalls(exprs: ExprMap | undefined, from: readonly number[]): ExprMap | undefined {
+  if (!exprs) return undefined
+  const out: ExprMap = {}
+  for (const [path, expr] of Object.entries(exprs)) {
+    const m = /^walls\.(\d+)\.(.+)$/.exec(path)
+    const at = m ? from.indexOf(Number(m[1])) : -1
+    if (!m) out[path] = expr
+    else if (at >= 0) out[`walls.${at}.${m[2]}`] = expr
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
+/** The expressions of a pattern's box without the one behind its step: an
+ *  angle about an axis is no spacing along a line. */
+export function withoutStep(exprs: ExprMap | undefined): ExprMap | undefined {
+  const { step: _step, ...rest } = exprs ?? {}
+  void _step
+  return Object.keys(rest).length > 0 ? rest : undefined
 }
 
 /** The slot of a feature or a draft at a path, or undefined. */

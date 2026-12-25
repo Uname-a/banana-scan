@@ -10,12 +10,14 @@ import { emptyHit, NominalSurface } from '../../../src/core/deviation/surface'
 import { axisFromNormals, cylinderResidual, fitCylinderClipped } from '../../../src/core/fit/cylinder'
 import { fitPlaneClipped, planeResidual } from '../../../src/core/fit/plane'
 import { orthoBasis } from '../../../src/core/fit/linalg'
-import type { Vec3 } from '../../../src/core/types'
-import { add, addScaled, dot, len, normalize, scale, sub } from '../../../src/core/vec'
+import type { Plane, Vec3 } from '../../../src/core/types'
+import { add, addScaled, cross, dot, len, normalize, scale, sub } from '../../../src/core/vec'
 import type { BuildStep } from './buildSteps'
 import type { FaceRef } from './features'
-import { besideRun, creaseRun, type CurveGround, densified, droppedRuns, faceRound, groundAt, middleRun, rimRun, slicedNear } from './curveScan'
-import { type CurveShape, curveThrough, lengthsAlong, shapeOf, sharpTurns } from './curveFit'
+import { curveBeside } from './curveBeside'
+import { shapeAlongEdges } from './curveEdges'
+import { creaseRun, type CurveGround, densified, droppedRuns, faceRound, groundAt, middleRun, mostOffRun, rimRun, slicedNear } from './curveScan'
+import { bridgedRun, CORNER_DEG, type CurveShape, curveThrough, lengthsAlong, shapeOf } from './curveFit'
 import type { ReKernel } from './kernel'
 import type { LoopPiece, Shape } from './kernelTypes'
 import { rectangleLoop } from './loops'
@@ -70,6 +72,12 @@ const atWords = (p: Vec3) => `(${p.map(r3).join(', ')})`
 
 /** How near the scan's own scatter a curve is held, mm, unless asked. */
 export const CURVE_TOLERANCE = 0.02
+/** A body's own edge that is neither straight nor round is held as near,
+ *  mm, unless asked: it has no scatter. */
+export const EDGE_TOLERANCE = 0.002
+/** How far the mesh a rim is found on stands off a body's round edges, at
+ *  most, mm: twice what it is drawn to. */
+const EDGE_SAG = 0.02
 /** A face round a point is grown while it has not turned this far from it. */
 export const CURVE_FACE_DEG = 25
 /** The samples a curve is drawn and measured by. */
@@ -96,8 +104,8 @@ export function sampledPath(path: PathCurve, count: number): { points: Vec3[]; t
 export function buildCurve(step: CurveStep, host: CurveHost): BuiltCurve {
   const s = step.source
   const tolerance = step.tolerance ?? CURVE_TOLERANCE
-  const shaped = (run: readonly Vec3[], closed: boolean, corners: boolean): CurveShape => {
-    const shape = shapeOf(run, { closed, tolerance, corners: corners && !step.smooth, plain: false })
+  const shaped = (run: readonly Vec3[], closed: boolean, corners: boolean, from?: readonly Vec3[]): CurveShape => {
+    const shape = shapeOf(run, { closed, tolerance, corners: corners && !step.smooth, from, plain: false })
     if (!shape) throw new Error('What was found is a point, not a curve.')
     return shape
   }
@@ -108,13 +116,29 @@ export function buildCurve(step: CurveStep, host: CurveHost): BuiltCurve {
       const g = host.ground('scan')
       const found = creaseRun(host.creases(s.angleDeg), s.points, Math.max(1, 6 * g.paths.edge))
       if (typeof found === 'string') throw new Error(found)
-      return finished(step, shaped(found.run, found.closed, true), found.closed, g)
+      const made = finished(step, shaped(found.run, found.closed, true), found.closed, g)
+      // The run is itself a curve fitted to what was found of the crease.
+      const line = Array.from({ length: made.points.length / 3 }, (_, i): Vec3 => [made.points[i * 3], made.points[i * 3 + 1], made.points[i * 3 + 2]])
+      return { ...made, fit: { ...made.fit, max: Math.max(made.fit.max, mostOffRun(found.traced, line)) } }
     }
     case 'rim': {
       const g = host.ground(s.on)
       const found = rimRun(g, { at: s.at, angleDeg: s.angleDeg ?? CURVE_FACE_DEG, open: s.open, near: s.near, across: s.open ? undefined : host.across(g) })
       if (typeof found === 'string') throw new Error(found)
-      const shape = g.exact && !step.smooth ? shapeOf(found.run, { closed: found.closed, tolerance, cutAt: sharpTurns(found.run, found.closed) })! : shaped(found.run, found.closed, true)
+      let shape: CurveShape
+      if (g.exact) {
+        shape = shapeAlongEdges(found.run, found.closed, g.edges?.() ?? [], step.tolerance ?? EDGE_TOLERANCE, EDGE_SAG)
+        // Smooth all along: one spline over what its edges are, and not over
+        // the few points the mesh has of them.
+        if (step.smooth) shape = shaped(pointsAlong(shape.pieces), found.closed, false)
+      } else {
+        shape = shaped(found.run, found.closed, true, found.rim)
+        if (step.smooth) {
+          // Its corners are the rim's all the same: how far it passes them by.
+          const cut = shapeOf(found.run, { closed: found.closed, tolerance, corners: true, from: found.rim })
+          if (cut && cut.corners > 0) shape = { ...shape, max: Math.max(shape.max, mostOffRun(cornersIn(cut.pieces, found.closed), pointsAlong(shape.pieces))) }
+        }
+      }
       return finished(step, shape, found.closed, g, found.loops > 1 && !s.near && !s.open ? `The face has ${found.loops} rims: this is the longest. A point beside another picks that one (near).` : undefined)
     }
     case 'tube': {
@@ -130,7 +154,7 @@ export function buildCurve(step: CurveStep, host: CurveHost): BuiltCurve {
       // fiftieth of its size; any other a smooth curve down its middle.
       const chain = !step.smooth && t.residual && t.residual.max <= 0.02 * size ? routePieces(t.route, t.route.points[0]) : 'no chain'
       if (typeof chain !== 'string') return { ...finished(step, { pieces: chain.pieces, rms: t.residual!.rms, max: t.residual!.max, corners: 0 }, false), size, note: says }
-      return { ...finished(step, shapeOf(t.stations.map((x) => x.at), { tolerance })!, false), size, note: says }
+      return { ...finished(step, shapeOf(bridgedRun(t.stations.map((x) => x.at)), { tolerance })!, false), size, note: says }
     }
     case 'project': {
       const g = host.ground(s.on)
@@ -147,17 +171,41 @@ export function buildCurve(step: CurveStep, host: CurveHost): BuiltCurve {
       const path = curveOfPieces(of.pieces)
       if (typeof path === 'string') throw new Error(path)
       const count = Math.max(24, Math.min(SAMPLES, Math.ceil(of.length / Math.max(g.exact ? of.length / 200 : g.paths.edge, 1e-6))))
-      const { points, tangents } = sampledPath(path, count)
-      const off = groundAt(g, points[count >> 1]).distance
+      const { points } = sampledPath(path, 24)
+      const off = Math.max(...points.map((p) => groundAt(g, p).distance))
       // units-ok: build message, also the agent's answer
       if (off > Math.abs(s.distance) + 2) throw new Error(`${of.name} runs ${r3(off)} mm off ${g.name.toLowerCase()}: a curve is offset along the surface it lies on.`)
-      const run = besideRun(g, points, tangents, s.distance)
-      if (typeof run === 'string') throw new Error(run)
-      return finished(step, shaped(run, of.closed, true), of.closed, g)
+      const shape = curveBeside(g, path, s.distance, count, tolerance, Boolean(step.smooth))
+      if (typeof shape === 'string') throw new Error(shape)
+      return finished(step, shape, of.closed, g)
     }
     case 'meet':
       return whereTheyMeet(step, s, host)
   }
+}
+
+/** The places where pieces meet at an angle. */
+function cornersIn(pieces: readonly LoopPiece[], closed: boolean): Vec3[] {
+  const path = curveOfPieces(pieces)
+  if (typeof path === 'string') return []
+  const n = path.spans.length
+  return path.spans.flatMap((s, i) => {
+    if (i === 0 && !closed) return []
+    const before = path.spans[(i || n) - 1]
+    return dot(before.at(before.length).tangent, s.at(0).tangent) < Math.cos((CORNER_DEG * Math.PI) / 180) ? [s.start] : []
+  })
+}
+
+/** Points along pieces, none of them passed over: a small round has as many
+ *  as a long side. */
+function pointsAlong(pieces: readonly LoopPiece[]): Vec3[] {
+  const path = curveOfPieces(pieces)
+  if (typeof path === 'string') throw new Error(path)
+  const step = curveLength(path) / SAMPLES
+  return path.spans.flatMap((s, i) => {
+    const n = Math.max(24, Math.ceil(s.length / step))
+    return Array.from({ length: n + 1 }, (_, k) => s.at((s.length * k) / n).point).slice(i === 0 ? 0 : 1)
+  })
 }
 
 /** Runs end to end, each a stretch of its own, as one shape. */
@@ -234,6 +282,9 @@ function finished(step: CurveStep, shape: CurveShape, closed: boolean, ground?: 
 // ---------------------------------------------------------------------------
 // Where two faces meet.
 
+/** A scan's triangles are taken for no longer than its extent by this. */
+const EDGES_ACROSS = 60
+
 /** A region is no plane when its points stand off it by more than this many
  *  times their own scatter; nor a cylinder. */
 const FLAT_SCATTERS = 2.5
@@ -267,8 +318,11 @@ function whereTheyMeet(step: CurveStep, s: Extract<CurveStep['source'], { by: 'm
     for (const x of s.sides) {
       if (!('body' in x)) continue
       const { own, made: kept } = host.side(x.body, x.face, step.id, [])
-      over.push(...k.mesh(own, 0.1, undefined, { copy: true }).positions)
-      k.release(...kept)
+      try {
+        over.push(...k.mesh(own, 0.1, undefined, { copy: true }).positions)
+      } finally {
+        k.release(...kept)
+      }
     }
     if (over.length === 0) throw new Error('Two planes alone have no end: give one side as a face of the scan or of a body.')
     const box = extentOf(over)
@@ -301,7 +355,9 @@ function whereTheyMeet(step: CurveStep, s: Extract<CurveStep['source'], { by: 'm
     const far = (p: Vec3) => Math.max(...sides.map((x) => (x.own && x.own.closest(p[0], p[1], p[2], hit) ? hit.distance : 0)))
     const measured = chains.map((c) => ({ ...c, far: c.run.map(far) }))
     const nearest = Math.min(...measured.flatMap((c) => c.far))
-    const edge = scan?.paths.edge ?? reach / 300
+    // A CAD file's triangles are as long as its walls, and exact to their
+    // ends: no measure of how closely those ends are known.
+    const edge = scan ? Math.min(scan.paths.edge, reach / EDGES_ACROSS) : reach / 300
     const keep = s.reach ?? Math.max(REACH_SHARE * nearest, nearest + REACH_EDGES * edge)
     // units-ok: build message, also the agent's answer
     if (nearest > keep) throw new Error(`Carried on, ${pair} meet ${r3(nearest)} mm from the nearer of them at best — past the ${r3(keep)} mm asked for.`)
@@ -319,7 +375,7 @@ function whereTheyMeet(step: CurveStep, s: Extract<CurveStep['source'], { by: 'm
     const kept: { run: Vec3[]; closed: boolean; length: number; nearest: number }[] = []
     for (const c of measured) {
       const inside = c.far.map((d) => d <= keep)
-      if (inside.every(Boolean)) {
+      if (c.closed && inside.every(Boolean)) {
         kept.push({ run: c.run, closed: c.closed, length: lengthsAlong(c.run)[c.run.length - 1], nearest: Math.min(...c.far) })
         continue
       }
@@ -425,6 +481,9 @@ export function planeFace(k: ReKernel, origin: Vec3, normal: Vec3, about: Vec3, 
 interface GroundRegion {
   surface: NominalSurface
   normals: Float32Array
+  /** Its corners, three a triangle, and the triangle clicked, among them. */
+  corners: Uint32Array
+  clicked: number
   /** The scan's triangles it is, by index. */
   triangles: Uint32Array
 }
@@ -471,7 +530,64 @@ function regionOf(g: CurveGround, at: Vec3, angleDeg: number, across: Int32Array
     const l = Math.hypot(normals[i], normals[i + 1], normals[i + 2]) || 1
     for (let e = 0; e < 3; e++) normals[i + e] /= l
   }
-  return { surface: new NominalSurface(own, tri), normals, triangles }
+  const hit = g.paths.closest(at)?.triangle ?? -1
+  return { surface: new NominalSurface(own, tri), normals, corners: tri, clicked: Math.max(0, triangles.indexOf(hit)), triangles }
+}
+
+/** The share of a face, by area, its flat is judged by, the share it has to
+ *  be, and how far the rest has turned from it on average, degrees: the
+ *  rounds beside a wall turn on to where the face is cut off, a wall that
+ *  bends does not. */
+const FLAT_SEED = 0.2
+const FLAT_SHARE = 0.5
+const FLAT_REST_DEG = 8
+
+/** Where a cylinder fits all of a face this many times as closely as its
+ *  flat fits its own part, it is a round one and the flat a strip of it. */
+const ROUND_AS_CLOSE = 2
+
+/**
+ * The plane a face is, but for where the rounds beside it begin, and how far
+ * its points scatter about it; or null.
+ * By area and not by points: a CAD file's wall is two triangles between
+ * rounds of a dozen each, and nearly all its points are the rounds'.
+ */
+function flatWithRounds(r: GroundRegion): { plane: Plane; scatter: number } | null {
+  const xyz = r.surface.positions
+  const t = r.corners
+  const count = t.length / 3
+  const at = (i: number): Vec3 => [xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]]
+  const across = Array.from({ length: count }, (_, i) => cross(sub(at(t[i * 3 + 1]), at(t[i * 3])), sub(at(t[i * 3 + 2]), at(t[i * 3]))))
+  const area = across.map((n) => len(n) / 2)
+  const total = area.reduce((a, b) => a + b, 0)
+  const from = scale(add(add(at(t[r.clicked * 3]), at(t[r.clicked * 3 + 1])), at(t[r.clicked * 3 + 2])), 1 / 3)
+  const away = area.map((_, i) => (i === r.clicked ? -1 : Math.min(...[0, 1, 2].map((c) => len(sub(at(t[i * 3 + c]), from))))))
+  const fitOf = (which: readonly number[]) => fitPlaneClipped(xyz, Uint32Array.from(new Set(which.flatMap((i) => [t[i * 3], t[i * 3 + 1], t[i * 3 + 2]]))), 2.5)
+  let seed: number[] = []
+  let held = 0
+  for (const i of area.map((_, i) => i).sort((a, b) => away[a] - away[b])) {
+    if (held >= FLAT_SEED * total) break
+    seed.push(i)
+    held += area[i]
+  }
+  let found = fitOf(seed)
+  if (!found) return null
+  const off = (p: Plane, v: number) => Math.abs(planeResidual(p, ...at(v)))
+  const seeds = [...new Set(seed.flatMap((i) => [t[i * 3], t[i * 3 + 1], t[i * 3 + 2]]))]
+  const near = Math.max(2e-3, 3 * Math.sqrt(seeds.reduce((s, v) => s + off(found!.plane, v) ** 2, 0) / seeds.length))
+  for (let round = 0; round < 6; round++) {
+    const plane: Plane = found.plane
+    seed = area.map((_, i) => i).filter((i) => [0, 1, 2].every((c) => off(plane, t[i * 3 + c]) <= near))
+    const next = seed.length > 0 ? fitOf(seed) : null
+    if (!next) return null
+    found = next
+  }
+  const flat = new Set(seed)
+  if (seed.reduce((s, i) => s + area[i], 0) < FLAT_SHARE * total) return null
+  const n: Vec3 = [found.plane.nx, found.plane.ny, found.plane.nz]
+  const rest = across.flatMap((x, i) => (flat.has(i) || area[i] === 0 ? [] : [{ area: area[i], turn: (Math.acos(Math.min(1, Math.abs(dot(x, n)) / (2 * area[i]))) * 180) / Math.PI }]))
+  const turned = rest.reduce((s, x) => s + x.area * x.turn, 0) / rest.reduce((s, x) => s + x.area, 0)
+  return rest.length === 0 || turned >= FLAT_REST_DEG ? { plane: found.plane, scatter: near / 3 } : null
 }
 
 /** A region of the scan as the surface it is, carried on: a plane or a
@@ -496,12 +612,18 @@ function regionShape(k: ReKernel, r: GroundRegion, middle: Vec3, reach: number, 
     const n: Vec3 = [plane.nx, plane.ny, plane.nz]
     return { shape: planeFace(k, addScaled(middle, n, -planeResidual(plane, ...middle)), n, middle, reach), kind: 'plane' }
   }
+  const flat = flatWithRounds(r)
   const axis = axisFromNormals(r.normals, idx)
   const start = axis ? fitCylinderClipped(xyz, idx, { px: xyz[0], py: xyz[1], pz: xyz[2], ax: axis[0], ay: axis[1], az: axis[2], r: 1 }, 2.5)?.cylinder : undefined
-  if (start && start.r < 20 * reach && rms((x, y, z) => cylinderResidual(start, x, y, z)) <= FLAT_SCATTERS * scatter) {
+  const round = start && start.r < 20 * reach ? rms((x, y, z) => cylinderResidual(start, x, y, z)) : Infinity
+  if (start && round <= FLAT_SCATTERS * scatter && !(flat && round > ROUND_AS_CLOSE * flat.scatter)) {
     const a: Vec3 = [start.ax, start.ay, start.az]
     const p: Vec3 = [start.px, start.py, start.pz]
     return { shape: cylinderSolid(k, addScaled(p, a, dot(sub(middle, p), a)), a, start.r, -reach, reach), kind: 'cylinder' }
+  }
+  if (flat) {
+    const n: Vec3 = [flat.plane.nx, flat.plane.ny, flat.plane.nz]
+    return { shape: planeFace(k, addScaled(middle, n, -planeResidual(flat.plane, ...middle)), n, middle, reach), kind: 'plane' }
   }
   return { shape: k.surfaceOfPoles(netOf(fit, reachOver(fit, over, 1) ?? undefined)), kind: 'surface' }
 }

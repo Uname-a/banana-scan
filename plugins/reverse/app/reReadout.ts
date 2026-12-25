@@ -9,6 +9,7 @@
 import type { Vec3 } from '../../../src/core/types'
 import type { EdgeInfo, FaceInfo, FeatureResult, SurfaceReport } from '../core/build'
 import { referencesOf, type Feature } from '../core/features'
+import type { RefitSaid } from '../core/buildRefit'
 import type { BuiltCurve } from '../core/curveBuild'
 import type { LoopPiece } from '../core/kernelTypes'
 import { curveOfPieces } from '../core/pathPlanes'
@@ -143,6 +144,33 @@ function surfaceOut(s: SurfaceReport) {
   }
 }
 
+/** A refitted body's faces and relations as an answer gives them: lengths to
+ *  a tenth of a micron, the relations' faces by their places in `faces`. */
+function refitOut(r: RefitSaid) {
+  const r4 = (x: number) => Math.round(x * 1e4) / 1e4 || 0
+  const off = (x: { rms: number; max: number }) => ({ rms: r4(x.rms), max: r4(x.max) })
+  return {
+    faces: r.faces.map((f) => ({
+      face: f.face,
+      at: f.at.map((x) => Math.round(x * 1e3) / 1e3 || 0),
+      hold: f.hold,
+      moved: f.moved,
+      ...(f.why ? { why: f.why } : {}),
+      shift: r4(f.shift),
+      turnDeg: r4(f.turn),
+      ...(f.radius ? { radius: f.radius.map(r4) } : {}),
+      ...(f.half ? { halfAngleDeg: f.half.map(r4) } : {}),
+      scannedPct: Math.round(f.coverPct),
+      points: f.points,
+      ...(f.before ? { before: off(f.before) } : {}),
+      ...(f.after ? { after: off(f.after) } : {}),
+      ...(f.unlike ? { unlike: true } : {}),
+    })),
+    coverPct: Math.round(r.coverPct),
+    relations: r.relations.map((x) => ({ kind: x.kind, of: x.of, ...(x.to ? { to: x.to } : {}), kept: x.kept, off: r4(x.off) })),
+  }
+}
+
 /** What the last build said of a feature. */
 export function resultOut(r: FeatureResult | undefined) {
   if (!r) return null
@@ -162,6 +190,8 @@ export function resultOut(r: FeatureResult | undefined) {
     ...(r.copied ? { copied: { made: r.copied.made, ...(r.copied.skipped.length > 0 ? { skipped: r.copied.skipped } : {}), ...(r.copied.idle.length > 0 ? { idle: r.copied.idle } : {}) } } : {}),
     ...(r.curve ? { curve: curveOut(r.curve) } : {}),
     ...(r.replaced ? { replaced: { off: r.replaced.off.map(shown), area: shown(r.replaced.area), ...(r.replaced.healed > 0 ? { healed: r.replaced.healed } : {}), ...(r.replaced.carried ? { carriedOn: true } : {}) } } : {}),
+    ...(r.untrimmed ? { untrimmed: { ...r.untrimmed, area: shown(r.untrimmed.area), from: shown(r.untrimmed.from), ...(r.untrimmed.by !== undefined ? { by: shown(r.untrimmed.by) } : {}) } } : {}),
+    ...(r.refit ? { refit: refitOut(r.refit) } : {}),
     ...(r.parted ? { parted: { faces: r.parted.faces, length: shown(r.parted.length), pieces: r.parted.pieces.map((p) => ({ at: p.at.map(shown), area: shown(p.area) })) } } : {}),
     ...(r.filled ? { filled: { patches: r.filled.patches, gap: Math.round(r.filled.gap * 1e4) / 1e4, ...(r.filled.angle !== null ? { offTangentDeg: Math.round(r.filled.angle * 1e2) / 1e2 } : {}) } } : {}),
     ...(r.trim ? { trim: { faces: r.trim.faces, kept: r.trim.kept, closed: r.trim.closed, openEdges: r.trim.openEdges.length, nonManifoldEdges: r.trim.nonManifoldEdges.length } } : {}),

@@ -10,6 +10,11 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **A project with the newer features is refused by earlier versions**, which
+  say that a later one saved it (2026-12-25). They would have opened it with a
+  curve, a rib, a refitted body, a filled opening or a wall of its own left out,
+  and built another part. A project with none of them opens there as before.
+
 - **Auto layout that closes the whole part** (Reverse engineer, 2026-12-24). A
   patch network laid out by itself left out what the scan’s sharp edges gave
   it no way to lay out, and came out open. **Mechanical** now lays an even
@@ -74,16 +79,106 @@ the same number as `appVersion`. How a release is cut is in
   `element.construct`. A project that holds one does not open in an earlier
   version.
 
+- **Large scans wait less** (2026-12-25). For scans of millions of triangles:
+  - **Saving a project** packs the scan once. It is kept packed while it
+    stays the same, and taken over from the file of a project just opened, so
+    saving a change to the part takes about what the change takes; the first
+    pack is the browser's own compressor, about three times as quick. The
+    file is the same plain zip, read by every earlier version. The MCP server
+    writes a file beside the one it replaces and then renames it: a full disk
+    or a crash midway leaves the earlier save whole. A file another program
+    holds open is written over in place, as before.
+  - **The first solid** after opening a scan no longer waits for the scan to
+    be prepared for the CAD kernel: that is done when a step first reads the
+    scan — a split or a trim kept by it, a curve or a surface on it — and once.
+  - **Comparing a body with the scan** gathers only what is asked for: no
+    worst places, patches or features when none is to be named, and no list
+    of millions put in order for a percentile or a few places. The nearest
+    face is found and the patches are joined quicker too; every figure is the
+    one it was.
+  - **Opening a project or a scan** is over when the scan is on the screen: it
+    waited on for the tree its places are picked by, which is built behind it.
+    The triangles of a binary PLY are read straight off, and the sharp edges
+    are parted quicker.
+  - **A cylinder asked for on a flat** is refused at once: when a fit comes
+    out of scale with the part, the place itself is looked at, and on a flat
+    the search ends there instead of growing over the whole face three times.
+
+- **The axis a surface is turned about, the way it is pulled, and a plane
+  drawn across the view** (2026-12-25). Two new ways of making a **Line** read
+  the scan under the elements you choose, under a surface you mark, or both:
+  the axis of any turned shape, whatever its profile, from a third of a turn;
+  and the direction a moulded or extruded shape is pulled along, with the
+  angle its walls lean. Each says how much of the surface agrees and how
+  closely, how well the line is told, and when it is only a guess; a flat wall
+  alone, a ball, or walls that only face each other are refused with the
+  reason. An answer that no part of the surface bears out, two bores a little
+  aside of each other or walls that do not lean alike, is called a guess too,
+  and a feature made on a guess says so. They are found again when a surface
+  is fitted anew, go with an alignment, and what stands on them follows. A new
+  way of making a **Plane** takes a line dragged across the view and stands on
+  it edge on, laid along an axis within 1.5° of one; off the middle of a
+  perspective view it says how far it leans. A project with one of these does
+  not open in an earlier version. For an agent: `line-turned-axis`,
+  `line-pull-direction` and `plane-view-line` on `element.construct`, and
+  `source.found`.
+
+- **A body is built again when an element it stands on is measured anew**
+  (Reverse engineer, 2026-12-25). Only an extracted body was; a revolve about
+  a cylinder's axis, a cut at a plane or a hole on a line waited for the next
+  change of the model. A sketch stays on the plane it was drawn on.
+
+- **A STEP body moved onto the scan, and a face taken without its edges**
+  (Reverse engineer, 2026-12-25). A new feature, **Refit body**, makes a body
+  that was brought in the part that was scanned: its planes, cylinders, cones
+  and spheres are fitted to the scan under each, the faces beside them are
+  carried on or cut back to meet them, and the rounds are put back at their
+  radius. Faces are held tightly, loosely — moved, not turned or resized — or
+  left where they are. What is parallel, square, on one axis, in one plane or
+  of one radius on the body is kept so where the scan is off it by no more
+  than a tolerance, and let go where it is off by more. Each face is told
+  with how far it went and turned, how much of it is scanned, and how the
+  scan lay and lies off it; a freeform face, and one with too little scan
+  under it, stays and is named, and so is one the scan has in another shape:
+  stepped, bowed or of another radius. A body that lies elsewhere than the
+  scan, or is in inches, is told. A result that is not a valid closed solid is
+  refused with the face that broke it. **Untrim** takes a face as a surface
+  of its own, a sheet beside the body: the whole of it, or with a hole closed
+  or a side carried on. Both are made again after a change above them. A
+  project with one does not open right in an earlier version. For an agent:
+  `{ kind: "refitBody", body, hold, holds }` and `result.refit`;
+  `{ kind: "untrim", body, faces, edges, by }` and `result.untrimmed`.
+
+- **A reference beside the part** (Deviation, 2026-12-25). A second file, mesh
+  or STEP, opens next to the reference the part is read against, whose
+  comparison it leaves as it is: a green ghost with a row of its own, an eye
+  and a bin. The scan is aligned onto it with what is modelled carried where
+  asked, the part's own comparison keeping its numbers; any other alignment
+  that carries the model takes it along. The scan, or the part, is read
+  against it and its colours shown on request. Every step is undone as others
+  are, and the project keeps it; an earlier version opens such a project
+  without it. For an agent: `deviation.open_reference { beside: true }`,
+  `deviation.align { onto: "beside", carry }`,
+  `deviation.measure { against: "beside", of, show }` and
+  `deviation.remove_beside`.
+
 - **Curves in 3D, read off the scan** (Reverse engineer, 2026-12-24). A new
   feature, **Curve**: smoothly through points clicked on the scan, or down
   the middle of the tube they lie on; along a sharp edge; round a face's rim;
   the sharp edge two faces would meet in under a round; a sketch dropped onto
   the surface; a tube's middle; or beside another curve along the surface. It
   is read again at every build, says how far off the scan it runs, and its
-  points are dragged along the scan. A **Sweep** follows it — a freely bent
+  points are dragged along the scan. The rim of a body's face comes as the
+  body's own lines and arcs. One beside another keeps its corners: its sides
+  run on to where they meet outside and are cut back inside, and a corner
+  sharper than reaches 4 times the distance out is rounded. How far off a
+  curve is said to run is read all along it, between the points it was laid
+  through too. A **Sweep** follows it — a freely bent
   one by a skin of the app's own, held to the path within a micron, where the
   kernel's strayed by up to a millimetre — a **Pattern** stands its copies
   along it, turned with it or not, and a sheet is **Split** along it. A
+  pattern taken from about an axis to along one, or back, asks for its step
+  anew: degrees are never read as millimetres. A
   project with one does not open in an earlier version. For an agent:
   `{ kind: "curve", source }`, `path` on a sweep, a pattern
   (`mode: "curve"`) and `reverse.plane.along_path`, and `result.curve`.
@@ -101,6 +196,14 @@ the same number as `appVersion`. How a release is cut is in
   does not open right in an earlier version. For an agent: `sections`,
   `guides`, `stretch`, `stand` and `twistDeg` on a sweep; `guides`,
   `stretch`, `start`, `end`, `closed` and `even` on a loft.
+
+- **A sweep goes round sharp corners** (Reverse engineer, 2026-12-25). Along
+  a path of lines and arcs with corners in it — a rectangle, the rim of a
+  square face — the sides are mitred, as a picture frame's are; such a sweep
+  was refused as no closed solid. Past a corner of less than a right angle it
+  came out as a solid, but thinner than its profile — by 7 % at 30°, a quarter
+  at 60° — and is as thick all along now. Where the inside of a corner needs
+  more of the side than there is, the refusal says how much.
 
 - **A shell with several walls** (Reverse engineer, 2026-12-24). Faces picked
   in the **Shell** box can be given a wall of their own, thicker or thinner

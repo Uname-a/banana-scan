@@ -26,6 +26,7 @@ import type { EdgeJoin } from '../core/edgeLines'
 import { deleteFaceGroup, edgeJoins } from '../core/faceGroup'
 import { buildMeshFile, type MeshFile, type MeshFormat } from '../../../src/core/exportMesh'
 import type { CompareDetail, PatchRequest } from '../core/compareDetail'
+import { elementsNamed, withGuessesSaid } from '../core/elementRefs'
 import { type BuildStep, type Feature, type ResolveContext, type SketchFeature, type SurfaceFeature } from '../core/features'
 import { resolveFeatures } from '../core/resolve'
 import type { KernelMesh, StepCheck, StepMend } from '../core/kernel'
@@ -145,6 +146,9 @@ export type BuildState = 'none' | 'waiting' | 'building' | 'built'
 
 export type ReverseSession = ReturnType<typeof createReverseSession>
 
+/** An element as a build reads it: its fit, extension, assumed diameter. */
+type Measured = readonly unknown[]
+
 export function createReverseSession({
   sceneRef,
   kernel = () => new ReClient(),
@@ -165,8 +169,9 @@ export function createReverseSession({
   const meshes = new Map<number, KernelMesh>()
   const topologies = new Map<number, BuiltBody['topology']>()
   const regions = new RegionCache()
-  /** What the extracted bodies were last built from — see extractSources. */
-  let extractedFrom = ''
+  /** What was measured, as the last build read it: the elements by id, and
+   *  the sections — see measuredChanged. */
+  let builtOn: { elements: ReadonlyMap<number, Measured>; sections: ReadonlyMap<number, string> } = { elements: new Map(), sections: new Map() }
   /** A build asked for and not yet started: several changes to the list in
    *  one go are one build. */
   let scheduled = false
@@ -187,6 +192,9 @@ export function createReverseSession({
    *  own count, which no reset of the store puts back. */
   let asks = 0
   let landedAsk = 0
+  /** Takes the build waiting for the scan to be handed over off the count:
+   *  it is not sent to the kernel once a newer one has been asked for. */
+  let letGo: (() => void) | null = null
   /** Builds held back while changes are made one after another, to build
    *  once after the last of them (see hold); the timer lets them go should
    *  nothing else — a caller gone before its last change. */
@@ -200,24 +208,31 @@ export function createReverseSession({
   }
   const regionsOf = (f: SketchFeature) => regions.of(f)
 
-  /** What the extracted bodies are built from: their elements' fits,
-   *  extensions and assumed diameters, a shadow's cut and whether it is in
-   *  — so one refitted, extended, given a design size or taken again in
-   *  Measure since is seen. */
-  const extractSources = (): string => {
+  /** What was measured, as it stands now. */
+  const measuredNow = () => {
     const { elements, sections } = useStore.getState()
-    return useReverse
-      .getState()
-      .features.filter((f) => f.kind === 'extract')
-      .map((f) => {
-        if (f.section !== undefined) {
-          const sec = sections.find((x) => x.id === f.section)
-          return JSON.stringify(['section', f.section, sec?.kind, sec?.cutKey, sec?.cut?.shadow !== undefined])
-        }
-        const e = elements.find((el) => el.id === f.element)
-        return JSON.stringify([f.element, e?.fit, e?.extend, e?.assumed])
-      })
-      .join('|')
+    return {
+      elements: new Map(elements.map((e): [number, Measured] => [e.id, [e.fit, e.extend, e.assumed]])),
+      sections: new Map(sections.map((x): [number, string] => [x.id, JSON.stringify([x.kind, x.cutKey, x.cut?.shadow !== undefined])])),
+    }
+  }
+
+  /** Whether the bodies would be built from something else now than they
+   *  were: the fit, extension or assumed diameter of an element a feature
+   *  stands on, an extracted shadow's cut and whether it is in — so one
+   *  refitted, moved by what it was made from, extended, given a design size
+   *  or taken again in Measure since is seen. An element no feature stands
+   *  on is not. */
+  const measuredChanged = (): boolean => {
+    const { features, results } = useReverse.getState()
+    const now = measuredNow()
+    return features.some((f) =>
+      f.kind === 'extract' && f.section !== undefined
+        ? now.sections.get(f.section) !== builtOn.sections.get(f.section)
+        : elementsNamed(f, results[f.id]?.surface?.relations).some((id) => {
+            const [a, b] = [now.elements.get(id), builtOn.elements.get(id)]
+            return a?.some((x, i) => x !== b?.[i] && JSON.stringify(x) !== JSON.stringify(b?.[i])) ?? b !== undefined
+          }))
   }
 
   /** Bring the kernel up, once — what entering the workspace does. Resolves
@@ -275,6 +290,10 @@ export function createReverseSession({
     if (!client || re.kernelStatus !== 'ready') return
     const version = re.buildVersion
     const ask = ++asks
+    // One still waiting for the scan is for a list that no longer stands:
+    // sent after this one, it would be the kernel's latest, and this one's
+    // answer thrown away for it.
+    letGo?.()
     if (re.features.length === 0) {
       meshes.clear()
       topologies.clear()
@@ -292,7 +311,7 @@ export function createReverseSession({
       return
     }
     const steps = resolveFeatures(built, resolveContext(), regionsOf)
-    extractedFrom = extractSources()
+    builtOn = measuredNow()
     // Sketches alone: nothing for the kernel to do, and nothing to wait on it
     // for. A first sketch once stood five minutes behind a kernel that did
     // not answer, and was then told it had failed.
@@ -320,14 +339,23 @@ export function createReverseSession({
     const uncount = () => {
       if (!counted) return
       counted = false
+      if (letGo === uncount) letGo = null
       running--
       kernelBuilds--
     }
-    // A curve, a surface and a network are read off the scan again at every
-    // build: the scan is handed over before the first that has one, or it
-    // would find none — or the scan as it lay before it was aligned again.
-    const sent = steps.some((step) => step.kind === 'curve' || step.kind === 'surface' || step.kind === 'network') ? syncScan().catch(() => 'none' as const) : null
-    ;(sent ? sent.then(() => (c !== client || overtaken(ask) ? null : c.build(steps, sketches, stepFilesFor(steps)))) : c.build(steps, sketches, stepFilesFor(steps)))
+    // A curve, a surface, a network and a refitted body are read off the
+    // scan again at every build: the scan is handed over before the first
+    // that has one, or it would find none — or the scan as it lay before it
+    // was aligned again.
+    const sent = steps.some((step) => step.kind === 'curve' || step.kind === 'surface' || step.kind === 'network' || step.kind === 'refitBody') ? syncScan().catch(() => 'none' as const) : null
+    if (sent) letGo = uncount
+    ;(sent
+      ? sent.then(() => {
+          if (c !== client || ask !== asks) return null
+          letGo = null
+          return c.build(steps, sketches, stepFilesFor(steps))
+        })
+      : c.build(steps, sketches, stepFilesFor(steps)))
       .then((answer) => {
         if (c !== client) return
         // Not running any more before the store says what landed, so that
@@ -370,7 +398,7 @@ export function createReverseSession({
         landed = version
         landedAsk = ask
         useReverse.getState().finishBuild(
-          withStepsSaid(answer.results, built),
+          withStepsSaid(withGuessesSaid(answer.results, built, useStore.getState().elements), built),
           answer.bodies.map((b) => ({
             id: b.id,
             name: b.name,
@@ -575,6 +603,7 @@ export function createReverseSession({
       c.onFailure = null
       running -= kernelBuilds
       kernelBuilds = 0
+      letGo = null
       scanSent = null
       scanSending = null
       // The new kernel builds once it has the scan — held till then, and
@@ -735,7 +764,8 @@ export function createReverseSession({
   // bodies are built in — handed over once per file and once more per
   // alignment.
   let scanSent: { fileName: string | null; triangles: number; alignment: unknown; changes: number } | null = null
-  let scanSending: Promise<void> | null = null
+  /** The hand-over under way, from the reading of the scan on. */
+  let scanSending: Promise<'sent' | 'none'> | null = null
 
   /** The scan's vertices without a viewport to read them off — every one
    *  of them, from the mesh worker, in the frame the part is measured in
@@ -760,7 +790,8 @@ export function createReverseSession({
 
   /** Give the kernel the scan as the viewport shows it — or, without a
    *  viewport, as the mesh worker holds it — if it has not got it already:
-   *  'sent', 'same' when it had it, or 'none' — no kernel, no scan. */
+   *  'sent', 'same' when it had it, or 'none' — no kernel, no scan. Asked
+   *  while it is being handed over, it answers once the kernel has it. */
   const syncScan = async (): Promise<'sent' | 'same' | 'none'> => {
     const scene = sceneRef.current
     if (!client || useReverse.getState().kernelStatus !== 'ready') return 'none'
@@ -768,23 +799,31 @@ export function createReverseSession({
     if (!scene && !s.fileName) return 'none'
     const now = { fileName: s.fileName, triangles: s.triangleCount, alignment: s.appliedAlignment, changes: scanChanges }
     if (scanSent && scanSent.fileName === now.fileName && scanSent.triangles === now.triangles && scanSent.alignment === now.alignment && scanSent.changes === now.changes) {
-      if (scanSending) await scanSending
-      return 'same'
+      return scanSending && (await scanSending) === 'none' ? 'none' : 'same'
     }
     scanSent = now
-    const fromWorker = scene ? null : await scanFromWorker()
-    const positions = scene ? scene.scanPositions() : (fromWorker?.positions ?? null)
-    const sending = client.setScan(positions ? positions.slice() : null, null, scene ? scene.scanIndices() : null, fromWorker?.normals ?? null, fromWorker?.triangles ?? null)
+    const c = client
+    const handOver = async (): Promise<'sent' | 'none'> => {
+      const fromWorker = scene ? null : await scanFromWorker()
+      // A kernel let go meanwhile takes no scan; and a scan changed since is
+      // handed over by whoever asked for it as it is now — this one, sent
+      // after it, would put the old one back.
+      if (c !== client) return 'none'
+      if (scanSent !== now) return scanSending ?? 'none'
+      const positions = scene ? scene.scanPositions() : (fromWorker?.positions ?? null)
+      await c.setScan(positions ? positions.slice() : null, null, scene ? scene.scanIndices() : null, fromWorker?.normals ?? null, fromWorker?.triangles ?? null)
+      return 'sent'
+    }
+    const sending = handOver()
     scanSending = sending
     try {
-      await sending
+      return await sending
     } catch (e) {
       if (scanSent === now) scanSent = null
       throw e
     } finally {
       if (scanSending === sending) scanSending = null
     }
-    return 'sent'
   }
 
   // ---- out of the kernel ------------------------------------------------------------------
@@ -896,8 +935,7 @@ export function createReverseSession({
     topologies,
     regionsOf,
     resolveContext,
-    /** Whether an extracted body's element has changed since the last build. */
-    extractsChanged: () => extractSources() !== extractedFrom,
+    measuredChanged,
     /** Everything built forgotten — the scan under the workspace changed. */
     clearBodies: () => {
       meshes.clear()

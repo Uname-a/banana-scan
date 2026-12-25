@@ -46,9 +46,11 @@ export const UPSTREAM_PROJECT_APP = 'ScanRuler' // rebrand:keep
  *  that 0.10.2 and older, which only read this number, turn away projects
  *  from the constructions added since and do not open them half-built.
  *
- *  3: a surface with its net's direction given or its edges held to faces,
- *  and a patch network laid out evenly over the scan, which an older build
- *  passes over and builds another part from. Only a project with one of
+ *  3: what an older build passes over and builds another part from — a
+ *  surface with its net's direction given or its edges held to faces, a
+ *  patch network laid out evenly over the scan, a curve, a rib, a body
+ *  refitted, a face untrimmed, and the other features and ways of them that
+ *  came with these (the reverse plugin's projectSection.ts). Only a project with one of
  *  these is saved as 3 (ProjectSection.schema): any other still opens in the
  *  builds that opened it. */
 export const PROJECT_SCHEMA = 3

@@ -10,6 +10,7 @@ import { MESH_FORMATS, MESH_FORMAT_LABEL, type MeshFormat } from '../../../src/c
 import { describeDeviation, referenceFigures, referenceSpacing } from '../../../src/commands/state'
 import { errorMessage } from '../../../src/commands/types'
 import { describeSystem, systemIn, systemNamed } from '../../../src/commands/systems'
+import { kthSmallest } from '../../../src/core/fit/linalg'
 import { intoSystem } from '../../../src/core/systems'
 import { round3 } from '../../../src/core/round'
 import type { Vec3 } from '../../../src/core/types'
@@ -273,8 +274,11 @@ export async function compareBodies(s: ReverseSession, { bodies, range, spots = 
     if (d < inside) inside = d
     if (Math.abs(d) <= within) withinCount++
   }
-  const abs = Float32Array.from(v, Math.abs).sort()
-  const pct = (p: number) => (n ? abs[Math.min(n - 1, Math.floor(p * n))] : null)
+  // The percentiles picked out, the millions of readings beside them left
+  // unsorted.
+  const abs = new Float64Array(n)
+  for (let i = 0; i < n; i++) abs[i] = Math.abs(v[i])
+  const pct = (p: number) => (n ? kthSmallest(abs, Math.min(n - 1, Math.floor(p * n))) : null)
   const { bodyName: name, faceOf } = faceLookup(s)
   const rows = detail.faces.map((r) => ({ body: { id: r.body, name: name(r.body) }, face: faceOf(r.body, r.faceHash), read: r.read, within: r.within, mean: round3(r.sum / r.read), rms: round3(Math.sqrt(r.sumSq / r.read)), outside: round3(r.outside), inside: round3(r.inside), sum: r.sum, sumSq: r.sumSq }))
   rows.sort((a, b) => Math.max(b.outside, -b.inside) - Math.max(a.outside, -a.inside))

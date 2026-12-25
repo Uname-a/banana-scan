@@ -31,7 +31,8 @@ const dot2 = (a: Vec2, b: Vec2) => a[0] * b[0] + a[1] * b[1]
 interface Filled {
   /** Everything on the side filled, as far as `reach`. */
   loop: FlatPiece[]
-  /** The way it is filled, and where along it the line first comes. */
+  /** The way it is filled, and where along it the line first comes: there
+   *  a drafted rib is as thick as asked, wider wherever it is deeper. */
   way: Vec2
   first: number
   /** Points just inside, along the line. */
@@ -58,7 +59,16 @@ function filledSide(chain: FlatChain, others: readonly FlatChain[], left: boolea
   const loop = [...straight(s.on, a), ...chain.pieces, ...straight(b, e.on), ...straight(e.on, e.far), ...straight(e.far, s.far), ...straight(s.far, s.on)]
   if (crossesItself(loop.flatMap((p) => drawnFlat(p).slice(0, -1)))) return 'The rib’s line turns back on itself: run on from its ends it crosses itself. Draw it shorter, or as two.'
   const inset = 0.02
-  return { loop, way, first: Math.min(...line.map((p) => dot2(p, way))), along: drawn.flatMap((d) => pointsAlong(d, 12)).map((p) => off(p, way, inset)) }
+  return { loop, way, first: Math.min(...line.map((p) => dot2(p, way)), ...chain.pieces.flatMap((p) => crest(p, way))), along: drawn.flatMap((d) => pointsAlong(d, 12)).map((p) => off(p, way, inset)) }
+}
+
+/** Where an arc bulges furthest against a way, along that way, if it reaches
+ *  so far round: between two of its drawn points, as a rule. */
+function crest(p: FlatPiece, way: Vec2): number[] {
+  if (p.kind !== 'arc') return []
+  const turn = 2 * Math.PI
+  const past = (Math.atan2(-way[1], -way[0]) - p.start) * Math.sign(p.sweep)
+  return ((past % turn) + turn) % turn <= Math.abs(p.sweep) ? [dot2(p.c, way) - p.r] : []
 }
 
 function nearSegment(p: Vec2, a: Vec2, b: Vec2): number {

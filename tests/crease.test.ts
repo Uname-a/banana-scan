@@ -12,6 +12,7 @@ import {
   splitCreases,
   type CreaseSplit,
 } from '../src/core/geometry/crease'
+import { computeVertexNormals } from '../src/core/geometry/normals'
 import { wireConflicts, wireSlots } from '../src/core/geometry/wireSlots'
 import type { MeshGraph } from '../src/core/types'
 import { boxMesh, cylinderMesh, icosphere } from './helpers'
@@ -193,6 +194,17 @@ describe('the angle an edge is sharp from', () => {
     const off = scanRender(scan.graph, { mode: 'off', angleDeg: 60 })
     expect(off.copyOf.length).toBe(0)
     expect(off.indices).toEqual(scan.graph.indices)
+  })
+
+  it('has bit for bit the normals the parted mesh sums to, on a clean part, a noisy one and a point in the air', () => {
+    const noisy = welded(boxMesh(10, 20, 0.6))
+    const round = welded(cylinderMesh(5, 12, 24, 6).positions)
+    const loose = indexed(Float32Array.from([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 7, 7, 7]), Uint32Array.from([0, 1, 2, 0, 3, 1, 0, 2, 3]))
+    for (const g of [welded(boxMesh(10, 4)), noisy, round, loose]) {
+      const s = split(g)
+      expect(s.copyOf.length).toBeGreaterThan(0)
+      expect(s.normals).toEqual(computeVertexNormals(s.positions, s.indices))
+    }
   })
 
   it('takes a stored angle in range, and the default for anything that is not one', () => {

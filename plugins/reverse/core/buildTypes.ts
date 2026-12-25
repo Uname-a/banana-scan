@@ -8,6 +8,7 @@ import type { SectionFrame } from '../../../src/core/section/frame'
 import type { Vec3 } from '../../../src/core/types'
 import type { FoundRelation } from './autoConstrain'
 import type { StepReads } from './buildReads'
+import type { RefitSaid, UntrimSaid } from './buildRefit'
 import type { BuiltCurve } from './curveBuild'
 import type { BuildStep, TrimPrimitive } from './features'
 import type { KernelMesh, ReadBackEdge, ReKernel, Shape, StepCheck, StepMend } from './kernel'
@@ -29,7 +30,7 @@ import { type EdgeFingerprint, type FaceFingerprint, matchTolerance } from './to
 export type SolidStep = Extract<BuildStep, { kind: 'extrude' | 'revolve' }>
 
 /** A feature step that works on a body already there. */
-export type BodyStep = Extract<BuildStep, { kind: 'shell' | 'fillet' | 'chamfer' | 'hole' | 'thread' | 'cutPlane' | 'mirror' | 'boolean' | 'split' | 'pattern' | 'draft' | 'moveFace' | 'deleteFace' | 'offsetBody' | 'extend' | 'fill' | 'replaceFace' | 'splitFace' | 'rib' }>
+export type BodyStep = Extract<BuildStep, { kind: 'shell' | 'fillet' | 'chamfer' | 'hole' | 'thread' | 'cutPlane' | 'mirror' | 'boolean' | 'split' | 'pattern' | 'draft' | 'moveFace' | 'deleteFace' | 'offsetBody' | 'extend' | 'fill' | 'replaceFace' | 'splitFace' | 'rib' | 'untrim' | 'refitBody' }>
 
 /** Any step that can be previewed: everything but a failure and the
  *  placing of a sketch, which makes nothing to see. */
@@ -124,6 +125,11 @@ export interface FeatureResult {
    *  outward normal, least and most, mm; its area; how many faces were
    *  healed over first; whether the surface was carried on to reach. */
   replaced?: { off: [number, number]; area: number; healed: number; carried: boolean }
+  /** An untrim's: what the surface is (kernelUntrim.ts). */
+  untrimmed?: UntrimSaid
+  /** A refitted body's: each face's shift, cover and fit, and the relations
+   *  kept and let go (refitBody.ts). */
+  refit?: RefitSaid
   /** A split face's: the pieces the faces came to, the largest first, each
    *  by a point on it and well off the others — what a query's `through`
    *  picks it by — and how long the lines are together, mm. */

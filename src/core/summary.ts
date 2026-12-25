@@ -13,6 +13,7 @@ import type { CaliperDef, CaliperResult } from './caliper'
 import { diameterRange, verdictLines, type EvaluatedDimension } from './dimensions'
 import { hasDiameter } from './elements/assumed'
 import { describeConstruction } from './elements/construct'
+import { foundWords } from './elements/found'
 import { basePlaneOf } from './basePlanes'
 import {
   extendedSpans,
@@ -255,6 +256,8 @@ export function buildSummary(
       lines.push(
         `  constructed: ${english(describeConstruction(el.source.method, el.source.refs.map(nameOf), el.source.params, units))}`,
       )
+      const told = foundWords(el.source.method, el.source.params, units)
+      if (told) lines.push(`  ${english(told)}`)
       if (el.source.selection) {
         lines.push(`  searched on a marked surface of ${el.source.selection.length} points`)
       }

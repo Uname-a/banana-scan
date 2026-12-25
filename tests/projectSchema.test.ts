@@ -27,10 +27,10 @@ const SCHEMA_2_NAMES: Record<keyof typeof PROJECT_NAMES, string[]> = {
   creationMethods: [
     'circle:circle-coords', 'circle:circle-plane-cylinder', 'circle:circle-plane-sphere', 'circle:circle-points',
     'cone:cone-coords', 'cone:fit', 'cylinder:cylinder-coords', 'cylinder:fit', 'plane:fit', 'slot:fit', 'slot:slot-coords', 'sphere:fit', 'sphere:sphere-coords', 'torus:fit',
-    'line:line-axis', 'line:line-coords', 'line:line-plane-plane', 'line:line-plane-point', 'line:line-project', 'line:line-slot-length', 'line:line-two-points',
+    'line:line-axis', 'line:line-coords', 'line:line-plane-plane', 'line:line-plane-point', 'line:line-project', 'line:line-pull-direction', 'line:line-slot-length', 'line:line-turned-axis', 'line:line-two-points',
     'plane:plane-angle', 'plane:plane-coords', 'plane:plane-line-plane', 'plane:plane-line-point', 'plane:plane-midplane',
     'plane:plane-offset', 'plane:plane-offset-point', 'plane:plane-slot-middle', 'plane:plane-symmetry', 'plane:plane-tangent-cylinder',
-    'plane:plane-tangent-sphere', 'plane:plane-three-points', 'plane:plane-two-lines',
+    'plane:plane-tangent-sphere', 'plane:plane-three-points', 'plane:plane-two-lines', 'plane:plane-view-line',
     'point:pick', 'point:point-center', 'point:point-centroid', 'point:point-coords', 'point:point-line-line',
     'point:point-line-plane', 'point:point-midpoint', 'point:point-project', 'point:point-three-planes',
   ],

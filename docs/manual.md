@@ -559,8 +559,8 @@ choice of creation methods:
 | Element | Created by |
 | --- | --- |
 | **Point** | pick on the scan surface · typed-in coordinates · **centroid of the scan** · midpoint of two points · intersection of a line/axis with a plane · the scan’s furthest point along a direction |
-| **Line** | through two points · a cylinder's axis · intersection of two planes · parallel to a line or axis through a point |
-| **Plane** | fit to the scan · through three points · offset from a plane · midplane of two planes · mean of several planes · at the scan’s furthest point along a direction · typed-in normal + point · **symmetry plane of the scan** |
+| **Line** | through two points · a cylinder's axis · intersection of two planes · parallel to a line or axis through a point · **the axis a surface is turned about** · **the direction surfaces are pulled along** |
+| **Plane** | fit to the scan · through three points · offset from a plane · midplane of two planes · mean of several planes · at the scan’s furthest point along a direction · typed-in normal + point · a line drawn across the view · **symmetry plane of the scan** |
 | **Sphere, Cylinder, Cone** | fit to the scan · typed-in sizes, axis direction and center: a bore as the drawing has it |
 | **Torus** | fit to the scan — one click on a round: a fillet, a bend, an O-ring seat. Reads the tube radius (the fillet's R) and the ring's; its axis is an axis wherever one is asked for |
 | **Slot** | fit to the scan — one click on its wall, a flat side or a round end, reads the whole of it: [length, width, depth and centre](#slots) · typed-in sizes, directions and center |
@@ -582,6 +582,34 @@ off the XY plane is an offset like any other; what is built on one stays with
 the coordinate frame. Constructed elements re-evaluate
 automatically when a source element is re-fitted, and deleting an element
 removes everything built on it.
+
+Two lines are read off the scan under the elements you choose, under a surface
+you mark, or both. **Axis a surface is turned about** takes any turned shape,
+whatever its profile: a stepped shaft, a groove, a cone with its face. A third
+of a turn is enough. **Direction surfaces are pulled along** takes the walls of
+a moulded or extruded shape and finds the way they leave the mould, with the
+angle they lean. The box says how far to believe each: the share of the
+surface that agrees and how closely, and how well the line itself is told. From
+too little of a turn, or from walls that do not tell their lean, it is called a
+guess. Where there is no one answer the box says why: a flat wall alone can be
+pulled many ways, and a ball has no one axis. Both are found again when a
+surface they were read off is fitted anew, and what stands on them follows,
+features in the Reverse engineer too. A sketch stays on the plane it was drawn on.
+
+Neither takes an answer for a good one because it is a single number. If the
+parts of a surface have axes of their own, two bores a tenth of a millimetre
+aside of each other say, or if the walls do not all lean alike, the line
+between them is called a guess, and the box says why. Walls that face only
+three ways fit a direction whatever they lean by: the box says so, and a wall
+that faces a fourth way has it checked.
+
+**From a line drawn across the view** makes a plane seen edge on: choose it,
+turn the part until you look along the cut you want, and drag the line. Within
+1.5° of an axis it is laid along it, and the box says so. Off the middle of a
+perspective view a plane seen edge on leans away from you, and the box says by
+how much: draw in the parallel view for one square to the screen. It follows nothing
+but the part itself, and is named *Plane across the view* until you type a
+name.
 
 **With no scan open**, the elements that can be constructed (planes, points,
 lines, circles, and spheres, cylinders, cones and slots of typed-in sizes) can be made all the same, from the coordinate planes and
@@ -1621,6 +1649,19 @@ A STEP file opens as the scan too, cut finer than a reference: the scan
 wants vertices to fit on and triangles to cut, where the reference's flat
 faces stay a few large triangles. A STEP file dropped in the Deviation
 workspace while a reference is still wanted goes to the reference.
+
+### A reference beside the part
+
+The row under the reference opens a **second reference beside the part**: the
+file a part was made from, say, next to the part modelled on its scan. It is
+drawn as a green ghost where its own coordinates put it, and the first
+reference, its best fit and its map stay as they are. The eye hides it, the bin
+takes it away — each a step undo takes back — and it is saved with the project.
+It goes along when the scan is aligned with its model carried; aligned without,
+the scan moves and it stays. An agent aligns the scan onto it and reads the scan
+or the part against it (`deviation.align`, `deviation.measure`); while those
+colours are shown, *Show the reference’s map again* under the row brings the
+first map back.
 
 ### The best fit
 
