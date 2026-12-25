@@ -16,6 +16,7 @@ import { NumberInput } from '../../../src/ui/NumberField'
 import type { NetworkReport } from '../core/networkBody'
 import { DEFAULT_TOLERANCE, SPANS_MAX, SPANS_MIN } from '../core/networkCurve'
 import { acceptCreases, addSeeds, redoNetwork, removeReportedPatch, removeSeed, setNetworkFit, setSide, setStripSpans, setSuggested, undoNetwork } from '../state/reNetworkDraft'
+import { isWhole } from '../core/evenPiece'
 import { networkLayerIf } from '../viewer/networkLayer'
 import type { FaceInfo } from '../core/build'
 import type { EdgeRef } from '../core/features'
@@ -83,13 +84,49 @@ export function NetworkFields({ d }: { d: NetworkDraftOpen }) {
   }
   const [laying, setLaying] = useState(false)
   const [laid, setLaid] = useState<string | null>(null)
+  const even = d.region?.laid && 'even' in d.region.laid ? d.region.laid : null
+  const [mode, setMode] = useState<'mechanical' | 'organic'>(even?.even ?? 'mechanical')
+  const [count, setCount] = useState<number | null>(even?.patches ?? null)
+  /** The even network taken, said; null where there is none to take. */
+  const layEven = (only: 'whole' | 'any', why?: string): string | null => {
+    const layer = networkLayerIf(sceneOf())
+    const p = layer?.evenPiece({ even: mode, ...(count !== null ? { patches: count } : {}) })
+    if (!layer || !p) return null
+    if (typeof p === 'string') return only === 'any' ? p : null
+    if (only === 'whole' && !isWhole(p)) return null
+    layer.takeEven(p)
+    const said = [
+      `An even net over the whole scan${mode === 'mechanical' ? ', its sharp edges kept' : ''}${why ? ` — ${why}` : ''}`,
+      ...(p.filled >= 0.005 ? [`${Math.round(p.filled * 100)} % of it closes over what the scan does not show`] : []),
+      ...(p.left >= 0.005 ? [`${Math.round(p.left * 100)} % of the scan, in pieces apart, is left out`] : []),
+    ]
+    return `${said.join('; ')}. Building it takes up to some minutes.`
+  }
   const layOut = () => {
     if (d.curves.length > 0 && !window.confirm('Auto layout puts its own network in place of the curves drawn. Undo brings them back. Go on?')) return
     setLaying(true)
     setTimeout(() => {
       try {
-        const l = networkLayerIf(sceneOf())?.autoLayout(BUILD_LIMIT_MS)
-        if (!l) setLaid(null)
+        if (mode === 'organic') {
+          setLaid(layEven('any'))
+          return
+        }
+        const asked = count !== null ? layEven('whole') : null
+        if (asked) {
+          setLaid(asked)
+          return
+        }
+        // What the creases leave out, or a net of its own closes: the even
+        // one, of a scan of a whole part.
+        const got: { instead: string | null } = { instead: null }
+        const l = networkLayerIf(sceneOf())?.autoLayout(BUILD_LIMIT_MS, (x) => {
+          const lost = x.left.length + x.buildRefused
+          if (lost > 0) got.instead = layEven('whole', `laid out by its creases ${lost} region${lost === 1 ? '' : 's'} would be left out`)
+          return got.instead === null
+        })
+        if (got.instead === null && l && l.cells.length === 0) got.instead = layEven('whole', 'no region between its creases came out a cell')
+        if (got.instead !== null) setLaid(got.instead)
+        else if (!l) setLaid(null)
         else if (l.cells.length === 0) setLaid(`Auto layout made no cell: ${l.left[0]?.why ?? 'no region of the scan came out one'}.`)
         else {
           const parts = [`${l.creases} crease${l.creases === 1 ? '' : 's'}`, `${l.cuts} curve${l.cuts === 1 ? '' : 's'} across`, `${l.made.length} cell${l.made.length === 1 ? '' : 's'}`, `${l.patches} patch${l.patches === 1 ? '' : 'es'}`]
@@ -174,6 +211,13 @@ export function NetworkFields({ d }: { d: NetworkDraftOpen }) {
               of the scan, three loops round one face) is left out and said why. It takes the place of what is
               drawn; Undo brings that back.
             </p>
+            <p>
+              <b>Mechanical</b> keeps the scan's sharp edges. Of a scan of a whole part it always closes: where
+              the creases leave a region out, an even net of patches with the edges kept is laid over the whole
+              scan instead, holes closed. <b>Organic</b> lays that net with no edges, for a shape without any.
+              Patches says about how many, once Auto is off. Such a net has no curves to drag: draw on it and
+              your own take its place.
+            </p>
           </InfoDot>
         </span>
         <span className="toolrow" data-test="network-tool">
@@ -191,7 +235,7 @@ export function NetworkFields({ d }: { d: NetworkDraftOpen }) {
         <button data-test="network-suggest" disabled={finding} title="Find the scan's sharp edges and folds, to take as crease curves" onClick={suggest}>
           {finding ? 'Finding creases…' : 'Suggest creases'}
         </button>
-        <button data-test="network-auto" disabled={laying} title="Lay the network out by itself: the scan's creases, and the regions between them cut into cells along the part" onClick={layOut}>
+        <button data-test="network-auto" disabled={laying} title={mode === 'organic' ? 'Lay an even net of patches over the whole scan, with no creases' : "Lay the network out by itself: the scan's creases, and the regions between them cut into cells along the part"} onClick={layOut}>
           {laying ? 'Laying out…' : 'Auto layout'}
         </button>
         <button data-test="network-undo" disabled={d.history.length === 0} title="Undo the last edit of the network (Ctrl+Z)" onClick={() => edit(undoNetwork)}>
@@ -200,6 +244,31 @@ export function NetworkFields({ d }: { d: NetworkDraftOpen }) {
         <button data-test="network-redo" disabled={d.future.length === 0} title="Redo (Ctrl+Y)" onClick={() => edit(redoNetwork)}>
           Redo
         </button>
+      </div>
+      <div className="field">
+        <span>Auto layout</span>
+        <span className="toolrow" data-test="network-mode">
+          {(['mechanical', 'organic'] as const).map((m) => (
+            <button key={m} data-test={`network-mode-${m}`} className={mode === m ? 'on' : ''} title={m === 'mechanical' ? "Keeps the scan's sharp edges" : 'No sharp edges: an even net over the whole scan'} onClick={() => setMode(m)}>
+              {m === 'mechanical' ? 'Mechanical' : 'Organic'}
+            </button>
+          ))}
+        </span>
+      </div>
+      <div className="field">
+        <span>Patches</span>
+        <span className="unitfield">
+          <label className="checkrow" title="By how the scan bends, some 400 at most">
+            <input type="checkbox" data-test="network-count-auto" checked={count === null} onChange={(e) => setCount(e.target.checked ? null : 200)} />
+            <span>Auto</span>
+          </label>
+          {count !== null && (
+            <>
+              <input type="range" min={50} max={1000} step={10} value={count} data-test="network-count" aria-label="Patches" title="About how many patches an even net has: more follow the scan closer and take longer" onChange={(e) => setCount(Number(e.target.value))} />
+              <span data-test="network-count-value">{count}</span>
+            </>
+          )}
+        </span>
       </div>
       {d.suggested && (
         <p className="hint" data-test="network-suggested">

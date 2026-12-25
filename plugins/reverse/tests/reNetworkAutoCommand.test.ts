@@ -17,6 +17,7 @@ import plugin from '../plugin'
 import { useReverse } from '../state/reStore'
 import { gridScan, roundedBoxScan } from './networkMeshes'
 import { localKernel } from './reLocal'
+import { loop, scanOf } from './regionScans'
 import { resetReverse } from './reReset'
 
 vi.setConfig({ testTimeout: 300_000 })
@@ -32,7 +33,7 @@ let headless: Headless
 let session: ReverseSession
 const stops: (() => void)[] = []
 
-async function open(mesh: typeof can | typeof sheet, name: string) {
+async function open(mesh: { positions: Float32Array; indices: Uint32Array }, name: string) {
   shown = mesh
   await run('scan.open', { bytes: stlBytes(soupOf(mesh)), name, discard: true })
 }
@@ -58,6 +59,15 @@ interface Auto {
   deviation: { rms: number; worstRms: number; worstMax: number; worstPatch: number }
   continuity: { held: string; tangent: number; creases: number; curvature: { g2: number; of: number; worstJump: number; worstShare: number; note: string }; boundaries: { curve: number; angle: number; jump?: number; share?: number; g2?: boolean }[]; corners?: number }
   bodies?: { changed?: { id: number; closed?: boolean; surface?: boolean; faces: number }[]; added?: { closed?: boolean; faces: number }[] }
+}
+
+interface Even {
+  result?: { status: string; message?: string }
+  closed: boolean
+  valid: boolean
+  layout: { even: string; instead?: string; patchesAsked?: number; handles: number; patches: number }
+  follows: { within: { mm: number; pct: number }[] }
+  warnings?: string[]
 }
 
 describe('reverse.network.auto', () => {
@@ -117,6 +127,30 @@ describe('reverse.network.auto', () => {
     const made = await run<Auto>('reverse.network.auto', { limit: 100 })
     expect(made.closed).toBe(true)
     expect(made.layout).toMatchObject({ creases: 8, cells: 6 })
+  })
+
+  it('lays an even net over a whole scan: organic, and where the creases would leave a region out', async () => {
+    const ring = await scanOf(loop, 0.45, NOISE)
+    await open(ring, 'ring.stl')
+    const steps = undoLabels().length
+    const made = await run<Even>('reverse.network.auto', { mode: 'organic', patches: 80, name: 'Ring' })
+    expect(made.result?.status, made.result?.message).toBe('ok')
+    expect(made).toMatchObject({ closed: true, valid: true, layout: { even: 'organic', patchesAsked: 80, handles: 1 } })
+    expect(made.layout.patches).toBeGreaterThan(50)
+    expect(made.follows.within.find((w) => w.mm === 0.1)!.pct).toBeGreaterThan(99)
+    expect(made.warnings).toBeUndefined()
+    expect(undoLabels().length).toBe(steps + 1)
+    const f = useReverse.getState().features[0]
+    expect(f.kind === 'network' && f.region?.laid).toEqual({ even: 'organic', patches: 80 })
+    // Laid out by itself: no curve of it to edit; its creases are none.
+    expect((await refused('reverse.network.edit', { feature: 'Ring', remove: { curves: [1] } })).message).toMatch(/reverse\.network\.auto/)
+    expect((await refused('reverse.network.auto', { mode: 'organic', creases: true })).message).toMatch(/mechanical/)
+
+    // The same scan by its creases, of which it has none.
+    resetReverse()
+    await open(ring, 'ring.stl')
+    const instead = await run<Even>('reverse.network.auto', { patches: 80 })
+    expect(instead).toMatchObject({ closed: true, layout: { even: 'mechanical', instead: 'a count of patches was asked' } })
   })
 
   it('refuses an open sheet, saying why, and changes nothing', async () => {

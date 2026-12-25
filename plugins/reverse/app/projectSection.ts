@@ -172,8 +172,13 @@ export function validateFeatureJson(e: Record<string, unknown>): void {
       fields(r, 'sink', 'number', 'network.region')
       if (r.laid !== undefined) {
         const laid = object(r.laid, 'network.region.laid')
-        fields(laid, 'density', 'number', 'network.region.laid')
-        if (laid.lines !== 4 && laid.lines !== 8) invalid('network.region.laid.lines')
+        if (laid.even !== undefined) {
+          if (laid.even !== 'mechanical' && laid.even !== 'organic') invalid('network.region.laid.even')
+          if (laid.patches !== undefined) fields(laid, 'patches', 'number', 'network.region.laid')
+        } else {
+          fields(laid, 'density', 'number', 'network.region.laid')
+          if (laid.lines !== 4 && laid.lines !== 8) invalid('network.region.laid.lines')
+        }
       }
       for (const item of array(r.planes, 'network.region.planes')) {
         const q = object(item, 'network.region.plane')

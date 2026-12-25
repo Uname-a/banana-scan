@@ -54,9 +54,11 @@ import type { SceneManager } from '../../../src/viewer/SceneManager'
 import type { SceneLayer, SceneLayerHost } from '../../../src/viewer/sceneLayers'
 import { type NetworkReport, PATCH_GRID } from '../core/networkBody'
 import { type CurveTrace, fitProvisional, sampleCurve, SPANS_MAX, SPANS_MIN, traceCurve } from '../core/networkCurve'
+import { type EvenPiece, evenPiece } from '../core/evenPiece'
 import { type AutoLayout, autoLayout } from '../core/networkAuto'
 import { suggestCreases } from '../core/networkCreases'
 import { seedInside } from '../core/networkSeed'
+import type { EvenlyLaid } from '../core/regionMesh'
 import { withinTime } from '../core/timeLimit'
 import {
   acceptCreases,
@@ -83,6 +85,7 @@ import {
   setSuggested,
   toggleCrease,
   unplaceCorner,
+  withEven,
   withLayout,
 } from '../state/reNetworkDraft'
 import type { FeatureDraft } from '../state/reStore'
@@ -332,13 +335,26 @@ export class NetworkLayer {
    *  the viewport's copy of the scan, in place of what is drawn — one step
    *  of the box's undo. Null where there is no scan. On the main thread,
    *  as Suggest creases is; past `limitMs`, TimeUp thrown and the draft as
-   *  it was. */
-  autoLayout(limitMs: number): AutoLayout | null {
+   *  it was. Not taken where `take` says no. */
+  autoLayout(limitMs: number, take: (l: AutoLayout) => boolean = () => true): AutoLayout | null {
     const paths = this.ensurePaths()
     if (!paths || !this.draft) return null
     const layout = withinTime(limitMs, () => autoLayout(paths))
-    if (layout.cells.length > 0) this.edit((x) => withLayout(x, layout))
+    if (layout.cells.length > 0 && take(layout)) this.edit((x) => withLayout(x, layout))
     return layout
+  }
+
+  /** The scan's largest piece as an even network takes it, or why there is
+   *  none; null where there is no scan. Changes nothing (takeEven). */
+  evenPiece(laid: EvenlyLaid): EvenPiece | string | null {
+    const paths = this.ensurePaths()
+    return paths && this.draft ? evenPiece(paths, laid) : null
+  }
+
+  /** An even network over it in place of what is drawn, one step of the
+   *  box's undo; the kernel lays it out where it builds it. */
+  takeEven(p: EvenPiece): void {
+    this.edit((x) => withEven(x, p.region))
   }
 
   /** What is under the cursor now — for the keys. */

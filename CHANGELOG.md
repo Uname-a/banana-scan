@@ -10,6 +10,17 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **Auto layout that closes the whole part** (Reverse engineer, 2026-12-24). A
+  patch network laid out by itself left out what the scan’s sharp edges gave
+  it no way to lay out, and came out open. **Mechanical** now lays an even
+  net of four-sided patches over the whole scan there, its sharp edges kept,
+  bores open and what the scanner did not see closed flat; **Organic** lays
+  that net with no edges, for a shape without any. **Patches** says about how
+  many. A face scanned alone is laid out as before. For an agent: `mode`,
+  `patches` and `fallback` of `reverse.network.auto`, which answers for such
+  a net `closed`, `valid` and `follows`, how the body lies on the scan. A
+  project that holds one does not open in an earlier version.
+
 - **A cylinder, a cone and a sphere of numbers you type** (3D Measure and
   Reverse engineer, 2026-12-24). Beside **Fit to scan**, each can be made **By
   size and place**: the diameter, the length, the way the axis runs and the

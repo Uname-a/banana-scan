@@ -65,6 +65,8 @@ import { cutElsewhereWords, cutsElsewhere } from './cutElsewhere'
 import { ScanPaths } from '../../../src/core/geometry/scanPath'
 import { type NetworkBodies, type NetworkReading, readNetwork } from './network'
 import { type NetworkRegion, type RegionMesh, regionMesh } from './regionMesh'
+import { evenlyLaid } from './evenFolds'
+import { EVEN_SPANS } from './evenLayout'
 import { regionLayout, regionReading } from './regionLayout'
 import { emptyReport, networkBody, networkGhost, type NetworkReport } from './networkBody'
 export { type BodyBrief, type BodyCheck, type BodyStep, type BuildResult, type BuildSteps, type BuiltBody, type Diagnosis, type DrawnBody, type EdgeBrief, type EdgeInfo, type FaceInfo, type FeatureResult, type FilletTries, type FilletTry, type Overlap, type PreviewResult, type PreviewStep, type SketchStep, type SolidStep, stepKeys, type SurfaceReport, type TrimReport } from './buildTypes'
@@ -701,9 +703,10 @@ export class Builder {
       const key = JSON.stringify([step.region.laid, step.spans, step.fit])
       let had = on.readings.get(key)
       if (!had) {
-        const layout = regionLayout(on.mesh, step.region.laid)
+        const { laid } = step.region
+        const layout = 'even' in laid ? evenlyLaid(on.mesh, laid) : regionLayout(on.mesh, laid)
         if (typeof layout === 'string') throw new Error(`The network’s region of the scan: ${layout}`)
-        had = regionReading(on.mesh, layout, step)
+        had = regionReading(on.mesh, layout, step, 'even' in laid ? { mostSpans: EVEN_SPANS } : undefined)
         if (on.readings.size >= KEPT_READINGS) on.readings.delete(on.readings.keys().next().value!)
         on.readings.set(key, had)
       }
@@ -722,7 +725,8 @@ export class Builder {
 
   /** A region of the scan networks are drawn on, as a closed mesh. */
   private regionOf(region: NetworkRegion): { paths: ScanPaths; mesh: RegionMesh; readings: Map<string, NetworkReading> } {
-    const key = JSON.stringify({ ...region, laid: undefined })
+    // Its holes are closed another way for an even layout (regionMesh.ts).
+    const key = JSON.stringify({ ...region, laid: region.laid !== undefined && 'even' in region.laid ? 'even' : undefined })
     let had = this.regions.get(key)
     if (!had) {
       const mesh = regionMesh(this.paths!, region)
