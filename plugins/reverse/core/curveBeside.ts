@@ -381,6 +381,7 @@ export function curveBeside(g: CurveGround, path: PathCurve, distance: number, c
   // units-ok: build message, also the agent's answer
   /** How far off the distance it came: no curve through the places is truer. */
   const off = Math.max(...runs.map((r) => r.off))
+  // units-ok: build message, also the agent's answer
   if (hit) return `Offset ${r3(Math.abs(distance))} mm the curve comes across itself at ${atWords(hit)}: a smaller distance, or the other side.`
   const nothing = 'What was found is a point, not a curve.'
   if (smooth) {

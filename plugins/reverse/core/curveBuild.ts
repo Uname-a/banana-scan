@@ -153,6 +153,7 @@ export function buildCurve(step: CurveStep, host: CurveHost): BuiltCurve {
       const sizes = t.stations.map((x) => x.size)
       const most = Math.max(...sizes)
       const least = Math.min(...sizes)
+      // units-ok: build message, also the agent's answer
       const says = [...(ended.length > 0 ? [`Carried on to the tube’s end, at ${ended.join(' and at ')}.`] : []), ...(s.throughSizes && most > 1.15 * least ? [`Its size goes from ${r3(least)} to ${r3(most)} mm along the way: one section does not fit it all.`] : []), ...(ends.length > 0 ? [`Followed to where the scan no longer closes round it, at ${ends.join(' and at ')}.`] : []), ...t.stops.filter((x) => x.kind !== 'lost' && x.kind !== 'end').map((x) => x.says)].join(' ')
       // Straights and round bends where it is a chain of them to within a
       // fiftieth of its size; any other a smooth curve down its middle.
