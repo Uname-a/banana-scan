@@ -212,8 +212,7 @@ function gatheredBy(keyOf: Int32Array, keys: number): { starts: Uint32Array; mem
   return { starts, members }
 }
 
-/** The cells of a cubic grid that hold selected entries, numbered as they
- *  are come upon — with `kindOf`, a cell for each kind of entry in it. An
+/** The cells of a cubic grid that hold selected entries — with `kindOf`, a cell for each kind of entry in it. An
  *  open hash in typed arrays: a map of arrays a cell costs a scan of
  *  millions of vertices seconds. */
 function cellsOf(points: Float32Array, sel: ArrayLike<number>, cell: number, kindOf?: Int32Array) {
@@ -222,18 +221,28 @@ function cellsOf(points: Float32Array, sel: ArrayLike<number>, cell: number, kin
   while (size < m * 2) size *= 2
   const mask = size - 1
   const slots = new Int32Array(size).fill(-1)
-  const x = new Float64Array(m), y = new Float64Array(m), z = new Float64Array(m)
-  const kinds = new Int32Array(kindOf ? m : 0)
+  // A bit for each slot taken: most of what is asked for is not there, and
+  // that is told from a thirty-second of the memory.
+  const taken = new Uint32Array(size >>> 5 || 1)
+  /** Where each cell lies in the grid, and its kind: four numbers a cell. */
+  let place = new Float64Array(m * 4)
   const cellOf = new Int32Array(m)
   let count = 0
+  // Four by four by four cells go together in the table, block by block:
+  // what is asked for next is a cell beside the last one, and a slot of its
+  // own far off would be a wait on the memory for each of them.
   const slotOf = (cx: number, cy: number, cz: number, kind: number): number => {
-    let h = Math.imul(cx, 73856093) ^ Math.imul(cy, 19349663) ^ Math.imul(cz, 83492791) ^ Math.imul(kind, 40503)
+    let h = Math.imul(cx >> 2, 0x9e3779b1) ^ Math.imul(cy >> 2, 0x85ebca77) ^ Math.imul(cz >> 2, 0xc2b2ae3d) ^ Math.imul(kind, 0x27d4eb2f)
+    h = Math.imul(h ^ (h >>> 16), 0x7feb352d)
     h ^= h >>> 15
-    let at = h & mask
+    let at = ((h << 6) | ((cx & 3) << 4) | ((cy & 3) << 2) | (cz & 3)) & mask
     for (;;) {
-      const c = slots[at]
-      if (c < 0 || (x[c] === cx && y[c] === cy && z[c] === cz && (!kindOf || kinds[c] === kind))) return at
-      at = (at + 1) & mask
+      if (((taken[at >>> 5] >>> (at & 31)) & 1) === 0) return at
+      const p = slots[at] * 4
+      if (place[p] === cx && place[p + 1] === cy && place[p + 2] === cz && place[p + 3] === kind) return at
+      // On to another block: the slots beside this one are the cells beside
+      // it, and taken. An odd step comes by every slot.
+      at = (at + 65) & mask
     }
   }
   for (let i = 0; i < m; i++) {
@@ -244,23 +253,39 @@ function cellsOf(points: Float32Array, sel: ArrayLike<number>, cell: number, kin
     let c = slots[at]
     if (c < 0) {
       c = slots[at] = count++
-      x[c] = cx
-      y[c] = cy
-      z[c] = cz
-      if (kindOf) kinds[c] = kind
+      taken[at >>> 5] |= 1 << (at & 31)
+      place[c * 4] = cx
+      place[c * 4 + 1] = cy
+      place[c * 4 + 2] = cz
+      place[c * 4 + 3] = kind
     }
     cellOf[i] = c
   }
+  // Numbered anew as they stand in the table, so that a cell's neighbours
+  // are near it in every list there is of them: a merge of scans has its
+  // vertices in no order at all.
+  const numbered = new Int32Array(count)
+  const placed = new Float64Array(count * 4)
+  let next = 0
+  for (let at = 0; at < size; at++) {
+    const c = slots[at]
+    if (c < 0) continue
+    numbered[c] = next
+    for (let k = 0; k < 4; k++) placed[next * 4 + k] = place[c * 4 + k]
+    slots[at] = next++
+  }
+  place = placed
+  for (let i = 0; i < m; i++) cellOf[i] = numbered[cellOf[i]]
   return {
     count,
-    x,
-    y,
-    z,
-    kinds,
+    place,
     ...gatheredBy(cellOf, count),
     cellOf,
     /** The cell there, or -1 where no entry lies. */
-    at: (cx: number, cy: number, cz: number, kind = 0): number => slots[slotOf(cx, cy, cz, kind)],
+    at: (cx: number, cy: number, cz: number, kind = 0): number => {
+      const at = slotOf(cx, cy, cz, kind)
+      return ((taken[at >>> 5] >>> (at & 31)) & 1) === 0 ? -1 : slots[at]
+    },
   }
 }
 
@@ -272,6 +297,9 @@ const CELLS_ABOUT = (() => {
     for (let dy = dx === 0 ? 0 : -2; dy <= 2; dy++) for (let dz = dx === 0 && dy === 0 ? 1 : -2; dz <= 2; dz++) out.push([dx, dy, dz])
   return out.sort((a, b) => Math.hypot(...a) - Math.hypot(...b))
 })()
+/** Where among them those at a further distance begin: beside it, two off
+ *  straight, and so on out to the corners. */
+const RINGS = [0, 13, 16, 28, 40]
 /** More pairs than this between two cells, and their boxes are asked first. */
 const BOX_PAIRS = 24
 
@@ -300,7 +328,7 @@ function joined(points: Float32Array, values: Float32Array, sel: Uint32Array, gr
   // A hair under the grain, so that no rounding puts two entries of a cell
   // past it.
   const cells = cellsOf(points, sel, (0.999 * grain) / Math.sqrt(3), kindOf)
-  const { starts, members } = cells
+  const { starts, members, place } = cells
   const { find, union } = makeUnionFind(cells.count)
   const g2 = grain * grain
   const boxA = new Float64Array(6), boxB = new Float64Array(6)
@@ -340,13 +368,34 @@ function joined(points: Float32Array, values: Float32Array, sel: Uint32Array, gr
     }
     return false
   }
-  // The cells side by side first, over the whole part, then those farther
-  // off: by then nearly every pair is of one patch already, and it is the
-  // far pairs that take the longest look to say no.
-  for (const [dx, dy, dz] of CELLS_ABOUT) {
-    for (let c = 0; c < cells.count; c++) {
-      const other = cells.at(cells.x[c] + dx, cells.y[c] + dy, cells.z[c] + dz, cells.kinds[c])
-      if (other >= 0 && find(c) !== find(other) && touch(c, other)) union(c, other)
+  const join = (c: number, dx: number, dy: number, dz: number): void => {
+    const p = c * 4
+    const other = cells.at(place[p] + dx, place[p + 1] + dy, place[p + 2] + dz, place[p + 3])
+    if (other >= 0 && find(c) !== find(other) && touch(c, other)) union(c, other)
+  }
+  // The nearest cells first, over the whole part: by then much of a surface
+  // is one patch, and two cells within the largest have nothing left to
+  // join. Where that is most of them, those farther off are asked for only
+  // from the cells outside it, either way from them.
+  const size = new Uint32Array(cells.count)
+  for (const [ring, from] of RINGS.entries()) {
+    const to = RINGS[ring + 1] ?? CELLS_ABOUT.length
+    size.fill(0)
+    for (let c = 0; c < cells.count; c++) size[find(c)]++
+    let largest = 0
+    for (let c = 1; c < cells.count; c++) if (size[c] > size[largest]) largest = c
+    const inside = size[largest]
+    if (inside === cells.count) break
+    const few = inside * 2 > cells.count
+    const outside = few ? new Uint32Array(cells.count - inside) : null
+    if (outside) for (let c = 0, w = 0; c < cells.count; c++) if (find(c) !== largest) outside[w++] = c
+    for (let i = 0; i < (outside ? outside.length : cells.count); i++) {
+      const c = outside ? outside[i] : i
+      for (let k = from; k < to; k++) {
+        const by = CELLS_ABOUT[k]
+        join(c, by[0], by[1], by[2])
+        if (outside) join(c, -by[0], -by[1], -by[2])
+      }
     }
   }
   const patchOf = new Int32Array(m)

@@ -166,7 +166,9 @@ describe('hotspots', () => {
     values[17] = NaN
     const group = (i: number) => i % 2
     const only = (i: number) => i % 7 !== 0
-    for (const grain of [0.4, 0.9, 1, 1.4, 5]) {
+    // Up to 1.4 most stand alone; from 1.8 on ever more of them are one
+    // patch with others beside it, looked for from outside it.
+    for (const grain of [0.4, 0.9, 1, 1.4, 1.8, 2, 2.3, 5]) {
       for (const options of [{}, { group }, { only }, { group, only }] as { group?: (i: number) => number; only?: (i: number) => boolean }[]) {
         const over = Array.from({ length: n }, (_, i) => i).filter((i) => Math.abs(values[i]) > 0.3 && (!options.only || only(i)))
         const part = new Map(over.map((i) => [i, i]))
