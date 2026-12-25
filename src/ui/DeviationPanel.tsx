@@ -18,6 +18,7 @@ import {
 import { DEFAULT_MAP_FACING_DEG } from '../core/deviation/deviation'
 import { MAX_PREDEFORM_SCALE, MIN_PREDEFORM_SCALE, suggestPreDeformEdge } from '../core/deviation/preDeform'
 import { REFERENCE_ACCEPT } from '../core/formats'
+import { BesideSlot } from './BesideSlot'
 import { mapHeld, useDeviation, type DeviationSource } from '../state/deviationStore'
 import { useMark } from '../state/markStore'
 import { useStore } from '../state/store'
@@ -112,6 +113,8 @@ function ElementFit({ busy, running, onFit }: { busy: boolean; running: boolean;
 export function DeviationPanel({
   onOpenScan,
   onOpenNominal,
+  onOpenBeside,
+  onRemoveBeside,
   onAlign,
   onStopAlign,
   onPickPoints,
@@ -140,6 +143,9 @@ export function DeviationPanel({
 }: {
   onOpenScan: (file: File) => void
   onOpenNominal: (file: File) => void
+  /** A second reference beside the part — see BesideSlot. */
+  onOpenBeside: (file: File) => void
+  onRemoveBeside: () => void
   onAlign: () => void
   /** Stop the fit that is running, wherever it has got to. */
   onStopAlign: () => void
@@ -393,6 +399,7 @@ export function DeviationPanel({
             onOpen={onOpenNominal}
           />
         )}
+        {!onElement && (d.nominalName || scanName) && <BesideSlot busy={busy} onOpen={onOpenBeside} onRemove={onRemoveBeside} />}
         {/* The coordinate planes and axes, shown or put away here as in
             the other workspaces' lists. */}
         {scanName && <OriginGroup />}

@@ -47,6 +47,7 @@ export interface LegendEnds {
 
 export function MapLegend({
   id,
+  title,
   scale,
   kind,
   unit,
@@ -62,6 +63,9 @@ export function MapLegend({
 }: {
   /** Names this legend's test hooks — one map's legend per workspace. */
   id: string
+  /** What the map reads, over the scale, where the workspace alone does not
+   *  say it. */
+  title?: string
   scale: FieldScale
   /** 'length': the map reads lengths — the scale, the marks and the ends
    *  typed at it are millimetres held and shown in the display units. The
@@ -118,6 +122,7 @@ export function MapLegend({
 
   return (
     <div className="devlegend" data-test={`${id}-legend`}>
+      {title && <div className="devlegend-title" data-test={`${id}-title`}>{title}</div>}
       <div className="devlegend-unit">{head}</div>
       {ends && (
         <div className="devlegend-end high" data-test={`${id}-end-high`}>

@@ -65,6 +65,8 @@ import { sectionViewFrames, useSectionView } from '../state/sectionViewStore'
 import type { RefObject } from 'react'
 import { useT } from '../i18n/react'
 import type { PluginRuntime } from '../plugins/api'
+import { useBeside } from '../state/besideStore'
+import type { AppSession } from './session'
 
 /** How long the inputs to the deformation animation must hold still before
  *  its motion is worked out again — see the effect at the end. */
@@ -106,6 +108,7 @@ export function useSceneSync({
   elementField,
   elementRgb,
   fieldDirections,
+  beside,
   thickness,
   thicknessRgb,
   thickScale,
@@ -129,6 +132,9 @@ export function useSceneSync({
   /** The direction each deviation map's readings were taken along, keyed by
    *  the map — what playing one as motion moves the scan along. */
   fieldDirections: WeakMap<Float32Array, Int8Array>
+  /** The readings against the reference beside the part, for the scan's
+   *  colours while they are shown. */
+  beside: AppSession['beside']
   thickness: RefObject<Float32Array | null>
   thicknessRgb: RefObject<Uint8Array | null>
   /** Held stable across renders by App, because it is what tells the repaint
@@ -882,13 +888,20 @@ export function useSceneSync({
   // workspace measures against a reference, one lit from the panel's list.
   const volume = useDeviation((s) => s.volume)
   const showVolume = useDeviation((s) => s.showVolume)
+  // The colours of a reading against the reference beside the part, in the
+  // place of everything the main comparison draws (app/besideWorkspace): the
+  // scan's are painted below, the part's by the layer that draws it.
+  const besidePainted = useBeside((s) => s.painted)
+  const besideVersion = useBeside((s) => s.version)
+  const rangeAuto = useDeviation((s) => s.rangeAuto)
+  const maxDistanceAuto = useDeviation((s) => s.maxDistanceAuto)
   const volumeHover = useDeviation((s) => s.volumeHover)
   useEffect(() => {
     sceneRef.current?.setVolumeRegions(volume)
   }, [volume])
   useEffect(() => {
-    sceneRef.current?.setVolumeVisible(workspace === 'deviation' && source === 'reference' && showVolume && volume !== null)
-  }, [workspace, source, showVolume, volume])
+    sceneRef.current?.setVolumeVisible(workspace === 'deviation' && source === 'reference' && showVolume && volume !== null && !besidePainted)
+  }, [workspace, source, showVolume, volume, besidePainted])
   useEffect(() => {
     sceneRef.current?.highlightVolumeRegion(volumeHover)
   }, [volumeHover, volume])
@@ -912,6 +925,10 @@ export function useSceneSync({
    *  deviation from a reference part and a deviation from an element are the
    *  same signed millimetres read the same way. */
   const shownField = () => {
+    if (workspace === 'deviation' && besidePainted) {
+      const map = besidePainted === 'scan' ? beside.readings.scan : null
+      return map && { values: map.values, rgb: beside.scanRgb, scale: beside.readBy(map).scale, version: map.version }
+    }
     if (workspace === 'deviation' && source === 'reference' && mapOn === 'reference') {
       const values = referenceMap.current?.values
       if (!values) return null
@@ -963,7 +980,7 @@ export function useSceneSync({
 
     // Colour the scan from whichever map this workspace is showing — or the
     // reference, when the map is read on it, the scan left bare.
-    const showing = workspace === 'deviation' && !showMap ? null : shownField()
+    const showing = workspace === 'deviation' && !showMap && !besidePainted ? null : shownField()
     if (!showing) {
       scene.setFieldColors(null)
       return
@@ -1013,6 +1030,10 @@ export function useSceneSync({
     curvatureVersion,
     curvatureQuantity,
     curvatureRange,
+    besidePainted,
+    besideVersion,
+    rangeAuto,
+    maxDistanceAuto,
   ])
 
   // The figures under the legend, separately from the paint: the tolerance and
@@ -1021,6 +1042,8 @@ export function useSceneSync({
   const toleranceRead = workspace === 'deviation' ? tolerance : null
   const thickLimitRead = workspace === 'thickness' ? thickLimit : null
   useEffect(() => {
+    // The figures here are the main map's: they stand while another is shown.
+    if (workspace === 'deviation' && besidePainted) return
     // A plugin's map brings its own figures; nothing here adds to them.
     const showing = workspace === 'deviation' || workspace === 'thickness' ? shownField() : null
     if (!showing) return
@@ -1055,6 +1078,7 @@ export function useSceneSync({
     thickVersion,
     thickScaleShown,
     thickLimitRead,
+    besidePainted,
   ])
 
   const showNominal = useDeviation((s) => s.showNominal)
@@ -1082,14 +1106,15 @@ export function useSceneSync({
     if (!scene) return
     // Measuring against an element there is no reference part in the question at
     // all, so one that happens to be loaded stays off the stage.
-    const onDev = workspace === 'deviation' && source === 'reference'
+    const besideShown = workspace === 'deviation' && besidePainted
+    const onDev = workspace === 'deviation' && source === 'reference' && !besidePainted
     // Read on the reference, the map is drawn in the reference's place.
     const mapOnReference = onDev && mapOn === 'reference' && referenceReady && showMap && nominalReady && showNominal && !split
     scene.setReferenceMapVisible(mapOnReference)
     scene.setNominalVisible(onDev && nominalReady && showNominal && !split && !mapOnReference)
     scene.setNominalGhost(!onDev || showScan)
-    scene.setScanVisible(workspace === 'deviation' ? showScan : !pluginHidesScan && !scanKeyHides)
-  }, [workspace, source, showNominal, showScan, nominalReady, split, pluginHidesScan, scanKeyHides, mapOn, referenceReady, referenceVersion, showMap])
+    scene.setScanVisible(besideShown ? besideShown === 'scan' : workspace === 'deviation' ? showScan : !pluginHidesScan && !scanKeyHides)
+  }, [workspace, source, showNominal, showScan, nominalReady, split, pluginHidesScan, scanKeyHides, mapOn, referenceReady, referenceVersion, showMap, besidePainted])
 
   // Which mouse buttons orbit, pan and zoom. Held in the store rather than the
   // scene so the settings dialog can show it and remember it.
@@ -1135,12 +1160,12 @@ export function useSceneSync({
   useEffect(() => {
     const shown =
       workspace === 'deviation'
-        ? probes.map((p) => ({ id: p.id, point: p.point, label: `${formatSigned(p.value, units)} ${unitWord(units)}` }))
+        ? besidePainted ? [] : probes.map((p) => ({ id: p.id, point: p.point, label: `${formatSigned(p.value, units)} ${unitWord(units)}` }))
         : workspace === 'thickness'
           ? thickProbes.map((p) => ({ id: p.id, point: p.point, label: fmtLen(p.value, units, 3) }))
           : []
     sceneRef.current?.setProbes(shown)
-  }, [workspace, probes, thickProbes, units])
+  }, [workspace, probes, thickProbes, units, besidePainted])
 
   // Whether the pins on the far side of the part are put away or show through
   // it — the operator's, like the line widths, and kept across sessions.
