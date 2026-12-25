@@ -13,6 +13,7 @@ import { rigidApply, rigidInvert, type Rigid } from '../core/deviation/rigid'
 import { SYMMETRY_MAX_RMS_MM, SYMMETRY_MIN_MATCHED } from '../core/symmetry'
 import type { Vec3 } from '../core/types'
 import type { MeshWorkerClient } from '../core/workerClient'
+import { useBeside } from '../state/besideStore'
 import { useDeviation } from '../state/deviationStore'
 import { historyAsync } from '../state/historyStore'
 import { alignCenterOf, alignmentPreview, useStore } from '../state/store'
@@ -20,11 +21,12 @@ import { useThickness } from '../state/thicknessStore'
 import type { ScanMaps } from '../plugins/api'
 import type { SceneManager } from '../viewer/SceneManager'
 import type { ImportQueue } from './importQueue'
+import { keepComparison } from './keptComparison'
 import { scanMoved } from './scanEvents'
 import { surfacesMoved } from './surfaces'
 import { usePrefs } from '../state/prefsStore'
 import { boundLength, type BoundLength } from './useUnits'
-import { msg, wordsOf, type Message } from '../i18n'
+import { MessageError, msg, wordsOf, type Message } from '../i18n'
 
 /** The lengths of a note written now, in the units shown when it is. */
 const shownLength = (): BoundLength => boundLength(usePrefs.getState().units)
@@ -34,6 +36,8 @@ export interface PartAlignmentDeps {
   sceneRef: RefObject<SceneManager | null>
   imports: ImportQueue
   maps: ScanMaps
+  /** The directions the deviation maps were read along — see session.ts. */
+  fieldDirections: WeakMap<Float32Array, Int8Array>
   clearPreview: () => void
 }
 
@@ -54,14 +58,21 @@ function squareNote(t: AutoAlignTilts, level: AutoAlignLevel, len: BoundLength):
   })
 }
 
-export function partAlignment({ clientRef, sceneRef, imports, maps, clearPreview }: PartAlignmentDeps) {
+export function partAlignment({ clientRef, sceneRef, imports, maps, fieldDirections, clearPreview }: PartAlignmentDeps) {
   /** Bake a datum alignment (or its inverse, on reset) into everything that
    *  carries scan coordinates: the worker's copy of the mesh, the displayed
    *  mesh and its BVH, and every element in the store. Vertex order never
    *  changes, so painted regions and fit seeds stay valid. A scan→reference
    *  best fit was measured in the old frame and is invalidated along with the
-   *  deviation map on it. True when it went through. */
-  const applyRigidToPart = (m: Rigid, { reset = false, on = null, carry = false }: { reset?: boolean; on?: AppliedReferences | null; carry?: boolean } = {}) => imports.run(() => historyAsync(msg('history.alignPart'), async () => {
+   *  deviation map on it. The reference beside the part goes along where the
+   *  model does (`carry`) — but where the scan is moved onto it
+   *  (`ontoBeside`), which it stands still for and the best fit is kept
+   *  through. `unless` is asked once whatever was being read in has landed:
+   *  a move worked out for a scan that has gone is not made on the next.
+   *  True when it went through. */
+  const applyRigidToPart = (m: Rigid, { reset = false, on = null, carry = false, ontoBeside = false, unless }: { reset?: boolean; on?: AppliedReferences | null; carry?: boolean; ontoBeside?: boolean; unless?: () => Message | null } = {}) => imports.run(() => historyAsync(msg('history.alignPart'), async () => {
+    const stale = unless?.()
+    if (stale) throw new MessageError(stale)
     useStore.setState({ busy: true })
     try {
       clearPreview()
@@ -82,6 +93,11 @@ export function partAlignment({ clientRef, sceneRef, imports, maps, clearPreview
       }) }))
       surfacesMoved()
       scanMoved(m)
+      if (ontoBeside) {
+        keepComparison(m, maps, fieldDirections)
+        return
+      }
+      useBeside.getState().scanAligned(m, carry)
       maps.deviation.current = null
       maps.deviationRgb.current = null
       maps.referenceMap.current = null

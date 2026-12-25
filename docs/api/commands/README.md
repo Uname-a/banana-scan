@@ -2,14 +2,14 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # Command reference
 
-Every command of Banana Scan 0.15.11 with the plugins in this repository: 187 in all, 76 read-only. An MCP tool's name is the command's with dots as underscores (`element.fit` → `element_fit`). How commands are called, and what answers and refusals look like: [the API overview](../README.md).
+Every command of Banana Scan 0.15.11 with the plugins in this repository: 188 in all, 76 read-only. An MCP tool's name is the command's with dots as underscores (`element.fit` → `element_fit`). How commands are called, and what answers and refusals look like: [the API overview](../README.md).
 
 Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture, **F** returns a file, **L** long (an MCP server runs it as a job), **H** runs headless.
 
 | Namespace | From | Commands |
 |---|---|--:|
 | [`align`](align.md) | the app | 8 |
-| [`deviation`](deviation.md) | the app | 9 |
+| [`deviation`](deviation.md) | the app | 10 |
 | [`dimension`](dimension.md) | the app | 6 |
 | [`element`](element.md) | the app | 8 |
 | [`export`](export.md) | the app | 6 |
@@ -50,6 +50,7 @@ Kinds: **R** read-only, **C** a change (one undo step), **P** returns a picture,
 | [`deviation.measure`](deviation.md#deviation_measure) | Measure the deviation map | C |
 | [`deviation.open_reference`](deviation.md#deviation_open_reference) | Open the reference part | C |
 | [`deviation.pre_deform`](deviation.md#deviation_pre_deform) | Export the reference pre-deformed | R F |
+| [`deviation.remove_beside`](deviation.md#deviation_remove_beside) | Take the reference beside the part away | C |
 | [`deviation.set_target`](deviation.md#deviation_set_target) | Measure against an element | C |
 | [`deviation.settings`](deviation.md#deviation_settings) | Set how the deviation is read | C |
 | [`deviation.volume`](deviation.md#deviation_volume) | Volume error | R L |
