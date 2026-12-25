@@ -9,6 +9,7 @@
 import type { AlignResult, PointPair } from './deviation/align'
 import type { Rigid } from './deviation/rigid'
 import type { VolumeDeviation } from './deviation/volume'
+import type { ReferenceSamples } from './deviation/onReference'
 import type { ElementTarget, MaterialSide } from './deviation/elementField'
 import type { StepInfo } from './parsers/step'
 import type { ThicknessMethod } from './thickness/thickness'
@@ -40,9 +41,10 @@ export type WorkerRequest =
   /** Staged imports leave the current scan/reference available until all
    *  members and their render resources have been prepared. Omitted keeps a
    *  slot; null clears it; a number selects a staged load's request id. */
-  /** Put prepared models in place: the scan and the reference — a number is
-   *  a prepared load, null empties the slot. */
-  | { type: 'commit-import'; requestId: number; scan?: number | null; nominal?: number | null }
+  /** Put prepared models in place: the scan, the reference and the second
+   *  reference beside the part — a number is a prepared load, null empties
+   *  the slot. */
+  | { type: 'commit-import'; requestId: number; scan?: number | null; nominal?: number | null; beside?: number | null }
   | { type: 'discard-import'; requestId: number; ids: number[] }
   /** The loaded scan's render geometry again, split for sharp edges as
    *  `crease` now says — the setting changed under a loaded scan. */
@@ -70,7 +72,10 @@ export type WorkerRequest =
       window?: AxialWindow
     }
   | { type: 'load-nominal'; requestId: number; name: string; buffer: ArrayBuffer; staged?: boolean; scale?: number }
-  | { type: 'align'; requestId: number; mode: 'auto' }
+  /** The best fit onto the reference — or, `onto: 'beside'`, onto the
+   *  second one beside the part, whose poses are not streamed: the viewport
+   *  shows the scan under the alignment to the reference meanwhile. */
+  | { type: 'align'; requestId: number; mode: 'auto'; onto?: 'beside' }
   /** From hand-picked pairs. `vertices` narrows what the refinement after them
    *  is measured on, exactly as a local fit's marking does; absent means the
    *  whole scan. */
@@ -80,6 +85,7 @@ export type WorkerRequest =
       mode: 'points'
       pairs: PointPair[]
       vertices?: Uint32Array
+      onto?: 'beside'
     }
   /** Fine tuning on the surface the user marked, from the fit already in
    *  hand. The starting pose travels with the request because the worker
@@ -92,6 +98,7 @@ export type WorkerRequest =
       vertices: Uint32Array
       start: Rigid
       maxDistance: number
+      onto?: 'beside'
     }
   /** Stop the best fit that is running, wherever it has got to. Not a request
    *  — it carries no id and is never answered on its own: the alignment it
@@ -107,6 +114,12 @@ export type WorkerRequest =
        *  from facing the way the scan does there, in degrees; null takes the
        *  nearest surface whatever it faces. */
       facingDeg: number | null
+      /** Read against the second reference, beside the part. */
+      onto?: 'beside'
+      /** Read this mesh — the part's own, in the scan's frame — in the
+       *  scan's place, cut into readings `spacing` mm apart: the answer
+       *  carries them (`samples`). */
+      mesh?: { positions: Float32Array; indices: Uint32Array; spacing: number }
     }
   /** The map the other way round: the reference — or `mesh`, a mesh in the
    *  reference's frame — cut finer and read against the scan (see
@@ -375,6 +388,8 @@ export type WorkerResponse =
       suggestedMaxDistance: number
       /** Which search found each vertex's nearest face, and the map's time. */
       search: DeviationSearch
+      /** The readings' own mesh, when one was read in the scan's place. */
+      samples?: ReferenceSamples
     }
   | {
       type: 'volume-deviation-ok'

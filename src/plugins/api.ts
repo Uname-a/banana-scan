@@ -63,6 +63,10 @@ export type { Guide } from '../commands/guides'
 // before the app's own guesses at where it goes.
 export { registerFileKind, pluginFileAccept } from '../app/pluginFiles'
 export type { PluginFileKind } from '../app/pluginFiles'
+// registerPartMesh(source) says what the part modelled is, as a mesh, for
+// the deviation of the part against the reference beside it.
+export { registerPartMesh } from '../app/partMesh'
+export type { PartMeshSource } from '../app/partMesh'
 export type { SectionLayer, SectionLayerDrawing, SectionOutline, SectionPiece, SectionSheet, SheetPlanes } from '../commands/sectionLayers'
 export { CommandError } from '../commands/types'
 export type { Command, CommandContext, CommandErrorCode, FileOut } from '../commands/types'

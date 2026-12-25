@@ -16,12 +16,12 @@ import { providesRole, type RefRole } from '../../core/elements/refs'
 import { alignCenterOf, alignmentPreview, framePreview, freshReference, useStore, type AlignPreview, type AlignSlot, type FrameSlot } from '../../state/store'
 import { commandHost } from '../host'
 import { elementRefSchema, measuredElement, requireScan, type ElementRef } from '../refs'
-import { projectSections } from '../../app/projectSections'
 import { poseOf, SCANNER_SYSTEM } from '../../core/systems'
 import { arr, bool, enumOf, num, obj, oneOf, str, vec3, type JsonSchema } from '../schema'
 import { describeSystem, systemNamed, systemTaken } from '../systems'
 import { describeElement, referencesOut, rigidJson } from '../state'
 import { CommandError, type Command } from '../types'
+import { carriedOut, carryIn, requireCarried } from './carry'
 import { lastError, requireMeasureFree, showWorkspace } from './common'
 
 const AXES: readonly AxisDir[] = ['x+', 'x-', 'y+', 'y-', 'z+', 'z-']
@@ -118,24 +118,6 @@ const closeBox = () => {
 type Detail = 'brief' | 'full'
 
 const detailIn = enumOf(['brief', 'full'], 'brief (the default): the transform and how many elements moved. full: every element where it now is.')
-
-const carryIn = bool('Carry the model with the scan: every feature goes, so that the bodies are the same, moved, and fit the scan as before — what is told on the axes (a coordinate plane, an axis, a Move’s numbers, an imported STEP) keeps its numbers, on the axes it was made on. Without it only the sketches and what they hold go. Off by default.')
-
-/** What is open in another workspace cannot be carried, and would be left
- *  behind. */
-function requireCarried(carry: boolean | undefined): void {
-  if (!carry) return
-  const open = projectSections().filter((p) => p.hasDraft?.()).map((p) => p.key)
-  if (open.length > 0) throw new CommandError('invalid_state', `Finish or cancel what is open in ${open.join(', ')} first: it cannot be carried with the scan.`)
-}
-
-/** What an alignment that carries the model took along. */
-function carriedOut(carry: boolean | undefined): { carried?: Record<string, number> } {
-  if (!carry) return {}
-  const s = useStore.getState()
-  const held: Record<string, number> = Object.assign({ features: 0, notes: 0 }, ...projectSections().map((p) => p.holds?.() ?? {}))
-  return { carried: { features: held.features, elements: s.elements.length, sections: s.sections.length, notes: held.notes, systems: s.systems.length } }
-}
 
 /** The elements after an alignment: how many moved with the part — or,
  *  with detail full, each where it now is. */

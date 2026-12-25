@@ -15,6 +15,7 @@ import type { Vec3 } from '../../core/types'
 import { useComb } from '../../state/combStore'
 import { useCurvature } from '../../state/curvatureStore'
 import { ensureCurvature } from '../../app/curvatureShading'
+import { useBeside } from '../../state/besideStore'
 import { useDeviation } from '../../state/deviationStore'
 import { anyPlaneShown, type PlanesShown, useOrigin } from '../../state/originStore'
 import { usePrefs } from '../../state/prefsStore'
@@ -72,6 +73,7 @@ export function baseToggles(scene: SceneManager): ViewToggle[] {
       shown: () => (onDeviation() ? useDeviation.getState().showNominal : scene.nominalShown()),
       show: (on) => (onDeviation() ? useDeviation.getState().setShowNominal(on) : scene.setNominalVisible(on)),
     },
+    { key: 'beside', description: 'the reference opened beside the part', applies: () => useBeside.getState().beside !== null, shown: () => useBeside.getState().shown, show: (on) => useBeside.getState().setBesideShown(on) },
     { key: 'sections', description: 'the sections cut through the scan', shown: () => scene.sectionsShown(), show: (on) => scene.setSectionsShown(on) },
     { key: 'elements', description: 'the measured elements and dimensions drawn on the part', shown: () => scene.elementsShown(), show: (on) => scene.setElementsShown(on) },
     { key: 'labels', description: 'the name tags and readouts over the part', shown: () => scene.labelsShown(), show: (on) => scene.setLabelsVisible(on) },
@@ -106,12 +108,12 @@ export function baseToggles(scene: SceneManager): ViewToggle[] {
   ]
 }
 
-const BASE_KEYS = ['scan', 'reference', 'sections', 'elements', 'labels', 'axes', 'planes', 'comb', 'curvature', 'map']
+const BASE_KEYS = ['scan', 'reference', 'beside', 'sections', 'elements', 'labels', 'axes', 'planes', 'comb', 'curvature', 'map']
 
 const showSchema = (): JsonSchema => ({
   type: 'object',
   description:
-    'Keys to show (true) or put away (false): scan, reference, sections, elements (with dimensions), labels, axes and planes (the X Y Z arrows and the X = 0, Y = 0, Z = 0 planes at the zero point), comb (the curvature comb), curvature (curvature shading, in Measure), map (the deviation map, in Deviation and in Reverse engineer), and a workspace’s own (view.set lists every key standing now).',
+    'Keys to show (true) or put away (false): scan, reference, beside (the reference opened beside the part, while there is one), sections, elements (with dimensions), labels, axes and planes (the X Y Z arrows and the X = 0, Y = 0, Z = 0 planes at the zero point), comb (the curvature comb), curvature (curvature shading, in Measure), map (the deviation map, in Deviation and in Reverse engineer), and a workspace’s own (view.set lists every key standing now).',
   properties: Object.fromEntries(BASE_KEYS.map((k) => [k, bool()])),
 })
 
@@ -473,6 +475,14 @@ export function describeMapPainted(painted: MapPainted): Record<string, unknown>
   if (workspace !== 'deviation') return mapElsewhere(workspace)
   const d = useDeviation.getState()
   const none = (mapWhy: string) => ({ map: null, mapWhy })
+  const { painted: shown, beside } = useBeside.getState()
+  if (shown && beside) {
+    const { scale } = commandHost().session.beside.legend(shown)!
+    return {
+      map: { on: shown, against: 'beside', reference: beside.source.name, colormap: usePrefs.getState().colormap, range: scale.high },
+      mapNote: 'the map against the reference part is put away for it — deviation.measure { against: "beside", show: false } shows that again.',
+    }
+  }
   if (!d.showMap) return none('the map switch is off — deviation.settings { show: true } puts it on.')
   if (d.source === 'element') {
     if (d.elementStatus === 'running') return none('the map against the element is still being measured — ask again in a moment.')
