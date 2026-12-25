@@ -1741,10 +1741,11 @@ export class SceneManager {
   }
 
   /** The line between two places of the screen as it stands at the orbit
-   *  target's depth, and the way looked at its middle — which in perspective
-   *  is from the eye, so that the plane through both is seen edge on. In the
+   *  target's depth, the way looked at its middle — which in perspective is
+   *  from the eye, so that the plane through both is seen edge on — and the
+   *  way the whole view looks (`ahead`). In the
    *  scan's frame; null where a place cannot be told. */
-  lineAcrossView(from: { x: number; y: number }, to: { x: number; y: number }): { a: Vec3; b: Vec3; view: Vec3 } | null {
+  lineAcrossView(from: { x: number; y: number }, to: { x: number; y: number }): { a: Vec3; b: Vec3; view: Vec3; ahead: Vec3 } | null {
     const ahead = new THREE.Vector3().subVectors(this.controls.target, this.camera.position).normalize()
     const sheet = new THREE.Plane().setFromNormalAndCoplanarPoint(ahead, this.controls.target)
     const eye = new THREE.Vector3()
@@ -1758,13 +1759,14 @@ export class SceneManager {
     }
     const [a, b] = [at(from), at(to)]
     if (!a || !b) return null
-    const view = this.viewport.view instanceof THREE.PerspectiveCamera ? a.clone().add(b).multiplyScalar(0.5).sub(eye) : ahead
+    const view = this.viewport.view instanceof THREE.PerspectiveCamera ? a.clone().add(b).multiplyScalar(0.5).sub(eye) : ahead.clone()
     this.partGroup.updateMatrixWorld(true)
     const toPart = new THREE.Matrix4().copy(this.partGroup.matrixWorld).invert()
     view.transformDirection(toPart)
+    ahead.transformDirection(toPart)
     a.applyMatrix4(toPart)
     b.applyMatrix4(toPart)
-    return { a: [a.x, a.y, a.z], b: [b.x, b.y, b.z], view: [view.x, view.y, view.z] }
+    return { a: [a.x, a.y, a.z], b: [b.x, b.y, b.z], view: [view.x, view.y, view.z], ahead: [ahead.x, ahead.y, ahead.z] }
   }
 
   /** The gizmo a section plane wears: the one being made's while one is

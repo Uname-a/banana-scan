@@ -12,10 +12,14 @@ import { useStore } from '../state/store'
 /** Shorter than this on the screen was a click, not a line. */
 const LEAST_PIXELS = 12
 
+/** A plane off the way the view looks by less than this is taken as square to
+ *  the screen. */
+const LEAN_SAID_DEG = 0.1
+
 /** What the viewport gives: the line between two places on the screen, in
  *  the part's frame, and whether a place is its gizmo's. */
 export interface AcrossView {
-  lineAcrossView: (from: { x: number; y: number }, to: { x: number; y: number }) => { a: Vec3; b: Vec3; view: Vec3 } | null
+  lineAcrossView: (from: { x: number; y: number }, to: { x: number; y: number }) => { a: Vec3; b: Vec3; view: Vec3; ahead: Vec3 } | null
   overGizmo: (x: number, y: number) => boolean
 }
 
@@ -57,12 +61,24 @@ function Drawing({ scene }: { scene: () => AcrossView | null }) {
       const end = { x: e.clientX, y: e.clientY }
       const s = useStore.getState()
       const drawn = Math.hypot(end.x - start.x, end.y - start.y) < LEAST_PIXELS ? null : held.current()?.lineAcrossView(start, end)
-      const made = drawn && viewLine(drawn.a, drawn.b, drawn.view)
+      const made = drawn && viewLine(drawn.a, drawn.b, drawn.view, drawn.ahead)
       if (!made) {
         s.setStatus(msg('status.viewLine.short'))
         return
       }
-      s.setDraftParams(made.params, made.snapped ? msg('status.viewLine.snapped', { axis: made.snapped.axis, deg: made.snapped.deg.toFixed(2) }) : msg('status.viewLine.drawn'))
+      const leans = made.leanDeg >= LEAN_SAID_DEG
+      const lean = made.leanDeg.toFixed(1)
+      const snapped = made.snapped && { axis: made.snapped.axis, deg: made.snapped.deg.toFixed(2) }
+      s.setDraftParams(
+        made.params,
+        snapped
+          ? leans
+            ? msg('status.viewLine.snapped.leans', { ...snapped, lean })
+            : msg('status.viewLine.snapped', snapped)
+          : leans
+            ? msg('status.viewLine.drawn.leans', { lean })
+            : msg('status.viewLine.drawn'),
+      )
     }
     stage.addEventListener('pointerdown', down, true)
     document.addEventListener('pointermove', move)

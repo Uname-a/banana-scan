@@ -397,10 +397,6 @@ function orientElement(el: Element, byId: ReadonlyMap<number, FitData>): Element
     : { ...el, fit, measured }
 }
 
-/** Recompute a construct-mode draft's preview from the current elements —
- *  and sections, which stand in a plane's slot as the plane they were cut on
- *  and share the elements' ids (see sectionMeasureRefs). Pure math, so the
- *  preview is always in step with its inputs. */
 /** What a new element is called while nothing is typed: its kind and the
  *  next number of it, or the name of the way it is made — numbered from the
  *  second on, and then the kind's number is not used up (`counted`). */
@@ -414,6 +410,10 @@ export function nextElementName(kind: ElementKind, method: string, ofKind: numbe
   return { name, counted: false }
 }
 
+/** Recompute a construct-mode draft's preview from the current elements —
+ *  and sections, which stand in a plane's slot as the plane they were cut on
+ *  and share the elements' ids (see sectionMeasureRefs). Pure math, so the
+ *  preview is always in step with its inputs. */
 export function evalConstructDraft(draft: Draft, elements: readonly Pick<Element, 'id' | 'fit'>[], modelSize: number): Draft {
   const m = creationMethod(draft.kind, draft.method)
   if (m.mode !== 'construct') return draft
