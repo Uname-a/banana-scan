@@ -23,7 +23,7 @@ import { orthoBasis } from '../../../src/core/fit/linalg'
 import { frameKey, sketchFrameOn } from '../../../src/core/section/frame'
 import { bodyMaker, farReach, frameMap, ISLAND_IDS, islandId, liftPoint, liftRegions, loftProfile, moveProfiles, profileMiddle, profilesMeetAxis, profileSpan, routeSweepGeometry, sketchChains, sweepPath, toolsOf, type BuildStep, type VariableEdge, type FaceProfile, type PlaneGeometry, type TrimPrimitive, type SurfaceSide } from './features'
 import { grazingJoinsWords, lostPickWords, mendNearTangent, mendPoles, mendWords, type NearTangentJoin, openEndsWords, poleWords, profileAcrossAxis } from './profiles'
-import { foldWords, loftFoldRefusal, sectionsNormal } from './loftFold'
+import { foldWords, loftFoldRefusal, sectionsNormal, turnsBack } from './loftFold'
 import { DraggedFaces } from './kernelFaces'
 import { composeHistory, rectangleLoop, type FaceHistory, type KernelMesh, type LoopPiece, type RawEdge, type ReKernel, type Shape, type StepCheck, type StepLabel, type StepMend, type StepPart, type Tracked } from './kernel'
 import type { StepSchema } from './occtTypes'
@@ -2397,7 +2397,7 @@ export class Builder {
     const close = all.findIndex((s, i) => i > 0 && s.at - all[i - 1].at < 1e-3 * total)
     if (close > 0) throw new Error(`${all[close].name} and ${all[close - 1].name} stand at one place of the path: a sweep has one section there.`)
     if (notes.length > 0) say?.(notes.join(' '))
-    return sweptSkin(this.kernel, { path, sections: all, what, ...(skin.stand ? { keep: skin.stand } : {}), ...(skin.twistDeg ? { twistDeg: skin.twistDeg } : {}), ...(skin.guides.length > 0 ? { guides: this.guidesOf(skin.guides) } : {}), ...(skin.stretch ? { stretch: skin.stretch } : {}) })
+    return sweptSkin(this.kernel, { path, sections: all, what, ...(skin.stand ? { keep: skin.stand } : {}), ...(skin.twistDeg ? { twistDeg: skin.twistDeg } : {}), ...(skin.guides.length > 0 ? { guides: this.guidesOf(skin.guides) } : {}), ...(skin.stretch ? { stretch: skin.stretch } : {}), ...(say ? { say } : {}) })
   }
 
   /** A loft with guides, ends of its own, closed or held even: laid by
@@ -4875,7 +4875,7 @@ export class Builder {
       if (step.kind === 'extrude' || step.kind === 'revolve' || step.kind === 'extract' || step.kind === 'loft' || step.kind === 'sweep' || step.kind === 'wrap') {
         if ((step.kind === 'extrude' && !step.faceProfile) || step.kind === 'revolve') this.notePicksLost(step, sketchOf)
         let note = ''
-        const solid = step.kind === 'extract' ? primitiveSolid(this.kernel, step.primitive) : step.kind === 'loft' ? this.loftOf(step) : step.kind === 'sweep' ? this.sweepOf(step, (said) => (note = said)) : step.kind === 'wrap' ? this.wrapOf(step) : this.solidOf(step, sketchOf(step.sketchId))
+        const solid = step.kind === 'extract' ? primitiveSolid(this.kernel, step.primitive) : step.kind === 'loft' ? this.loftOf(step) : step.kind === 'sweep' ? this.sweepOf(step, (said) => (note = note ? `${note} ${said}` : said)) : step.kind === 'wrap' ? this.wrapOf(step) : this.solidOf(step, sketchOf(step.sketchId))
         if (!k.isClosedSolid(solid)) {
           k.release(solid)
           fail(step.id, 'The result is not a closed solid.')
@@ -5537,6 +5537,11 @@ export class Builder {
    *  boolean after it comes out empty or wrong. */
   private loftOf(step: Extract<BuildStep, { kind: 'loft' }>): Shape {
     const placed = this.loftPlaced(step)
+    const back = turnsBack(placed.profiles)
+    if (back !== null) {
+      const [before, at, after] = [back - 1, back, back + 1].map((i) => step.sketchNames?.[i] ?? this.placed.get(step.sketches[i])?.name ?? `section ${i + 1}`)
+      this.stepWarnings.push(`The loft goes back on itself at ${at}: ${before} and ${after}, the sections before and after it, lie on the same side of it. Give the sections in the order they follow one another.`)
+    }
     if (step.skin) return this.loftSkinned(placed, step.skin)
     const solid = this.kernel.loft(placed.profiles, placed.ruled)
     if (placed.ruled) {

@@ -10,6 +10,42 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **A tube's middle to its very end, and through a change of size** (Reverse
+  engineer, 2026-12-25). A curve down a tube's middle can go on to the tube's
+  end wall, or to the rim of an open pipe, and through a neck, a cone or a
+  sleeve up to four times wider or narrower. Left off, it ends where it did.
+  For an agent: `toEnd` and `throughSizes` on `source: { by: "tube" }`.
+
+- **A curve beside another keeps its distance over a scan's edge** (Reverse
+  engineer, 2026-12-25). A step over a sharp edge cut its corner off, so that
+  the curve came down to 0.8 mm short on a scan of 1 mm triangles; it is now
+  measured round the edge and lies within 0.03 mm there, and how far off it
+  may still be counts in its error.
+
+- **What was built without a word is said** (Reverse engineer, 2026-12-25). A
+  curve round a hole's rim fails when the hole is gone, where it became the
+  face's outline, and says so when another hole's rim is the nearest left. A
+  loft whose sections go back on themselves names the section it turns at, and
+  a sweep's guide that passes its section by says how far off.
+
+- **A pattern the other way, and turned about one direction** (Reverse
+  engineer, 2026-12-25). A row, its second direction, a turn or a row along a
+  curve can run the other way. Copies along a curve can turn about one
+  direction alone, so that on a scanned flat face they no longer lean with its
+  roughness. And a pattern of features takes a rib. For an agent: `back` and
+  `back2`, or a `step` below 0, and `turnAbout`.
+
+- **A tube closed by a dome** (Reverse engineer, 2026-12-25). Fill held
+  tangent over the end of a round tube closes it with a piece of a ball, where
+  it was refused. Another opening with upright walls and no corner gets a dome
+  up to 2° off tangent, and says how much; one with corners is refused with
+  what to do in its place.
+
+- **A surface held to a face that begins a hair past it** (Reverse engineer,
+  for an agent, 2026-12-25). An edge in `fit.sides` was refused where the
+  region marked ends just before the face as it is trimmed; it is now taken on
+  to where the face begins.
+
 - **STL to CAD: real parts come back** (2026-12-25, beta). Of the meshes our
   own exports were tried on only a plate built; now flanges, brackets, a
   charger's housing and threaded parts do, with their planes, cylinders,

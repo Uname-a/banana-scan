@@ -84,6 +84,23 @@ export function sectionsNormal(profiles: readonly Profile[]): Vec3 | null {
   return first
 }
 
+/** Where a loft's sections go back on themselves: a section whose
+ *  neighbours lie on the same side of its plane, the loft turning round in
+ *  it — said, for a hollow made so on purpose is a body all the same. By
+ *  number; null where every section lies between its neighbours. */
+export function turnsBack(profiles: readonly Profile[]): number | null {
+  const all = profiles.map(sectionOf)
+  for (let i = 1; i + 1 < all.length; i++) {
+    const { middle, normal } = all[i]
+    if (!normal) continue
+    const [before, after] = [all[i - 1], all[i + 1]].map((x) => sub(x.middle, middle))
+    const least = Math.sin((PARALLEL_DEG * Math.PI) / 180)
+    const [a, b] = [dot(before, normal), dot(after, normal)]
+    if (a * b > 0 && Math.abs(a) > least * len(before) && Math.abs(b) > least * len(after)) return i
+  }
+  return null
+}
+
 /** The first point where two segments of a cut laid flat cross, not at a
  *  face's end (where neighbours meet), or null. */
 function crossing(lines: readonly Vec3[][], normal: Vec3): Vec3 | null {

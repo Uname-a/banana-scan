@@ -205,6 +205,29 @@ describe('a tube traced', () => {
     expect(c.warnings.join(' ')).toMatch(/size goes 16 → 16.8/)
   })
 
+  it('goes through a neck and a shoulder where asked, and stops at another body', async () => {
+    const straight = framesAlong({ points: [[0, 0, 0], [0, 0, 120]], bendRadius: 1 }, 0.25)
+    // Ø16, from 40 on a cone to Ø10, at 80 a shoulder to Ø22.
+    const sizes = (i: number) => {
+      const z = straight[i].at[2]
+      return z < 40 ? 8 : z < 50 ? 8 - 0.3 * (z - 40) : z < 80 ? 5 : 11
+    }
+    const ask = { start: [0, 0, 2] as Vec3, dir: [0, 0, 1] as Vec3 }
+    const cut = cutterOf(tubeMesh(straight, sizes))
+    expect((await traceTube(cut, ask)).stops[0].kind).toBe('size')
+    const t = await traceTube(cut, { ...ask, throughSizes: true })
+    expect(t.stops[0].kind).toMatch(/lost|size/)
+    const last = t.stations[t.stations.length - 1]
+    expect(last.at[2]).toBeGreaterThan(116)
+    expect(last.size).toBeCloseTo(22, 0)
+    expect(t.stations.find((x) => x.at[2] > 60)!.size).toBeCloseTo(10, 0)
+    for (const x of t.stations) expect(Math.hypot(x.at[0], x.at[1])).toBeLessThan(0.05)
+    // Five times as wide is no tube's own.
+    const plate = await traceTube(cutterOf(tubeMesh(straight, (i) => (straight[i].at[2] < 80 ? 8 : 40))), { ...ask, throughSizes: true })
+    expect(plate.stops[0].kind).toMatch(/size|lost/)
+    expect(plate.stations[plate.stations.length - 1].at[2]).toBeLessThan(81)
+  })
+
   it('says it when start is not in a tube, or the wall is open', async () => {
     const straight = framesAlong({ points: [[0, 0, 0], [0, 0, 80]], bendRadius: 1 })
     const mesh = tubeMesh(straight, () => 8)

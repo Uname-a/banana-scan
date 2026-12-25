@@ -17,7 +17,7 @@ import type { PathCurve, PathPlane } from './pathPlanes'
 import { moveProfiles } from './profiles'
 import { curvePoints, drawnWith, type RowStretch, stretchesOf } from './sectionRows'
 import { closedSkin, rowPiece, rowsWithin, type SkinLoop, skinVolume, slopesThrough } from './skin'
-import { guidePoints, stretchTo } from './sweepSkin'
+import { GUIDE_TOUCHES_MM, GUIDE_TOUCHES_SHARE, guidePoints, offOutline, stretchTo } from './sweepSkin'
 
 /** How a loft leaves its first section or reaches its last: free, square to
  *  the section's plane, or the way the faces beside it run on (`tangentAt`:
@@ -274,9 +274,9 @@ function guided(ask: SkinLoft, frames: readonly PathPlane[], at: readonly number
     // touch the outlines, or the skin does not lie on it.
     ask.sections.forEach((s, i) => {
       const p = points[i * CELLS]
-      const near = Math.min(...segments(loopPoints(s.profile.outer)).map(([a, b]) => offSegment(p, a, b)))
+      const near = offOutline(s.profile, p)
       const reach = Math.max(...loopPoints(s.profile.outer).map((q) => len(sub(q, frames[i].origin))))
-      if (near > Math.max(0.05, 0.02 * reach)) throw new Error(`${g.name} goes through ${s.name}’s plane at ${place(p)}, ${Math.round(near * 1000) / 1000} mm off its outline: a guide touches every section it guides.`) // units-ok: build message, also the agent's answer
+      if (near > Math.max(GUIDE_TOUCHES_MM, GUIDE_TOUCHES_SHARE * reach)) throw new Error(`${g.name} goes through ${s.name}’s plane at ${place(p)}, ${Math.round(near * 1000) / 1000} mm off its outline: a guide touches every section it guides.`) // units-ok: build message, also the agent's answer
     })
     return { points, own: stations.map((s) => Array.from(valueAt(at, seen, rail, s)) as Vec3) }
   })
@@ -303,13 +303,6 @@ function guided(ask: SkinLoft, frames: readonly PathPlane[], at: readonly number
   })
   const made = rowsWithin(stations, moved, first, SKIN_MM, false, { start: end(0, 1, 2), end: end(n - 1, n - 2, n - 3) })
   return { stations: made.picked.map((i) => stations[i]), used: made.picked.map((i) => moved[i]), slopes: made.slopes }
-}
-
-const segments = (points: readonly Vec3[]): [Vec3, Vec3][] => points.map((p, i) => [p, points[(i + 1) % points.length]])
-function offSegment(p: Vec3, a: Vec3, b: Vec3): number {
-  const d = sub(b, a)
-  const l2 = dot(d, d)
-  return len(sub(p, addScaled(a, d, l2 > 0 ? Math.max(0, Math.min(1, dot(sub(p, a), d) / l2)) : 0)))
 }
 
 /** The volume the skin bounds, read at places between its sections. */

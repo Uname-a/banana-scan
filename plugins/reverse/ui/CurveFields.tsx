@@ -117,6 +117,8 @@ export function CurveFields({ source: s, smooth, sketches, curves, curve, onChan
         </>
       )}
       {s.by === 'tube' && check('Both ways', 'curve-both', s.both === true, (both) => onChange({ ...s, both }), 'Followed from where it was clicked to both its ends, or only the way the second click lies.')}
+      {s.by === 'tube' && check('On to its end', 'curve-to-end', s.toEnd === true, (toEnd) => onChange({ ...s, toEnd }), 'Carried on to the tube’s end wall, or an open pipe’s rim; else it stops at the last whole cut, a little short of it.')}
+      {s.by === 'tube' && check('Through changes of size', 'curve-through-sizes', s.throughSizes === true, (throughSizes) => onChange({ ...s, throughSizes }), 'Followed on where the tube grows wider or narrower; else it stops there.')}
       {check('One smooth curve', 'curve-smooth', smooth, onSmooth, 'No corner in it, and no straight or round stretch read into it: what a sweep of any section can follow.')}
       {next && (
         <p className="hint" data-test="curve-next">

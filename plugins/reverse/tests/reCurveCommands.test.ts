@@ -109,6 +109,97 @@ describe('the middle of a bent bar', () => {
   })
 })
 
+describe('a tube to its ends', () => {
+  const L = 57.71
+  const ideal: LoopPiece[] = [{ kind: 'line', a: [0, 0, 0], b: [L, 0, 0] }]
+  const traced = async (name: string, more: Record<string, unknown>) => {
+    const r = await add({ kind: 'curve', name, source: { by: 'tube', start: [20, 0, 0], dir: [1, 0, 0], both: true, ...more } })
+    return { ...r.curve, note: r.note, ends: [r.curve.start.at[0], r.curve.end.at[0]].sort((a: number, b: number) => a - b) as number[] }
+  }
+
+  it('carries the middle on to the end walls, a scan’s scatter and all', async () => {
+    await open(barScan(ideal, 5, { noise: 0.03 }), 'bar')
+    const short = await traced('Short', {})
+    expect(short.note ?? '').not.toMatch(/Carried on/)
+    const whole = await traced('Whole', { toEnd: true })
+    expect(whole.ends[0]).toBeCloseTo(0, 2)
+    expect(whole.ends[1]).toBeCloseTo(L, 2)
+    expect(whole.length).toBeCloseTo(L, 1)
+    expect(pathOff(piecesOf('Whole'), offPath(ideal)).max).toBeLessThan(0.03)
+    expect(whole.note).toMatch(/Carried on to the tube’s end/)
+    expect((await run<A>('reverse.feature.list', { feature: 'Whole' })).source).toMatchObject({ toEnd: true })
+  })
+
+  it('ends at the rim of an open pipe, and goes through where its size changes', async () => {
+    const bar = barScan(ideal, 5, { noise: 0.01 })
+    // The fans over its two ends taken off.
+    const caps = bar.positions.length / 3 - 2
+    await open({ positions: bar.positions, indices: bar.indices.filter((_, i, all) => ![0, 1, 2].some((k) => all[i - (i % 3) + k] >= caps)) }, 'pipe')
+    const pipe = await traced('Pipe', { toEnd: true })
+    expect(pipe.ends[0]).toBeCloseTo(0, 1)
+    expect(pipe.ends[1]).toBeCloseTo(L, 1)
+    // Ø10 up to 30, Ø16 after.
+    const wide = barScan(ideal, 5)
+    const stepped = wide.positions.map((x, i) => (i % 3 === 0 || wide.positions[i - (i % 3)] < 30 ? x : x * 1.6))
+    await open({ positions: stepped, indices: wide.indices }, 'stepped')
+    resetReverse()
+    const until = await traced('Until', { toEnd: true })
+    expect(until.ends[1]).toBeLessThan(31)
+    const through = await traced('Through', { toEnd: true, throughSizes: true })
+    expect(through.ends[0]).toBeCloseTo(0, 2)
+    expect(through.ends[1]).toBeCloseTo(L, 2)
+    expect(through.note).toMatch(/size goes from (9\.9\d*|10) to (15\.9\d*|16) mm/)
+  })
+})
+
+describe('a rim whose hole is gone', () => {
+  it('fails, or says that it is another', async () => {
+    await open(barOf(roundedTop(40, 20, 0), [20, 10], 60), 'block')
+    await add({ kind: 'sketch', name: 'Plan', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { shapes: [{ kind: 'rectangle', id: 1, from: [0, 0], to: [60, 40] }] } })
+    await add({ kind: 'extrude', name: 'Plate', sketchId: 'Plan', regions: 'all', extent: { kind: 'distance', from: 0, to: 20 }, op: 'new' })
+    for (const [name, x] of [['A', 20], ['B', 40]] as const) {
+      await add({ kind: 'sketch', name, plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { shapes: [{ kind: 'circle', id: 1, center: [x, 20], radius: 1.5 }] } })
+      await add({ kind: 'extrude', name: `Hole ${name}`, sketchId: name, regions: 'all', extent: { kind: 'distance', from: -1, to: 21 }, op: 'cut' })
+    }
+    const on = { by: 'rim', at: [30, 35, 20], on: 'Plate' }
+    const onA = await add({ kind: 'curve', name: 'On A', source: { ...on, near: [21.5, 20, 20] } })
+    expect(onA.curve.length).toBeCloseTo(3 * Math.PI, 2)
+    expect(onA.curve.note).toBeUndefined()
+    // In the air in its middle, further off than beside it: that hole's.
+    await add({ kind: 'curve', name: 'In B', source: { ...on, near: [40, 20, 20] } })
+    const result = (name: string) => {
+      const { features, results } = useReverse.getState()
+      return results[features.find((f) => f.name === name)!.id]
+    }
+    await run('reverse.feature.suppress', { features: ['Hole A'] })
+    // The other hole is nearer than the outline: told, and no longer unsaid.
+    expect(result('On A')).toMatchObject({ status: 'ok', curve: { note: expect.stringMatching(/passes 17 mm from near: if the one meant is gone, this is another/) } })
+    await run('reverse.feature.suppress', { features: ['Hole B'] })
+    for (const name of ['On A', 'In B']) expect(result(name)).toMatchObject({ status: 'failed', message: expect.stringMatching(/No rim of the face .* its outermost, 200 mm round and (20|18\.\d+) mm off.*is gone from Plate/) })
+    await run('reverse.feature.suppress', { features: ['Hole A'], on: false })
+    expect(result('On A').status).toBe('ok')
+  })
+})
+
+describe('a curve beside another over a scan’s edge', () => {
+  it('counts in its error how far it came short past the edge', async () => {
+    const { curveBeside } = await import('../core/curveBeside')
+    const { ScanPaths } = await import('../../../src/core/geometry/scanPath')
+    const { NominalSurface } = await import('../../../src/core/deviation/surface')
+    // Along the top 5 from its edge, 10 aside: 5 down the side wall.
+    for (const [r, down] of [[0, 5], [3, 10 - 2 - 1.5 * Math.PI + 3]] as const) for (const noise of [0, 0.01]) for (const each of [1, 0.7]) {
+      const m = barOf(roundedTop(40, 20, r, each), [20, 10], 60, { noise, each })
+      const g = { paths: new ScanPaths(m.positions, m.indices), surface: new NominalSurface(m.positions, m.indices), name: 'The scan', exact: false }
+      const made = curveBeside(g, pathOf([{ kind: 'line', a: [10, 35, 20], b: [50, 35, 20] }]), 10, 60, 0.02, false)
+      if (typeof made === 'string') throw new Error(made)
+      const off = pathOff(made.pieces, lineOff([10, 40, 20 - down], [50, 40, 20 - down])).max
+      console.log('OFFSET', r, noise, each, 'off', off.toFixed(3), 'told', made.max.toFixed(3))
+      expect(off).toBeLessThan(0.04)
+      expect(off).toBeLessThan(made.max + 0.02)
+    }
+  })
+})
+
 describe('curves on a block', () => {
   const [L, W, H, r] = [60, 40, 20, 3]
   const block = () => open(barOf(roundedTop(W, H, r), [W / 2, H / 2], L, { noise: 0.01 }), 'block')

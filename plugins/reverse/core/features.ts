@@ -1150,8 +1150,10 @@ export type CurveSource<P = PlaneRef> =
   /** A sketch's one chain dropped onto the surface along its plane's normal:
    *  `both` ways, taking the nearest, `along` it, or `against` it. */
   | { by: 'project'; sketchId: number; on: CurveOn; way?: 'both' | 'along' | 'against' }
-  /** Down the middle of a bent tube from a point inside it. */
-  | { by: 'tube'; start: Vec3; dir: Vec3; both?: boolean; maxLength?: number }
+  /** Down the middle of a bent tube from a point inside it — `toEnd` on to
+   *  its end wall, or the rim of an open one, and not only as far as its cuts
+   *  are whole; `throughSizes` on where its size changes. */
+  | { by: 'tube'; start: Vec3; dir: Vec3; both?: boolean; maxLength?: number; toEnd?: boolean; throughSizes?: boolean }
   /** Another curve carried `distance` sideways along the surface, to its
    *  left seen from outside, below zero to its right; each sharp corner a
    *  corner again, or rounded where the sides meet too far out. */
@@ -1271,8 +1273,6 @@ export interface PatternFeature extends FeatureFlags {
   /** Curve only: each copy turned as the path's way has turned; else only
    *  moved. */
   turn?: boolean
-  count: number
-  /** Circular: the angle from the first copy to the last, degrees — 360
   /** Curve only, with `turn`: the one direction the copies turn about, by
    *  how the path's way turns seen along it. None: every way it turns. */
   turnAbout?: AxisRef
@@ -1281,6 +1281,8 @@ export interface PatternFeature extends FeatureFlags {
    *  direction. */
   back?: boolean
   back2?: boolean
+  count: number
+  /** Circular: the angle from the first copy to the last, degrees — 360
    *  is a full turn, `count` copies round with none on the first (see
    *  patternPitch). Linear: the spacing, millimetres; along
    *  a curve that too, measured along it, or 0 for evenly to its end — round

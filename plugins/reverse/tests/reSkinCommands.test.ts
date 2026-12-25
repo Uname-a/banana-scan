@@ -11,6 +11,7 @@ import { applyReversePart, collectReversePart, validateReversePart } from '../ap
 import { createReverseSession, installReverseSession, type ReverseSession } from '../app/reSession'
 import { ReClient } from '../core/reClient'
 import plugin from '../plugin'
+import { useReverse } from '../state/reStore'
 import { type Mesh, scatter } from './curveScans'
 import { localKernel } from './reLocal'
 import { resetReverse } from './reReset'
@@ -278,6 +279,27 @@ describe('a sweep round sharp corners', () => {
     expect(low.message).toMatch(/^The path turns a corner at \(40, [08], 0\) and the section reaches 5\.00 mm from it: on the inside the mitre takes 5\.00 mm of the side beside it, which is straight for 3\.00 mm there\./)
     const back = await swept(line([0, 0], [40, 0], [0, 3]), pipe(1), 0)
     expect(back.message).toMatch(/^The path turns back by 176° at \(40, 0, 0\)/)
+  })
+})
+
+describe('what was not meant', () => {
+  it('says where a loft goes back on itself, and a guide that passes the section by', async () => {
+    await sketch('Low', world('z'), [box(40, 30)])
+    await sketch('High', world('z', 40), [box(20, 15)])
+    await sketch('Between', world('z', 15), [box(8, 6)])
+    const back = await add({ kind: 'loft', name: 'Cup', sketches: ['Low', 'High', 'Between'], ruled: true, op: 'new' })
+    expect(back.warning).toMatch(/goes back on itself at High: Low and Between/)
+    await run('reverse.feature.update', { feature: 'Cup', set: { sketches: ['Low', 'Between', 'High'] } })
+    const { features, results } = useReverse.getState()
+    expect(results[features.find((f) => f.name === 'Cup')!.id].warning ?? '').not.toMatch(/back on itself/)
+    resetReverse()
+    await sketch('S', world('z'), [box(10, 6)])
+    await sketch('P', world('y'), [], line([0, 0], [50, 0]))
+    await sketch('G', world('y'), [], line([0, 8], [50, 16]))
+    const off = await add({ kind: 'sweep', name: 'Led', profile: 'S', path: 'P', guides: ['G'], op: 'new' })
+    expect(off.note).toMatch(/^G passes 3\.00 mm off the profile at \(8, 0, 0\)/)
+    // Twice as wide at its end all the same, in the guide's proportion.
+    expect(await volume()).toBeCloseTo((50 / 3) * (60 + 240 + 120), 0)
   })
 })
 

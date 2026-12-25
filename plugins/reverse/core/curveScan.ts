@@ -226,23 +226,44 @@ function rimsOf(g: CurveGround, triangles?: Uint32Array): { run: Vec3[]; closed:
     .sort((a, b) => b.length - a.length)
 }
 
+/** A point this near a rim is on it, or beside it, mm; on a scan within two
+ *  of its edges. */
+const NEAR_RIM_MM = 1
+
+/** Whether a place is in the air — in the middle of a hole — and not on the
+ *  surface nor in the material. */
+function inTheOpen(g: CurveGround, p: Vec3): boolean {
+  const { point, normal } = groundAt(g, p)
+  return dot(sub(p, point), normal) > (g.exact ? 0.01 : g.paths.edge / 2)
+}
+
 /** The rim of the face round a point — the outermost loop, or the one
  *  nearest `near` — or, `open`, the scan's own open rim nearest the point.
  *  A rim along the triangles' sides steps in and out by half an edge: it is
  *  taken through the middles of those sides. `rim` is the rim itself. */
-export function rimRun(g: CurveGround, opts: { at: Vec3; angleDeg: number; open?: boolean; near?: Vec3; across?: Int32Array }): { run: Vec3[]; closed: boolean; loops: number; rim: Vec3[] } | string {
+export function rimRun(g: CurveGround, opts: { at: Vec3; angleDeg: number; open?: boolean; near?: Vec3; across?: Int32Array }): { run: Vec3[]; closed: boolean; loops: number; rim: Vec3[]; note?: string } | string {
   const rims = rimsOf(g, opts.open ? undefined : faceRound(g, opts.at, opts.angleDeg, opts.across)).filter((r) => r.run.length > 3)
   if (rims.length === 0) return opts.open ? `${g.name} has no open rim: it is closed all round.` : `The face at ${atWords(opts.at)} has no rim: nothing round it turns ${r3(opts.angleDeg)}° away.`
   const near = opts.near ?? (opts.open ? opts.at : undefined)
-  const rim = near ? rims.map((r) => ({ r, off: nearestOnRun(near, r.run, lengthsAlong(r.run)).off })).sort((a, b) => a.off - b.off)[0].r : rims[0]
+  const found = near ? rims.map((r) => ({ r, off: nearestOnRun(near, r.run, lengthsAlong(r.run)).off })).sort((a, b) => a.off - b.off)[0] : { r: rims[0], off: 0 }
+  const rim = found.r
+  let note: string | undefined
+  if (opts.near && !opts.open && found.off > Math.max(NEAR_RIM_MM, g.exact ? 0 : 2 * g.paths.edge) && !inTheOpen(g, opts.near)) {
+    // units-ok: build message, also the agent's answer
+    const mm = (d: number) => `${r3(d)} mm`
+    // A point is given to pick another rim than the outermost: that one the
+    // nearest, and not at the point, is the sign that the other is gone.
+    if (rim === rims[0]) return `No rim of the face at ${atWords(opts.at)} passes by ${atWords(opts.near)} any more: the nearest is its outermost, ${mm(rim.length)} round and ${mm(found.off)} off. The hole or edge the curve ran round is gone from ${g.name.toLowerCase() === 'the scan' ? 'the scan' : g.name}: bring it back, put near on the rim meant, or leave near out for the outermost.`
+    note = `The rim taken, ${mm(rim.length)} round, passes ${mm(found.off)} from near: if the one meant is gone, this is another. Put near on the rim meant.`
+  }
   // A body's own drawing has its corners on the rim's edges, not beside them.
-  if (g.exact) return { run: rim.run, closed: rim.closed, loops: rims.length, rim: rim.run }
+  if (g.exact) return { run: rim.run, closed: rim.closed, loops: rims.length, rim: rim.run, ...(note ? { note } : {}) }
   // A long side is many short ones first, or its one middle would stand for
   // it and cut the rounds at its two ends.
   const sides = evenRun(rim.run).run
   const middles = sides.slice(1).map((p, i) => scale([p[0] + sides[i][0], p[1] + sides[i][1], p[2] + sides[i][2]], 0.5))
   const run = rim.closed ? [...middles, middles[0]] : [sides[0], ...middles, sides[sides.length - 1]]
-  return { run, closed: rim.closed, loops: rims.length, rim: sides }
+  return { run, closed: rim.closed, loops: rims.length, rim: sides, ...(note ? { note } : {}) }
 }
 
 /** How far apart the middles of a tube are read, as a share of its size. */
