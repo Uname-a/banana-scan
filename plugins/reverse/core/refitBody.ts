@@ -113,8 +113,22 @@ export interface RefitFaceReport {
   unlike?: boolean
 }
 
+/** A face too small to be one, which the refit broke at. */
+export interface RefitSliver {
+  /** By its hash on the body as it came. */
+  from: number
+  at: Vec3
+  /** mm². */
+  area: number
+  /** Taken off, those beside it run on over it; or left where it was, and
+   *  those with it. */
+  way: 'off' | 'left'
+}
+
 export interface RefitReport {
   faces: RefitFaceReport[]
+  /** Slivers the refit had to do something about. */
+  slivers: RefitSliver[]
   /** The relations it came with, by the faces' places in `faces`. */
   relations: { kind: Relation['kind'] | 'smooth' | 'corner'; of: number[]; to?: number[]; kept: boolean; off: number }[]
   /** How much of the whole skin has scan within `reach` mm of it, percent. */
@@ -304,16 +318,115 @@ const why = {
   smooth: 'it runs on smoothly from a face that stays',
   joined: 'it runs on smoothly into a face beside it, and the two are moved together only where one is flat and the other a cylinder along it',
   left: 'left, as asked',
+  // units-ok: build message, also the agent's answer
+  sliver: (area: number) => `a sliver of ${mm2(area)} mm² the refit breaks at when it or what it meets moves`,
+  beside: 'it meets a sliver the refit breaks at when either moves',
 }
 
-/** ReKernel.refitTracked (kernel.ts), whose comment says what it does. */
+/** A sliver's area in words. */
+export const mm2 = (area: number) => (area < 0.001 ? 'less than 0.001' : String(Number(area.toFixed(3))))
+
+/** A face narrower than this, twice its area over the way round it, or no
+ *  larger than this, is a sliver where a refit breaks at it: what
+ *  overlapping pieces, or a CAD's rounding, leave between two faces. */
+const SLIVER_MM = 0.05
+const SLIVER_MM2 = 0.1
+/** How often a refit is tried again with one more sliver dealt with. */
+const SLIVER_TRIES = 8
+/** A sliver comes off where the body changes by no more than its area this
+ *  thick, mm. */
+const SLIVER_DEEP_MM = 1
+
+/** What a try is told of slivers: those to take off, the faces to leave and
+ *  why; and what the scan has under each face, read once for them all. */
+interface Aside {
+  off: ReadonlySet<number>
+  leave: ReadonlyMap<number, string>
+  lies: Map<number, Under>
+}
+
+/** ReKernel.refitTracked (kernel.ts), whose comment says what it does. A
+ *  refit that breaks at a sliver, or beside one, is tried again with the
+ *  sliver off; and where it does not come off, or that does not help, with
+ *  it and the faces it meets left where they are. Nothing else is given up:
+ *  one that breaks for another reason is refused with the first one's. */
 export function refitBody(occt: OcctLike, kernel: ReKernel, solid: Shape, ask: RefitAsk): RefitMade {
+  const lies: Aside['lies'] = new Map()
+  let first: RefitBroke
+  try {
+    return refitOnce(occt, kernel, solid, ask, { off: new Set(), leave: new Map(), lies })
+  } catch (e) {
+    if (!(e instanceof RefitBroke) || !e.came) throw e
+    first = e
+  }
+  const read = readSolid(occt, kernel, solid)
+  try {
+    const rounds = new Set(roundsOf(occt, read).map((r) => r.hash))
+    const small = new Map<number, RefitSliver>()
+    const thin = new Set(kernel.narrowFaces(solid, SLIVER_MM).map((f) => f.hash))
+    for (const [h, f] of read.faces) {
+      const area = occt.getSurfaceArea(f)
+      if (!rounds.has(h) && (area <= SLIVER_MM2 || thin.has(h))) small.set(h, { from: h, at: vec(occt.getSurfaceCenterOfMass(f)), area, way: 'left' })
+    }
+    if (small.size === 0) throw first
+    // The faces beside one, over a round to those the round runs between.
+    const beside = (h: number): number[] => read.joints.flatMap((j) => (j.a === h ? [j.b] : j.b === h ? [j.a] : []))
+    const near = (h: number): number[] => [...new Set(beside(h).flatMap((x) => (rounds.has(x) ? [x, ...beside(x)] : [x])))].filter((x) => x !== h)
+    const volume = kernel.volume(solid)
+    const comesOff = (hashes: readonly number[]): boolean => {
+      let made: Tracked | null = null
+      try {
+        made = ask.without(solid, hashes)
+        const area = hashes.reduce((s, h) => s + small.get(h)!.area, 0)
+        return kernel.isClosedSolid(made.shape) && Math.abs(kernel.volume(made.shape) - volume) <= SLIVER_DEEP_MM * area
+      } catch (e) {
+        if (isTrap(e) || kernel.trapped !== null) throw e
+        return false
+      } finally {
+        if (made) kernel.release(made.shape)
+      }
+    }
+    for (const takes of [true, false]) {
+      const off = new Set<number>()
+      const left = new Set<number>()
+      let broke = first
+      for (let n = 0; n < SLIVER_TRIES; n++) {
+        const at = broke.came ?? []
+        const open = [...small.keys()].filter((h) => !off.has(h) && !left.has(h))
+        const named = open.filter((h) => at.includes(h))
+        const by = named.length > 0 ? named : open.filter((h) => near(h).some((x) => at.includes(x)))
+        // One already left that it breaks at still: nothing more to do.
+        if (by.length === 0) break
+        for (const h of by) (takes && comesOff([...off, h]) ? off : left).add(h)
+        const leave = new Map<number, string>()
+        for (const h of left) for (const x of near(h)) leave.set(x, why.beside)
+        for (const h of left) leave.set(h, why.sliver(small.get(h)!.area))
+        try {
+          const made = refitOnce(occt, kernel, solid, ask, { off, leave, lies })
+          made.report.slivers = [...off, ...left].map((h) => ({ ...small.get(h)!, way: off.has(h) ? 'off' : 'left' }))
+          return made
+        } catch (e) {
+          if (!(e instanceof RefitBroke)) throw e
+          broke = e
+        }
+      }
+      // Left alone is what was tried already, where none came off.
+      if (off.size === 0) break
+    }
+    throw first
+  } finally {
+    read.release()
+  }
+}
+
+function refitOnce(occt: OcctLike, kernel: ReKernel, solid: Shape, ask: RefitAsk, aside: Aside): RefitMade {
   const box = kernel.extent(solid)
   const size = len(sub(box.max, box.min))
   const reach = ask.reach ?? Math.min(REACH_MM[1], Math.max(REACH_MM[0], REACH_SHARE * size))
   const made: Shape[] = []
   let whole: Read | null = null
   let read: Read | null = null
+  let cameAs: ((hashes: readonly number[]) => number[]) | null = null
   try {
     if (kernel.shellsPerSolid(solid).some((n) => n > 1)) throw new RefitBroke('The body has a hollow closed in it, and its faces are not refitted: fill it, or refit the body before it is hollowed.', [])
     // ---- the scan under every face as it came, the rounds' too ----
@@ -324,7 +437,8 @@ export function refitBody(occt: OcctLike, kernel: ReKernel, solid: Shape, ask: R
       const sides = new Set(e.faceHashes)
       if (sides.size > 1) for (const h of sides) rims.set(h, [...(rims.get(h) ?? []), line])
     }
-    const lies = new Map([...whole.faces].map(([h, f]) => [h, under(occt, f, rims.get(h) ?? [], ask.scan, reach)]))
+    const { lies } = aside
+    for (const [h, f] of whole.faces) if (!lies.has(h)) lies.set(h, under(occt, f, rims.get(h) ?? [], ask.scan, reach))
     let rounds = roundsOf(occt, whole)
 
     // ---- the rounds off, the faces of one surface one ----
@@ -332,6 +446,12 @@ export function refitBody(occt: OcctLike, kernel: ReKernel, solid: Shape, ask: R
     let first: FaceHistory = new Map()
     // The rounds that stay on the body as it is refitted, at their radius.
     let plain: readonly Round[] = []
+    if (aside.off.size > 0) {
+      const healed = ask.without(base, [...aside.off])
+      made.push(healed.shape)
+      base = healed.shape
+      first = healed.history
+    }
     if (rounds.length > 0) {
       const heal = (list: readonly Round[]): boolean => {
         try {
@@ -365,7 +485,8 @@ export function refitBody(occt: OcctLike, kernel: ReKernel, solid: Shape, ask: R
 
     // ---- each face with what the scan has under it ----
     const sources = new Map<number, number[]>([...read.faces.keys()].map((h) => [h, []]))
-    for (const h of whole.faces.keys()) if (!isRound.has(h)) for (const to of first.get(h) ?? [h]) sources.get(to)?.push(h)
+    for (const h of whole.faces.keys()) if (!isRound.has(h) && !aside.off.has(h)) for (const to of first.get(h) ?? [h]) sources.get(to)?.push(h)
+    cameAs = (hashes) => [...new Set(hashes.flatMap((h) => sources.get(h) ?? [h]))]
     interface Side { hash: number; from: number[]; face: number; surf: Surf | null; hollow: boolean; hold: RefitHold; free: Free | null; xyz: Float64Array; coverPct: number; says?: string; middle: Vec3; blind?: boolean }
     const sides: Side[] = [...read.faces].map(([hash, face]) => {
       const from = sources.get(hash)!
@@ -379,7 +500,9 @@ export function refitBody(occt: OcctLike, kernel: ReKernel, solid: Shape, ask: R
       const inner = insidePoints(occt, face, 60)
       const middle = scale(inner.reduce<Vec3>((m, x) => add(m, x.p), [0, 0, 0]), 1 / Math.max(1, inner.length))
       const side: Side = { hash, from, face, surf: of?.surf ?? null, hollow: of?.hollow ?? false, hold, free: null, xyz, coverPct, middle }
+      const leave = from.map((h) => aside.leave.get(h)).find((x) => x !== undefined)
       if (hold === 'left') side.says = why.left
+      else if (leave !== undefined) side.says = leave
       else if (!of) side.says = faceKindOf(occt.surfaceType(face)) === 'torus' ? why.torus : why.freeform
       else if (coverPct < ask.coverPct || xyz.length < 3 * LEAST_POINTS) {
         const off = coverPct < ask.coverPct ? furtherOff(occt, face, ask.scan, reach) : null
@@ -496,10 +619,13 @@ export function refitBody(occt: OcctLike, kernel: ReKernel, solid: Shape, ask: R
         if (isTrap(e) || kernel.trapped !== null) throw e
         if (!(e instanceof RefitBroke)) throw e
         const who = nameOf(e.faces)
-        const apart = corners.filter((c) => !c.kept).sort((a, b) => b.off - a.off)[0]
+        // One that ran off with planes all but parallel, or is passed by
+        // less than can be told, is not why.
+        const inBox = (p: Vec3) => p.every((x, i) => x > box.min[i] - reach && x < box.max[i] + reach)
+        const apart = corners.filter((c) => !c.kept && c.off >= 0.005 && inBox(c.at)).sort((a, b) => b.off - a.off)[0]
         // units-ok: build message, also the agent's answer
         const corner = apart ? ` The ${apart.of.length} faces that met in the corner at (${apart.at.map((x) => x.toFixed(1)).join(', ')}) pass one another there by ${apart.off.toFixed(2)} mm.` : ''
-        throw new RefitBroke(`Moved onto the scan ${e.message}${corner}${who.length > 0 ? ` It breaks at ${who.join('; ')}.` : ''} Leave ${who.length === 1 ? 'that face' : 'one of them'} where it is, or hold it loosely.`, e.faces)
+        throw new RefitBroke(`Moved onto the scan ${e.message}${corner}${who.length > 0 ? ` It breaks at ${who.join('; ')}.` : ''} ${who.length === 0 ? 'Leave some of its faces' : who.length === 1 ? 'Leave that face' : 'Leave one of them'} where ${who.length === 0 ? 'they are' : 'it is'}, ${e.faces.some((h) => sides[byHash.get(h) ?? -1]?.hold === 'tight') ? `or hold ${who.length === 0 ? 'them' : 'it'} loosely` : 'and the faces it meets with it'} (faces, in holds).`, e.faces)
       }
       made.push(standing.shape)
     }
@@ -616,10 +742,13 @@ export function refitBody(occt: OcctLike, kernel: ReKernel, solid: Shape, ask: R
       made.splice(made.indexOf(last.shape), 1)
       const areas = [...whole.faces].map(([h, f]) => ({ h, area: occt.getSurfaceArea(f) }))
       const coverPct = areas.reduce((n, a) => n + a.area * lies.get(a.h)!.coverPct, 0) / (areas.reduce((n, a) => n + a.area, 0) || 1)
-      return { shape: last.shape, history, report: { faces, relations, coverPct, reach } }
+      return { shape: last.shape, history, report: { faces, slivers: [], relations, coverPct, reach } }
     } finally {
       for (const f of handles.values()) occt.release(f)
     }
+  } catch (e) {
+    if (e instanceof RefitBroke && cameAs) e.came = cameAs(e.faces)
+    throw e
   } finally {
     whole?.release()
     read?.release()
