@@ -44,6 +44,16 @@ the same number as `appVersion`. How a release is cut is in
   edge; where a round runs on between them the refusal names the faces that
   have to share a wall. For an agent: `walls: [{ faces, thickness }]`.
 
+- **Walls along lines, and ribs** (Reverse engineer, 2026-12-24). An
+  **Extrude** can give the lines of its sketch a wall in place of taking
+  their regions: an open line a strip, a closed one a tube, to the line's
+  left, its right or half to each, and it follows the lines as they change.
+  A **Rib** fills an open line in its own plane down to the part's next
+  faces, a thickness to each side, its sides drafted or not; where the part
+  does not close it, it is refused. A project with one does not open in an
+  earlier version. For an agent: `thin: { thickness, side }` on an extrude,
+  and `{ kind: "rib", sketchId, thickness }`.
+
 - **Mesh Tools: a feature taken off, an edge sharpened, a rim put right,
   even triangles, the mesh parted** (2026-12-24). A boss, lettering or a
   marker dot's scar comes off and the surface round it is carried across the

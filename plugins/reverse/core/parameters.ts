@@ -223,9 +223,12 @@ const positive = (v: number) => Math.abs(v)
 export function slotsOf<T extends Slotted>(x: T, kind: string | undefined = x.kind): Slot<T>[] {
   const f = x as unknown as Fields
   switch (kind) {
+    case 'rib':
+      return [field('thickness', 'Thickness', 'length', positive), { path: 'draftDeg', label: 'Draft', kind: 'angle', get: (y) => num(y, 'draftDeg') || 0, set: (y, v) => ({ ...y, draftDeg: Math.min(30, Math.max(0, v)) }) }]
     case 'extrude': {
       const extent = f.extent as { kind: string } & Fields
       const out: Slot<T>[] = []
+      if (f.thin) out.push({ path: 'thin.thickness', label: 'Wall', kind: 'length', get: (y) => ((y as unknown as Fields).thin as { thickness: number }).thickness, set: (y, v) => ({ ...y, thin: { ...((y as unknown as Fields).thin as object), thickness: Math.abs(v) } }) })
       const ext = (key: string, label: string, tidy: (v: number) => number = (v) => v): Slot<T> => ({
         path: `extent.${key}`,
         label,

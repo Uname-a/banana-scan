@@ -76,6 +76,8 @@ export const FEATURE_ICONS: Record<Feature['kind'], KeyIconName> = {
   deleteFace: 'deleteFace',
   replaceFace: 'replaceFace',
   splitFace: 'splitFace',
+  // A wall stood on a line: an extrude's picture is the nearest.
+  rib: 'extrude',
   // A body grown all round: the wall of a shell is the nearest picture.
   offsetBody: 'shell',
   extend: 'extend',
@@ -194,6 +196,8 @@ export function bodyFeatureReading(f: Exclude<Feature, { kind: 'sketch' | 'extru
     }
     case 'replaceFace':
       return { text: `by ${names(f.sheet)}`, title: `${f.faces.map(faceText).join('; ')} of ${names(f.body)} replaced by ${names(f.sheet)}, the faces round it carried on or cut back to meet it` }
+    case 'rib':
+      return { text: `${len(f.thickness)} thick`, title: `A rib ${len(f.thickness)} thick along ${names(f.sketchId)}, filled to the faces of ${names(f.body)}${f.draftDeg ? `, its sides leaning ${Math.round(f.draftDeg * 100) / 100}°` : ''}` }
     case 'splitFace':
       return { text: `${f.faces.length} face${f.faces.length === 1 ? '' : 's'}`, title: `${f.faces.length} face${f.faces.length === 1 ? '' : 's'} of ${names(f.body)} split along ${f.sketchId !== undefined ? 'a sketch' : f.sheet !== undefined ? names(f.sheet) : 'a plane'}: ${f.faces.map(faceText).join('; ')}` }
     case 'deleteFace':

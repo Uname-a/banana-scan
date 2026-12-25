@@ -351,6 +351,10 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
               <KeyIcon name="splitFace" />
               <span>Split face</span>
             </button>
+            <button data-test="feature-rib" disabled={!hasBody || !features.some((f) => f.kind === 'sketch')} title="A rib along an open line of a sketch, filled in its plane as far as the part’s next faces" onClick={() => re.getState().startFeature('rib')}>
+              <Icon name="extrude" />
+              <span>Rib</span>
+            </button>
             <button data-test="feature-hole" disabled={!hasBody} title="A hole through the body along a cylinder or circle element, or a round face of the body" onClick={() => re.getState().startFeature('hole')}>
               <Icon name="hole" />
               <span>Hole</span>

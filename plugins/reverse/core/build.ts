@@ -50,6 +50,8 @@ import { curveLength, curveOfPieces, type PathCurve } from './pathPlanes'
 import { nearestOnPath } from './pathPieces'
 import { curveRibbon } from './curveCutter'
 import { WallsApart } from './kernelShellWalls'
+import { ribbed } from './rib'
+import { flatChains, thinProfiles } from './thinWall'
 import { facesBeside } from './loftBeside'
 import { loftedSkin, type LoftEnd } from './loftSkin'
 import { sweptSkin } from './sweepSkin'
@@ -2187,6 +2189,7 @@ export class Builder {
    *  same pick, given the same way: the same profile cut at each end of a
    *  bar is one region on purpose, and no junction let go to make it. */
   private notePicksLost(step: SolidStep, sketchOf: (id: number) => Sketch | undefined): void {
+    if (step.kind === 'extrude' && step.thin) return
     const sketch = this.placed.has(step.sketchId) ? null : sketchOf(step.sketchId)
     const regions = sketch ? findRegions(sketch) : this.placed.has(step.sketchId) ? this.placedRegions(step.sketchId) : null
     if (!regions) return
@@ -2216,6 +2219,11 @@ export class Builder {
     const placed = this.placed.get(step.sketchId)
     if (!placed) return this.onSketchFace(step)
     if (!placed.changed) return step
+    if (step.kind === 'extrude' && step.thin) {
+      const profiles = thinProfiles(placed, step.thin)
+      if (typeof profiles === 'string') throw new Error(profiles)
+      return { ...step, profiles, origin: placed.frame.origin, dir: placed.frame.normal }
+    }
     const all = this.placedRegions(step.sketchId)
     const regions = (step.regionPick ? regionsByPick(step.regionPick, all) : null) ?? matchRegions(step.regions, all)
     if (regions.length === 0) throw new Error(all.length > 0 ? lostPickWords(step.regions.length, this.names.get(step.sketchId) ?? `Sketch ${step.sketchId}`, all) : `The picked profiles are no longer closed — the projected pieces moved under them.${openEndsWords(placed.sketch)}`)
@@ -2922,6 +2930,10 @@ export class Builder {
         return this.replaceFaceOf(step, body)
       case 'splitFace':
         return this.splitFaceOf(step, body)
+      case 'rib': {
+        const placed = this.placed.get(step.sketchId)
+        return ribbed(k, body.shape, placed?.changed ? placed.frame : step.frame, placed?.changed ? flatChains(placed) : step.chains, step)
+      }
       case 'offsetBody':
         if (body.surface) return { shape: this.offsetSheetOf(step, body), history: new Map() }
         // Every face of an offset is new, and the offset's own.

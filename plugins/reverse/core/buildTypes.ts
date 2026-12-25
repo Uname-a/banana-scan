@@ -28,7 +28,7 @@ import { type EdgeFingerprint, type FaceFingerprint, matchTolerance } from './to
 export type SolidStep = Extract<BuildStep, { kind: 'extrude' | 'revolve' }>
 
 /** A feature step that works on a body already there. */
-export type BodyStep = Extract<BuildStep, { kind: 'shell' | 'fillet' | 'chamfer' | 'hole' | 'thread' | 'cutPlane' | 'mirror' | 'boolean' | 'split' | 'pattern' | 'draft' | 'moveFace' | 'deleteFace' | 'offsetBody' | 'extend' | 'fill' | 'replaceFace' | 'splitFace' }>
+export type BodyStep = Extract<BuildStep, { kind: 'shell' | 'fillet' | 'chamfer' | 'hole' | 'thread' | 'cutPlane' | 'mirror' | 'boolean' | 'split' | 'pattern' | 'draft' | 'moveFace' | 'deleteFace' | 'offsetBody' | 'extend' | 'fill' | 'replaceFace' | 'splitFace' | 'rib' }>
 
 /** Any step that can be previewed: everything but a failure and the
  *  placing of a sketch, which makes nothing to see. */

@@ -15,7 +15,7 @@ import type { Diagnosis, EdgeInfo, FaceInfo, SurfaceReport, TrimReport } from '.
 import type { BuiltCurve } from '../core/curveBuild'
 import type { NetworkReport } from '../core/networkBody'
 import type { DimPick } from '../core/draw'
-import type { AxisRef, BodyOp, BooleanOp, ChamferMode, CurveSource, ExtendWay, ExtrudeExtent, FaceProfile, Feature, FillHold, HoleAxis, MirrorPlane, NetworkFeature, PlaneRef, RegionBox, RegionPick, SplitKeep, StepFileRef, SurfaceFitParams, SurfaceShape, ThickenSide, TrimTool } from '../core/features'
+import type { AxisRef, BodyOp, BooleanOp, ChamferMode, CurveSource, ExtendWay, ExtrudeExtent, FaceProfile, Feature, FillHold, HoleAxis, MirrorPlane, NetworkFeature, PlaneRef, RegionBox, RegionPick, SplitKeep, StepFileRef, SurfaceFitParams, SurfaceShape, ThickenSide, ThinWall, TrimTool } from '../core/features'
 import type { ExprMap, Parameter } from '../core/parameters'
 import type { Region } from '../core/regions'
 import type { PlacedSegment } from '../core/segment'
@@ -331,6 +331,8 @@ export interface ExtrudeDraft {
   /** A flat face of a body as the profile, pulled as it stands, in place
    *  of a sketch's regions — see FaceProfile. */
   face?: FaceProfile
+  /** The sketch's lines given a wall, in place of its regions. */
+  thin?: ThinWall
   /** Set when the extrude was started from a flat face of a body: whether
    *  the result still follows the direction, joining outward and cutting
    *  inward, as a pulled face does. `sketchId` names the sketch of the
@@ -449,6 +451,7 @@ export type FeatureDraft = { exprs?: ExprMap; pose?: Pose } & (
   /** A face replaced by a surface, by the surface's body. */
   | { kind: 'replaceFace'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; sheet: number | null; keep: boolean }
   /** Faces split along one of three: a sketch, a sheet, a plane. */
+  | { kind: 'rib'; featureId?: number; name?: string; body: number | null; sketchId: number | null; thickness: number; side: 'both' | 'left' | 'right'; draftDeg: number; reverse?: boolean; exprs?: Record<string, string> }
   | { kind: 'splitFace'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; sketchId: number | null; sheet: number | null; plane: PlaneRef | null }
   | { kind: 'deleteFace'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; tangent: boolean }
   /** A body grown or shrunk all round; `keep` leaves the body as it was

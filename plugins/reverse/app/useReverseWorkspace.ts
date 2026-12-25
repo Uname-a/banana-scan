@@ -750,7 +750,7 @@ export function useReverseWorkspace({
   const draftFeature = (): Feature | null => {
     if (featureDraft) return featureOfDraft(featureDraft, featureDraft.featureId ?? PREVIEW_ID, 'Preview')
     if (!draft) return null
-    if (!extrudeDraft?.face && (draft.sketchId === null || draft.regions.length === 0)) return null
+    if (!extrudeDraft?.face && (draft.sketchId === null || (draft.regions.length === 0 && !extrudeDraft?.thin))) return null
     if (extrudeDraft) {
       const e = extrudeDraft.extent
       if (e.kind === 'toPlane' && !e.plane) return null
@@ -766,7 +766,7 @@ export function useReverseWorkspace({
       // A face pulled is previewed under the feature's own id too: the
       // face is found on the body as it stood before the extrude.
       const own = onPart || extrudeDraft.face !== undefined
-      return { id: own ? (extrudeDraft.featureId ?? PREVIEW_ID) : PREVIEW_ID, kind: 'extrude', name: 'Preview', sketchId: extrudeDraft.sketchId ?? 0, regions: extrudeDraft.regions, ...(extrudeDraft.face ? { face: extrudeDraft.face } : {}), extent: e, draftDeg: extrudeDraft.draftDeg, ...(extrudeDraft.direction ? { direction: extrudeDraft.direction } : {}), op: onPart ? extrudeDraft.op : 'new', visible: true }
+      return { id: own ? (extrudeDraft.featureId ?? PREVIEW_ID) : PREVIEW_ID, kind: 'extrude', name: 'Preview', sketchId: extrudeDraft.sketchId ?? 0, regions: extrudeDraft.regions, ...(extrudeDraft.face ? { face: extrudeDraft.face } : extrudeDraft.thin ? { thin: extrudeDraft.thin } : {}), extent: e, draftDeg: extrudeDraft.draftDeg, ...(extrudeDraft.direction ? { direction: extrudeDraft.direction } : {}), op: onPart ? extrudeDraft.op : 'new', visible: true }
     }
     if (revolveDraft) {
       if (!revolveDraft.axis || !(revolveDraft.angleDeg > 0)) return null
@@ -910,7 +910,7 @@ export function useReverseWorkspace({
     // nor one swept askew, whose stretch would be a shear.
     const prism =
       step.kind === 'extrude' && typeof step.from === 'number' && typeof step.to === 'number' && !step.until && step.draftDeg === 0 && !step.along
-        ? { key: `${step.sketchId}|${extrudeDraft?.regions.join(',')}|${step.faceProfile ? `face:${step.faceProfile.body}:${step.faceProfile.face.centroid.join(',')}` : ''}|${step.draftDeg}`, origin: step.origin, dir: step.dir, from: step.from, to: step.to }
+        ? { key: `${step.sketchId}|${extrudeDraft?.regions.join(',')}|${extrudeDraft?.thin ? `${extrudeDraft.thin.side}:${extrudeDraft.thin.thickness}` : ''}|${step.faceProfile ? `face:${step.faceProfile.body}:${step.faceProfile.face.centroid.join(',')}` : ''}|${step.draftDeg}`, origin: step.origin, dir: step.dir, from: step.from, to: step.to }
         : null
     ghostWanted.current = prism
     if (prism && ghostBase.current?.key === prism.key) {

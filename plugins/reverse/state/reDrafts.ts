@@ -148,6 +148,8 @@ export function featureDraftReady(d: FeatureDraft): boolean {
       return d.body !== null && d.faces.length > 0
     case 'replaceFace':
       return d.body !== null && d.faces.length > 0 && d.sheet !== null && d.sheet !== d.body
+    case 'rib':
+      return d.body !== null && d.sketchId !== null && d.thickness > 0
     case 'splitFace':
       return d.body !== null && d.faces.length > 0 && [d.sketchId, d.sheet, d.plane].filter((x) => x !== null).length === 1
     case 'offsetBody':
@@ -351,6 +353,8 @@ function drafted(d: FeatureDraft, id: number, name: string): Feature | null {
       return { id, kind: 'moveFace', name, body: d.body!, faces: d.faces.map((f) => f.fingerprint), offset: d.offset, visible: true }
     case 'replaceFace':
       return { id, kind: 'replaceFace', name, body: d.body!, faces: d.faces.map((f) => f.fingerprint), sheet: d.sheet!, ...(d.keep ? { keep: true } : {}), visible: true }
+    case 'rib':
+      return { id, kind: 'rib', name, body: d.body!, sketchId: d.sketchId!, thickness: d.thickness, ...(d.side !== 'both' ? { side: d.side } : {}), ...(d.draftDeg ? { draftDeg: d.draftDeg } : {}), ...(d.reverse !== undefined ? { reverse: d.reverse } : {}), visible: true }
     case 'splitFace':
       return { id, kind: 'splitFace', name, body: d.body!, faces: d.faces.map((f) => f.fingerprint), ...(d.sketchId !== null ? { sketchId: d.sketchId } : d.sheet !== null ? { sheet: d.sheet } : { plane: d.plane! }), visible: true }
     case 'deleteFace':
@@ -413,7 +417,7 @@ export function filletModeSwitch(d: Extract<FeatureDraft, { kind: 'fillet' }>, m
 export function extrudeDraftReady(d: ExtrudeDraft): boolean {
   const e = d.extent
   return (
-    (d.face !== undefined || (d.sketchId !== null && d.regions.length > 0)) &&
+    (d.face !== undefined || (d.sketchId !== null && (d.thin ? d.thin.thickness > 0 : d.regions.length > 0))) &&
     (e.kind !== 'toPlane' || Boolean(e.plane)) &&
     (e.kind !== 'toFace' || Boolean(e.face)) &&
     (e.kind !== 'toBody' || e.body >= 0) &&

@@ -8,9 +8,10 @@ import type { SectionFrame } from '../../../src/core/section/frame'
 import type { FitData, Vec3 } from '../../../src/core/types'
 import type { Pose } from '../../../src/core/systems'
 import type { ConstrainMode, ConstrainRef } from './autoConstrain'
-import type { BodyOp, BooleanOp, ChamferMode, CurveOn, CurveSource, RegionPick, EdgeRef, ExtendWay, ExtrudeUntil, FaceProfile, FaceRef, FillHold, LoftEndWay, ShellWall, SweepStand, NetworkFeature, Primitive, SplitKeep, SurfaceFitParams, SurfaceShape, ThickenSide, TrimPrimitive, VariableEdge } from './features'
+import type { BodyOp, BooleanOp, ChamferMode, CurveOn, CurveSource, RegionPick, EdgeRef, ExtendWay, ExtrudeUntil, FaceProfile, FaceRef, FillHold, LoftEndWay, ShellWall, SweepStand, ThinWall, NetworkFeature, Primitive, SplitKeep, SurfaceFitParams, SurfaceShape, ThickenSide, TrimPrimitive, VariableEdge } from './features'
 import type { LoopPiece, Profile } from './kernel'
 import type { ShadowSource } from './shadowPieces'
+import type { FlatChain } from './rib'
 import type { SweepRoute } from './sweepRoute'
 import type { WrapGeometry } from './wrap'
 import type { ThreadStandard } from './thread'
@@ -84,6 +85,8 @@ export type BuildStep =
        *  pulled as it stands; `profiles` is then empty, and `origin` and
        *  `dir` are the face's as last seen, replaced by the face found. */
       faceProfile?: FaceProfile
+      /** The profiles are a wall along the sketch's lines. */
+      thin?: ThinWall
     }
   | {
       kind: 'revolve'
@@ -134,6 +137,7 @@ export type BuildStep =
   | { kind: 'fill'; id: number; name: string; body: number; edges: EdgeRef[]; edgesWhere?: StoredPick<EdgeRef>[]; hold: FillHold; except?: EdgeRef[] }
   | { kind: 'replaceFace'; id: number; name: string; body: number; faces: FaceRef[]; facesWhere?: StoredPick<FaceRef>[]; sheet: number; keep?: boolean }
   /** `chains` and `dir` a sketch's, as a sheet's. */
+  | { kind: 'rib'; id: number; name: string; body: number; sketchId: number; frame: SectionFrame; chains: FlatChain[]; thickness: number; side: 'both' | 'left' | 'right'; draftDeg: number; reverse?: boolean }
   | { kind: 'splitFace'; id: number; name: string; body: number; faces: FaceRef[]; facesWhere?: StoredPick<FaceRef>[]; by: { sketchId: number; chains: LoopPiece[][]; dir: Vec3 } | { sheet: number } | { plane: PlaneGeometry } }
   /** A STEP file's bodies, by the key its text was handed to the builder
    *  under (Builder.addStepFiles). */

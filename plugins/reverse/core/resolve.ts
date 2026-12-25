@@ -16,6 +16,7 @@ import { type AxisRef, constrainRefs, type CurveFeature, type CurveSide, type Ed
 import type { Profile } from './kernel'
 import { moveMatrix } from './move'
 import { shadowPrimitive } from './shadowPieces'
+import { flatChains, thinProfiles } from './thinWall'
 import { liftPoint, loftProblem, loftProfile, pickedProfiles, profileMiddle, routeSweepGeometry, sketchChains, sweepGeometry, sweepPath } from './profiles'
 import { profilesMiddle, wrapDepthProblem, wrapOfGeometry, type WrapSurface } from './wrap'
 import { copiesOf, notRepeated } from './patternFeatures'
@@ -477,6 +478,16 @@ export function resolveFeatures(
       else steps.push({ kind: 'replaceFace', id: f.id, name: f.name, body: f.body, faces: f.faces, ...queriesOf(f), sheet: f.sheet, ...(f.keep ? { keep: true } : {}) })
       continue
     }
+    if (f.kind === 'rib') {
+      const sketch = sketches.get(f.sketchId)
+      const chains = sketch ? flatChains(sketch) : []
+      if (!sketch) failed(f, absent(f, f.sketchId, 'The sketch this rib is drawn from is gone.'))
+      else if (chains.length === 0) failed(f, 'The sketch has no lines to make a rib of.')
+      else if (!(f.thickness > 0)) failed(f, 'The rib needs a thickness.')
+      else if (!((f.draftDeg ?? 0) >= 0 && (f.draftDeg ?? 0) <= 30)) failed(f, 'A rib’s draft lies between 0 and 30°: its sides lean out from the line on.')
+      else steps.push({ kind: 'rib', id: f.id, name: f.name, body: f.body, sketchId: f.sketchId, frame: sketch.frame, chains, thickness: f.thickness, side: f.side ?? 'both', draftDeg: f.draftDeg ?? 0, ...(f.reverse !== undefined ? { reverse: f.reverse } : {}) })
+      continue
+    }
     if (f.kind === 'splitFace') {
       const base = { kind: 'splitFace' as const, id: f.id, name: f.name, body: f.body, faces: f.faces, ...queriesOf(f) }
       if (f.faces.length === 0) failed(f, 'Pick the face to split.')
@@ -725,7 +736,8 @@ export function resolveFeatures(
     // A sketch on a body's face is lifted in the frame it was last found
     // in; the builder finds the face again and moves what it lifted.
     const onFace: { onFace: SketchOnFace } | Record<string, never> = sketch?.plane.kind === 'bodyFace' ? { onFace: { body: sketch.plane.body, face: sketch.plane.face, frame: sketch.frame, ...(sketch.plane.offset ? { offset: sketch.plane.offset } : {}) } } : {}
-    const profiles = sketch ? pickedProfiles(f, sketch, regionsOf) : []
+    const thin = f.kind === 'extrude' && !faceProfile ? f.thin : undefined
+    const profiles = sketch ? (thin ? thinProfiles(sketch, thin) : pickedProfiles(f, sketch, regionsOf)) : []
     if (typeof profiles === 'string') {
       steps.push({ kind: 'failed', id: f.id, name: f.name, message: profiles })
       continue
@@ -801,7 +813,7 @@ export function resolveFeatures(
           break
         }
       }
-      steps.push({ kind: 'extrude', id: f.id, name: f.name, sketchId: f.sketchId, profiles, regions: f.regions, ...byPlaceOf(f), dir, origin, from, to, ...(until ? { until } : {}), draftDeg: f.draftDeg ?? 0, ...(along ? { along } : {}), op: f.op, target: f.target, ...onFace, ...(faceProfile ? { faceProfile } : {}) })
+      steps.push({ kind: 'extrude', id: f.id, name: f.name, sketchId: f.sketchId, profiles, regions: f.regions, ...byPlaceOf(f), dir, origin, from, to, ...(until ? { until } : {}), draftDeg: f.draftDeg ?? 0, ...(along ? { along } : {}), op: f.op, target: f.target, ...onFace, ...(faceProfile ? { faceProfile } : {}), ...(thin ? { thin } : {}) })
       continue
     }
     const axis = resolveAxis(f.axis, sketch!, ctx)

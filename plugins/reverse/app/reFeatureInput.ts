@@ -478,6 +478,11 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
       }
       if (has('keep')) out.keep = input.keep
       break
+    case 'rib':
+      if (has('sketchId')) out.sketchId = sketchNamed(input.sketchId as Ref).id
+      for (const k of ['thickness', 'side', 'draftDeg']) if (has(k)) out[k] = input[k]
+      if (has('reverse')) out.reverse = input.reverse ?? undefined
+      break
     case 'splitFace': {
       if (has('faces')) out.faces = facesPicked(s, bodyOf(), input.faces as FacePickIn[])
       const by = ['sketchId', 'sheet', 'plane'].filter((k) => has(k))
@@ -689,15 +694,26 @@ function commitExtrude(s: ReverseSession, input: Json): number {
     else patch.direction = d
   }
   if (input.op !== undefined) patch.op = input.op as ExtrudeDraft['op']
+  if (input.thin) {
+    if (before.face && input.sketchId === undefined) invalid('thin gives a sketch’s lines a wall; this extrude is pulled from a body’s face. Give a sketch (sketchId).')
+    patch.thin = { side: 'both', ...before.thin, ...(input.thin as object) } as ExtrudeDraft['thin']
+    patch.regions = []
+  } else if (input.thin === null) patch.thin = undefined
+  const walled = input.thin !== undefined ? Boolean(input.thin) : Boolean(before.thin) && input.regions === undefined
+  if (walled && input.regions !== undefined) invalid('An extrude takes a sketch’s regions (regions) or gives its lines a wall (thin), not both.')
+  if (before.thin && !walled) {
+    patch.thin = undefined
+    if (input.sketchId === undefined && input.regions === undefined) patch.regions = regionKeys(s, sketchNamed(before.sketchId!), undefined)
+  }
   if (input.sketchId !== undefined) {
     const sketch = sketchNamed(input.sketchId as Ref)
-    Object.assign(patch, { sketchId: sketch.id, regions: regionKeys(s, sketch, input.regions) })
+    Object.assign(patch, { sketchId: sketch.id, regions: walled ? [] : regionKeys(s, sketch, input.regions) })
   } else if (input.regions !== undefined && before.sketchId === null) invalid('This extrude is pulled from a body’s face, which has no regions to pick — give a sketch with them (sketchId) to extrude that instead.')
   else if (input.regions !== undefined && before.sketchId !== null) patch.regions = regionKeys(s, sketchNamed(before.sketchId), input.regions)
   re().setExtrude(patch)
   const d = re().extrudeDraft!
   const next = withExpressions({ ...before, kind: 'extrude' }, { ...d, kind: 'extrude' }, input.exprs as Json | undefined, 'extrude', plainNumbers(input))
-  re().setExtrude({ extent: next.extent, draftDeg: next.draftDeg, exprs: next.exprs })
+  re().setExtrude({ extent: next.extent, draftDeg: next.draftDeg, ...(next.thin ? { thin: next.thin } : {}), exprs: next.exprs })
   if (!extrudeDraftReady(re().extrudeDraft!)) invalid('The extrude needs a profile — a sketch’s regions or a face — and an extent with everything it names.')
   const id = re().commitExtrude()
   if (id === null) throw new CommandError('failed', 'The extrude could not be made.')
@@ -973,11 +989,12 @@ export function addFeature(s: ReverseSession, input: Json, prepared?: PreparedFi
       } else if (input.sketchId === undefined) invalid('An extrude takes a sketch (sketchId) or a face of a body (face).')
       else {
         const sketch = sketchNamed(input.sketchId as Ref)
-        r.startExtrude(sketch.id, regionKeys(s, sketch, input.regions))
+        if (input.thin && input.regions !== undefined) invalid('An extrude takes a sketch’s regions (regions) or gives its lines a wall (thin), not both.')
+        r.startExtrude(sketch.id, input.thin ? [] : regionKeys(s, sketch, input.regions))
       }
       const id = commitExtrude(s, { ...input, sketchId: undefined, regions: undefined })
-      if (input.face === undefined) keepRegionPick(id, input.regions)
-      const hole = input.face === undefined ? largestInside(s, sketchNamed(input.sketchId as Ref), input.regions) : undefined
+      if (input.face === undefined && !input.thin) keepRegionPick(id, input.regions)
+      const hole = input.face === undefined && !input.thin ? largestInside(s, sketchNamed(input.sketchId as Ref), input.regions) : undefined
       return { id, ...(hole ? { largestInside: hole } : {}) }
     }
     case 'revolve': {

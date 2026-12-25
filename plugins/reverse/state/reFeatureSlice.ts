@@ -176,6 +176,11 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
         case 'replaceFace':
           draft = { kind, body: [...s.bodies].reverse().find((b) => !b.surface)?.id ?? null, faces: [], sheet: [...s.bodies].reverse().find((b) => b.surface)?.id ?? null, keep: false }
           break
+        case 'rib': {
+          const last = [...s.features].reverse().find((f) => f.kind === 'sketch')
+          draft = { kind, body, sketchId: last?.id ?? null, thickness: DEFAULT_WALL_MM, side: 'both', draftDeg: 0 }
+          break
+        }
         case 'splitFace':
           draft = { kind, body, faces: [], sketchId: null, sheet: null, plane: null }
           break
@@ -315,6 +320,9 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
           break
         case 'replaceFace':
           draft = { kind: 'replaceFace', ...head, body: f.body, faces: f.faces.map((fp) => ({ hash: -1, fingerprint: fp })), sheet: f.sheet, keep: f.keep ?? false }
+          break
+        case 'rib':
+          draft = { kind: 'rib', ...head, body: f.body, sketchId: f.sketchId, thickness: f.thickness, side: f.side ?? 'both', draftDeg: f.draftDeg ?? 0, ...(f.reverse !== undefined ? { reverse: f.reverse } : {}) }
           break
         case 'splitFace':
           draft = { kind: 'splitFace', ...head, body: f.body, faces: f.faces.map((fp) => ({ hash: -1, fingerprint: fp })), sketchId: f.sketchId ?? null, sheet: f.sheet ?? null, plane: f.plane ?? null }

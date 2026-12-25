@@ -86,7 +86,7 @@ export function FeatureEditor() {
   const describeEdge = describeEdgeIn(len.units)
   const set = (patch: Partial<FeatureDraft>) => re.getState().setFeatureDraft(patch)
   const ready = featureDraftReady(d)
-  const title: Record<FeatureDraftKind, string> = { network: 'Patch network', import: 'Import STEP', moveBody: 'Move body', offsetBody: 'Offset body', draft: 'Draft', moveFace: 'Move face', deleteFace: 'Delete face', replaceFace: 'Replace face', splitFace: 'Split face', shell: 'Shell', fillet: 'Fillet', chamfer: 'Chamfer', hole: 'Hole', thread: 'Thread', extract: 'Extract', gear: 'Gear', cutPlane: 'Cut by plane', mirror: 'Mirror', boolean: 'Combine bodies', sheet: 'Sheet', split: 'Split', curve: 'Curve', loft: 'Loft', sweep: 'Sweep', wrap: 'Wrap onto surface', thicken: 'Thicken', extend: 'Extend sheet', fill: 'Fill opening', pattern: 'Pattern', surface: 'Fit surface', trim: 'Trim' }
+  const title: Record<FeatureDraftKind, string> = { network: 'Patch network', import: 'Import STEP', moveBody: 'Move body', offsetBody: 'Offset body', draft: 'Draft', moveFace: 'Move face', deleteFace: 'Delete face', replaceFace: 'Replace face', splitFace: 'Split face', rib: 'Rib', shell: 'Shell', fillet: 'Fillet', chamfer: 'Chamfer', hole: 'Hole', thread: 'Thread', extract: 'Extract', gear: 'Gear', cutPlane: 'Cut by plane', mirror: 'Mirror', boolean: 'Combine bodies', sheet: 'Sheet', split: 'Split', curve: 'Curve', loft: 'Loft', sweep: 'Sweep', wrap: 'Wrap onto surface', thicken: 'Thicken', extend: 'Extend sheet', fill: 'Fill opening', pattern: 'Pattern', surface: 'Fit surface', trim: 'Trim' }
   const sketches = features.filter((f): f is SketchFeature => f.kind === 'sketch')
   const curves = features.filter((f) => f.kind === 'curve' && f.id !== d?.featureId)
   const testKind = d.kind === 'cutPlane' ? 'cut-plane' : d.kind === 'moveFace' ? 'move-face' : d.kind === 'deleteFace' ? 'delete-face' : d.kind === 'replaceFace' ? 'replace-face' : d.kind === 'splitFace' ? 'split-face' : d.kind === 'offsetBody' ? 'offset-body' : d.kind === 'moveBody' ? 'move-body' : d.kind
@@ -338,6 +338,42 @@ export function FeatureEditor() {
             <span>Keep the surface</span>
           </label>
           <p className="hint">The faces round it are carried on or cut back to meet the surface. Of several faces the largest is replaced, the others healed over first.</p>
+        </>
+      )
+      break
+    case 'rib':
+      fields = (
+        <>
+          {bodySelect(d.body, (body) => set({ body }))}
+          <label className="field">
+            <span>Line</span>
+            <select data-test="rib-sketch" value={d.sketchId ?? ''} onChange={(e) => set({ sketchId: e.target.value === '' ? null : Number(e.target.value) })}>
+              <option value="">Select…</option>
+              {sketches.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Num label="Thickness" testId="rib-thickness" slot="thickness" value={d.thickness} nominal="length" onCommit={(v) => set({ thickness: Math.abs(v) })} hint="Square to the sketch’s plane; with a draft, at the line" />
+          <label className="field">
+            <span>Stands</span>
+            <select data-test="rib-side" value={d.side} onChange={(e) => set({ side: e.target.value as 'both' })}>
+              <option value="both">Half to each side of the plane</option>
+              <option value="left">In front of the plane</option>
+              <option value="right">Behind the plane</option>
+            </select>
+          </label>
+          <Num label="Draft" unit="°" testId="rib-draft" slot="draftDeg" value={d.draftDeg} nominal="angle" onCommit={(v) => set({ draftDeg: Math.min(30, Math.max(0, v)) })} hint="Each side leans out from the line towards the part" />
+          <label className="field">
+            <span>Fills</span>
+            <select data-test="rib-reverse" value={d.reverse === undefined ? '' : String(d.reverse)} onChange={(e) => set({ reverse: e.target.value === '' ? undefined : e.target.value === 'true' })}>
+              <option value="">The side the part closes</option>
+              <option value="false">Left of the line</option>
+              <option value="true">Right of the line</option>
+            </select>
+          </label>
         </>
       )
       break

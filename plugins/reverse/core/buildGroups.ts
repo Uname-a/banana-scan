@@ -150,6 +150,11 @@ function touches(step: BuildStep, sketchOf: (id: number) => Sketch | undefined):
       reads.push(step.body, step.sheet)
       changes.push(step.body)
       break
+    case 'rib':
+      reads.push(step.body)
+      sketches.push(step.sketchId)
+      changes.push(step.body)
+      break
     case 'splitFace':
       reads.push(step.body)
       if ('sheet' in step.by) reads.push(step.by.sheet)

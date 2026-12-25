@@ -294,6 +294,13 @@ export interface FaceProfile {
   face: FaceRef
 }
 
+/** A wall along a sketch's lines: how thick, and where it stands — half to
+ *  each side of the line, or all to its left or its right as it was drawn. */
+export interface ThinWall {
+  thickness: number
+  side?: 'both' | 'left' | 'right'
+}
+
 export interface ExtrudeFeature extends FeatureFlags {
   id: number
   kind: 'extrude'
@@ -312,6 +319,9 @@ export interface ExtrudeFeature extends FeatureFlags {
   regionsByPlace?: string[]
   /** A face of a body pulled as it stands, in place of a sketch's regions. */
   face?: FaceProfile
+  /** The sketch's lines given a wall, in place of its regions, which are
+   *  then empty — see thinWall.ts. */
+  thin?: ThinWall
   extent: ExtrudeExtent
   /** Degrees the sides lean in as the extrusion goes away from the sketch
    *  plane — a moulded boss's draft; absent or 0 for straight sides. The
@@ -749,6 +759,27 @@ export interface SplitFaceFeature extends FeatureFlags {
   sketchId?: number
   sheet?: number
   plane?: PlaneRef
+  visible: boolean
+}
+
+/** A rib: a sketch's open lines filled in their own plane as far as the
+ *  part's next faces, and joined to the body — see rib.ts. */
+export interface RibFeature extends FeatureFlags {
+  id: number
+  kind: 'rib'
+  name: string
+  body: number
+  sketchId: number
+  thickness: number
+  /** Half to each side of the sketch plane, or all of it to the side its
+   *  normal points to (left) or away from it (right). */
+  side?: 'both' | 'left' | 'right'
+  /** Degrees each side leans out from the line on. */
+  draftDeg?: number
+  /** Filled to the line's right as it was drawn (true), to its left (false);
+   *  absent, to whichever of the two the part closes, the left first. */
+  reverse?: boolean
+  exprs?: Record<string, string>
   visible: boolean
 }
 
@@ -1411,7 +1442,7 @@ export type TrimPrimitive = {
   footprint?: Vec3[]
 } | Exclude<Primitive, { kind: 'slab' | 'prism' | 'gear' }>
 
-export type BodyFeature = ShellFeature | FilletFeature | ChamferFeature | HoleFeature | ThreadFeature | CutPlaneFeature | MirrorFeature | BooleanFeature | SplitFeature | PatternFeature | DraftFeature | MoveFaceFeature | DeleteFaceFeature | OffsetBodyFeature | ExtendFeature | FillFeature | ReplaceFaceFeature | SplitFaceFeature
+export type BodyFeature = ShellFeature | FilletFeature | ChamferFeature | HoleFeature | ThreadFeature | CutPlaneFeature | MirrorFeature | BooleanFeature | SplitFeature | PatternFeature | DraftFeature | MoveFaceFeature | DeleteFaceFeature | OffsetBodyFeature | ExtendFeature | FillFeature | ReplaceFaceFeature | SplitFaceFeature | RibFeature
 export type Feature = SketchFeature | CurveFeature | ExtrudeFeature | RevolveFeature | ExtractFeature | GearFeature | SheetFeature | LoftFeature | SweepFeature | WrapFeature | ThickenFeature | SurfaceFeature | NetworkFeature | TrimFeature | ImportFeature | MoveBodyFeature | BodyFeature
 
 /** The solid an extracted element or shadow becomes, resolved to plain
@@ -1525,6 +1556,8 @@ export function referencesOf(f: Feature): number[] {
       return [f.body, f.sheet]
     case 'splitFace':
       return [f.body, ...(f.sketchId !== undefined ? [f.sketchId] : []), ...(f.sheet !== undefined ? [f.sheet] : [])]
+    case 'rib':
+      return [f.body, f.sketchId]
     case 'pattern':
       return [f.body, ...(f.features ?? []), ...(f.path === undefined ? [] : [f.path])]
     default:

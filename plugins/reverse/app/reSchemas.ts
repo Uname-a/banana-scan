@@ -721,6 +721,10 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
       sketchId: featureRef('sketch'),
       regions: regionsIn,
       face: obj({ body: bodyRef, face: facePick }, ['body', 'face'], 'Pull a flat face of a body instead of a sketch’s regions.'),
+      thin: oneOf(
+        [obj({ thickness: num('The wall, mm.', { exclusiveMinimum: 0 }), side: str('Where it stands: half to each side of the line (both, the default), or all to its left or right as it was drawn.', { enum: ['both', 'left', 'right'] }) }, ['thickness'], 'The wall.'), { type: 'null' }],
+        'In place of regions: every line, arc and spline drawn in the sketch gets this wall, following them as they change — an open chain a strip, a closed one a tube. null goes back to regions.',
+      ),
       extent: extentIn,
       draftDeg: num('Degrees the sides lean in as the solid goes away from the sketch plane; 0 (the default) for straight sides. The panel shows it as a taper the other way round.'),
       direction: oneOf(
@@ -729,7 +733,7 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
       ),
       op,
       target: targetIn,
-      exprs: exprsIn('extent.from, extent.to, extent.total, draftDeg'),
+      exprs: exprsIn('extent.from, extent.to, extent.total, draftDeg, thin.thickness'),
     },
     ['kind', 'extent'],
     'A sketch’s regions — or a body’s flat face — extruded along the sketch plane’s normal, or along a direction of its own.',
@@ -1092,6 +1096,21 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
     ['kind', 'body', 'faces', 'sheet'],
     'Replace a face of a solid by a surface: the faces round it are carried on, or cut back, each on its own surface, to meet it — a flat roof made the dome the scan shows. At a rebuild the neighbours meet it wherever they then stand. What stands on the face is made after it. Refused where more than the face would go, where the surface does not reach across, and where the solid is not valid or does not come back whole from a STEP file.',
   ),
+  rib: obj(
+    {
+      kind: kind('rib'),
+      name: nameIn,
+      body: { ...bodyRef, description: 'The body it goes into, by id or name; the last solid by default.' },
+      sketchId: { ...featureRef('sketch'), description: 'The sketch with the open line, in the plane of the rib — not on the face it stands on. Each open chain is a rib.' },
+      thickness: num('Square to the sketch plane, mm; with a draft, at the line.', { exclusiveMinimum: 0 }),
+      side: str('Half to each side of the sketch plane (both, the default), or all to the side its normal points to (left) or the other (right).', { enum: ['both', 'left', 'right'] }),
+      draftDeg: num('Degrees each side leans out from the line towards the part (default 0).', { minimum: 0, maximum: 30 }),
+      reverse: oneOf([bool('true: to the line’s right as it was drawn; false: to its left.'), { type: 'null' }], 'Which side of the line is filled; left out, the one the part closes.'),
+      exprs: exprsIn('thickness, draftDeg'),
+    },
+    ['kind', 'sketchId', 'thickness'],
+    'A rib or a gusset: an open line filled in its own plane as far as the part’s next faces, and joined to it. The ends of the line are run on to the part. Refused where the part does not close it.',
+  ),
   splitFace: obj(
     {
       kind: kind('splitFace'),
@@ -1409,6 +1428,7 @@ export const FEATURE_EXAMPLES: Record<string, Record<string, unknown>> = {
   hole: { kind: 'hole', body: 'Solid 1', axis: { kind: 'point', face: 5 }, insert: 'M3' },
   gear: { kind: 'gear', name: 'Gear', teeth: 34, module: 2.25, pressureDeg: 20, helixDeg: 15, shift: 0, tipDiameter: 83.7, rootDiameter: 73.6, origin: [0, 0, 0], dir: [0, 0, 1], zeroDir: [1, 0, 0], from: 0, to: 12, phaseDeg: 0, bore: 20, op: 'new' },
   replaceFace: { kind: 'replaceFace', name: 'Crowned roof', body: 'Housing', faces: [{ near: { at: [0, 0, 30], radius: 1 } }], sheet: 'Roof fit' },
+  rib: { kind: 'rib', name: 'Gusset', body: 'Bracket', sketchId: 'Gusset line', thickness: 3, draftDeg: 1 },
   splitFace: { kind: 'splitFace', name: 'Parting line', body: 'Housing', faces: [{ near: { at: [40, 0, 12], radius: 1 } }], plane: { kind: 'world', axis: 'z', offset: 12 } },
   fill: { kind: 'fill', name: 'Window closed', body: 'Flange skin', edges: [{ open: true, near: { at: [40, 0, 12], radius: 8 } }], hold: 'tangent' },
   extend: { kind: 'extend', name: 'Skin carried on', body: 'Flange skin', edges: [{ open: true }], distance: 3, way: 'curved' },
@@ -1437,6 +1457,7 @@ export const EXAMPLE_NOTES: Record<string, string> = {
   shell: 'Solid 1 hollowed to a 1.2 mm wall, open at its face 2.',
   wrap: 'Every closed region of the sketch “Label text” — drawn on a plane tangent to the measured “Cylinder 1”, its v along the axis — wrapped round it with their lengths kept and stood 0.6 mm out of it, joined to the body they meet: raised lettering. op "cut" sinks them in instead.',
   replaceFace: 'The flat roof of “Housing” made the surface fitted to the scan there; its walls are carried on, or cut back, to meet it.',
+  rib: 'A line drawn slantwise from the wall to the floor of “Bracket”, on the plane through its middle, filled down into the corner 3 mm thick and joined.',
   splitFace: 'The wall of “Housing” at x = 40 split at z = 12, so that what lies above can be drafted alone.',
   fill: 'The hole in “Flange skin” about (40, 0, 12) closed with a patch that runs on smoothly from the skin all round it, where the scan shows nothing.',
   extend: 'The fitted surface “Flange skin” carried on 3 mm past every open edge, bending on as it bends there — then split it by the sheets it now crosses and sew them (boolean join).',
