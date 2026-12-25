@@ -256,6 +256,9 @@ export function splitCreases(
   const stamp = new Uint32Array(vertexCount)
   const first = new Uint32Array(vertexCount)
   const groupOfCorner = new Uint32Array(indices.length)
+  // The vertices with more than one side — a few hundred of a scan's
+  // millions, and the only ones pass two has to look at again.
+  const sided: number[] = []
   for (let v = 0; v < vertexCount; v++) {
     const begin = offsets[v], end = offsets[v + 1]
     const k = end - begin
@@ -280,6 +283,11 @@ export function splitCreases(
         }
       }
     }
+    const root = find(0)
+    let one = true
+    for (let i = 1; one && i < k; i++) one = find(i) === root
+    if (one) continue
+    sided.push(v)
     for (let i = 0; i < k; i++) {
       const t = list[begin + i] * 3
       const c = indices[t] === v ? 0 : indices[t + 1] === v ? 1 : 2
@@ -293,10 +301,9 @@ export function splitCreases(
   const copies: number[] = []
   const newIndices = indices.slice()
   let slots = new Int32Array(64)
-  for (let v = 0; v < vertexCount; v++) {
-    const begin = offsets[v], end = offsets[v + 1]
-    const k = end - begin
-    if (k < 2) continue
+  for (const v of sided) {
+    const begin = offsets[v]
+    const k = offsets[v + 1] - begin
     if (slots.length < k) slots = new Int32Array(k * 2)
     slots.fill(-1, 0, k)
     let keep = -1

@@ -163,6 +163,7 @@ export function useProject({
     let scan: PreparedScan | null = null
     let nominal: PreparedNominal | null = null
     let image: PreparedImage | null = null
+    let staged = true
     let committed = false
     try {
       const { manifest, members } = await client().unpack(new Uint8Array(await file.arrayBuffer()))
@@ -194,6 +195,7 @@ export function useProject({
       if (imageFile) image = await prepareImage(imageFile)
 
       await meshClient.commitImport({ scan: scan?.id ?? null, nominal: nominal?.id ?? null })
+      staged = false
       commitScan(scan)
       commitNominal(nominal)
       commitImage(image)
@@ -265,7 +267,10 @@ export function useProject({
       scan?.view.dispose()
       nominal?.view.dispose()
       if (!committed) image?.bitmap.close()
-      await meshClient.discardImport([scan?.id, nominal?.id].filter((id): id is number => id !== undefined))
+      // Nothing is left staged once it is committed — and asking then would
+      // wait for the part's tree and its closed shells, seconds on a large
+      // scan, which the worker is at by now.
+      if (staged) await meshClient.discardImport([scan?.id, nominal?.id].filter((id): id is number => id !== undefined))
     }
   }, () => settled || !sessionIsDirty() || window.confirm(t('project.confirmOpen')))
 

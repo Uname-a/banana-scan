@@ -26,6 +26,10 @@ the same number as `appVersion`. How a release is cut is in
     of millions put in order for a percentile or a few places. The nearest
     face is found and the patches are joined quicker too; every figure is the
     one it was.
+  - **Opening a project or a scan** is over when the scan is on the screen: it
+    waited on for the tree its places are picked by, which is built behind it.
+    The triangles of a binary PLY are read straight off, and the sharp edges
+    are parted quicker.
 
 - **Curves in 3D, read off the scan** (Reverse engineer, 2026-12-24). A new
   feature, **Curve**: smoothly through points clicked on the scan, or down
