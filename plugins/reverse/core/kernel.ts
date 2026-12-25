@@ -46,6 +46,9 @@ import { type Filled, fillOpenings } from './kernelFill'
 import { shellWalls, WallsApart } from './kernelShellWalls'
 import { facesAt, pointsOn } from './kernelFaceAt'
 import { type Cutters, type FaceReplaced, type FacesSplit, replaceFace, splitFaces } from './kernelReplace'
+import { refitBody, type RefitAsk, type RefitMade } from './refitBody'
+import { RefitBroke } from './kernelRefit'
+import { type Untrimmed, untrimFace } from './kernelUntrim'
 import { type LoftFold, loftFold, type LoftFoldOptions } from './loftFold'
 export { arcPiece, loopMiddle, piecePoints, rectangleLoop } from './loops'
 export { composeHistory } from './kernelMath'
@@ -1578,6 +1581,34 @@ export class ReKernel {
     })
     if (made === null) throw dragged!
     return made
+  }
+
+  /** The faces of a solid moved onto the scan and the solid made again on
+   *  them, its rounds healed over first and put back at their radius: what
+   *  each face was moved by and how the scan lies on it, before and after.
+   *  One that comes out no valid closed solid is refused with the faces it
+   *  broke at (RefitBroke). */
+  refitTracked(solid: Shape, ask: RefitAsk): RefitMade {
+    let broke: RefitBroke | null = null
+    const made = run('Refitting the body', () => {
+      try {
+        return refitBody(this.occt, this, solid, ask)
+      } catch (e) {
+        if (!(e instanceof RefitBroke)) throw e
+        broke = e
+        return null
+      }
+    })
+    if (made === null) throw broke!
+    return made
+  }
+
+  /** A face of a body as a sheet of its own without its edges: the whole of
+   *  its surface — one with no end carried `by` past the face, a tenth of
+   *  its longest side where null — or, with `drop`, the face without the
+   *  boundaries those edges are of. The body stays as it is. */
+  untrimFace(body: Shape, faceHash: number, drop: readonly number[], by: number | null): Untrimmed {
+    return run('Untrimming the face', () => untrimFace(this.occt, this, body, faceHash, drop, by))
   }
 
   /** A sheet offset along its faces' normals by `distance`, against them by
