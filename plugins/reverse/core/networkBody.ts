@@ -18,6 +18,7 @@
 // along a shared curve is named, with the gap the faces left there.
 
 import type { Vec3 } from '../../../src/core/types'
+import type { BodyCheck } from './bodyCheck'
 import type { Shape, ReKernel } from './kernel'
 import type { KernelMesh } from './kernelTypes'
 import type { CellOutcome, NetworkReading } from './network'
@@ -31,6 +32,8 @@ const GRID_PER_SPAN = 3
  *  three samples a span — 25 across a sixth of a sphere — meshed it 0.1 %
  *  short of the solid made of the same patches. */
 const GHOST_SIDE = 48
+/** And its steps a side where only its distance from the scan is read. */
+const THIN_SIDE = 12
 /** The sewing tolerance, mm: faces either side of a curve share its poles,
  *  and a T-junction's side, fitted to its curves, lies within microns of
  *  them; more where the gaps read more. */
@@ -67,6 +70,10 @@ export interface NetworkReport {
    *  (deg) and the curve's stand-off from the body's edge (mm). */
   bodies: { curve: number; patch: number; mode: 'contact' | 'tangent'; angle: number; gap: number }[]
   closed: boolean
+  /** How the body and the scan it was laid out over lie to each other
+   *  (bodyCheck.ts): of a network laid out evenly over a whole scan, and of
+   *  any other that closes. */
+  check?: BodyCheck
   /** Shared curves the patches did not sew along, the body left open
    *  there, and the gap between their faces, mm. */
   unsewn?: { curve: number; gap: number }[]
@@ -359,6 +366,29 @@ export function networkGhost(reading: NetworkReading): { mesh: KernelMesh; repor
     report: { ...report, closed, ms: { ...report.ms, faces: performance.now() - began } },
     volume: Math.abs(volume),
   }
+}
+
+/** The ghost's patches with as few triangles as tell how far they lie off
+ *  the scan: hundreds of patches at GHOST_SIDE are millions. */
+export function thinGhost(reading: NetworkReading): { positions: Float32Array; indices: Uint32Array } {
+  const positions: number[] = []
+  const indices: number[] = []
+  const q: Vec3 = [0, 0, 0]
+  for (const { net } of (reading.fit as NetworkFitResult).patches) {
+    const base = positions.length / 3
+    const rows = Math.max(THIN_SIDE, GRID_PER_SPAN * net.nu)
+    const cols = Math.max(THIN_SIDE, GRID_PER_SPAN * net.nv)
+    for (let i = 0; i <= rows; i++) for (let j = 0; j <= cols; j++) {
+      patchPoint(net, i / rows, j / cols, q)
+      positions.push(q[0], q[1], q[2])
+    }
+    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) {
+      const a = base + i * (cols + 1) + j
+      const b = a + cols + 1
+      indices.push(a, b, b + 1, a, b + 1, a + 1)
+    }
+  }
+  return { positions: Float32Array.from(positions), indices: Uint32Array.from(indices) }
 }
 
 /** A patch sampled PATCH_GRID × PATCH_GRID, row-major along u. */

@@ -50,14 +50,28 @@ export function evenPiece(scan: ScanPaths, laid: EvenlyLaid): EvenPiece | string
   const region: NetworkRegion = { seed, planes: [], sink: 0, laid }
   const mesh = regionMesh(scan, region)
   if (typeof mesh === 'string') return mesh
-  const area = (m: { positions: ArrayLike<number>; indices: ArrayLike<number> }, take: (t: number) => boolean) => {
-    let sum = 0
-    for (let t = 0; t < m.indices.length / 3; t++) if (take(t)) sum += triangleArea(m.positions, m.indices[t * 3], m.indices[t * 3 + 1], m.indices[t * 3 + 2])
-    return sum
+  return { region, mesh, left: leftOf(mesh, scan), filled: filledOf(mesh) }
+}
+
+/** How much of a closed scan's surface closes its holes, as a share. */
+export function filledOf(m: RegionMesh): number {
+  let all = 0
+  let filled = 0
+  for (let t = 0; t < m.indices.length / 3; t++) {
+    const a = triangleArea(m.positions, m.indices[t * 3], m.indices[t * 3 + 1], m.indices[t * 3 + 2])
+    all += a
+    if (m.of[t] === OF_FILL) filled += a
   }
-  const all = area(mesh, () => true)
-  const filled = area(mesh, (t) => mesh.of[t] === OF_FILL)
-  return { region, mesh, left: Math.max(0, 1 - (all - filled) / area(scan, () => true)), filled: all > 0 ? filled / all : 0 }
+  return all > 0 ? filled / all : 0
+}
+
+/** The share of the scan's area that is not in the closed mesh made of it. */
+export function leftOf(m: RegionMesh, scan: { positions: ArrayLike<number>; indices: ArrayLike<number> }): number {
+  let all = 0
+  let kept = 0
+  for (let t = 0; t < scan.indices.length / 3; t++) all += triangleArea(scan.positions, scan.indices[t * 3], scan.indices[t * 3 + 1], scan.indices[t * 3 + 2])
+  for (let t = 0; t < m.indices.length / 3; t++) if (m.of[t] !== OF_FILL) kept += triangleArea(m.positions, m.indices[t * 3], m.indices[t * 3 + 1], m.indices[t * 3 + 2])
+  return all > 0 ? Math.max(0, 1 - kept / all) : 0
 }
 
 /** Whether an even layout may stand in for one by creases that did not

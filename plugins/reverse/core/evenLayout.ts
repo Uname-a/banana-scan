@@ -43,6 +43,7 @@
 import { closestOnTriangle, emptyHit, NominalSurface } from '../../../src/core/deviation/surface'
 import { ScanPaths } from '../../../src/core/geometry/scanPath'
 import type { Vec3 } from '../../../src/core/types'
+import { LOST_LIMITS, missedOf, offLimit } from './bodyCheck'
 import { CoarseMesh, next, prev } from './coarseMesh'
 import type { NetworkNode } from './features'
 import { MinHeap } from './minHeap'
@@ -86,6 +87,13 @@ export const EVEN_SPANS = 8
  *  most of it is under so many times that. */
 const FLAT_SHARE = 0.1
 const NOISE_OVER = 1.5
+/** Where a layout went past something of the scan, a pin or a blind hole
+ *  thinner than the least patch, it is laid out again with patches there of
+ *  so many of the scan's edges — four of them round a pin of four edges
+ *  across, then of three — while that finds more of it (LOST_LIMITS). */
+const FINER_EDGES = [3, 2]
+/** All such places have no more patches than about this between them. */
+const FINER_PATCHES = 300
 /** How fast a patch's length may grow along the scan. */
 const GRADE = 0.5
 /** A side along a sharp edge turns by no more than this many radians. */
@@ -150,17 +158,65 @@ export function evenLayout(m: RegionMesh, opts: EvenOptions = {}): EvenLayout | 
   const lines = new FoldLines(folds, m.edge)
   embed(fine, scan, lines, folds, m.edge)
   const normals = vertexNormals(fine)
-  // Down to edges the bends can be read over.
-  const middle = coarsened(fine, normals)
-  const sizes = patchSizes(middle, m, lines, opts.patches)
   const on = new OnScan(full.positions, full.indices, m.edge)
-  coarsen(middle, sizes, on)
-  const coarse = evened(middle, sizes, on, lines)
-  const pairs = pairTriangles(coarse.mesh, coarse.bends)
-  if (typeof pairs === 'string') return pairs
-  const quads = withoutDoublets(pairs, coarse.mesh)
-  spread(quads, coarse.mesh, on, lines)
-  return drawn(quads, coarse.mesh, full, on, lines)
+  /** One layout, its patches no longer than `most` at each of the scan's
+   *  points, and what of the scan it went past. */
+  const once = (from: CoarseMesh, most?: Float64Array): Laid | string => {
+    // Down to edges the bends can be read over.
+    const middle = coarsened(from, normals.slice(), most)
+    const sizes = patchSizes(middle, m, lines, opts.patches)
+    coarsen(middle, sizes, on)
+    const coarse = evened(middle, sizes, on, lines)
+    const pairs = pairTriangles(coarse.mesh, coarse.bends)
+    if (typeof pairs === 'string') return pairs
+    const quads = withoutDoublets(pairs, coarse.mesh)
+    spread(quads, coarse.mesh, on, lines)
+    return drawn(quads, coarse.mesh, full, on, lines, limit)
+  }
+  const limit = offLimit(m)
+  let best = once(fine.packed().mesh)
+  if (typeof best === 'string') return best
+  const most = new Float64Array(full.positions.length / 3).fill(Infinity)
+  for (const edges of FINER_EDGES) {
+    const lost = lostOf(full, best.off, LOST_LIMITS * limit)
+    if (lost.area === 0) break
+    const size = Math.max(edges * m.edge, Math.sqrt(lost.area / FINER_PATCHES))
+    lost.at.forEach((x, v) => {
+      if (x) most[v] = size
+    })
+    const again = once(fine.packed().mesh, most)
+    if (typeof again === 'string') break
+    // Kept where it goes past less.
+    if (lostOf(full, again.off, LOST_LIMITS * limit).area < lost.area) best = again
+  }
+  return best.layout
+}
+
+/** A layout and how far each of the scan's points lies off its cells, 0 for
+ *  one within the limit. */
+interface Laid {
+  layout: EvenLayout
+  off: Float32Array
+}
+
+/** The scan's points past the limit in one piece with one past `far`, and
+ *  the area they are of. */
+function lostOf(full: { positions: Float32Array; indices: Uint32Array }, off: Float32Array, far: number): { at: Uint8Array; area: number } {
+  const at = new Uint8Array(off.length)
+  for (let v = 0; v < off.length; v++) if (off[v] > far) at[v] = 1
+  // Along the triangles to the end of each piece.
+  for (let more = true; more;) {
+    more = false
+    for (let t = 0; t < full.indices.length; t += 3) {
+      const v = [full.indices[t], full.indices[t + 1], full.indices[t + 2]]
+      if (!v.some((x) => at[x] === 1)) continue
+      for (const x of v) if (at[x] === 0 && off[x] > 0) {
+        at[x] = 1
+        more = true
+      }
+    }
+  }
+  return { at, area: missedOf(full, at, 0).area }
 }
 
 /** The sharp edges without those that only run beside a longer one, nearer
@@ -487,9 +543,11 @@ function keeps(c: CoarseMesh, h: number, ring: number[], on?: OnScan): number {
 interface Middle {
   mesh: CoarseMesh
   normals: Float64Array
+  /** The longest a patch may be at each, mm. */
+  most: Float64Array
 }
 
-function coarsened(fine: CoarseMesh, normals: Float64Array): Middle {
+function coarsened(fine: CoarseMesh, normals: Float64Array, most?: Float64Array): Middle {
   let area = 0
   let used = 0
   for (let f = 0; f * 3 < fine.half; f++) area += Math.hypot(...fine.cross(f)) / 2
@@ -500,14 +558,18 @@ function coarsened(fine: CoarseMesh, normals: Float64Array): Middle {
     let mean = 0
     for (let h = 0; h < fine.half; h++) mean += fine.length(h) / fine.half
     smoothed(fine, normals, Math.min(12, Math.ceil((edge / mean) ** 2 / 2)))
-    takeAway(fine, edge, 1)
+    // Two edges a patch at the least, where patches are to be small.
+    takeAway(fine, most ? most.map((x) => Math.min(edge, x / 2)) : edge, 1)
   }
   const p = fine.packed()
   const own = new Float64Array(p.mesh.vertices * 3)
+  const longest = new Float64Array(p.mesh.vertices).fill(Infinity)
   p.to.forEach((i, v) => {
-    if (i >= 0) for (let a = 0; a < 3; a++) own[i * 3 + a] = normals[v * 3 + a]
+    if (i < 0) return
+    for (let a = 0; a < 3; a++) own[i * 3 + a] = normals[v * 3 + a]
+    if (most) longest[i] = most[v]
   })
-  return { mesh: p.mesh, normals: own }
+  return { mesh: p.mesh, normals: own, most: longest }
 }
 
 /** Unit normals evened out over the mesh, so many times; a sharp edge's own,
@@ -537,7 +599,7 @@ function onFolds(c: CoarseMesh): Uint8Array {
 }
 
 /** How long a patch is to be at each vertex, mm. */
-function patchSizes({ mesh: c, normals }: Middle, m: RegionMesh, lines: FoldLines, asked: number | undefined): Float64Array {
+function patchSizes({ mesh: c, normals, most }: Middle, m: RegionMesh, lines: FoldLines, asked: number | undefined): Float64Array {
   smoothed(c, normals, 3)
   const n = c.vertices
   const bend = new Float64Array(n)
@@ -579,6 +641,12 @@ function patchSizes({ mesh: c, normals }: Middle, m: RegionMesh, lines: FoldLine
     longest = Math.min(diagonal, longest * by)
     turn *= by
     h = made(longest, turn)
+  }
+  // Smaller where a layout went past something, on top of the count: the
+  // rest of the part keeps its own.
+  if (most.some((x) => x < Infinity)) {
+    for (let v = 0; v < n; v++) h[v] = Math.min(h[v], most[v])
+    graded(c, h)
   }
   return h
 }
@@ -1117,8 +1185,8 @@ function spread(q: Quads, c: CoarseMesh, on: OnScan, lines: FoldLines): void {
 }
 
 /** The corners, sides and cells as the build reads them, each cell with its
- *  points of the scan. */
-function drawn(q: Quads, c: CoarseMesh, full: { positions: Float32Array; indices: Uint32Array }, on: OnScan, lines: FoldLines): EvenLayout {
+ *  points of the scan; and the points further off all of them than `limit`. */
+function drawn(q: Quads, c: CoarseMesh, full: { positions: Float32Array; indices: Uint32Array }, on: OnScan, lines: FoldLines, limit: number): Laid {
   const { positions: points, indices } = full
   const ids = new Map<number, number>()
   const nodes: NetworkNode[] = []
@@ -1188,18 +1256,24 @@ function drawn(q: Quads, c: CoarseMesh, full: { positions: Float32Array; indices
   const count = points.length / 3
   const step = Math.max(1, Math.ceil(count / MOST_POINTS))
   const faces = facings(points, indices)
-  for (let i = 0; i < count; i += step) {
-    if (i % 4096 < step) checkTime()
+  const off = new Float32Array(count)
+  for (let i = 0; i < count; i++) {
+    if (i % 4096 === 0) checkTime()
     const p = at3(points, i)
     const got = near.at(p, faces(i), Infinity)
-    if (!got) continue
+    // Nearer to one that faces another way, at a sharp edge, it is there.
+    if (!got || dist(got.point, p) > limit) {
+      const any = near.nearest(p).off
+      if (any > limit) off[i] = any
+    }
+    if (!got || i % step !== 0) continue
     const cell = Math.floor(near.index[got.triangle * 3] / (row * row))
     if (dist(got.point, p) > reach[cell]) continue
     const [u, v] = uvOf(got.triangle, got.point, gp, near.index, row)
     xyz[cell].push(p[0], p[1], p[2])
     uv[cell].push(u, v)
   }
-  return {
+  const layout: EvenLayout = {
     nodes,
     curves,
     cells: raw.map((r, i) => {
@@ -1216,6 +1290,7 @@ function drawn(q: Quads, c: CoarseMesh, full: { positions: Float32Array; indices
       return { seed: [g[m], g[m + 1], g[m + 2]], corners: r.corners, sides: r.sides, xyz: Float64Array.from(xyz[i]), uv: Float64Array.from(uv[i]) }
     }),
   }
+  return { layout, off }
 }
 
 /** The way the scan faces at each of its points: its triangles' round it. */

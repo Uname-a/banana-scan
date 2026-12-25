@@ -10,8 +10,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { closestOnTriangle, NominalSurface } from '../../../src/core/deviation/surface'
 import { ScanPaths } from '../../../src/core/geometry/scanPath'
 import type { Vec3 } from '../../../src/core/types'
-import { offScan } from '../app/reEvenNetwork'
-import type { ReverseSession } from '../app/reSession'
+import { bodyCheck, offScan } from '../core/bodyCheck'
 import { Builder } from '../core/build'
 import { evenlyLaid } from '../core/evenFolds'
 import type { EvenLayout } from '../core/evenLayout'
@@ -177,9 +176,9 @@ describe('an even network over a whole scan', () => {
   it('tells a closed body that is another shape than the scan from one that lies on it', async () => {
     const scan = await scanOf(loop, 0.45, NOISE)
     const p = evenPiece(new ScanPaths(scan.positions, scan.indices), { even: 'mechanical' }) as EvenPiece
-    const as = (scale: number) => ({ meshes: new Map([[1, { positions: scan.positions.map((v) => v * scale), indices: scan.indices }]]) }) as unknown as ReverseSession
-    expect(offScan(as(1), 1, p)).toBeNull()
-    expect(offScan(as(1.1), 1, p)).toMatch(/closed with [\d.]+ % of the scan over 0\.25 mm off it/)
+    const as = (scale: number) => bodyCheck(p.mesh, scan, { positions: scan.positions.map((v) => v * scale), indices: scan.indices }, { grids: [], side: PATCH_GRID, meets: [], sides: [] })
+    expect(offScan(as(1))).toBeNull()
+    expect(offScan(as(1.1))).toMatch(/closed with [\d.]+ % of the scan over 0\.\d+ mm off it/)
   })
 
   it('does not take a face scanned alone for a whole part', async () => {

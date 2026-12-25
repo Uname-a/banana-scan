@@ -91,10 +91,12 @@ import { cutElsewhereWords, cutsElsewhere } from './cutElsewhere'
 import { ScanPaths } from '../../../src/core/geometry/scanPath'
 import { type NetworkBodies, type NetworkReading, readNetwork } from './network'
 import { type NetworkRegion, type RegionMesh, regionMesh } from './regionMesh'
+import { TimeUp } from './timeLimit'
 import { evenlyLaid } from './evenFolds'
 import { EVEN_SPANS } from './evenLayout'
 import { regionLayout, regionReading } from './regionLayout'
-import { emptyReport, networkBody, networkGhost, type NetworkReport } from './networkBody'
+import { bodyCheck, bodyWords } from './bodyCheck'
+import { emptyReport, networkBody, networkGhost, type NetworkReport, PATCH_GRID, thinGhost } from './networkBody'
 export { type BodyBrief, type BodyCheck, type BodyStep, type BuildResult, type BuildSteps, type BuiltBody, type Diagnosis, type DrawnBody, type EdgeBrief, type EdgeInfo, type FaceInfo, type FeatureResult, type FilletTries, type FilletTry, type Overlap, type PreviewResult, type PreviewStep, type SketchStep, type SolidStep, stepKeys, type SurfaceReport, type TrimReport } from './buildTypes'
 
 /** How far out of the face a hole drilled into one starts, mm. */
@@ -906,11 +908,35 @@ export class Builder {
     // cells and the fit came to.
     try {
       const { shape, report, faceOf } = networkBody(this.kernel, reading)
+      try {
+        this.checkNetwork(step, report, () => this.kernel.mesh(shape, meshDeflection(diagonalOf(this.kernel, shape))))
+      } catch (e) {
+        this.kernel.release(shape)
+        throw e
+      }
       return { shape, report, patches: faceOf }
     } catch (e) {
       if (isTrap(e)) throw e
       return { message: e instanceof Error ? e.message : String(e), report: emptyReport(reading) }
     }
+  }
+
+  /** A network's body read against the scan, both ways, into its report
+   *  (bodyCheck.ts): one laid out evenly, and any other that closes over a
+   *  whole piece of the scan. */
+  private checkNetwork(step: Extract<BuildStep, { kind: 'network' }>, report: NetworkReport, mesh: () => { positions: ArrayLike<number>; indices: ArrayLike<number> }): void {
+    const even = step.region?.laid !== undefined && 'even' in step.region.laid
+    if (!even && (step.region || !report.closed || step.cells.length === 0)) return
+    let scan: RegionMesh
+    try {
+      scan = this.regionOf(even ? step.region! : { seed: step.cells[0].seed, planes: [], sink: 0, laid: { even: 'mechanical' } }).mesh
+    } catch (e) {
+      // A piece of the scan that cannot be closed has no inside to compare.
+      if (even || e instanceof TimeUp) throw e
+      return
+    }
+    const net = even ? { grids: report.patches.map((p) => p.grid), side: PATCH_GRID, meets: report.curves, sides: report.patches.map((p) => p.sides) } : { grids: [], side: PATCH_GRID, meets: [], sides: [] }
+    report.check = bodyCheck(scan, this.paths!, mesh(), net, step.fit.tolerance)
   }
 
   /** A surface fitted through the step's region of the scan, as a face,
@@ -2573,6 +2599,7 @@ export class Builder {
     const reading = this.networkReading(step)
     if ('message' in reading) return { mesh: { positions: new Float32Array(0), normals: new Float32Array(0), indices: new Uint32Array(0) }, volume: 0, closed: false, network: reading.report, failure: { message: reading.message, where: [] } }
     const ghost = networkGhost(reading)
+    this.checkNetwork(step, ghost.report, () => thinGhost(reading))
     return { mesh: ghost.mesh, volume: ghost.volume, closed: ghost.report.closed, network: ghost.report }
   }
 
@@ -4747,6 +4774,7 @@ export class Builder {
         const refused = made.report.cells.filter((c) => 'refused' in c)
         const unsewn = made.report.unsewn ?? []
         if (unsewn.length > 0) this.stepWarnings.push(`The patches did not sew along ${unsewn.map((u) => `curve ${u.curve} (gap ${(u.gap * 1000).toFixed(1)} µm)`).join(', ')} — their faces stand apart there and the body is open along it; give the strip across it more spans, or draw the curve again.`)
+        if (made.report.check) this.stepWarnings.push(...bodyWords(made.report.check, made.report.patches.length))
         results.push({ id: step.id, status: 'ok', network: made.report, ...(refused.length > 0 ? { note: `${refused.length} cell${refused.length === 1 ? '' : 's'} not filled: ${refused.map((c) => ('refused' in c ? c.refused : '')).join('; ')}.` } : {}) })
         return
       }
