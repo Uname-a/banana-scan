@@ -96,6 +96,14 @@ describe('a sheet carried on through the commands', () => {
     expect(await areaOf('Side')).toBeCloseTo(42 * 12, 1)
   })
 
+  it('lists a sheet’s open edges when they are asked for', async () => {
+    await wall('Side', [0, 2], [0, 20])
+    const asked = (await run<Described & { bodies: { faceList: unknown[]; facesLeftOut?: string }[] }>('reverse.body.describe', { body: 'Side', edges: true, where: { open: true } })).bodies[0]
+    expect(asked.edgeList).toHaveLength(4)
+    expect(asked.faceList).toHaveLength(0)
+    expect(asked.facesLeftOut).toMatch(/open picks edges/)
+  })
+
   it('refuses a solid, an edge between two faces, and what is no edge of the sheet', async () => {
     await add({ kind: 'sketch', name: 'Plan', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { shapes: [{ kind: 'rectangle', id: 1, center: [0, 0], size: [20, 20], fixed: true }] } })
     await add({ kind: 'extrude', name: 'Raw', sketchId: 'Plan', regions: 'all', extent: { kind: 'distance', from: 0, to: 10 }, op: 'new' })

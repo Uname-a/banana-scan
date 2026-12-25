@@ -111,7 +111,7 @@ export const describe: Command<{ body?: Ref; edges?: boolean; before?: Ref; wher
 }
 
 /** The terms of a query that only edges answer. */
-const EDGE_ONLY = ['sides', 'through', 'loop'] as const
+const EDGE_ONLY = ['sides', 'through', 'loop', 'open'] as const
 
 export const bodySet: Command<{ body: Ref; name?: string | null; color?: string | null; visible?: boolean }> = {
   name: 'set',
