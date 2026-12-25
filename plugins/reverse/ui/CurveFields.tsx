@@ -93,7 +93,7 @@ export function CurveFields({ source: s, smooth, sketches, curves, curve, onChan
         s.sides.map((side, i) => (
           <label className="field" key={i}>
             <span>{i === 0 ? 'One side' : 'The other'}</span>
-            <PlaneSelect value={'plane' in side ? side.plane : null} testId={`curve-side-${i + 1}`} placeholder={'body' in side ? 'A body’s face' : 'The face clicked'} onChange={(plane) => onChange({ ...s, sides: s.sides.map((x, k) => (k === i ? { plane } : x)) as typeof s.sides })} />
+            <PlaneSelect value={'plane' in side ? side.plane : null} testId={`curve-side-${i + 1}`} placeholder={'body' in side ? 'A body’s face' : 'at' in side && Number.isNaN(side.at[0]) ? 'Click a face, or choose…' : 'The face clicked'} onChange={(plane) => onChange({ ...s, sides: s.sides.map((x, k) => (k === i ? { plane } : x)) as typeof s.sides })} />
           </label>
         ))}
       {s.by === 'project' && (
@@ -123,6 +123,7 @@ export function CurveFields({ source: s, smooth, sketches, curves, curve, onChan
         </p>
       )}
       {!next && (s.by === 'points' || s.by === 'crease') && <p className="hint">Click for another point, drag one along the scan, or Ctrl-click one to take it out.</p>}
+      {!next && s.by === 'meet' && <p className="hint">Click again to put the last one elsewhere, or drag either point.</p>}
       {curve && (
         <p className="hint" data-test="curve-reading">
           {len.fmt(curve.length, 2)} long{curve.closed ? ', closed' : ''}

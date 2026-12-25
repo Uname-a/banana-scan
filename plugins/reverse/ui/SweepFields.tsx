@@ -56,7 +56,7 @@ export function SweepFields({ profile, path, route, sketches, curves, onChange }
         </button>
       </div>
       <p className="hint">
-        The profile sketch's largest region is carried along the path sketch's one chain of lines and arcs, from the end nearest the profile.
+        The profile sketch's largest region is carried along the path — a sketch's one chain of lines and arcs, or a curve — from the end nearest the profile.
         <InfoDot title="A sweep">
           <p>The section is held square to the path and turns as little as it can along it. Sketch the profile on a plane square to the path where it starts — one more than a degree off square is refused, saying by how much.</p>
           <p>A Curve read off the scan is a path too, however it bends: a profile sketched near its start is turned square to it there and set on it.</p>

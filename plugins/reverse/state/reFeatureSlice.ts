@@ -16,6 +16,7 @@ import { CLOSE_OTHERS, hideElement, hideSection, hideSketches, KIND_LABELS, last
 import { unplacedEdge } from './reSketchDraft'
 import type { ReState } from './reStore'
 import { loftSkinFields, sweepSkinFields } from './skinFields'
+import { hasWall, wallLeft, wallsCleared } from './shellDraft'
 import { DEFAULT_FLOOD_DEG, type DraftEdge, type DraftFace, type FeatureDraft } from './reTypes'
 
 /** A surface's box let go, with the expressions on its numbers: the region
@@ -136,9 +137,10 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
           // the other the path — the box swaps them if that guessed wrong.
           const [a, b] = s.features.filter((f): f is SketchFeature => f.kind === 'sketch').slice(-2)
           const closes = (f: SketchFeature | undefined) => f !== undefined && findRegions(f.sketch).length > 0
-          // With one sketch, or a curve drawn since the last, the curve is it.
+          // With one sketch, a curve drawn since the last, or two profiles and
+          // no sketch to follow, the curve is it.
           const curve = [...s.features].reverse().find((f) => f.kind === 'curve')
-          if (curve && (!b || curve.id > b.id)) {
+          if (curve && (!b || curve.id > b.id || (closes(a) && closes(b)))) {
             draft = { kind, profile: (closes(b) || !closes(a) ? (b ?? a) : a)?.id ?? null, path: curve.id, op: 'join' }
             break
           }
@@ -476,7 +478,14 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
         const out = new Set(all.map((f) => f.hash))
         return { featureDraft: { ...d, body: bodyId, faces: has ? faces.filter((f) => !out.has(f.hash)) : [...faces, ...all.filter((f) => !faces.some((x) => x.hash === f.hash))] } }
       }
-      if (d.kind === 'shell' || d.kind === 'replaceFace' || d.kind === 'splitFace') {
+      if (d.kind === 'shell') {
+        // Another body starts over; a face with a wall of its own is let go
+        // of it, and one picked is no more to open.
+        if (d.body !== bodyId) return { featureDraft: { ...wallsCleared(d), body: bodyId, faces: [face] } }
+        if (hasWall(d, face.hash)) return { featureDraft: wallLeft(d, face.hash) }
+        return { featureDraft: { ...d, faces: d.faces.some((f) => f.hash === face.hash) ? d.faces.filter((f) => f.hash !== face.hash) : [...d.faces, face] } }
+      }
+      if (d.kind === 'replaceFace' || d.kind === 'splitFace') {
         const faces = d.body === bodyId ? d.faces : []
         const has = faces.some((f) => f.hash === face.hash)
         return { featureDraft: { ...d, body: bodyId, faces: has ? faces.filter((f) => f.hash !== face.hash) : [...faces, face] } }
@@ -536,8 +545,9 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
       const d = s.featureDraft
       if (!d || (d.kind !== 'shell' && d.kind !== 'draft' && d.kind !== 'moveFace' && d.kind !== 'deleteFace' && d.kind !== 'replaceFace' && d.kind !== 'splitFace') || added.length === 0) return {}
       const faces = d.body === bodyId ? d.faces : []
-      const fresh = added.filter((f) => !faces.some((x) => x.hash === f.hash))
+      const fresh = added.filter((f) => !faces.some((x) => x.hash === f.hash) && !(d.kind === 'shell' && d.body === bodyId && hasWall(d, f.hash)))
       if (fresh.length === 0) return {}
+      if (d.kind === 'shell' && d.body !== bodyId) return { featureDraft: { ...wallsCleared(d), body: bodyId, faces: fresh } }
       if (d.kind === 'moveFace') return { featureDraft: { ...d, body: bodyId, faces: [...faces, ...fresh], snap: false, reading: null, lean: false, error: null } }
       return { featureDraft: { ...d, body: bodyId, faces: [...faces, ...fresh] } }
     }),

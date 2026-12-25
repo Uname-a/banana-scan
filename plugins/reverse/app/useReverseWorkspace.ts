@@ -707,6 +707,7 @@ export function useReverseWorkspace({
     if (onReverse && d && 'body' in d && d.body !== null) {
       const body = d.body
       if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace' || d.kind === 'replaceFace' || d.kind === 'splitFace') for (const f of d.faces) if (f.hash >= 0) faces.push({ bodyId: body, hash: f.hash })
+      if (d.kind === 'shell') for (const w of d.walls ?? []) for (const f of w.faces) if (f.hash >= 0) faces.push({ bodyId: body, hash: f.hash })
       if (d.kind === 'thread' && d.face && d.face.hash >= 0) faces.push({ bodyId: body, hash: d.face.hash })
       if (d.kind === 'extend' || d.kind === 'fill') for (const e of d.edges) if (e.hash >= 0) edges.push({ bodyId: body, hash: e.hash })
       if (d.kind === 'fillet' || d.kind === 'chamfer') {
@@ -994,6 +995,7 @@ export function useReverseWorkspace({
     }
     if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace' || d.kind === 'replaceFace' || d.kind === 'splitFace') {
       if (d.faces.some((f) => f.hash < 0)) re.setFeatureDraft({ faces: d.faces.map(faceOf) })
+      if (d.kind === 'shell' && d.walls?.some((w) => w.faces.some((f) => f.hash < 0))) re.setFeatureDraft({ walls: d.walls.map((w) => ({ ...w, faces: w.faces.map(faceOf) })) })
     } else if (d.kind === 'thread') {
       if (d.face && d.face.hash < 0) re.setFeatureDraft({ face: faceOf(d.face) })
     } else if (d.kind === 'fillet' || d.kind === 'chamfer' || d.kind === 'extend' || d.kind === 'fill') {
@@ -1193,7 +1195,9 @@ export function useReverseWorkspace({
     }
   }, [kernelStatus, fileName, triangleCount, appliedAlignment, session])
 
-  const liveMapOn = useRePrefs((s) => s.liveMap)
+  // A curve has no faces to hold the scan against: no map beside its box.
+  const curveOpen = useReverse((s) => s.featureDraft?.kind === 'curve')
+  const liveMapOn = useRePrefs((s) => s.liveMap) && !curveOpen
   const liveMapRange = useRePrefs((s) => s.liveMapRange)
   const colormap = usePrefs((s) => s.colormap)
   const bodyMap = useReverse((s) => s.bodyMap)

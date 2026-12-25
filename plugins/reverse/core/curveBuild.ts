@@ -115,14 +115,17 @@ export function buildCurve(step: CurveStep, host: CurveHost): BuiltCurve {
       const found = rimRun(g, { at: s.at, angleDeg: s.angleDeg ?? CURVE_FACE_DEG, open: s.open, near: s.near, across: s.open ? undefined : host.across(g) })
       if (typeof found === 'string') throw new Error(found)
       const shape = g.exact && !step.smooth ? shapeOf(found.run, { closed: found.closed, tolerance, cutAt: sharpTurns(found.run, found.closed) })! : shaped(found.run, found.closed, true)
-      return finished(step, shape, found.closed, g, found.loops > 1 && !s.near && !s.open ? `The face has ${found.loops} rims: this is the longest. near picks another by a point beside it.` : undefined)
+      return finished(step, shape, found.closed, g, found.loops > 1 && !s.near && !s.open ? `The face has ${found.loops} rims: this is the longest. A point beside another picks that one (near).` : undefined)
     }
     case 'tube': {
       const g = host.ground('scan')
       const t = traceTubeNow((origin, normal, near) => slicedNear(g.paths, origin, normal, near), { start: s.start, dir: s.dir, both: s.both, ...(s.maxLength !== undefined ? { maxLengthMm: s.maxLength } : {}) })
       if (!t.route) throw new Error(t.stops.map((x) => x.says).join(' ') || 'No tube was found there.')
       const size = [...t.stations.map((x) => x.size)].sort((a, b) => a - b)[t.stations.length >> 1]
-      const says = t.stops.map((x) => x.says).join(' ')
+      // An end where nothing closes round the middle any more is where a tube
+      // ends: said once, short; any other stop in its own words.
+      const ends = t.stops.filter((x) => x.kind === 'lost').map((x) => atWords(x.at))
+      const says = [...(ends.length > 0 ? [`Followed to where the scan no longer closes round it, at ${ends.join(' and at ')}.`] : []), ...t.stops.filter((x) => x.kind !== 'lost').map((x) => x.says)].join(' ')
       // Straights and round bends where it is a chain of them to within a
       // fiftieth of its size; any other a smooth curve down its middle.
       const chain = !step.smooth && t.residual && t.residual.max <= 0.02 * size ? routePieces(t.route, t.route.points[0]) : 'no chain'
@@ -258,6 +261,8 @@ function whereTheyMeet(step: CurveStep, s: Extract<CurveStep['source'], { by: 'm
     const scan = s.sides.some((x) => 'at' in x) ? host.ground('scan') : null
     // How far a side has to reach: over the points of both.
     const regions = s.sides.map((x) => ('at' in x ? regionOf(scan!, x.at, x.angleDeg ?? CURVE_FACE_DEG, host.across(scan!)) : null))
+    const [one, two] = regions
+    if (one && two && oneFace(one, two)) throw new Error('Both places lie on one face of the scan. Put the second on the other face, clear of the round between them.')
     const over: number[] = regions.flatMap((r) => (r ? Array.from(r.surface.positions) : []))
     for (const x of s.sides) {
       if (!('body' in x)) continue
@@ -420,6 +425,17 @@ export function planeFace(k: ReKernel, origin: Vec3, normal: Vec3, about: Vec3, 
 interface GroundRegion {
   surface: NominalSurface
   normals: Float32Array
+  /** The scan's triangles it is, by index. */
+  triangles: Uint32Array
+}
+
+/** Whether two places of a scan lie on one face of it: the lesser of their
+ *  two faces is, over half of it, the other. */
+function oneFace(a: GroundRegion, b: GroundRegion): boolean {
+  const of = new Set(a.triangles)
+  let both = 0
+  for (const t of b.triangles) if (of.has(t)) both++
+  return both > 0.5 * Math.min(a.triangles.length, b.triangles.length)
 }
 
 /** The face of the scan round a point, as a mesh of its own. */
@@ -455,7 +471,7 @@ function regionOf(g: CurveGround, at: Vec3, angleDeg: number, across: Int32Array
     const l = Math.hypot(normals[i], normals[i + 1], normals[i + 2]) || 1
     for (let e = 0; e < 3; e++) normals[i + e] /= l
   }
-  return { surface: new NominalSurface(own, tri), normals }
+  return { surface: new NominalSurface(own, tri), normals, triangles }
 }
 
 /** A region of the scan as the surface it is, carried on: a plane or a

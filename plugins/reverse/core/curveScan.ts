@@ -101,7 +101,7 @@ export function creaseRun(found: CreaseSuggestion, points: readonly Vec3[], with
   })
   const far = on.findIndex((o) => o.off > within)
   // units-ok: build message, also the agent's answer
-  if (far >= 0) return `No crease lies within ${r3(within)} mm of point ${far + 1} ${atWords(points[far])}: the nearest is ${r3(on[far].off)} mm off. A point goes on the edge itself.`
+  if (far >= 0) return `No crease lies within ${r3(within)} mm of point ${far + 1} ${atWords(points[far])}: the nearest is ${r3(on[far].off)} mm off. A point goes on the edge itself; an edge the scan shows round is where its two faces would meet (by meet).`
   if (points.length === 1) {
     const used = new Set([on[0].curve])
     let run = curves[on[0].curve].run

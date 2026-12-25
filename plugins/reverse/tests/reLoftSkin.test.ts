@@ -95,6 +95,9 @@ describe('a loft by numbers', () => {
     const made = solid({ sections, closed: true })
     // A ring of 60 mm² at 40 mm, its cubic a hair off the circle.
     expect(made.volume / (60 * 2 * Math.PI * 40)).toBeCloseTo(1, 2)
+    // Three over one another are no ring: the way back runs through them.
+    const over = [0, 20, 40].map((z, i) => section(rect(at(z), 20 - z / 4, 8), at(z), `T${i}`))
+    expect(() => loftedSkin(k, { sections: over, closed: true })).toThrow(/after T0 lie on one side of it/)
   })
   it('does not fold between sections close together, held even', () => {
     const w = [40, 40, 24, 24.5, 24]

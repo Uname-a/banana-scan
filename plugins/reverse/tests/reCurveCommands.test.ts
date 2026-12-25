@@ -122,6 +122,11 @@ describe('curves on a block', () => {
     for (const p of [v.curve.start.at, v.curve.end.at]) expect(Math.hypot(p[1] - W, p[2] - H)).toBeLessThan(0.01)
     expect(pathOff(piecesOf('Sharp'), lineOff([0, W, H], [L, W, H])).max).toBeLessThan(0.5)
 
+    // Both clicks on the top, the second at the round's edge: no edge is
+    // read off one face twice over.
+    expect(await tried({ kind: 'curve', name: 'Twice', source: { by: 'meet', sides: [{ at: [30, 20, H] }, { at: [20, W - r - 1, H] }] } })).toMatchObject({ status: 'failed', message: expect.stringMatching(/one face of the scan/) })
+    await run('reverse.feature.remove', { feature: 'Twice' })
+
     const c = await add({ kind: 'curve', name: 'Crease', source: { by: 'crease', points: [[30, 0, 0]] } })
     expect(c.curve).toMatchObject({ pieces: { lines: 1 } })
     expect(c.curve.length).toBeCloseTo(L, 1)

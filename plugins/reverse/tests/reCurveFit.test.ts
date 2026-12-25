@@ -70,6 +70,21 @@ describe('a run read as what it is', () => {
     expect(lengthOf(s.pieces)).toBeCloseTo(40, 2)
   })
 
+  it('leaves a small round a round, where the two sides of a corner would meet far off it', () => {
+    // A rectangle of 30 by 20 with two corners rounded by 3, the other two
+    // sharp, its points 0.6 apart: six of them either side span the round.
+    const quarter = (cx: number, cy: number, from: number) => Array.from({ length: 8 }, (_, i): Vec3 => [cx + 3 * Math.cos(from + (i * Math.PI) / 16), cy + 3 * Math.sin(from + (i * Math.PI) / 16), 0])
+    const side = (a: Vec3, b: Vec3) => {
+      const n = Math.round(len(sub(b, a)) / 0.6)
+      return Array.from({ length: n }, (_, i): Vec3 => [a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n, 0])
+    }
+    const run = [...side([0, 0, 0], [30, 0, 0]), ...side([30, 0, 0], [30, 17, 0]), ...quarter(27, 17, 0), ...side([27, 20, 0], [3, 20, 0]), ...quarter(3, 17, Math.PI / 2), ...side([0, 17, 0], [0, 0, 0])]
+    const s = shapeOf(run, { closed: true, tolerance: 0.02, corners: true })!
+    expect(s.corners).toBe(2)
+    expect(s.max).toBeLessThan(0.05)
+    expect(lengthOf(s.pieces)).toBeCloseTo(100 - 6 * (2 - Math.PI / 2), 1)
+  })
+
   it('follows a bent run within the tolerance, and one smooth spline when asked', () => {
     const run = Array.from({ length: 300 }, (_, i) => helix(i * 0.01))
     const s = shapeOf(run, { closed: false, tolerance: 0.02 })!

@@ -44,6 +44,13 @@ the same number as `appVersion`. How a release is cut is in
   edge; where a round runs on between them the refusal names the faces that
   have to share a wall. For an agent: `walls: [{ faces, thickness }]`.
 
+- **Creases found stay on the scan** (Reverse engineer, 2026-12-24). On a
+  worn moulded part, Suggest creases drew a third of its curves off into the
+  air, up to 23 mm: a crease of few points, or one bridged over a gap, was
+  fitted with spans that no point held. Each span has its points now, and the
+  same part's curves keep within 0.6 mm of the scan. The Curve along a sharp
+  edge is read from them.
+
 - **Walls along lines, and ribs** (Reverse engineer, 2026-12-24). An
   **Extrude** can give the lines of its sketch a wall in place of taking
   their regions: an open line a strip, a closed one a tube, to the line's

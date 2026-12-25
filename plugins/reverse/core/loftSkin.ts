@@ -78,6 +78,10 @@ function evenSlopes(at: readonly number[], values: readonly Float64Array[], clos
   })
 }
 
+/** How far to the wrong side of a closed loft's section the next one may
+ *  lie, as a share of the way to it: a gap of half a ring and a little. */
+const RING_BACK = 0.3
+
 /** The skin's sections by number. Throws with a sentence where it cannot
  *  be. */
 export function loftRows(ask: SkinLoft): { at: number[]; loops: SkinLoop[]; caps: { outer: LoopPiece[]; holes: LoopPiece[][] }[]; volume: number } {
@@ -99,6 +103,14 @@ export function loftRows(ask: SkinLoft): { at: number[]; loops: SkinLoop[]; caps
     if (!(h > 1e-6)) throw new Error(`${own[i - 1].name} and ${own[i].name} have one middle: a loft goes from one section on to the next.`)
     at.push(at[i - 1] + h)
   }
+  // Round a ring the section before and the one after lie either side of a
+  // section's plane; both to one side, the skin turns back through itself.
+  if (closed)
+    ask.sections.forEach((s, i) => {
+      const n = normalize(s.normal)!
+      const off = [middles[(i + own.length - 2) % (own.length - 1)], middles[i + 1]].map((m) => dot(sub(m, middles[i]), n) / len(sub(m, middles[i])))
+      if (off[0] * off[1] > 0 && Math.min(...off.map(Math.abs)) > RING_BACK) throw new Error(`The section before and the one after ${s.name} lie on one side of it: closed, the loft would turn back through itself there. Closed takes sections one after another round a ring; leave this one open.`)
+    })
   // Each section's frame: its normal the way the loft goes, its axes the
   // last one's turned the least onto it.
   const frames: PathPlane[] = []

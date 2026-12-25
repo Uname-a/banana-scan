@@ -20,12 +20,18 @@ describe('the Curve box by clicks', () => {
     s = spotRemoved(spotMoved(s, 1, [5, 1, 0]), 0)
     expect(spotsOf(s)).toEqual([{ index: 0, at: [5, 1, 0] }, { index: 1, at: [9, 0, 0] }])
   })
-  it('takes the two faces that meet one after the other, then begins again', () => {
+  it('takes the two faces that meet one after the other, then puts the last elsewhere', () => {
     const s = click(emptySource('meet'), [1, 0, 0])
     expect(nextClick(s)).toBe('Click the other face.')
     const both = click(s, [0, 1, 0])
     expect(nextClick(both)).toBeNull()
-    expect(spotsOf(click(both, [2, 0, 0]))).toEqual([{ index: 0, at: [2, 0, 0] }])
+    expect(spotsOf(click(both, [2, 0, 0]))).toEqual([
+      { index: 0, at: [1, 0, 0] },
+      { index: 1, at: [2, 0, 0] },
+    ])
+    // Beside a plane chosen for the second, a click is the first's.
+    const plane = { ...both, sides: [{ at: [1, 0, 0] }, { plane: { kind: 'plane', id: 7 } }] } as CurveSource
+    expect(click(plane, [2, 0, 0])).toMatchObject({ sides: [{ at: [2, 0, 0] }, { plane: { id: 7 } }] })
   })
   it('takes a tube by where it is, then the way it goes along the wall', () => {
     const s = click(emptySource('tube'), [0, 0, 4], [10, 0, 6])

@@ -38,6 +38,7 @@ import { PlaneSelect } from './PlaneSelect'
 import { CurveFields } from './CurveFields'
 import { LoftSkinBox, SweepSkinBox } from './SkinFields'
 import { SweepFields } from './SweepFields'
+import { wallRemoved, wallsCleared } from '../state/shellDraft'
 import { isTrimElement } from '../state/reDrafts'
 import { NetworkFields } from './NetworkEditor'
 import type { ReactElement } from 'react'
@@ -146,7 +147,7 @@ export function FeatureEditor() {
     case 'shell':
       fields = (
         <>
-          {bodySelect(d.body, (body) => set({ body, faces: [] }))}
+          {bodySelect(d.body, (body) => set({ ...wallsCleared(d), body, faces: [] }))}
           <div className="field">
             <span>Open</span>
             <span className="picked" data-test="shell-faces">
@@ -157,10 +158,16 @@ export function FeatureEditor() {
           <Num label="Wall" testId="shell-thickness" slot="thickness" value={d.thickness} nominal="length" onCommit={(v) => set({ thickness: Math.abs(v), thicknessFrom: 'typed' })} hint="The wall left after the inside is taken away, inward from every face that stays. The arrow on the opened face drags it." />
           {(d.walls ?? []).map((w, i) => (
             <div key={i} data-test="shell-wall">
-              <Num label={`${w.faces.length} face${w.faces.length === 1 ? '' : 's'}`} testId={`shell-wall-${i}`} slot={`walls.${i}.thickness`} value={w.thickness} nominal="length" onCommit={(v) => set({ walls: d.walls!.map((x, j) => (j === i ? { ...x, thickness: Math.abs(v) } : x)) })} hint="The wall under these faces, in place of the one above" />
-              <button className="small" data-test="shell-wall-remove" title="These faces have the wall of the rest" onClick={() => set({ walls: d.walls!.filter((_, j) => j !== i) })}>
-                Remove
-              </button>
+              <Num label="Own wall" testId={`shell-wall-${i}`} slot={`walls.${i}.thickness`} value={w.thickness} nominal="length" onCommit={(v) => set({ walls: d.walls!.map((x, j) => (j === i ? { ...x, thickness: Math.abs(v) } : x)) })} hint="The wall under the faces named below it, in place of the one above. Click one of them on the part to let it go." />
+              <div className="field">
+                <span>of</span>
+                <span className="picked" data-test="shell-wall-faces">
+                  {w.faces.length === 1 ? describeFace(w.faces[0].fingerprint) : `${w.faces.length} faces`}
+                  <button className="clearpicks" data-test="shell-wall-remove" title="These faces have the wall of the rest" onClick={() => set(wallRemoved(d, i))}>
+                    Remove
+                  </button>
+                </span>
+              </div>
             </div>
           ))}
           {d.faces.length > 0 && (
@@ -1699,7 +1706,7 @@ export function FeatureEditor() {
       <BuildSays featureId={d.featureId} />
       {fields}
       {!planned && !leaning && <PreviewLine preview={ready ? preview : { status: 'idle' }} testPrefix={testKind} />}
-      {!planned && !leaning && <AnalysisRow testPrefix={testKind} />}
+      {!planned && !leaning && d.kind !== 'curve' && <AnalysisRow testPrefix={testKind} />}
       <button className="primary block" data-test={`${testKind}-create`} disabled={!ready} title="Enter does the same" onClick={() => re.getState().commitFeature()}>
         {d.featureId !== undefined
           ? 'Save changes'

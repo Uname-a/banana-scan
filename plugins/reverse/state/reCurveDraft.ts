@@ -48,10 +48,11 @@ export function clickedOn(s: CurveSource, at: Vec3, normal: Vec3 | null): CurveS
     case 'meet': {
       const [a, b] = s.sides
       const open = (x: typeof a) => 'at' in x && unset(x.at)
-      // Both there already: begun again, as a second measuring is.
       if (open(a)) return { ...s, sides: [{ ...a, at } as typeof a, b] }
       if (open(b)) return { ...s, sides: [a, { ...b, at } as typeof b] }
-      return { ...s, near: undefined, sides: [{ at }, 'at' in b ? { at: UNSET } : b] }
+      // Both there already: the last one clicked goes where this click is, as
+      // when it went amiss; the first stays, to be dragged.
+      return { ...s, near: undefined, sides: 'at' in b || !('at' in a) ? [a, { at }] : [{ at }, b] }
     }
     case 'tube': {
       if (unset(s.start) || !unset(s.dir)) return { ...s, start: normal ? addScaled(at, normal, -UNDER_WALL_MM) : at, dir: UNSET }

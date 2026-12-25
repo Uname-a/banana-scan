@@ -23,6 +23,10 @@ type SplinePiece = Extract<LoopPiece, { kind: 'spline' }>
 const SAME_MM = 1e-6
 /** A run turning by this much or more within a window is cut there, degrees. */
 export const CORNER_DEG = 40
+/** A corner comes within this many of the points' spacings of where its two
+ *  sides meet, as one worn by a scan does: a turn that stays further off is
+ *  a round, and stays one. */
+const WORN_STEPS = 1
 /** The window a corner is looked for over: this many of the points' own
  *  spacings either side. */
 const CORNER_STEPS = 6
@@ -363,8 +367,13 @@ export function shapeOf(given: readonly Vec3[], opts: ShapeOptions): CurveShape 
   const window = CORNER_STEPS * spacing
   let cuts = opts.cutAt ? [...opts.cutAt] : opts.corners ? cornersOf(points, closed, window) : []
   if (opts.corners && !opts.cutAt && cuts.length > 0) {
-    const moved = cuts.map((i) => cornerPoint(points, i, closed, window))
-    cuts.forEach((i, k) => (points[i] = moved[k]))
+    const worn = Math.max(WORN_STEPS * spacing, opts.tolerance)
+    const moved = cuts.map((i) => cornerPoint(points, i, closed, window)).map((p) => (points.some((q) => len(sub(p, q)) <= worn) ? p : null))
+    cuts.forEach((i, k) => {
+      const p = moved[k]
+      if (p) points[i] = p
+    })
+    cuts = cuts.filter((_, k) => moved[k])
   }
   const cornered = cuts.length > 0
   if (closed && cornered) {
