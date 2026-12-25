@@ -387,6 +387,12 @@ export function revolveMaxDeg(pitch: number | undefined): number {
 
 /** Hollow a body to a wall: the faces named are taken away to open it;
  *  none named leaves it closed, hollow inside. */
+/** Faces of a shell with a wall of their own. */
+export interface ShellWall {
+  faces: FaceRef[]
+  thickness: number
+}
+
 export interface ShellFeature extends FeatureFlags {
   id: number
   kind: 'shell'
@@ -398,6 +404,8 @@ export interface ShellFeature extends FeatureFlags {
    *  edgesWhere. */
   facesWhere?: StoredPick<FaceRef>[]
   thickness: number
+  /** Faces with walls of their own, the others `thickness`. */
+  walls?: ShellWall[]
   /** The expressions driving the numbers above, by the field as the box
    *  shows it — see parameters.ts; the numbers hold what they last came
    *  to. Absent when every number was typed as one. */

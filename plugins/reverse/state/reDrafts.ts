@@ -98,7 +98,7 @@ export function curveReady(s: CurveSource): boolean {
 export function featureDraftReady(d: FeatureDraft): boolean {
   switch (d.kind) {
     case 'shell':
-      return d.body !== null && d.thickness > 0
+      return d.body !== null && d.thickness > 0 && (d.walls ?? []).every((w) => w.faces.length > 0 && w.thickness > 0)
     case 'fillet':
       return d.body !== null && ((d.edges.length > 0 && d.radius > 0) || (d.edges.length === 0 && (d.variable?.length ?? 0) > 0)) && (d.variable ?? []).every((v) => v.radius[0] > 0 && v.radius[1] > 0)
     case 'chamfer':
@@ -272,7 +272,7 @@ function drafted(d: FeatureDraft, id: number, name: string): Feature | null {
   if (!featureDraftReady(d)) return null
   switch (d.kind) {
     case 'shell':
-      return { id, kind: 'shell', name, body: d.body!, faces: d.faces.map((f) => f.fingerprint), thickness: d.thickness, visible: true }
+      return { id, kind: 'shell', name, body: d.body!, faces: d.faces.map((f) => f.fingerprint), thickness: d.thickness, ...(d.walls?.length ? { walls: d.walls.map((w) => ({ faces: w.faces.map((f) => f.fingerprint), thickness: w.thickness })) } : {}), visible: true }
     case 'fillet':
       return { id, kind: 'fillet', name, body: d.body!, edges: d.edges.map((e) => e.fingerprint), radius: d.radius, chain: d.chain, ...(d.skipFailing ? { skipFailing: true } : {}), ...(d.variable?.length ? { variable: d.variable.map((v) => ({ edge: v.edge.fingerprint, radius: v.radius })) } : {}), visible: true }
     case 'chamfer':

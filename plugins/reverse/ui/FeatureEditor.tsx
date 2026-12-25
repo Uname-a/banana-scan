@@ -155,6 +155,19 @@ export function FeatureEditor() {
             </span>
           </div>
           <Num label="Wall" testId="shell-thickness" slot="thickness" value={d.thickness} nominal="length" onCommit={(v) => set({ thickness: Math.abs(v), thicknessFrom: 'typed' })} hint="The wall left after the inside is taken away, inward from every face that stays. The arrow on the opened face drags it." />
+          {(d.walls ?? []).map((w, i) => (
+            <div key={i} data-test="shell-wall">
+              <Num label={`${w.faces.length} face${w.faces.length === 1 ? '' : 's'}`} testId={`shell-wall-${i}`} slot={`walls.${i}.thickness`} value={w.thickness} nominal="length" onCommit={(v) => set({ walls: d.walls!.map((x, j) => (j === i ? { ...x, thickness: Math.abs(v) } : x)) })} hint="The wall under these faces, in place of the one above" />
+              <button className="small" data-test="shell-wall-remove" title="These faces have the wall of the rest" onClick={() => set({ walls: d.walls!.filter((_, j) => j !== i) })}>
+                Remove
+              </button>
+            </div>
+          ))}
+          {d.faces.length > 0 && (
+            <button data-test="shell-wall-add" title="The faces picked stay closed, with a wall of their own; pick the faces to open after" onClick={() => set({ walls: [...(d.walls ?? []), { faces: d.faces, thickness: d.thickness }], faces: [] })}>
+              Give the faces picked a wall of their own
+            </button>
+          )}
           <p className="hint" data-test="shell-source">
             {d.thicknessFrom === 'map' ? 'The wall is the Thickness map’s mean over the part.' : d.thicknessFrom === 'default' ? `No Thickness map measured — ${mm(DEFAULT_WALL_MM)} to start; measure the part in Wall thickness for its own.` : 'Wall as typed.'}
           </p>

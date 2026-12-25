@@ -43,6 +43,7 @@ import { type Thickened, thickenSheet, type ThickenWay } from './kernelThicken'
 import { type Extended, extendSheet } from './kernelExtend'
 import { offsetSheet } from './kernelOffsetSheet'
 import { type Filled, fillOpenings } from './kernelFill'
+import { shellWalls, WallsApart } from './kernelShellWalls'
 import { type Cutters, type FaceReplaced, type FacesSplit, replaceFace, splitFaces } from './kernelReplace'
 import { type LoftFold, loftFold, type LoftFoldOptions } from './loftFold'
 export { arcPiece, loopMiddle, piecePoints, rectangleLoop } from './loops'
@@ -1467,6 +1468,23 @@ export class ReKernel {
       if (cut !== null) reasons.push({ why: `by offset and cut, ${cut}`, raw: false })
       throw new KernelError(mostSpecific(reasons))
     })
+  }
+
+  /** A solid hollowed with walls of their own under some faces — see
+   *  kernelShellWalls.ts. Throws WallsApart where one does not meet the
+   *  walls beside it. */
+  shellWallsTracked(solid: Shape, open: readonly number[], thickness: number, walls: readonly { faces: readonly number[]; thickness: number }[]): Tracked {
+    const done = run('Shelling', (): Tracked | WallsApart => {
+      try {
+        return shellWalls(this.occt, this, solid, open, thickness, walls)
+      } catch (e) {
+        // Handed out past the wrapping, which would make plain words of it.
+        if (e instanceof WallsApart) return e
+        throw e
+      }
+    })
+    if (done instanceof WallsApart) throw done
+    return done
   }
 
   /** The outside rounds of a solid that an inward offset of `distance`

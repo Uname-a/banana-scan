@@ -8,7 +8,7 @@ import type { SectionFrame } from '../../../src/core/section/frame'
 import type { FitData, Vec3 } from '../../../src/core/types'
 import type { Pose } from '../../../src/core/systems'
 import type { ConstrainMode, ConstrainRef } from './autoConstrain'
-import type { BodyOp, BooleanOp, ChamferMode, CurveOn, CurveSource, RegionPick, EdgeRef, ExtendWay, ExtrudeUntil, FaceProfile, FaceRef, FillHold, LoftEndWay, SweepStand, NetworkFeature, Primitive, SplitKeep, SurfaceFitParams, SurfaceShape, ThickenSide, TrimPrimitive, VariableEdge } from './features'
+import type { BodyOp, BooleanOp, ChamferMode, CurveOn, CurveSource, RegionPick, EdgeRef, ExtendWay, ExtrudeUntil, FaceProfile, FaceRef, FillHold, LoftEndWay, ShellWall, SweepStand, NetworkFeature, Primitive, SplitKeep, SurfaceFitParams, SurfaceShape, ThickenSide, TrimPrimitive, VariableEdge } from './features'
 import type { LoopPiece, Profile } from './kernel'
 import type { ShadowSource } from './shadowPieces'
 import type { SweepRoute } from './sweepRoute'
@@ -113,7 +113,7 @@ export type BuildStep =
     }
   /** `edgesWhere` and `facesWhere`: the queries the picks were given by,
    *  run again on the body as it stands before the step (where.ts). */
-  | { kind: 'shell'; id: number; name: string; body: number; faces: FaceRef[]; facesWhere?: StoredPick<FaceRef>[]; thickness: number }
+  | { kind: 'shell'; id: number; name: string; body: number; faces: FaceRef[]; facesWhere?: StoredPick<FaceRef>[]; thickness: number; walls?: ShellWall[] }
   | { kind: 'fillet'; id: number; name: string; body: number; edges: EdgeRef[]; edgesWhere?: StoredPick<EdgeRef>[]; radius: number; chain: boolean; skipFailing?: boolean; variable?: VariableEdge[] }
   /** `mode` absent: one distance on both faces; else `distance2` or
    *  `angleDeg` with it, and `flip` for the other reference face — see

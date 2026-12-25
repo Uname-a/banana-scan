@@ -371,8 +371,9 @@ export function resolveFeatures(
       continue
     }
     if (f.kind === 'shell') {
-      if (!(f.thickness > 0)) failed(f, 'The wall needs a thickness.')
-      else steps.push({ kind: 'shell', id: f.id, name: f.name, body: f.body, faces: f.faces, ...queriesOf(f), thickness: f.thickness })
+      if (!(f.thickness > 0) || f.walls?.some((w) => !(w.thickness > 0))) failed(f, 'The wall needs a thickness.')
+      else if (f.walls?.some((w) => w.faces.length === 0)) failed(f, 'Pick the faces of each wall of its own.')
+      else steps.push({ kind: 'shell', id: f.id, name: f.name, body: f.body, faces: f.faces, ...queriesOf(f), thickness: f.thickness, ...(f.walls?.length ? { walls: f.walls } : {}) })
       continue
     }
     if (f.kind === 'fillet') {

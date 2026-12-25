@@ -270,8 +270,17 @@ export function slotsOf<T extends Slotted>(x: T, kind: string | undefined = x.ki
       }
       return out
     }
-    case 'shell':
-      return [field('thickness', 'Wall', 'length', positive)]
+    case 'shell': {
+      const walls = (y: Slotted) => ((y as Fields).walls as { thickness: number }[] | undefined) ?? []
+      const own = (i: number): Slot<T> => ({
+        path: `walls.${i}.thickness`,
+        label: `Wall ${i + 2}`,
+        kind: 'length',
+        get: (y) => walls(y)[i].thickness,
+        set: (y, v) => ({ ...y, walls: walls(y).map((w, j) => (j === i ? { ...w, thickness: Math.abs(v) } : w)) }),
+      })
+      return [field<T>('thickness', 'Wall', 'length', positive), ...walls(x).map((_, i) => own(i))]
+    }
     case 'fillet': {
       // The one radius, and the two of each edge rounded at a varying one.
       const varying = (y: Slotted) => ((y as Fields).variable as { radius: [number, number] }[] | undefined) ?? []

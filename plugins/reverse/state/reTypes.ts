@@ -384,7 +384,7 @@ export type SymmetryFinding =
 /** The features that work on a body, or make one of an element, while
  *  they are set up — one editor box at a time, like the extrude's. */
 export type FeatureDraft = { exprs?: ExprMap; pose?: Pose } & (
-  | { kind: 'shell'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; thickness: number; thicknessFrom: 'map' | 'default' | 'typed' }
+  | { kind: 'shell'; featureId?: number; name?: string; body: number | null; faces: DraftFace[]; thickness: number; thicknessFrom: 'map' | 'default' | 'typed'; walls?: { faces: DraftFace[]; thickness: number }[]; exprs?: Record<string, string> }
   /** `variable`: edges at a radius running from the first to the second
    *  along each (FilletFeature.variable), from its start — the end the
    *  part marks. `mode` says which of the two an edge clicked goes into:

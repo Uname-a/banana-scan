@@ -773,7 +773,7 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
     ['kind', 'body', 'face'],
     'A screw thread cut on a full round face: a bolt’s on a boss, a nut’s in a bore. The face may be drawn any size: along the thread a bore is filled in or bored out to its minor diameter and a boss built up or turned down to its major, so a Ø5 hole takes M5, M4 or M6. Without a size or a diameter it takes the standard’s size for the face, as the panel does: a boss’s by its diameter, a bore drawn at a size’s diameter (Ø5) that size, any other bore by its tap drill.',
   ),
-  shell: obj({ kind: kind('shell'), name: nameIn, body: bodyRef, faces: arr(facePick, 'The faces taken away to open it; none leaves it closed and hollow. A query is kept and run again at every rebuild.'), thickness: num('The wall, mm.', { exclusiveMinimum: 0 }), exprs: exprsIn('thickness') }, ['kind', 'body', 'thickness'], 'Hollow a body to a wall.'),
+  shell: obj({ kind: kind('shell'), name: nameIn, body: bodyRef, faces: arr(facePick, 'The faces taken away to open it; none leaves it closed and hollow. A query is kept and run again at every rebuild.'), thickness: num('The wall, mm.', { exclusiveMinimum: 0 }), walls: arr(obj({ faces: arr(facePick, 'The faces.', { minItems: 1 }), thickness: num('Their wall, mm.', { exclusiveMinimum: 0 }) }, ['faces', 'thickness']), 'Faces with walls of their own, the others thickness. A round that runs smoothly from one of them goes with it: walls meet at an edge. Replaces the list.', { minItems: 0 }), exprs: exprsIn('thickness, walls.<i>.thickness') }, ['kind', 'body', 'thickness'], 'Hollow a body to a wall, or to several.'),
   fillet: obj(
     {
       kind: kind('fillet'),

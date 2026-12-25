@@ -98,7 +98,7 @@ export function bodyFeatureReading(f: Exclude<Feature, { kind: 'sketch' | 'extru
   const edgeText = describeEdgeIn(units)
   switch (f.kind) {
     case 'shell':
-      return { text: `${len(f.thickness)} wall`, title: `${names(f.body)} hollowed to a ${len(f.thickness)} wall, ${f.faces.length} face${f.faces.length === 1 ? '' : 's'} opened: ${f.faces.map(faceText).join('; ')}` }
+      return { text: `${len(f.thickness)} wall${f.walls?.length ? `, ${f.walls.length} more` : ''}`, title: `${names(f.body)} hollowed to a ${len(f.thickness)} wall${(f.walls ?? []).map((w) => `, ${len(w.thickness)} under ${w.faces.map(faceText).join('; ')}`).join('')}, ${f.faces.length} face${f.faces.length === 1 ? '' : 's'} opened: ${f.faces.map(faceText).join('; ')}` }
     case 'fillet': {
       const varying = f.variable ?? []
       const radii = [...(f.edges.length > 0 ? [`R ${len(f.radius)}`] : []), ...varying.map((v) => `R ${bare(v.radius[0])} → ${len(v.radius[1])}`)]

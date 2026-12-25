@@ -146,6 +146,12 @@ export function validateFeatureJson(e: Record<string, unknown>): void {
     for (const p of array(route.points, 'sweep.route.points')) vector(p, 3, 'sweep.route.points')
     fields(route, 'bendRadius', 'number', 'sweep.route')
   }
+  if (e.kind === 'shell' && e.walls !== undefined)
+    for (const item of array(e.walls, 'shell.walls')) {
+      const w = object(item, 'shell.wall')
+      array(w.faces, 'shell.wall.faces')
+      fields(w, 'thickness', 'number', 'shell.wall')
+    }
   if (e.kind === 'sweep' || e.kind === 'loft') {
     for (const key of ['sections', 'guides']) if (e[key] !== undefined) for (const id of array(e[key], `${e.kind}.${key}`)) if (typeof id !== 'number') invalid(`${e.kind}.${key}`)
     if (typeof e.stand === 'object') vector(object(e.stand, 'sweep.stand').up, 3, 'sweep.stand.up')

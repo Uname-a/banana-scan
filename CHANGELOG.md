@@ -38,6 +38,12 @@ the same number as `appVersion`. How a release is cut is in
   `guides`, `stretch`, `stand` and `twistDeg` on a sweep; `guides`,
   `stretch`, `start`, `end`, `closed` and `even` on a loft.
 
+- **A shell with several walls** (Reverse engineer, 2026-12-24). Faces picked
+  in the **Shell** box can be given a wall of their own, thicker or thinner
+  than the rest, each a number a parameter can drive. Two walls meet at an
+  edge; where a round runs on between them the refusal names the faces that
+  have to share a wall. For an agent: `walls: [{ faces, thickness }]`.
+
 - **Mesh Tools: a feature taken off, an edge sharpened, a rim put right,
   even triangles, the mesh parted** (2026-12-24). A boss, lettering or a
   marker dot's scar comes off and the surface round it is carried across the

@@ -233,7 +233,7 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
       let draft: FeatureDraft
       switch (f.kind) {
         case 'shell':
-          draft = { kind: 'shell', ...head, body: f.body, faces: f.faces.map((fp) => ({ hash: -1, fingerprint: fp })), thickness: f.thickness, thicknessFrom: 'typed' }
+          draft = { kind: 'shell', ...head, body: f.body, faces: f.faces.map((fp) => ({ hash: -1, fingerprint: fp })), thickness: f.thickness, thicknessFrom: 'typed', ...(f.walls ? { walls: f.walls.map((w) => ({ faces: w.faces.map((fp) => ({ hash: -1, fingerprint: fp })), thickness: w.thickness })) } : {}) }
           break
         case 'fillet':
           // Opened on the varying edges when it has nothing else.

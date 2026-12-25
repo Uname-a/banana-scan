@@ -49,6 +49,7 @@ import { buriedReach, extrudeUpTo, fuseAll, outlineOf, reachAlong, taperedPrism,
 import { curveLength, curveOfPieces, type PathCurve } from './pathPlanes'
 import { nearestOnPath } from './pathPieces'
 import { curveRibbon } from './curveCutter'
+import { WallsApart } from './kernelShellWalls'
 import { facesBeside } from './loftBeside'
 import { loftedSkin, type LoftEnd } from './loftSkin'
 import { sweptSkin } from './sweepSkin'
@@ -2697,6 +2698,36 @@ export class Builder {
     }
   }
 
+  /** A shell with walls of their own under some faces (kernelShellWalls.ts):
+   *  each wall's faces found, and named where they do not meet. */
+  private shellWalled(step: Extract<BodyStep, { kind: 'shell' }>, walls: NonNullable<Extract<BodyStep, { kind: 'shell' }>['walls']>, body: Body, open: readonly number[]): Tracked {
+    const taken = new Map<number, string>(open.map((h) => [h, 'opened']))
+    const prints = new Map(this.topology(body, 1).faces.map((f) => [f.hash, f.fingerprint]))
+    const named = (h: number) => (prints.has(h) ? describeFace(prints.get(h)!) : 'a face')
+    const picked = walls.map((w) => {
+      const found = this.findFaces(step.body, w.faces, step.id)
+      // units-ok: build message, also the agent's answer
+      if ('lost' in found) throw new Error(`The face given a wall of ${mmWords(w.thickness)} mm is gone (was: ${found.lost}).`)
+      for (const h of found.hashes) {
+        // units-ok: build message, also the agent's answer
+        if (taken.has(h)) throw new Error(`${named(h)} is ${taken.get(h)} and given a wall of ${mmWords(w.thickness)} mm: a face is opened, or has one wall.`)
+        // units-ok: build message, also the agent's answer
+        taken.set(h, `given a wall of ${mmWords(w.thickness)} mm`)
+      }
+      return { faces: found.hashes, thickness: w.thickness }
+    })
+    try {
+      return this.kernel.shellWallsTracked(body.shape, open, step.thickness, picked)
+    } catch (e) {
+      if (!(e instanceof WallsApart)) throw e
+      const w = picked[e.wall]
+      const these = w.faces.map(named).join('; ')
+      const beside = e.beside.map(named).join('; ')
+      // units-ok: build message, also the agent's answer
+      throw new Error(e.beside.length > 0 ? `The wall of ${mmWords(w.thickness)} mm under ${these} does not meet the ${mmWords(step.thickness)} mm beside it: ${beside} run${e.beside.length === 1 ? 's' : ''} on smoothly from there, with no edge for the wall to change at. Give ${e.beside.length === 1 ? 'that face' : 'those faces'} the same wall — or shell first and round after.` : `The wall of ${mmWords(w.thickness)} mm under ${these} does not meet the walls beside it: the faces round it do not run on to where it would lie. Give them its wall too, or one nearer the ${mmWords(step.thickness)} mm of the rest.`)
+    }
+  }
+
   private applyToBody(step: BodyStep): Tracked & { consumed?: number[]; edges?: EdgeBrief[]; copies?: Map<number, number>; patches?: Map<number, number>; fit?: SurfaceFitResult; offScan?: OffScanReport[]; sewn?: SewReport; filled?: FeatureResult['filled']; replaced?: FeatureResult['replaced']; parted?: FeatureResult['parted']; copied?: FeatureResult['copied'] } {
     const k = this.kernel
     const body = this.bodyFor(step)
@@ -2709,6 +2740,7 @@ export class Builder {
         // and hollow, and the cuts after it take it whole (33_underRider).
         if (found.hashes.length === 0 && (step.faces.length > 0 || (step.facesWhere?.length ?? 0) > 0))
           throw new Error(`None of the faces this shell opens is found on ${body.name} now — every pick is optional and missed. Shelled so, it would be closed and hollow: pick the faces to open again, or give no faces for a closed hollow body.`)
+        if (step.walls) return this.shellWalled(step, step.walls, body, found.hashes)
         return k.shellTracked(body.shape, found.hashes, step.thickness)
       }
       case 'fillet':
@@ -3995,6 +4027,8 @@ export class Builder {
    */
   diagnose(step: BuildStep, stepMs?: number): Diagnosis | null {
     if (step.kind !== 'fillet' && step.kind !== 'chamfer' && step.kind !== 'shell' && step.kind !== 'draft' && step.kind !== 'offsetBody') return null
+    // Its walls say for themselves what does not meet; the diagnosis tries one.
+    if (step.kind === 'shell' && step.walls) return null
     try {
       const body = this.bodyFor(step)
       if (body.surface) return null

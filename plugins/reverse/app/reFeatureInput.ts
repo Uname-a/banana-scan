@@ -164,6 +164,19 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
           throw new CommandError('not_found', `None of the ${asked.length} face picks names a face of ${bodyOf().name} — every one is optional and missed, and a shell that opens nothing is closed and hollow. Pick the faces to open again (reverse.body.describe { where } shows what there is), or give faces: [] for a closed hollow body.`)
       }
       if (has('thickness')) Object.assign(out, { thickness: input.thickness, thicknessFrom: 'typed' })
+      if (has('walls')) {
+        const walls = ((input.walls as Json[] | null) ?? []).map((w) => ({ faces: facesPicked(s, bodyOf(), w.faces as FacePickIn[]), thickness: w.thickness as number }))
+        // A face is opened, or has one wall.
+        const opened = (out.faces ?? (box as { faces?: unknown[] }).faces ?? []) as { hash: number }[]
+        const seen = new Set(opened.map((f) => f.hash).filter((h) => h >= 0))
+        walls.forEach((w, i) => {
+          for (const f of w.faces) {
+            if (f.hash >= 0 && seen.has(f.hash)) invalid(`walls[${i}]: a face is picked twice — each is opened (faces), or has one wall.`)
+            if (f.hash >= 0) seen.add(f.hash)
+          }
+        })
+        out.walls = walls.length > 0 ? walls : undefined
+      }
       break
     case 'fillet':
     case 'chamfer':
