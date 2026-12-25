@@ -1658,6 +1658,12 @@ is a multiple of the median, so a pose that slides until only a well-fitting
 patch still corresponds scores *better* on fewer pairs, and the fit walks off
 the part chasing it.
 
+The answer is the pose the passes settle at, as long as it lies as close as
+the best scored of them. The score alone would not do: a scan's noise turns
+the normals of a few samples on every edge, whether those count is chance, and
+an early pass can score best with the part a few hundredths of a millimetre
+off.
+
 A fit that is visibly heading somewhere wrong does not have to be waited out:
 **Stop aligning** — or `Esc` — ends it wherever it has got to. Nothing is
 half-applied. The pose it had reached is not a measurement, so the part goes

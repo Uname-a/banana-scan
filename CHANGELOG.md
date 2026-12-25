@@ -23,6 +23,19 @@ the same number as `appVersion`. How a release is cut is in
   `deviation.measure { against: "beside", of, show }` and
   `deviation.remove_beside`.
 
+- **A noisy scan is aligned closer, in fewer passes** (Deviation, 2026-12-25).
+  A best fit answers the place its passes settled at, no longer the best
+  scored of them, which on a noisy scan could be an early one a few
+  hundredths off. Over made-up scans of seven parts, whole, in part and with
+  lumps on them, at 0.02 mm of noise: the automatic fit's median error went
+  from 0.0016 to 0.0011 mm and its largest from 0.026 to 0.012, that from
+  picked points from 0.0023 to 0.0011 and from 0.077 to 0.012; the local fine
+  fit was close already. Scans without noise land where they did, or closer.
+  The search for a symmetry plane and the placing of another scan to merge
+  gain the same way, their median error down by about half and by a third. A
+  fit also stops once it only trembles, where some ran all their 70 passes: 7
+  passes on average for 12.
+
 - **Curves in 3D, read off the scan** (Reverse engineer, 2026-12-24). A new
   feature, **Curve**: smoothly through points clicked on the scan, or down
   the middle of the tube they lie on; along a sharp edge; round a face's rim;

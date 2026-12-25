@@ -87,8 +87,6 @@ export interface AlignOptions {
   /** Points used for the final fit. */
   fineSamples?: number
   onProgress?: (text: Words) => void
-  /** The final fit answers the pose it settled at — see IcpOptions. */
-  settle?: boolean
   /** Helper workers for the closest-point passes of the automatic fit. */
   pool?: IcpPool
   /** Called with poses along the way, so the view can show the part settling
@@ -155,7 +153,6 @@ function* fine(
     maxIterations: FINE_ITERATIONS,
     rejectMedianFactor: 3,
     pool: options.pool,
-    settle: options.settle,
     // Only once the pose is roughly right is it safe to insist that matched
     // surfaces face the same way; from a wild start it would starve the fit.
     minNormalDot: 0.3,
@@ -490,7 +487,6 @@ export function* alignLocalSteps(
     // A sample that found nothing inside the gate costs exactly the gate, so
     // the score stays comparable between poses that match different subsets.
     scoreCap: options.maxDistance,
-    settle: options.settle,
     onIteration:
       options.onProgress || options.onTransform
         ? (i, d, m) => {

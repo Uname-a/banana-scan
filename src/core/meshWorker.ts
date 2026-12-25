@@ -517,10 +517,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         // One small message per refinement pass — a pass costs tens of
         // milliseconds of closest-point queries, so the post is noise beside it
         // and the viewport gets to show the part settling into place.
-        // The scan is moved by this fit and measured in its frame, so it is
-        // the settled pose that is wanted. The reference's own fit answers
-        // as it always has, and with it the maps saved under it.
-        ...(msg.onto === 'beside' ? { settle: true } : { onTransform: (transform: Rigid, iteration: number, meanDistance: number) =>
+        ...(msg.onto === 'beside' ? {} : { onTransform: (transform: Rigid, iteration: number, meanDistance: number) =>
           post({
             type: 'align-progress',
             requestId: msg.requestId,

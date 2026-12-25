@@ -57,18 +57,26 @@ export interface IcpOptions {
   /** Distance at which a sample stops counting for more in the pose score, in
    *  mm. Defaults to 5 % of the nominal's bounding-box diagonal. */
   scoreCap?: number
-  /** Stop once a step moves the part less than this many millimetres. */
+  /** Stop once a step moves the part less than this many millimetres — or
+   *  two in a row only make it tremble (TREMBLE). */
   tolerance?: number
-  /** Answer the pose the passes settled at, rather than the best scored of
-   *  them, where it lies as close on as many samples, to a fiftieth. The
-   *  score charges the cap for a sample that faces the wrong way, and on a
-   *  noisy scan the few on its edges that do or do not decide it: an early
-   *  pass can score best a few hundredths of a millimetre off. */
-  settle?: boolean
   onIteration?: (iteration: number, meanDistance: number, transform: Rigid) => void
   /** Helper workers that pair the samples a pass at a time (icpPool.ts). */
   pool?: IcpPool
 }
+
+/** A pose a pass measured, and what it measured. */
+interface Measured {
+  transform: Rigid
+  rms: number
+  mean: number
+  matched: number
+  score: number
+}
+
+/** The pose the passes settled at is the answer where it lies as close as the
+ *  best scored of them, and on as many samples, to this share. */
+const AS_GOOD = 0.02
 
 export interface IcpResult {
   transform: Rigid
@@ -270,6 +278,11 @@ export function pairRange(
 /** Of the pairs that hold a freedom of the fit, this share at least lies
  *  within the scale the outlier cut is taken from — see heldScale. */
 const HELD_SHARE = 0.1
+/** A step under this share of the reference's diagonal, twice running, ends
+ *  the fit: the pairs of a noisy scan's edges go back and forth between two
+ *  faces for ever, and the part trembles with them, one 100 mm across by
+ *  less than a ten-thousandth of a millimetre. */
+const TREMBLE = 1e-6
 /** A freedom held by less than this share of what holds the firmest one is
  *  not held at all: a plate's slide in its own plane, scanned without its rim. */
 const HELD_AT_ALL = 1e-3
@@ -470,15 +483,12 @@ export function* icpSteps(
   const scoreCap = options.scoreCap ?? surface.bboxDiagonal * 0.05
 
   let transform = cloneRigid(initial)
-  let best = cloneRigid(initial)
-  let bestScore = Infinity
-  let bestRms = Infinity
-  let bestMean = Infinity
-  let bestMatched = 0
+  let best: Measured | null = null
+  let last: Measured | null = null
   let iterations = 0
   let converged = false
-  /** The last pass that was measured, for `settle`. */
-  let last: { transform: Rigid; rms: number; mean: number; matched: number; score: number } | null = null
+  /** Steps in a row that were no more than a tremble. */
+  let still = 0
 
   const n = samples.count
   const session = options.pool?.session(samples) ?? null
@@ -584,15 +594,8 @@ export function* icpSteps(
     // Score the pose just measured, not the one about to be made: this
     // is the only place a transform is evaluated, so keeping the best-scoring
     // one means a final bad step can never be what gets returned.
-    if (score < bestScore) {
-      bestScore = score
-      bestRms = rms
-      bestMean = meanDistance
-      bestMatched = matched
-      best = cloneRigid(transform)
-    }
-
     last = { transform: cloneRigid(transform), rms, mean: meanDistance, matched, score }
+    if (!best || score < best.score) best = last
 
     // A touch of Levenberg damping on the diagonal. Point-to-plane goes
     // singular on a part with an unconstrained direction — a plate free to
@@ -645,26 +648,27 @@ export function* icpSteps(
     const moved =
       Math.hypot(omega[0], omega[1], omega[2]) * surface.bboxDiagonal * 0.5 +
       Math.hypot(tau[0], tau[1], tau[2])
-    if (moved < tolerance) {
+    still = moved < surface.bboxDiagonal * TREMBLE ? still + 1 : 0
+    if (moved < tolerance || still === 2) {
       converged = true
       break
     }
   }
-  if (options.settle && last && last.mean <= bestMean * 1.02 && last.matched >= bestMatched * 0.98) {
-    best = last.transform
-    bestRms = last.rms
-    bestMean = last.mean
-    bestMatched = last.matched
-    bestScore = last.score
-  }
 
+  // Where the passes settled, not the best scored of them, as long as it is as
+  // good: the score charges the cap for a sample that faces the wrong way,
+  // and on a noisy scan the few on its edges that do or do not decide it, so
+  // that an early pass can score best a few hundredths of a millimetre off.
+  // A fit that went astray is still answered with the best it had.
+  const settled = last && best && last.mean <= best.mean * (1 + AS_GOOD) && last.matched >= best.matched * (1 - AS_GOOD)
+  const answer = settled ? last : best
   return {
-    transform: best,
+    transform: answer?.transform ?? cloneRigid(initial),
     iterations,
-    rms: Number.isFinite(bestRms) ? bestRms : 0,
-    meanDistance: Number.isFinite(bestMean) ? bestMean : 0,
-    score: Number.isFinite(bestScore) ? bestScore : Infinity,
-    matched: bestMatched,
+    rms: answer?.rms ?? 0,
+    meanDistance: answer?.mean ?? 0,
+    score: answer?.score ?? Infinity,
+    matched: answer?.matched ?? 0,
     sampled: n,
     converged,
   }
