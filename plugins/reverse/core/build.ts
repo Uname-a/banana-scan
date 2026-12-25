@@ -25,7 +25,7 @@ import { bodyMaker, farReach, frameMap, ISLAND_IDS, islandId, liftPoint, liftReg
 import { grazingJoinsWords, lostPickWords, mendNearTangent, mendPoles, mendWords, type NearTangentJoin, openEndsWords, poleWords, profileAcrossAxis } from './profiles'
 import { foldWords, loftFoldRefusal, sectionsNormal } from './loftFold'
 import { DraggedFaces } from './kernelFaces'
-import { composeHistory, rectangleLoop, type FaceHistory, type KernelMesh, type LoopPiece, type ReKernel, type Shape, type StepCheck, type StepLabel, type StepMend, type StepPart, type Tracked } from './kernel'
+import { composeHistory, rectangleLoop, type FaceHistory, type KernelMesh, type LoopPiece, type RawEdge, type ReKernel, type Shape, type StepCheck, type StepLabel, type StepMend, type StepPart, type Tracked } from './kernel'
 import type { StepSchema } from './occtTypes'
 import { mergeMeshes, movedMesh } from './move'
 import type { Pose } from '../../../src/core/systems'
@@ -49,6 +49,7 @@ import { buriedReach, extrudeUpTo, fuseAll, outlineOf, reachAlong, taperedPrism,
 import { curveLength, curveOfPieces, type PathCurve } from './pathPlanes'
 import { nearestOnPath } from './pathPieces'
 import { curveRibbon } from './curveCutter'
+import { fullRound, roundBetween } from './faceRound'
 import { WallsApart } from './kernelShellWalls'
 import { ribbed } from './rib'
 import { flatChains, thinProfiles } from './thinWall'
@@ -80,7 +81,7 @@ import { edgesAsked, type RoundsAround, type TrapEdges } from './trapEdges'
 import { copyMarkOf, copyMotions, markCopy, traceCopies } from './patternCopies'
 import type { Rigid } from '../../../src/core/deviation/rigid'
 import type { GuideStep } from './buildSteps'
-import type { LoftEndWay } from './features'
+import type { FaceRef, LoftEndWay } from './features'
 import { motionsAlong } from './patternPath'
 import { type Change, changeOf, matrixOf, repeatChanges } from './patternFeatures'
 import type { ManifoldToplevel } from 'manifold-3d'
@@ -2706,6 +2707,29 @@ export class Builder {
     }
   }
 
+  /** A round told by faces: over the tops of walls from side to side, or
+   *  between two sets (faceRound.ts). */
+  private roundOnFaces(step: Extract<BodyStep, { kind: 'fillet' }>, body: Body): Tracked & { edges: EdgeBrief[] } {
+    const prints = new Map(this.topology(body, 1).faces.map((f) => [f.hash, f.fingerprint]))
+    const named = (h: number) => (prints.has(h) ? describeFace(prints.get(h)!) : 'a face')
+    const found = (faces: readonly FaceRef[]): number[] => {
+      const f = this.findFaces(step.body, faces, step.id)
+      if ('lost' in f) throw new Error(`A face this round lies on is gone (was: ${f.lost}).`)
+      return f.hashes
+    }
+    const brief = (e: RawEdge): EdgeBrief => ({ kind: e.kind, mid: e.mid, length: e.length, ...(e.radius !== undefined ? { radius: e.radius } : {}) })
+    if (step.full) {
+      const made = fullRound(this.kernel, body.shape, found(step.full), named)
+      return { shape: made.shape, history: made.history, edges: made.rounded.map(brief), ...(made.note ? { note: made.note } : {}) }
+    }
+    const [a, b] = step.between!.map(found)
+    const both = a.find((h) => b.includes(h))
+    if (both !== undefined) throw new Error(`${named(both)} is in both sets: a round lies between a face of the one and a face of the other.`)
+    const made = roundBetween(this.kernel, body.shape, [a, b], step.radius, named, (shape, faces) => this.withoutFaces(shape, faces))
+    if (made.taken.length > 0) this.stepWarnings.push(`Taken off first, as it lay between the two sets: ${made.taken.map(named).join('; ')}.`)
+    return { shape: made.shape, history: made.history, edges: made.rounded.map(brief) }
+  }
+
   /** A shell with walls of their own under some faces (kernelShellWalls.ts):
    *  each wall's faces found, and named where they do not meet. */
   private shellWalled(step: Extract<BodyStep, { kind: 'shell' }>, walls: NonNullable<Extract<BodyStep, { kind: 'shell' }>['walls']>, body: Body, open: readonly number[]): Tracked {
@@ -2753,6 +2777,7 @@ export class Builder {
       }
       case 'fillet':
       case 'chamfer': {
+        if (step.kind === 'fillet' && (step.full || step.between)) return this.roundOnFaces(step, body)
         const varying = step.kind === 'fillet' ? (step.variable ?? []) : []
         const found = step.edges.length > 0 || varying.length === 0 ? this.findEdges(step.body, step.edges, step.id, { asked: step.edgesWhere }) : { hashes: [] }
         if ('lost' in found) throw new Error(`The edge this ${step.kind} was on is gone (was: ${found.lost}).`)
@@ -4041,6 +4066,7 @@ export class Builder {
     if (step.kind !== 'fillet' && step.kind !== 'chamfer' && step.kind !== 'shell' && step.kind !== 'draft' && step.kind !== 'offsetBody') return null
     // Its walls say for themselves what does not meet; the diagnosis tries one.
     if (step.kind === 'shell' && step.walls) return null
+    if (step.kind === 'fillet' && (step.full || step.between)) return null
     try {
       const body = this.bodyFor(step)
       if (body.surface) return null

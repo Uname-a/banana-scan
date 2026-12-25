@@ -807,14 +807,16 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
         'The edges — by index, by fingerprint, or by a query; { edge, radius: [r1, r2] } for one at a varying radius. A query is kept and run again at every rebuild — an outline redrawn with more sides rounds them all — the fingerprints of what it found its fallback.',
         { minItems: 1 },
       ),
+      full: arr(facePick, 'In place of edges: the tops of walls, ribs or bosses, each closed by one round from side to side — its radius from its width and the lean of its sides (no radius is given), along it where it tapers.', { minItems: 1 }),
+      between: arr(arr(facePick, 'The faces of one set.', { minItems: 1 }), 'In place of edges: two sets of faces, rounded at radius wherever a face of the one meets a face of the other, found again at every rebuild. A narrow face lying between them — an old chamfer, a round — is taken off first.', { minItems: 2, maxItems: 2 }),
       radius: orFit(num('mm — the edges given plainly; needed when there are any.', { exclusiveMinimum: 0 }), 'the radius each edge reads across, the median'),
       reach: fitReachIn('round'),
       chain: bool('Round the edges tangent to them too (the default). The kernel rounds a tangent chain as one in any case.'),
       skipFailing: bool('Round what the kernel can: a tangent chain it cannot round at the radius is left out — the result’s note says which and where — in place of the whole round failing. For many edges read off a mesh, a few of which may not take it.'),
       exprs: exprsIn('radius, variable.0.start, variable.0.end — the two of each edge at a varying radius, counted from 0 among them as edges lists them (variable.1.start …); edges given again let those go'),
     },
-    ['kind', 'body', 'edges'],
-    'Round edges, at one radius or at radii that change along a chain of edges.',
+    ['kind', 'body'],
+    'Round edges, at one radius or at radii that change along a chain of edges; or a wall’s top from side to side (full); or between two sets of faces (between).',
   ),
   chamfer: obj(
     {

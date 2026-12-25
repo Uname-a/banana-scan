@@ -224,6 +224,11 @@ export function FeatureEditor() {
               </select>
             </label>
           )}
+          {d.kind === 'fillet' && (d.full ?? d.between) && (
+            <p className="hint" data-test="fillet-faces" title="Set through the commands (full, between); kept as they are when this box is applied">
+              {d.full ? `A full round over ${d.full.length} face${d.full.length === 1 ? '' : 's'}.` : `Between ${d.between![0].length} and ${d.between![1].length} faces.`}
+            </p>
+          )}
           <div className="field">
             <span>Edges</span>
             <span className="picked" data-test={`${d.kind}-edges`}>

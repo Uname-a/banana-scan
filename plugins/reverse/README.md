@@ -354,8 +354,10 @@ the Move or takes it out.
    the box turns the map off.
 7. The **features on a body**, picked on the part the way CAD picks them:
    with a box open the body's faces or edges light under the cursor and a
-   click takes one, the bodies not in play dimmed. **Shell** (faces picked can be
-   given walls of their own) hollows the
+   click takes one, the bodies not in play dimmed. **Rib** fills an open line of
+   a sketch in its own plane down to the part's next faces, and an Extrude
+   can give a sketch's lines a wall in place of their regions. **Shell**
+   (faces picked can be given walls of their own) hollows the
    body to a wall — click the faces to take away, the ends of a channel
    say, or none for a closed hollow body — with the wall the Thickness map's reading of the part when one
    was measured (2 mm otherwise), and an arrow on the opened face to drag

@@ -180,6 +180,16 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
       break
     case 'fillet':
     case 'chamfer':
+      if (kind === 'fillet') {
+        const told = ['edges', 'full', 'between'].filter((k) => has(k))
+        if (told.length > 1 || (told.length === 0 && !editing)) invalid(`A fillet is told by one of edges, full and between — ${told.length === 0 ? 'none is given' : `${told.join(' and ')} are given`}.`)
+        if (told.length === 1) Object.assign(out, { full: undefined, between: undefined }, told[0] === 'edges' ? {} : { edges: [], variable: undefined, mode: 'constant' })
+        if (has('full')) out.full = facesPicked(s, bodyOf(), input.full as FacePickIn[])
+        if (has('between')) {
+          out.between = (input.between as FacePickIn[][]).map((x) => facesPicked(s, bodyOf(), x))
+          if (!has('radius') && !editing) invalid('radius: a round between two sets of faces needs one.')
+        }
+      }
       if (has('edges')) {
         // An edge at a varying radius is { edge, radius: [start, end] }.
         const all = input.edges as (EdgePickIn | { edge: EdgePickIn; radius: [number, number] })[]

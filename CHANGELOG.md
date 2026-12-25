@@ -54,6 +54,15 @@ the same number as `appVersion`. How a release is cut is in
   earlier version. For an agent: `thin: { thickness, side }` on an extrude,
   and `{ kind: "rib", sketchId, thickness }`.
 
+- **Rounds told by faces** (Reverse engineer, 2026-12-24). A full round
+  closes a wall's or a rib's top from side to side, its radius read off the
+  top's width and the lean of its sides at every build; and a round lies
+  between two sets of faces wherever one of each meet, across a wall split in
+  several, an old chamfer between them taken off first. Where one does not
+  build, the largest radius that would is named. Through the commands so far:
+  `full: [faces]` or `between: [[faces], [faces]]` on a fillet, in place of
+  `edges`.
+
 - **Mesh Tools: a feature taken off, an edge sharpened, a rim put right,
   even triangles, the mesh parted** (2026-12-24). A boss, lettering or a
   marker dot's scar comes off and the surface round it is carried across the

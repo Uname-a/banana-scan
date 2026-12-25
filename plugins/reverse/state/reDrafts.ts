@@ -11,7 +11,7 @@ import type { DisplayUnits } from '../../../src/core/units'
 import { addScaled, cross, normalize } from '../../../src/core/vec'
 import { PALETTE } from '../../../src/state/palette'
 import type { EdgeInfo, FaceInfo, FeatureResult } from '../core/build'
-import { bodyMaker, type CurveSource, type DraftFeature, extentEndsOnPart, type Feature, islandOf, pickedProfiles, profileSpan, type ResolveContext, revolveMaxDeg, type SketchFeature, SURFACE_MIN_REGION, type TrimTool } from '../core/features'
+import { bodyMaker, type CurveSource, type DraftFeature, extentEndsOnPart, type FaceRef, type Feature, islandOf, pickedProfiles, profileSpan, type ResolveContext, revolveMaxDeg, type SketchFeature, SURFACE_MIN_REGION, type TrimTool } from '../core/features'
 import { resolveAxis } from '../core/resolve'
 import { movesNothing, pivotOf } from '../core/move'
 import { nominalStep } from '../core/nominal'
@@ -100,6 +100,7 @@ export function featureDraftReady(d: FeatureDraft): boolean {
     case 'shell':
       return d.body !== null && d.thickness > 0 && (d.walls ?? []).every((w) => w.faces.length > 0 && w.thickness > 0)
     case 'fillet':
+      if (d.full || d.between) return d.body !== null && (d.full ? d.full.length > 0 : d.radius > 0 && d.between!.every((x) => x.length > 0))
       return d.body !== null && ((d.edges.length > 0 && d.radius > 0) || (d.edges.length === 0 && (d.variable?.length ?? 0) > 0)) && (d.variable ?? []).every((v) => v.radius[0] > 0 && v.radius[1] > 0)
     case 'chamfer':
       return d.body !== null && d.edges.length > 0 && d.distance > 0 && (d.mode !== 'twoDistances' || d.distance2 > 0) && (d.mode !== 'distanceAngle' || (d.angleDeg > 0 && d.angleDeg < 90))
@@ -276,6 +277,7 @@ function drafted(d: FeatureDraft, id: number, name: string): Feature | null {
     case 'shell':
       return { id, kind: 'shell', name, body: d.body!, faces: d.faces.map((f) => f.fingerprint), thickness: d.thickness, ...(d.walls?.length ? { walls: d.walls.map((w) => ({ faces: w.faces.map((f) => f.fingerprint), thickness: w.thickness })) } : {}), visible: true }
     case 'fillet':
+      if (d.full || d.between) return { id, kind: 'fillet', name, body: d.body!, edges: [], radius: d.radius, chain: d.chain, ...(d.full ? { full: d.full.map((f) => f.fingerprint) } : { between: d.between!.map((x) => x.map((f) => f.fingerprint)) as [FaceRef[], FaceRef[]] }), visible: true }
       return { id, kind: 'fillet', name, body: d.body!, edges: d.edges.map((e) => e.fingerprint), radius: d.radius, chain: d.chain, ...(d.skipFailing ? { skipFailing: true } : {}), ...(d.variable?.length ? { variable: d.variable.map((v) => ({ edge: v.edge.fingerprint, radius: v.radius })) } : {}), visible: true }
     case 'chamfer':
       return {

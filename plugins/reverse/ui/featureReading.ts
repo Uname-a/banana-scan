@@ -102,6 +102,8 @@ export function bodyFeatureReading(f: Exclude<Feature, { kind: 'sketch' | 'extru
     case 'shell':
       return { text: `${len(f.thickness)} wall${f.walls?.length ? `, ${f.walls.length} more` : ''}`, title: `${names(f.body)} hollowed to a ${len(f.thickness)} wall${(f.walls ?? []).map((w) => `, ${len(w.thickness)} under ${w.faces.map(faceText).join('; ')}`).join('')}, ${f.faces.length} face${f.faces.length === 1 ? '' : 's'} opened: ${f.faces.map(faceText).join('; ')}` }
     case 'fillet': {
+      if (f.full) return { text: 'Full round', title: `${f.full.length} top${f.full.length === 1 ? '' : 's'} of ${names(f.body)} rounded from side to side: ${f.full.map(faceText).join('; ')}` }
+      if (f.between) return { text: `R ${len(f.radius)}`, title: `${names(f.body)} rounded between ${f.between.map((x) => x.map(faceText).join('; ')).join(' and ')}` }
       const varying = f.variable ?? []
       const radii = [...(f.edges.length > 0 ? [`R ${len(f.radius)}`] : []), ...varying.map((v) => `R ${bare(v.radius[0])} → ${len(v.radius[1])}`)]
       const plain = f.edges.length > 0 ? `${f.edges.length} edge${f.edges.length === 1 ? '' : 's'} of ${names(f.body)} rounded${f.chain ? ', tangent chains along' : ''}: ${f.edges.map(edgeText).join('; ')}` : ''

@@ -12,7 +12,7 @@
 // chamfer or round, a step's rim — is taken off first, its neighbours run on.
 
 import type { Vec3 } from '../../../src/core/types'
-import { dot, len, normalize, sub } from '../../../src/core/vec'
+import { add, cross, dot, len, normalize, scale, sub } from '../../../src/core/vec'
 import type { ReKernel } from './kernel'
 import { composeHistory } from './kernelMath'
 import { isTrap } from './kernelOps'
@@ -30,7 +30,31 @@ const LOOK_MS = 12_000
 type Named = (hash: number) => string
 const r2 = (v: number) => Math.round(v * 100) / 100
 
-const pointsOf = (e: RawEdge): Vec3[] => Array.from({ length: e.polyline.length / 3 }, (_, i) => [e.polyline[3 * i], e.polyline[3 * i + 1], e.polyline[3 * i + 2]] as Vec3)
+const pointsOf = (e: RawEdge): Vec3[] => {
+  const p = e.path ?? e.polyline
+  return Array.from({ length: p.length / 3 }, (_, i) => [p[3 * i], p[3 * i + 1], p[3 * i + 2]] as Vec3)
+}
+/** An edge's middle, on it: a whole circle's `mid` is not. */
+const middleOf = (e: RawEdge): Vec3 => {
+  const p = pointsOf(e)
+  return e.kind === 'line' ? e.mid : p[Math.floor(p.length / 2)]
+}
+
+/** The nearest point of a circular edge's circle — not of its chords. */
+function onCircle(p: Vec3, e: RawEdge): Vec3 | null {
+  const at = pointsOf(e)
+  if (e.kind !== 'circle' || at.length < 4) return null
+  const third = Math.floor(at.length / 3)
+  const [a, b, c] = [at[0], at[third], at[2 * third]]
+  const [u, v] = [sub(b, a), sub(c, a)]
+  const n = cross(u, v)
+  const nn = dot(n, n)
+  if (nn < 1e-18) return null
+  const centre = add(a, scale(add(scale(cross(v, n), -dot(u, u)), scale(cross(u, n), dot(v, v))), -1 / (2 * nn)))
+  const out = sub(p, centre)
+  const flat = normalize(sub(out, scale(n, dot(out, n) / nn)))
+  return flat && add(centre, scale(flat, len(sub(a, centre))))
+}
 const meets = (a: RawEdge, b: RawEdge) => a.ends.some((p) => b.ends.some((q) => len(sub(p, q)) < MEET_MM))
 
 /** The edges of a face in runs that go on smoothly, the longest first. */
@@ -82,29 +106,36 @@ function fullRadii(k: ReKernel, shape: Shape, all: readonly RawEdge[], top: numb
   const [a, b] = runs
   const sides = new Map(k.edgeSides(shape, [...a, ...b].map((e) => e.hash)).map((s, i) => [[...a, ...b][i].hash, s]))
   const [la, lb] = [a, b].map((r) => r.map(pointsOf))
-  /** Half the turn from the top to the side, as the round takes it. */
-  const half = (e: RawEdge, across: Vec3): number => {
+  /** Half the turn from the top to the side, as the round takes it — read
+   *  at the edge's middle, where the kernel gives the faces' normals. */
+  const halves = new Map<number, number>()
+  const half = (e: RawEdge, over: readonly Vec3[][]): number => {
+    const had = halves.get(e.hash)
+    if (had !== undefined) return had
+    const m = middleOf(e)
+    const across = normalize(sub(nearest(m, over), m)) ?? [0, 0, 0]
     const s = sides.get(e.hash)
     if (!s) throw no('a side of it has no face beyond')
     const [i, j] = s.faces[0] === top ? [0, 1] : [1, 0]
     if (dot(s.normals[j], across) > -1e-6) throw no(`${named(s.faces[j])} stands up from it, so it is no top there`)
-    return Math.tan(Math.acos(Math.max(-1, Math.min(1, dot(s.normals[i], s.normals[j])))) / 2)
+    const t = Math.tan(Math.acos(Math.max(-1, Math.min(1, dot(s.normals[i], s.normals[j])))) / 2)
+    halves.set(e.hash, t)
+    return t
   }
   /** The other run's edge facing a point, for its lean. */
   const facing = (q: Vec3, run: readonly RawEdge[]) => run.reduce((m, e) => (len(sub(nearest(q, [pointsOf(e)]), q)) < len(sub(nearest(q, [pointsOf(m)]), q)) ? e : m))
   const out: { hash: number; radius: number | [number, number] }[] = []
-  for (const [run, , other, lines] of [[a, la, b, lb], [b, lb, a, la]] as const)
+  for (const [run, mine, other, lines] of [[a, la, b, lb], [b, lb, a, la]] as const)
     for (const e of run) {
       const at = (p: Vec3) => {
-        const q = nearest(p, lines)
-        const w = sub(q, p)
-        const way = normalize(w)
-        if (!way) throw no('its two sides touch')
-        const f = facing(q, other)
-        return len(w) / (half(e, way) + half(f, [-way[0], -way[1], -way[2]]))
+        const near = nearest(p, lines)
+        const f = facing(near, other)
+        const w = sub(onCircle(p, f) ?? near, p)
+        if (len(w) < 1e-6) throw no('its two sides touch')
+        return len(w) / (half(e, lines) + half(f, mine))
       }
       const pts = pointsOf(e)
-      const middle = at(e.mid)
+      const middle = at(middleOf(e))
       // Read in from the ends, where the nearest of the other side lies past
       // its end on a top cut off askew.
       const inset = (i: number, j: number): Vec3 => [0, 1, 2].map((c) => pts[i][c] + (pts[j][c] - pts[i][c]) * 0.1) as Vec3
@@ -145,6 +176,9 @@ export function fullRound(k: ReKernel, shape: Shape, tops: readonly number[], na
       if (m) k.release(m.shape)
       return m !== null
     }, () => Date.now() < end).size
+    const taper = radii.find((r): r is { hash: number; radius: [number, number] } => typeof r.radius !== 'number')
+    // units-ok: build message, also the agent's answer
+    if (taper && upTo > 0) throw new Error(`The full round over ${words} does not build: its top tapers, from ${r2(2 * taper.radius[0])} to ${r2(2 * taper.radius[1])} mm across, and the two rounds do not close over it. Its edges do round from R${r2(Math.floor(upTo * taper.radius[0] * 100) / 100)} to R${r2(Math.floor(upTo * taper.radius[1] * 100) / 100)} along them, a narrow flat left between: give each { edge, radius: [start, end] }.`)
     // units-ok: build message, also the agent's answer
     throw new Error(`The full round over ${words} does not build at R${r2(most)}. ${upTo > 0 ? `Its two edges round up to R${r2(Math.floor(upTo * most * 100) / 100)}, a flat left between them: give those edges that radius` : 'Neither of its edges takes a round: what else meets them stops it. Round before that is made, or draw the round in the profile'}.`)
   }
@@ -174,8 +208,9 @@ export function roundBetween(k: ReKernel, shape: Shape, sets: readonly [readonly
     const [ea, eb] = [a, b].map((x) => own.filter((e) => e.faceHashes.some((h) => x.has(h))))
     for (const e of ea)
       for (const g of eb) {
-        if (meets(e, g) && e.length + g.length > 1e-6 && !(e.ends[0] === e.ends[1])) continue
-        const wide = len(sub(nearest(e.mid, [pointsOf(g)]), e.mid))
+        // Alongside one another: a face past the end of both meets each too.
+        if (meets(e, g) || (e.kind === g.kind && Math.abs(dot(e.dir, g.dir)) < 0.9)) continue
+        const wide = len(sub(nearest(middleOf(e), [pointsOf(g)]), middleOf(e)))
         between.set(f, Math.min(wide, between.get(f) ?? Infinity))
       }
   }

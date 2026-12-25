@@ -447,6 +447,12 @@ export interface FilletFeature extends FeatureFlags {
    *  along each — the first at the edge's first end as body.describe lists
    *  it — beside `edges` at `radius`; each its own, after those, no chain. */
   variable?: VariableEdge[]
+  /** The tops of walls each closed by one round from side to side, at the
+   *  radius their width gives, in place of edges — see faceRound.ts. */
+  full?: FaceRef[]
+  /** Two sets of faces to round between, at `radius`, wherever a face of the
+   *  one meets a face of the other, in place of edges. */
+  between?: [FaceRef[], FaceRef[]]
   /** The expressions driving the numbers above, by the field as the box
    *  shows it — see parameters.ts; the numbers hold what they last came
    *  to. Absent when every number was typed as one. */

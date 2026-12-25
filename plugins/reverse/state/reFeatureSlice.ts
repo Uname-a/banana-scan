@@ -16,7 +16,7 @@ import { CLOSE_OTHERS, hideElement, hideSection, hideSketches, KIND_LABELS, last
 import { unplacedEdge } from './reSketchDraft'
 import type { ReState } from './reStore'
 import { loftSkinFields, sweepSkinFields } from './skinFields'
-import { DEFAULT_FLOOD_DEG, type DraftEdge, type FeatureDraft } from './reTypes'
+import { DEFAULT_FLOOD_DEG, type DraftEdge, type DraftFace, type FeatureDraft } from './reTypes'
 
 /** A surface's box let go, with the expressions on its numbers: the region
  *  painted by hand is not the box's any more. */
@@ -242,7 +242,7 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
           break
         case 'fillet':
           // Opened on the varying edges when it has nothing else.
-          draft = { kind: 'fillet', ...head, body: f.body, edges: f.edges.map((fp) => unplacedEdge(fp)), radius: f.radius, chain: f.chain, ...(f.skipFailing ? { skipFailing: true } : {}), radiusTyped: true, estimate: { status: 'idle' }, ...(f.variable ? { variable: f.variable.map((v) => ({ edge: unplacedEdge(v.edge), radius: [v.radius[0], v.radius[1]] as [number, number] })) } : {}), mode: f.edges.length === 0 && (f.variable?.length ?? 0) > 0 ? 'variable' : 'constant' }
+          draft = { kind: 'fillet', ...head, body: f.body, edges: f.edges.map((fp) => unplacedEdge(fp)), radius: f.radius, chain: f.chain, ...(f.full ? { full: f.full.map((fp) => ({ hash: -1, fingerprint: fp })) } : {}), ...(f.between ? { between: f.between.map((x) => x.map((fp) => ({ hash: -1, fingerprint: fp }))) as [DraftFace[], DraftFace[]] } : {}), ...(f.skipFailing ? { skipFailing: true } : {}), radiusTyped: true, estimate: { status: 'idle' }, ...(f.variable ? { variable: f.variable.map((v) => ({ edge: unplacedEdge(v.edge), radius: [v.radius[0], v.radius[1]] as [number, number] })) } : {}), mode: f.edges.length === 0 && (f.variable?.length ?? 0) > 0 ? 'variable' : 'constant' }
           break
         case 'chamfer':
           draft = { kind: 'chamfer', ...head, body: f.body, edges: f.edges.map((fp) => unplacedEdge(fp)), distance: f.distance, chain: f.chain, ...(f.skipFailing ? { skipFailing: true } : {}), mode: f.mode ?? 'equal', distance2: f.distance2 ?? f.distance, angleDeg: f.angleDeg ?? 45, flip: f.flip ?? false }

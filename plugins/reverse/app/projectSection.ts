@@ -147,6 +147,8 @@ export function validateFeatureJson(e: Record<string, unknown>): void {
     fields(route, 'bendRadius', 'number', 'sweep.route')
   }
   if (e.kind === 'extrude' && e.thin !== undefined) fields(object(e.thin, 'extrude.thin'), 'thickness', 'number', 'extrude.thin')
+  if (e.kind === 'fillet' && e.full !== undefined) array(e.full, 'fillet.full')
+  if (e.kind === 'fillet' && e.between !== undefined) for (const x of array(e.between, 'fillet.between')) array(x, 'fillet.between')
   if (e.kind === 'rib') for (const k of ['sketchId', 'thickness']) fields(e, k, 'number', 'rib')
   if (e.kind === 'shell' && e.walls !== undefined)
     for (const item of array(e.walls, 'shell.walls')) {
