@@ -36,6 +36,7 @@ import { fileSize } from './featureReading'
 import { lenBare, lenShort } from './reLength'
 import { PlaneSelect } from './PlaneSelect'
 import { CurveFields } from './CurveFields'
+import { LoftSkinBox, SweepSkinBox } from './SkinFields'
 import { SweepFields } from './SweepFields'
 import { isTrimElement } from '../state/reDrafts'
 import { NetworkFields } from './NetworkEditor'
@@ -87,6 +88,7 @@ export function FeatureEditor() {
   const ready = featureDraftReady(d)
   const title: Record<FeatureDraftKind, string> = { network: 'Patch network', import: 'Import STEP', moveBody: 'Move body', offsetBody: 'Offset body', draft: 'Draft', moveFace: 'Move face', deleteFace: 'Delete face', replaceFace: 'Replace face', splitFace: 'Split face', shell: 'Shell', fillet: 'Fillet', chamfer: 'Chamfer', hole: 'Hole', thread: 'Thread', extract: 'Extract', gear: 'Gear', cutPlane: 'Cut by plane', mirror: 'Mirror', boolean: 'Combine bodies', sheet: 'Sheet', split: 'Split', curve: 'Curve', loft: 'Loft', sweep: 'Sweep', wrap: 'Wrap onto surface', thicken: 'Thicken', extend: 'Extend sheet', fill: 'Fill opening', pattern: 'Pattern', surface: 'Fit surface', trim: 'Trim' }
   const sketches = features.filter((f): f is SketchFeature => f.kind === 'sketch')
+  const curves = features.filter((f) => f.kind === 'curve' && f.id !== d?.featureId)
   const testKind = d.kind === 'cutPlane' ? 'cut-plane' : d.kind === 'moveFace' ? 'move-face' : d.kind === 'deleteFace' ? 'delete-face' : d.kind === 'replaceFace' ? 'replace-face' : d.kind === 'splitFace' ? 'split-face' : d.kind === 'offsetBody' ? 'offset-body' : d.kind === 'moveBody' ? 'move-body' : d.kind
   const bodySelect = (value: number | null, onChange: (id: number | null) => void, label = 'Body', testId = `${testKind}-body`) => (
     <label className="field">
@@ -328,7 +330,7 @@ export function FeatureEditor() {
       break
     case 'splitFace': {
       const along = d.sketchId !== null ? 'sketch' : d.sheet !== null ? 'sheet' : 'plane'
-      const sheets = bodies.filter((b) => b.surface)
+      const sheets = [...bodies.filter((b) => b.surface), ...features.filter((f) => f.kind === 'curve')]
       fields = (
         <>
           {bodySelect(d.body, (body) => set({ body, faces: [] }))}
@@ -368,7 +370,7 @@ export function FeatureEditor() {
               <PlaneSelect value={d.plane} testId="split-face-plane" placeholder="Select…" onChange={(plane) => set({ plane, sketchId: null, sheet: null })} />
             </label>
           )}
-          <p className="hint">The line runs where the sketch, carried straight through the body, the sheet or the plane crosses the faces. It has to go across a face from edge to edge, or close on it.</p>
+          <p className="hint">The line runs where the sketch, carried straight through the body, the sheet or the plane crosses the faces, or along a curve on them. It has to go across a face from edge to edge, or close on it.</p>
         </>
       )
       break
@@ -951,6 +953,7 @@ export function FeatureEditor() {
             <input type="checkbox" data-test="loft-ruled" checked={d.ruled} onChange={(e) => set({ ruled: e.target.checked })} />
             <span>Straight between the profiles</span>
           </label>
+          {!d.ruled && <LoftSkinBox d={d} guides={[...sketches.filter((s) => !d.sketches.includes(s.id)), ...curves]} onChange={set} />}
           <OpFields op={d.op} canCut={bodies.some((b) => !b.surface)} testPrefix="loft" onOp={(op) => set({ op })} />
           <p className="hint">In the order ticked, each sketch's one region — or its largest.</p>
         </>
@@ -1089,8 +1092,9 @@ export function FeatureEditor() {
     case 'sweep':
       fields = (
         <>
-          <SweepFields profile={d.profile} path={d.path} route={d.route} sketches={sketches} curves={features.filter((f) => f.kind === 'curve' && f.id !== d.featureId)} onChange={set} />
+          <SweepFields profile={d.profile} path={d.path} route={d.route} sketches={sketches} curves={curves} onChange={set} />
           {d.route && <Num label="Bend radius" testId="sweep-bend-radius" slot="route.bendRadius" value={d.route.bendRadius} nominal="radius" onCommit={(v) => d.route && set({ route: { ...d.route, bendRadius: Math.abs(v) } })} hint="On the centreline, for every bend without a radius of its own. A bend that does not fit its straights is refused, saying the most it takes." />}
+          <SweepSkinBox d={d} sections={sketches.filter((s) => s.id !== d.profile && s.id !== d.path)} guides={[...sketches, ...curves].filter((s) => s.id !== d.profile && s.id !== d.path && !d.sections?.includes(s.id))} onChange={set} />
           <OpFields op={d.op} canCut={bodies.some((b) => !b.surface)} testPrefix="sweep" onOp={(op) => set({ op })} />
         </>
       )

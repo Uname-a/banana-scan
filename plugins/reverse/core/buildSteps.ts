@@ -8,7 +8,7 @@ import type { SectionFrame } from '../../../src/core/section/frame'
 import type { FitData, Vec3 } from '../../../src/core/types'
 import type { Pose } from '../../../src/core/systems'
 import type { ConstrainMode, ConstrainRef } from './autoConstrain'
-import type { BodyOp, BooleanOp, ChamferMode, CurveOn, CurveSource, RegionPick, EdgeRef, ExtendWay, ExtrudeUntil, FaceProfile, FaceRef, FillHold, NetworkFeature, Primitive, SplitKeep, SurfaceFitParams, SurfaceShape, ThickenSide, TrimPrimitive, VariableEdge } from './features'
+import type { BodyOp, BooleanOp, ChamferMode, CurveOn, CurveSource, RegionPick, EdgeRef, ExtendWay, ExtrudeUntil, FaceProfile, FaceRef, FillHold, LoftEndWay, SweepStand, NetworkFeature, Primitive, SplitKeep, SurfaceFitParams, SurfaceShape, ThickenSide, TrimPrimitive, VariableEdge } from './features'
 import type { LoopPiece, Profile } from './kernel'
 import type { ShadowSource } from './shadowPieces'
 import type { SweepRoute } from './sweepRoute'
@@ -36,6 +36,14 @@ export interface PlaneGeometry {
 /** What the worker builds from: every feature resolved to geometry. A
  *  sketch resolves to nothing of its own — its regions travel with the
  *  extrude or revolve that picked them, as profiles in the part. */
+/** A guide of a loft's or a sweep's skin: a curve as the build made it, or
+ *  a sketch's one chain. */
+export interface GuideStep {
+  id: number
+  name: string
+  pieces?: LoopPiece[]
+}
+
 export type BuildStep =
   | {
       kind: 'extrude'
@@ -141,14 +149,14 @@ export type BuildStep =
   /** `sketches` are the sketches the profiles were taken from, in order —
    *  taken again from those the build placed anew; `sketchNames` their
    *  names, for a refusal to name them. */
-  | { kind: 'loft'; id: number; name: string; profiles: Profile[]; sketches: number[]; sketchNames?: string[]; ruled: boolean; op: BodyOp; target?: number }
+  | { kind: 'loft'; id: number; name: string; profiles: Profile[]; sketches: number[]; sketchNames?: string[]; ruled: boolean; op: BodyOp; target?: number; skin?: { normals: Vec3[]; guides: GuideStep[]; stretch?: 'both' | 'along'; start?: LoftEndWay; end?: LoftEndWay; closed?: boolean; even?: boolean } }
   /** `sketches`: the profile's sketch and the path's, if it has one — taken
    *  again from those the build placed anew; `from`, a point of the profile:
    *  the end of the path it starts at is the one nearest it. `route`: what
    *  the path was made from where no sketch gave it. */
   /** With `curve` the path is that curve as the build made it, `path` empty
    *  and `normal` the way the profile's plane faces. */
-  | { kind: 'sweep'; id: number; name: string; profile: Profile; path: LoopPiece[]; from: Vec3; sketches: number[]; route?: SweepRoute; curve?: number; normal?: Vec3; op: BodyOp; target?: number }
+  | { kind: 'sweep'; id: number; name: string; profile: Profile; path: LoopPiece[]; from: Vec3; sketches: number[]; route?: SweepRoute; curve?: number; normal?: Vec3; op: BodyOp; target?: number; skin?: { sections: { sketch: number; name: string; profile: Profile; normal: Vec3 }[]; guides: GuideStep[]; stretch?: 'both' | 'along'; stand?: SweepStand; twistDeg?: number } }
   /** A sketch's profiles wrapped onto a cylinder, cone or plane and given
    *  a depth along its normal — see WrapFeature and core/buildWrap.ts.
    *  `sketches`: the one sketch, as a loft's. */

@@ -224,7 +224,7 @@ describe('a sweep along a route', () => {
     expect(() => validateFeatureJson({ kind: 'sweep', name: 'Old', profile: 1, path: 2 })).not.toThrow()
 
     // The bend radius takes an expression; the rest of the route stays.
-    expect(slotsOf(sweep()).map((s) => s.path)).toEqual(['route.bendRadius'])
+    expect(slotsOf(sweep()).map((s) => s.path)).toEqual(['twistDeg', 'route.bendRadius'])
     await run('reverse.parameter.add', { name: 'bend', expression: '8' })
     const driven = await run<A>('reverse.feature.update', { feature: 'Tube', set: { exprs: { 'route.bendRadius': 'bend' } } })
     expect(driven.result.status, driven.result.message).toBe('ok')
@@ -237,7 +237,7 @@ describe('a sweep along a route', () => {
     const onPath = await run<A>('reverse.feature.update', { feature: 'Tube', set: { path: 'Path' } })
     expect(onPath.result.status, onPath.result.message).toBe('ok')
     expect(sweep().route).toBeUndefined()
-    expect(slotsOf(sweep())).toEqual([])
+    expect(slotsOf(sweep())).toHaveLength(1)
     const back = await run<A>('reverse.feature.update', { feature: 'Tube', set: { route: { points: THREE_PLANES, bendRadius: 10 } } })
     expect(back.result.status, back.result.message).toBe('ok')
     expect(sweep().path).toBeUndefined()

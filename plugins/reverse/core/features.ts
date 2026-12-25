@@ -999,8 +999,31 @@ export interface LoftFeature extends FeatureFlags {
   ruled: boolean
   op: BodyOp
   target?: number
+  /** Any of these makes it a smooth skin of the app's own (loftSkin.ts):
+   *  curves or sketches it is stretched to between its sections, one or two
+   *  (`stretch`: along the line between two, or both ways); how it leaves
+   *  its first section and reaches its last; its last joined to its first;
+   *  and, `even`, no rail going past the sections it runs between. */
+  guides?: number[]
+  stretch?: 'both' | 'along'
+  start?: LoftEndWay
+  end?: LoftEndWay
+  closed?: boolean
+  even?: boolean
   visible: boolean
 }
+
+/** How a loft leaves an end: square to its section, or on from the faces of
+ *  the bodies beside it; the weight how far it keeps to that, 1 as fast as
+ *  the loft goes. */
+export interface LoftEndWay {
+  way: 'square' | 'tangent'
+  weight?: number
+}
+
+/** How a swept section stands to its path: square to it, turning as little
+ *  as it can; keeping its own way; or square, one side kept towards `up`. */
+export type SweepStand = 'square' | 'parallel' | { up: Vec3 }
 
 /** What a curve is laid on: the scan, or a body's surface as it stands
  *  before it. */
@@ -1072,6 +1095,16 @@ export interface SweepFeature extends FeatureFlags {
   /** The centreline in the part's frame, in place of a path: it moves with
    *  the part as a sketch's frame does, and reads no sketch. */
   route?: SweepRoute
+  /** Any of these makes it a skin of the app's own (sweepSkin.ts): further
+   *  profiles along the path, each on its own sketch; one or two curves or
+   *  sketches beside it that the section is stretched to (`stretch`, as a
+   *  loft's; one guide stretches it both ways); how it stands; and a turn
+   *  from the start to the end, degrees. */
+  sections?: number[]
+  guides?: number[]
+  stretch?: 'both' | 'along'
+  stand?: SweepStand
+  twistDeg?: number
   op: BodyOp
   target?: number
   visible: boolean
@@ -1469,9 +1502,9 @@ export function referencesOf(f: Feature): number[] {
     case 'split':
       return [f.body, ...f.tools]
     case 'loft':
-      return f.target === undefined ? [...f.sketches] : [...f.sketches, f.target]
+      return [...f.sketches, ...(f.guides ?? []), ...(f.target === undefined ? [] : [f.target])]
     case 'sweep':
-      return [f.profile, ...(f.path === undefined ? [] : [f.path]), ...(f.target === undefined ? [] : [f.target])]
+      return [f.profile, ...(f.path === undefined ? [] : [f.path]), ...(f.sections ?? []), ...(f.guides ?? []), ...(f.target === undefined ? [] : [f.target])]
     case 'wrap':
       return f.target === undefined ? [f.sketchId] : [f.sketchId, f.target]
     case 'thicken':

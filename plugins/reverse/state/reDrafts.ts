@@ -22,6 +22,7 @@ import { threadProblem } from '../core/thread'
 import { isOpenEdge } from '../core/where'
 import { cloneData, networkReady } from './reNetworkDraft'
 import type { ReState } from './reStore'
+import { loftSkinFields, sweepSkinFields } from './skinFields'
 import { type BodyInfo, DEFAULT_FLOOD_DEG, type DraftFace, type ExtrudeDraft, type FeatureDraft, type RevolveDraft } from './reTypes'
 
 /** Whether the workspace has an editor open — the row keys stand down. */
@@ -329,11 +330,11 @@ function drafted(d: FeatureDraft, id: number, name: string): Feature | null {
     case 'split':
       return { id, kind: 'split', name, body: d.body!, tools: [...d.tools], keep: d.keep, tolerance: d.tolerance, overlap: d.overlap, ...(d.within !== undefined ? { within: d.within } : {}), visible: true }
     case 'loft':
-      return { id, kind: 'loft', name, sketches: [...d.sketches], ruled: d.ruled, op: d.op, visible: true }
+      return { id, kind: 'loft', name, sketches: [...d.sketches], ruled: d.ruled, op: d.op, ...(d.ruled ? {} : loftSkinFields(d)), visible: true }
     case 'curve':
       return { id, kind: 'curve', name, source: structuredClone(d.source), ...(d.tolerance !== undefined ? { tolerance: d.tolerance } : {}), ...(d.smooth ? { smooth: true } : {}), visible: true }
     case 'sweep':
-      return { id, kind: 'sweep', name, profile: d.profile!, ...(d.route ? { route: d.route } : { path: d.path! }), op: d.op, visible: true }
+      return { id, kind: 'sweep', name, profile: d.profile!, ...(d.route ? { route: d.route } : { path: d.path! }), op: d.op, ...sweepSkinFields(d), visible: true }
     case 'thicken':
       return { id, kind: 'thicken', name, sheet: d.sheet!, thickness: d.thickness, side: d.side, op: d.op, visible: true }
     case 'wrap':

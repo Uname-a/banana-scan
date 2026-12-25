@@ -202,6 +202,10 @@ export function stretchesOf(loops: readonly (readonly LoopPiece[])[]): RowStretc
   return out
 }
 
+/** How many points say a stretch closely enough to measure by: a cubic's by
+ *  its spans. */
+export const drawnWith = (s: RowStretch) => (s.degree === 1 ? 24 : Math.max(48, 16 * (s.knots.length - 1)))
+
 /** Points along a stretch from its poles, its last left to the next — or,
  *  `whole`, its two ends among them. */
 export function curvePoints(s: RowStretch, poles: readonly Vec3[], count: number, whole = false): Vec3[] {

@@ -690,6 +690,16 @@ const targetIn = nullable(bodyRef, 'With op join or cut: join or cut this body a
 // ---- the features ------------------------------------------------------------------------
 
 /** Each kind of feature as it is handed in. */
+/** One or two guides beside a loft or a sweep, and how they stretch it. */
+const skinGuides = (what: string, touches: string): Record<string, JsonSchema> => ({
+  guides: arr({ ...featureRef('curve or sketch'), description: 'A curve ({ kind: "curve" }) or a sketch of one chain, by id or name.' }, `One or two lines beside it, running its whole length and touching ${touches}: the ${what} is stretched to them all along.`, { minItems: 0, maxItems: 2 }),
+  stretch: enumOf(['both', 'along'], 'Between two guides: along the line from one to the other alone (the default), or both, across it as much. One guide stretches both ways.'),
+})
+const loftEnd = (which: string): JsonSchema => nullable(
+  oneOf([enumOf(['square', 'tangent']), obj({ way: enumOf(['square', 'tangent']), weight: num('How far it keeps to that way; 1 (the default) leaves the end as fast as the loft goes.', { exclusiveMinimum: 0 }) }, ['way'])]),
+  `How the skin stands at the ${which} section: square to its sketch, or tangent, on from the faces of the bodies whose edges are the section’s outline. Free without; null frees it again.`,
+)
+
 export const FEATURE_IN: Record<string, JsonSchema> = {
   sketch: obj(
     {
@@ -888,12 +898,17 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
       fit: { ...fitIn, description: 'How each section given as a plane is fitted, as a sketch’s fit takes it: like is required — skin: "outer" (and within, to leave the rim out) keeps a thin shell’s form. accept is taken on each station.' },
       inner: num('reverse.feature.add only: also every station moved inward by this, mm (a sketch’s inset), into sketches “<name> inner k”, and a loft through them, “<name> inner” — a body of its own: a thin shell’s inside, to cut from the outer once that is joined to the rest.', { exclusiveMinimum: 0 }),
       ruled: bool('Straight between the profiles (the default) or smooth.'),
+      ...skinGuides('loft', 'every section'),
+      start: loftEnd('first'),
+      end: loftEnd('last'),
+      closed: bool('The last section joined to the first, smoothly round: three or more, standing round in a ring. No start, end or guides.'),
+      even: bool('Smooth, but no rail going past the sections it runs between: for sections close together, or unlike, between which a smooth loft swells or folds.'),
       op,
       target: targetIn,
       exprs: exprsIn('sections.<k>.offset, inner — sections.0.offset is the first station’s plane offset (k counts from 0, as sections and sketches list them), written onto that station’s sketch as its offset; inner is the inner stations’ wall, each moved in again from its station when it comes to another number. On reverse.feature.update they go to the loft’s sketches and its inner stations'),
     },
     ['kind'],
-    'A solid through two or more sketches — or, in one call, through stations fitted to the scan on planes (sections, fit.like), and with inner, a second loft through each station moved in by the wall.',
+    'A solid through two or more sketches — straight, smooth, or (guides, start, end, closed, even: these make it smooth) led by curves beside it — or, in one call, through stations fitted to the scan on planes (sections, fit.like), and with inner, a second loft through each station moved in by the wall.',
   ),
   curve: obj(
     {
@@ -933,12 +948,16 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
         ['points', 'bendRadius'],
         'A centreline in 3D in place of path, for bends in more than one plane — a bent tube: straight lines and tangent arcs, from the end nearest the profile. Its profile stands square to it at the start with the start on it, within 0.05 mm of the plane. It moves with the part and is edited here, by reverse.feature.update.',
       ),
+      sections: arr(featureRef('sketch'), 'Further profiles along the path, in any order, each a sketch standing square to it (to 1°, to 15° on a curve) where it lies: the section goes from one into the next.', { minItems: 0 }),
+      ...skinGuides('section', 'the profile'),
+      stand: oneOf([enumOf(['square', 'parallel']), obj({ up: vec3('A direction.') }, ['up'])], 'How the section stands: square to the path, turning as little as it can (the default); parallel, its own way kept all along; { up }, square to the path with one side of it kept towards a direction, so that it does not roll.'),
+      twistDeg: num('Turned evenly by this much from the start to the end, degrees, the right-hand way about the path. Not with guides or sections that turn, nor on a closed path.'),
       op,
       target: targetIn,
-      exprs: exprsIn('route.bendRadius'),
+      exprs: exprsIn('route.bendRadius, twistDeg'),
     },
     ['kind', 'profile'],
-    'A profile swept along a path — a bent bar, a handle, a rim that follows a curve; the section held square to the path. Give path, a sketch, or route, a centreline in 3D.',
+    'A profile swept along a path — a bent bar, a handle, a rim that follows a curve; the section held square to the path, or as stand says. Give path, a sketch or a curve, or route, a centreline in 3D. sections, guides, stand and twistDeg change the section on its way.',
   ),
   wrap: obj(
     {
@@ -1080,7 +1099,7 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
       body: bodyRef,
       faces: arr(facePick, 'The faces split; no other is. A query is kept and run again at every rebuild.', { minItems: 1 }),
       sketchId: { ...featureRef('sketch'), description: 'Along a sketch’s pieces, carried along its plane’s normal through the body: an open line across the face, or a closed outline on it.' },
-      sheet: { ...bodyRef, description: 'Along where a sheet crosses them, by id or name; it stays a body.' },
+      sheet: { ...bodyRef, description: 'Along where a sheet crosses them, by id or name; it stays a body. Or along a curve on them (kind curve).' },
       plane: { ...planeIn, description: 'Along where a plane crosses them.' },
     },
     ['kind', 'body', 'faces'],

@@ -347,9 +347,11 @@ export function slotsOf<T extends Slotted>(x: T, kind: string | undefined = x.ki
     }
     case 'sheet':
       return [field('from', 'From', 'length'), field('to', 'To', 'length')]
-    case 'sweep':
-      if (!f.route) return []
-      return [{ path: 'route.bendRadius', label: 'Bend radius', kind: 'length', get: (y) => ((y as unknown as Fields).route as SweepRoute).bendRadius, set: (y, v) => ({ ...y, route: { ...((y as unknown as Fields).route as SweepRoute), bendRadius: Math.abs(v) } }) }]
+    case 'sweep': {
+      const out: Slot<T>[] = [{ ...field('twistDeg', 'Twist', 'angle'), get: (y) => ((y as unknown as Fields).twistDeg as number | undefined) ?? 0 }]
+      if (f.route) out.push({ path: 'route.bendRadius', label: 'Bend radius', kind: 'length', get: (y) => ((y as unknown as Fields).route as SweepRoute).bendRadius, set: (y, v) => ({ ...y, route: { ...((y as unknown as Fields).route as SweepRoute), bendRadius: Math.abs(v) } }) })
+      return out
+    }
     case 'curve': {
       const s = f.source as CurveSource
       const inSource = (key: 'distance' | 'reach' | 'maxLength', label: string, fix = (v: number) => v): Slot<T> => ({

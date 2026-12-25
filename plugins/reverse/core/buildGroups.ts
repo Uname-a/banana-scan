@@ -56,6 +56,11 @@ function touches(step: BuildStep, sketchOf: (id: number) => Sketch | undefined):
         if (step.onFace) reads.push(step.onFace.body)
       }
       if (step.kind === 'loft' || step.kind === 'sweep' || step.kind === 'wrap') sketches.push(...step.sketches)
+      if ((step.kind === 'loft' || step.kind === 'sweep') && step.skin) {
+        for (const g of step.skin.guides) (g.pieces ? sketches : reads).push(g.id)
+        // On from the faces beside it: of whatever body has them.
+        if (step.kind === 'loft' && (step.skin.start?.way === 'tangent' || step.skin.end?.way === 'tangent')) all = true
+      }
       if (step.kind === 'extrude') {
         if (step.faceProfile) reads.push(step.faceProfile.body)
         const until = step.until

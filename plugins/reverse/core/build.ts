@@ -46,8 +46,11 @@ import { regionWrapSolid, wrapSolid } from './buildWrap'
 import { profilesMiddle, wrapOfGeometry, type WrapSurface } from './wrap'
 import { layOutRegion, regionDevelopment, type RegionLayout, stretchProblem, stretchUnder, WRAP_REGION_MAX_STRETCH_PCT, WRAP_REGION_WARN_STRETCH_PCT } from './wrapRegion'
 import { buriedReach, extrudeUpTo, fuseAll, outlineOf, reachAlong, taperedPrism, taperLimitOf, taperRefusal, trimByPlanes } from './buildExtrude'
-import { curveOfPieces } from './pathPlanes'
+import { curveLength, curveOfPieces, type PathCurve } from './pathPlanes'
+import { nearestOnPath } from './pathPieces'
 import { curveRibbon } from './curveCutter'
+import { facesBeside } from './loftBeside'
+import { loftedSkin, type LoftEnd } from './loftSkin'
 import { sweptSkin } from './sweepSkin'
 import { profileOnCurve, runFrom } from './sweepCurve'
 import { buildCurve, type BuiltCurve, type CurveHost, planeFace } from './curveBuild'
@@ -73,6 +76,8 @@ import { FUZZY_COARSE_MM, FUZZY_MM, isTrap, KernelError, KernelTrap } from './ke
 import { edgesAsked, type RoundsAround, type TrapEdges } from './trapEdges'
 import { copyMarkOf, copyMotions, markCopy, traceCopies } from './patternCopies'
 import type { Rigid } from '../../../src/core/deviation/rigid'
+import type { GuideStep } from './buildSteps'
+import type { LoftEndWay } from './features'
 import { motionsAlong } from './patternPath'
 import { type Change, changeOf, matrixOf, repeatChanges } from './patternFeatures'
 import type { ManifoldToplevel } from 'manifold-3d'
@@ -2243,6 +2248,79 @@ export class Builder {
     return { ...step, profiles }
   }
 
+  /** The guides of a skin as they stand: a curve by its pieces, a sketch's
+   *  chain as the build placed it. */
+  private guidesOf(guides: readonly GuideStep[]): { path: PathCurve; name: string }[] {
+    return guides.map((g) => {
+      const placed = g.pieces ? this.placed.get(g.id) : undefined
+      const chain = placed?.changed ? sweepPath(placed, placed.frame.origin) : null
+      if (typeof chain === 'string') throw new Error(chain)
+      const pieces = chain?.pieces ?? g.pieces ?? this.curves.get(g.id)?.pieces
+      if (!pieces) throw new Error(`${g.name} failed to build, so nothing follows it.`)
+      const path = curveOfPieces(pieces)
+      if (typeof path === 'string') throw new Error(path)
+      return { path, name: g.name }
+    })
+  }
+
+  /** A sweep with sections, guides, a stand or a twist: laid by numbers
+   *  (sweepSkin.ts). Each further section is set square onto the path where
+   *  it lies nearest it, as a profile is set onto a curve's start. */
+  private sweepSkinned(step: Extract<BuildStep, { kind: 'sweep' }>, skin: NonNullable<Extract<BuildStep, { kind: 'sweep' }>['skin']>, say?: (note: string) => void): Shape {
+    const placed = step.curve !== undefined ? this.sweepAlongCurve(step, step.curve, say) : this.sweepPlaced(step)
+    const path = curveOfPieces(placed.path)
+    if (typeof path === 'string') throw new Error(path)
+    const what = step.curve !== undefined ? this.curves.get(step.curve)!.name : 'The path'
+    const total = curveLength(path)
+    const notes: string[] = []
+    const sections = skin.sections.map((s) => {
+      const at = this.placed.get(s.sketch)
+      let { profile, normal } = s
+      if (at?.changed) {
+        const made = loftProfile(at, this.placedRegions(s.sketch), 'the sweep')
+        if (typeof made === 'string') throw new Error(made)
+        profile = made
+        normal = at.frame.normal
+      }
+      const near = nearestOnPath(path, profileMiddle(profile))
+      if (skin.stand === 'parallel') return { profile, at: near.s, name: s.name }
+      const set = profileOnCurve(s.name, what, profile, normal, { start: near.point, tangent: near.tangent }, 'where it lies nearest it')
+      if (typeof set === 'string') throw new Error(set)
+      if (set.note) notes.push(set.note)
+      return { profile: set.profile, at: near.s, name: s.name }
+    })
+    const all = [{ profile: placed.profile, at: 0, name: 'The profile' }, ...sections].sort((a, b) => a.at - b.at)
+    const close = all.findIndex((s, i) => i > 0 && s.at - all[i - 1].at < 1e-3 * total)
+    if (close > 0) throw new Error(`${all[close].name} and ${all[close - 1].name} stand at one place of the path: a sweep has one section there.`)
+    if (notes.length > 0) say?.(notes.join(' '))
+    return sweptSkin(this.kernel, { path, sections: all, what, ...(skin.stand ? { keep: skin.stand } : {}), ...(skin.twistDeg ? { twistDeg: skin.twistDeg } : {}), ...(skin.guides.length > 0 ? { guides: this.guidesOf(skin.guides) } : {}), ...(skin.stretch ? { stretch: skin.stretch } : {}) })
+  }
+
+  /** A loft with guides, ends of its own, closed or held even: laid by
+   *  numbers (loftSkin.ts), and refused where it crosses itself. */
+  private loftSkinned(step: Extract<BuildStep, { kind: 'loft' }>, skin: NonNullable<Extract<BuildStep, { kind: 'loft' }>['skin']>): Shape {
+    const k = this.kernel
+    const names = step.sketches.map((id, i) => step.sketchNames?.[i] ?? this.placed.get(id)?.name ?? `sketch ${id}`)
+    const normals = step.sketches.map((id, i) => {
+      const at = this.placed.get(id)
+      return at?.changed ? at.frame.normal : skin.normals[i]
+    })
+    const end = (e: LoftEndWay | undefined, i: number): LoftEnd | undefined => {
+      if (!e) return undefined
+      const weight = e.weight ?? 1
+      return e.way === 'square' ? { way: 'square', weight } : { way: 'tangent', weight, tangentAt: facesBeside(k, [...this.bodies.values()], normals[i], names[i]) }
+    }
+    const start = end(skin.start, 0)
+    const last = end(skin.end, names.length - 1)
+    const sections = step.profiles.map((profile, i) => ({ profile, normal: normals[i], name: names[i] }))
+    const solid = loftedSkin(k, { sections, ...(start ? { start } : {}), ...(last ? { end: last } : {}), ...(skin.guides.length > 0 ? { guides: this.guidesOf(skin.guides) } : {}), ...(skin.stretch ? { stretch: skin.stretch } : {}), ...(skin.closed ? { closed: true } : {}), ...(skin.even ? { even: true } : {}) })
+    this.smoothLofts.add(step.id)
+    const fold = k.loftFold(solid, { normal: sectionsNormal(step.profiles) })
+    if (!fold) return solid
+    k.release(solid)
+    throw new Error(loftFoldRefusal(fold, sections, skin.even))
+  }
+
   /** A sweep's profile and path from its sketches as the build placed them
    *  — whichever moved taken again; the profile still standing square to
    *  the path is the sketches', which moved with the part. A route stays
@@ -2337,6 +2415,7 @@ export class Builder {
 
   /** A sweep's solid, from its sketches as the build placed them. */
   private sweepOf(step: Extract<BuildStep, { kind: 'sweep' }>, say?: (note: string) => void): Shape {
+    if (step.skin) return this.sweepSkinned(step, step.skin, say)
     if (step.curve === undefined) {
       const placed = this.sweepPlaced(step)
       return this.kernel.sweep(placed.profile, placed.path)
@@ -3791,8 +3870,12 @@ export class Builder {
     const box = k.extent(body.shape)
     const middle = scale(add(box.min, box.max), 0.5)
     const reach = diagonalOf(k, body.shape) + 1
+    let ribbon: Shape | null = null
     const cutter = ((): Shape => {
       if ('sheet' in by) {
+        // A curve on the face cuts it by a ribbon along it (curveCutter.ts).
+        const curve = this.curves.get(by.sheet)
+        if (curve) return (ribbon = curveRibbon(k, curve, this.curveHost().ground(this.resolve(step.body)), diagonalOf(k, body.shape)))
         const sheet = this.bodyById(by.sheet)
         if (!sheet) throw new Error('The sheet this face is split along is gone, or failed to build.')
         return sheet.shape
@@ -3826,7 +3909,7 @@ export class Builder {
       }
       return { shape: made.shape, ...(body.surface ? this.sheetHistory([body], made.shape) : { history: made.history }), parted }
     } finally {
-      if (!('sheet' in by)) k.release(cutter)
+      if (!('sheet' in by) || ribbon) k.release(cutter)
     }
   }
 
@@ -5240,6 +5323,7 @@ export class Builder {
    *  boolean after it comes out empty or wrong. */
   private loftOf(step: Extract<BuildStep, { kind: 'loft' }>): Shape {
     const placed = this.loftPlaced(step)
+    if (step.skin) return this.loftSkinned(placed, step.skin)
     const solid = this.kernel.loft(placed.profiles, placed.ruled)
     if (placed.ruled) {
       this.smoothLofts.delete(step.id)

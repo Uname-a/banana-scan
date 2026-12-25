@@ -802,6 +802,28 @@ export class ReKernel {
     })
   }
 
+  /** The normals, outward, of the faces that come within a distance of a
+   *  point, each read there. */
+  facesAt(shape: Shape, point: Vec3, within: number): { normal: Vec3 }[] {
+    return run('Reading the faces at a point', () => {
+      const o = this.occt
+      const v = o.makeVertex(point[0], point[1], point[2])
+      const faces = o.getSubShapes(shape, 'face')
+      try {
+        return faces
+          .filter((f) => o.distanceBetween(v, f) <= within)
+          .flatMap((f) => {
+            const at = o.uvFromPoint(f, xyz(point))
+            const normal = normalize(vec(o.surfaceNormal(f, at.u, at.v)))
+            return normal ? [{ normal }] : []
+          })
+      } finally {
+        o.release(v)
+        for (const f of faces) o.release(f)
+      }
+    })
+  }
+
   /** How far a point lies from a shape — from the nearest of its faces,
    *  for a sheet; zero inside a solid. */
   distanceToPoint(shape: Shape, point: Vec3): number {

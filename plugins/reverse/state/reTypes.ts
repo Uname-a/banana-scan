@@ -26,6 +26,7 @@ import type { SketchImage } from '../core/sketchImage'
 import type { SnapHold } from '../core/snap'
 import type { SnapReading } from '../core/snapFace'
 import type { SolveReport } from '../core/solver'
+import type { LoftSkinFields, SweepSkinFields } from './skinFields'
 import type { SweepRoute } from '../core/sweepRoute'
 import type { ThreadStandard } from '../core/thread'
 
@@ -413,10 +414,10 @@ export type FeatureDraft = { exprs?: ExprMap; pose?: Pose } & (
   | { kind: 'boolean'; featureId?: number; name?: string; op: BooleanOp; body: number | null; tool: number | null; moreTools?: number[]; keep: boolean; tolerance?: number; solid?: boolean }
   | { kind: 'sheet'; featureId?: number; name?: string; sketchId: number | null; from: number; to: number }
   | { kind: 'split'; featureId?: number; name?: string; body: number | null; tools: number[]; keep: SplitKeep; tolerance: number; overlap: number; within?: number }
-  | { kind: 'loft'; featureId?: number; name?: string; sketches: number[]; ruled: boolean; op: BodyOp }
+  | { kind: 'loft'; featureId?: number; name?: string; sketches: number[]; ruled: boolean; op: BodyOp } & LoftSkinFields
   /** A place not clicked yet is NaN (state/reDrafts.ts curveReady). */
   | { kind: 'curve'; featureId?: number; name?: string; source: CurveSource; tolerance?: number; smooth?: boolean; exprs?: Record<string, string> }
-  | { kind: 'sweep'; featureId?: number; name?: string; profile: number | null; path: number | null; route?: SweepRoute; exprs?: Record<string, string>; op: BodyOp }
+  | { kind: 'sweep'; featureId?: number; name?: string; profile: number | null; path: number | null; route?: SweepRoute; exprs?: Record<string, string>; op: BodyOp } & SweepSkinFields
   /** A sketch wrapped onto a measured surface (WrapFeature): the sketch
    *  and its regions, the cylinder, cone or plane element, the depth, and
    *  whether it goes the other way (a bore's). */

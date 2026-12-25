@@ -43,24 +43,26 @@ export function runFrom(pieces: readonly LoopPiece[], middle: Vec3): { pieces: L
   return { pieces: run, closed: path.closed, start: own.spans[0].start, tangent: own.spans[0].at(0).tangent }
 }
 
+const START = 'where it starts'
+
 /** The profile set square onto a curve where it starts, with what was done
  *  to it, or why it is not near enough. */
-export function profileOnCurve(sketch: string, curve: string, profile: Profile, normal: Vec3, run: { start: Vec3; tangent: Vec3 }): { profile: Profile; note?: string } | string {
+export function profileOnCurve(sketch: string, curve: string, profile: Profile, normal: Vec3, run: { start: Vec3; tangent: Vec3 }, there = START): { profile: Profile; note?: string } | string {
   const from = profileMiddle(profile)
   const n = dot(normal, run.tangent) < 0 ? scale(normal, -1) : normal
   const lean = (Math.acos(Math.min(1, dot(n, run.tangent))) * 180) / Math.PI
-  const where = `${curve} starts at ${place(run.start)} and leaves along ${place(run.tangent)} — reverse.plane.along_path { path: { curve } } gives the plane square to it there.`
-  if (lean > TURN_MOST_DEG) return `${sketch}'s plane stands ${lean.toFixed(1)}° off square to the curve where it starts, more than the ${TURN_MOST_DEG}° it is turned by. ${where}`
+  const where = `${there === START ? `${curve} starts at ${place(run.start)} and leaves along ${place(run.tangent)}` : `${curve} runs by ${place(run.start)} there, along ${place(run.tangent)}`} — reverse.plane.along_path { path: { curve } } gives the plane square to it there.`
+  if (lean > TURN_MOST_DEG) return `${sketch}'s plane stands ${lean.toFixed(1)}° off square to it ${there}, more than the ${TURN_MOST_DEG}° it is turned by. ${where}`
   const along = dot(sub(run.start, from), n)
   // units-ok: build message, also the agent's answer
   const far = (d: number) => `${mmWords(d)} mm`
   const reach = Math.max(...profile.outer.flatMap((p) => piecePoints(p)).map((q) => len(sub(q, from))))
-  if (Math.abs(along) > reach) return `${sketch}'s plane lies ${far(Math.abs(along))} off the curve's start, more than the profile's own reach of ${far(reach)}. ${where}`
+  if (Math.abs(along) > reach) return `${sketch}'s plane lies ${far(Math.abs(along))} off it ${there}, more than the profile's own reach of ${far(reach)}. ${where}`
   const apart = len(sub(sub(run.start, from), scale(n, along)))
-  if (apart > 2 * reach) return `${sketch}'s profile stands ${far(apart)} aside of the curve's start and reaches only ${far(reach)}. ${where}`
+  if (apart > 2 * reach) return `${sketch}'s profile stands ${far(apart)} aside of it ${there} and reaches only ${far(reach)}. ${where}`
   // Turned about the place where the curve's start stands over its plane.
   const about = sub(run.start, scale(n, along))
   const [moved] = moveProfiles([profile], turnedOnto(n, run.tangent, about, run.start))
   const said = [...(lean > TURN_SAID_DEG ? [`turned ${lean.toFixed(1)}°`] : []), ...(Math.abs(along) > MOVE_SAID_MM ? [`moved ${far(Math.abs(along))}`] : [])]
-  return { profile: moved, ...(said.length > 0 ? { note: `The profile was ${said.join(' and ')} onto the curve's start, to stand square to it there.` } : {}) }
+  return { profile: moved, ...(said.length > 0 ? { note: there === START ? `The profile was ${said.join(' and ')} onto the curve's start, to stand square to it there.` : `${sketch} was ${said.join(' and ')} onto it ${there}, to stand square to it.` } : {}) }
 }

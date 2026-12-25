@@ -209,4 +209,15 @@ describe('curves on a block', () => {
     const area = (await run<A>('reverse.body.describe', { body: kept.id })).bodies[0].faceList.reduce((n: number, f: A) => n + f.area, 0)
     expect(area).toBeCloseTo(Math.abs(under), 0)
   })
+
+  it('splits a face of a body along itself', async () => {
+    await block()
+    await add({ kind: 'sketch', name: 'Rect', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { shapes: [{ kind: 'rectangle', from: [0, 0], to: [L, W] }] } })
+    await add({ kind: 'extrude', name: 'Block', sketchId: 'Rect', extent: { kind: 'distance', from: 0, to: H }, op: 'new' })
+    await add({ kind: 'curve', name: 'Cut', source: { by: 'points', points: [[0, 10, H], [20, 22, H], [40, 12, H], [L, 26, H]], on: 'Block' } })
+    const r = await add({ kind: 'splitFace', name: 'Parted', body: 'Block', faces: [{ near: { at: [30, 20, H], radius: 1 } }], sheet: 'Cut' })
+    expect(r.parted.pieces).toHaveLength(2)
+    expect(r.parted.pieces[0].area + r.parted.pieces[1].area).toBeCloseTo(L * W, 3)
+    expect(r.parted.length).toBeCloseTo(pathOf(piecesOf('Cut')).spans.reduce((n, x) => n + x.length, 0), 1)
+  })
 })

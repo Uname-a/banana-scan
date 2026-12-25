@@ -100,7 +100,7 @@ function framed(f: Feature, by: Rigid, carried: boolean): Feature {
     case 'splitFace':
       return f.plane ? { ...f, plane: movedPlane(f.plane, by, carried) } : f
     case 'sweep':
-      return f.route ? { ...f, route: { ...f.route, points: f.route.points.map((p) => applied(by, p)) } } : f
+      return { ...f, ...(f.route ? { route: { ...f.route, points: f.route.points.map((p) => applied(by, p)) } } : {}), ...(typeof f.stand === 'object' ? { stand: { up: turned(by, f.stand.up) } } : {}) }
     case 'revolve':
       return { ...f, axis: movedAxis(f.axis, by, carried) }
     case 'pattern':

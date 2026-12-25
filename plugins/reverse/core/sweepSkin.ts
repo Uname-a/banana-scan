@@ -14,7 +14,7 @@ import type { LoopPiece, Profile, Shape } from './kernelTypes'
 import { mmWords } from './kernelSew'
 import { curveLength, type PathCurve, type PathPlane, planesAlong } from './pathPlanes'
 import { moveProfiles } from './profiles'
-import { curvePoints, type RowStretch, stretchesOf } from './sectionRows'
+import { curvePoints, drawnWith, type RowStretch, stretchesOf } from './sectionRows'
 import { closedSkin, rowPiece, rowsWithin, type SkinLoop, skinVolume, type SkinPatch } from './skin'
 
 /** How a swept section stands to its path: square to it, keeping its own
@@ -358,7 +358,7 @@ function volumeOf(rows: readonly Vec3[][], outlines: readonly RowStretch[][], cl
       return outline.flatMap((s) => {
         const poles = row.slice(at, at + s.poles[0].length)
         at += poles.length
-        return curvePoints(s, poles, s.degree === 1 ? 24 : 48)
+        return curvePoints(s, poles, drawnWith(s))
       })
     })
     from += outline.reduce((n, s) => n + s.poles[0].length, 0)

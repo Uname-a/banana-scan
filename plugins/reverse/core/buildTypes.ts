@@ -539,6 +539,7 @@ function sketchesRead(step: BuildStep): number[] {
       return 'sketchId' in step.by ? [step.by.sketchId] : []
     case 'loft':
     case 'sweep':
+      return [...step.sketches, ...(step.skin?.guides ?? []).filter((g) => g.pieces).map((g) => g.id)]
     case 'wrap':
       return step.sketches
     default:

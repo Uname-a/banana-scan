@@ -295,8 +295,21 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
     case 'loft':
       if (has('sketches')) out.sketches = (input.sketches as Ref[]).map((t) => sketchNamed(t).id)
       for (const k of ['ruled', 'op']) if (has(k)) out[k] = input[k]
+      if (LOFT_SKIN.some((k) => has(k) && input[k])) {
+        if (input.ruled === true) invalid(`ruled is straight from sketch to sketch: ${LOFT_SKIN.filter((k) => has(k) && input[k]).join(', ')} ${LOFT_SKIN.filter((k) => has(k) && input[k]).length === 1 ? 'is' : 'are'} for a smooth one (ruled: false).`)
+        out.ruled = false
+      }
+      if (has('guides')) out.guides = ((input.guides as Ref[] | null) ?? []).map((g) => pathNamed(g).id)
+      if (has('stretch')) out.stretch = input.stretch
+      for (const k of ['closed', 'even']) if (has(k)) out[k] = input[k] || undefined
+      for (const k of ['start', 'end']) if (has(k)) out[k] = typeof input[k] === 'string' ? { way: input[k] } : (input[k] ?? undefined)
       break
     case 'sweep':
+      if (has('sections')) out.sections = ((input.sections as Ref[] | null) ?? []).map((t) => sketchNamed(t).id)
+      if (has('guides')) out.guides = ((input.guides as Ref[] | null) ?? []).map((g) => pathNamed(g).id)
+      if (has('stretch')) out.stretch = input.stretch
+      if (has('stand')) out.stand = input.stand ?? undefined
+      if (has('twistDeg')) out.twistDeg = input.twistDeg || undefined
       if (has('profile')) out.profile = sketchNamed(input.profile as Ref).id
       if (has('path') && has('route')) invalid('A sweep follows path or route, not both.')
       if (!editing && !has('path') && !has('route')) invalid('A sweep takes path — a sketch’s one chain, or a curve — or route: points and a bend radius in 3D.')
@@ -459,9 +472,10 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
       if (by.length === 1) Object.assign(out, { sketchId: null, sheet: null, plane: null })
       if (has('sketchId')) out.sketchId = sketchNamed(input.sketchId as Ref).id
       if (has('sheet')) {
-        const sheet = bodyNamed(input.sheet as Ref)
-        if (!sheet.surface) invalid(`sheet: ${sheet.name} is a solid — a face is split along where a sheet crosses it.`)
-        out.sheet = sheet.id
+        const curve = curveIs(input.sheet as Ref)
+        const sheet = curve ? null : bodyNamed(input.sheet as Ref)
+        if (sheet && !sheet.surface) invalid(`sheet: ${sheet.name} is a solid — a face is split along where a sheet crosses it, or along a curve.`)
+        out.sheet = (curve ?? sheet)!.id
       }
       if (has('plane')) out.plane = planeOf(s, input.plane as Json)
       break
@@ -573,6 +587,9 @@ function curveSourceIn(s: ReverseSession, input: Json): CurveSource {
       return input as unknown as CurveSource
   }
 }
+
+/** What makes a loft a skin of the app's own (LoftFeature). */
+const LOFT_SKIN = ['guides', 'start', 'end', 'closed', 'even']
 
 /** What a sweep follows: a sketch, or a Curve. */
 const pathNamed = (ref: Ref) => (featureNamed(ref).kind === 'curve' ? curveNamed(ref) : sketchNamed(ref))

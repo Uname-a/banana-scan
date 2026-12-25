@@ -11,8 +11,8 @@ import { rigidInvert } from '../../../src/core/deviation/rigid'
 import { type Pose, posedDir, posedPoint, rigidOfPose, unposedDir } from '../../../src/core/systems'
 import type { FitData, Vec3 } from '../../../src/core/types'
 import { addScaled, cross, dot, normalize, scale } from '../../../src/core/vec'
-import { type BuildStep, type PlaneGeometry, type ResolveContext, type SketchOnFace, SURFACE_MIN_REGION } from './buildSteps'
-import { type AxisRef, constrainRefs, type CurveFeature, type CurveSide, type EdgeRef, type RegionPick, type ExtrudeUntil, type FaceRef, type Feature, FULL_TURN_DEG, type HoleAxis, wrapOffsets, MIN_SWEEP_RAD, type PatternFeature, type PlaneRef, type Primitive, revolveMaxDeg, type SketchFeature, type SurfaceFeature, toolsOf, type TrimPrimitive } from './features'
+import { type BuildStep, type GuideStep, type PlaneGeometry, type ResolveContext, type SketchOnFace, SURFACE_MIN_REGION } from './buildSteps'
+import { type AxisRef, constrainRefs, type CurveFeature, type CurveSide, type EdgeRef, type RegionPick, type ExtrudeUntil, type FaceRef, type Feature, FULL_TURN_DEG, type HoleAxis, type LoftFeature, type SweepFeature, wrapOffsets, MIN_SWEEP_RAD, type PatternFeature, type PlaneRef, type Primitive, revolveMaxDeg, type SketchFeature, type SurfaceFeature, toolsOf, type TrimPrimitive } from './features'
 import type { Profile } from './kernel'
 import { moveMatrix } from './move'
 import { shadowPrimitive } from './shadowPieces'
@@ -321,6 +321,38 @@ export function resolveFeatures(
     if (at > features.indexOf(f)) return `${named} stands after this ${what} — a feature takes only the sketches above it. Move it above: add the ${what} again below the sketch, or roll back to before the ${what} (reverse.feature.rollback { after }) and make the sketch there.`
     return gone
   }
+  /** The guides of a loft or a sweep: curves, or sketches of one chain. */
+  const guidesOf = (f: LoftFeature | SweepFeature): GuideStep[] | string => {
+    const out: GuideStep[] = []
+    for (const id of f.guides ?? []) {
+      const curve = curves.get(id)
+      const sketch = curve ? undefined : sketches.get(id)
+      if (!curve && !sketch) return absent(f, id, 'A guide of this one is gone.')
+      const chain = sketch ? sweepPath(sketch, sketch.frame.origin) : null
+      if (typeof chain === 'string') return chain
+      out.push({ id, name: (curve ?? sketch)!.name, ...(chain ? { pieces: chain.pieces } : {}) })
+    }
+    if (out.length > 2) return 'One guide or two: the section is stretched to them.'
+    return out
+  }
+  /** What makes a sweep a skin of the app's own, or null for a plain one. */
+  const sweepSkinOf = (f: SweepFeature): NonNullable<Extract<BuildStep, { kind: 'sweep' }>['skin']> | null | string => {
+    const stands = f.stand !== undefined && f.stand !== 'square'
+    if (!f.sections?.length && !f.guides?.length && !stands && !f.twistDeg) return null
+    const guides = guidesOf(f)
+    if (typeof guides === 'string') return guides
+    const sections = []
+    for (const id of f.sections ?? []) {
+      const sketch = sketches.get(id)
+      if (id === f.profile || (f.sections ?? []).indexOf(id) !== (f.sections ?? []).lastIndexOf(id)) return 'Each section of the sweep is a sketch of its own.'
+      if (!sketch) return absent(f, id, 'A section of this sweep is gone.')
+      const profile = loftProfile(sketch, regionsOf(sketch), 'the sweep')
+      if (typeof profile === 'string') return profile
+      sections.push({ sketch: id, name: sketch.name, profile, normal: sketch.frame.normal })
+    }
+    return { sections, guides, ...(f.stretch ? { stretch: f.stretch } : {}), ...(stands ? { stand: f.stand! } : {}), ...(f.twistDeg ? { twistDeg: f.twistDeg } : {}) }
+  }
+  const skinSketches = (s: { sections: { sketch: number }[] } | null) => (s ? s.sections.map((x) => x.sketch) : [])
   for (const f of features) {
     // Suppressed: no step, as if it were not in the list — a sketch with
     // it, so what is made from the sketch fails for want of it.
@@ -591,29 +623,37 @@ export function resolveFeatures(
       // Checked before the kernel tries it: its own failure there reads
       // "NCollection_DataMap::Find", and a run-off section lofts "ok".
       reason ??= loftProblem(through, profiles)
+      const guides = reason ? [] : guidesOf(f)
+      if (typeof guides === 'string') reason = guides
       if (reason) failed(f, reason)
+      else if (f.guides?.length || f.start || f.end || f.closed || f.even) steps.push({ kind: 'loft', id: f.id, name: f.name, profiles, sketches: f.sketches, sketchNames: through.map((s) => s.name), ruled: false, op: f.op, target: f.target, skin: { normals: through.map((s) => s.frame.normal), guides: guides as GuideStep[], ...(f.stretch ? { stretch: f.stretch } : {}), ...(f.start ? { start: f.start } : {}), ...(f.end ? { end: f.end } : {}), ...(f.closed ? { closed: true } : {}), ...(f.even ? { even: true } : {}) } })
       else steps.push({ kind: 'loft', id: f.id, name: f.name, profiles, sketches: f.sketches, sketchNames: through.map((s) => s.name), ruled: f.ruled, op: f.op, target: f.target })
       continue
     }
     if (f.kind === 'sweep') {
+      const skin = sweepSkinOf(f)
+      if (typeof skin === 'string') {
+        failed(f, skin)
+        continue
+      }
       const profileSketch = sketches.get(f.profile)
       if (f.route) {
         const swept = !profileSketch ? absent(f, f.profile, 'The sketch of the profile is gone.') : routeSweepGeometry(profileSketch, regionsOf(profileSketch), f.route)
         if (typeof swept === 'string') failed(f, swept)
-        else steps.push({ kind: 'sweep', id: f.id, name: f.name, ...swept, sketches: [f.profile], route: f.route, op: f.op, target: f.target })
+        else steps.push({ kind: 'sweep', id: f.id, name: f.name, ...swept, sketches: [f.profile, ...skinSketches(skin)], route: f.route, op: f.op, target: f.target, ...(skin ? { skin } : {}) })
         continue
       }
       const along = f.path === undefined ? undefined : curves.get(f.path)
       if (along) {
         const profile = !profileSketch ? absent(f, f.profile, 'The sketch of the profile is gone.') : loftProfile(profileSketch, regionsOf(profileSketch), 'the sweep')
         if (typeof profile === 'string') failed(f, profile)
-        else steps.push({ kind: 'sweep', id: f.id, name: f.name, profile, path: [], from: profileMiddle(profile), normal: profileSketch!.frame.normal, sketches: [f.profile], curve: along.id, op: f.op, target: f.target })
+        else steps.push({ kind: 'sweep', id: f.id, name: f.name, profile, path: [], from: profileMiddle(profile), normal: profileSketch!.frame.normal, sketches: [f.profile, ...skinSketches(skin)], curve: along.id, op: f.op, target: f.target, ...(skin ? { skin } : {}) })
         continue
       }
       const pathSketch = f.path === undefined ? undefined : sketches.get(f.path)
       const swept = f.profile === f.path ? 'The profile and the path are one sketch — draw them in two.' : !profileSketch ? absent(f, f.profile, 'The sketch of the profile is gone.') : !pathSketch ? absent(f, f.path ?? f.profile, 'The path is gone.') : sweepGeometry(profileSketch, regionsOf(profileSketch), pathSketch)
       if (typeof swept === 'string') failed(f, swept)
-      else steps.push({ kind: 'sweep', id: f.id, name: f.name, ...swept, sketches: [f.profile, f.path!], op: f.op, target: f.target })
+      else steps.push({ kind: 'sweep', id: f.id, name: f.name, ...swept, sketches: [f.profile, f.path!, ...skinSketches(skin)], op: f.op, target: f.target, ...(skin ? { skin } : {}) })
       continue
     }
     if (f.kind === 'wrap') {

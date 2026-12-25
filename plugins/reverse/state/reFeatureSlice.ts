@@ -15,6 +15,7 @@ import { DEFAULT_DRAFT_DEG, DEFAULT_EXTEND_MM, DEFAULT_FILLET_MM, DEFAULT_SPLIT_
 import { CLOSE_OTHERS, hideElement, hideSection, hideSketches, KIND_LABELS, lastSolid, leanAfterSnap, nameFor, remember, sketchesTakenOn, sketchesUsedBy, withExprs } from './reFeatureHelpers'
 import { unplacedEdge } from './reSketchDraft'
 import type { ReState } from './reStore'
+import { loftSkinFields, sweepSkinFields } from './skinFields'
 import { DEFAULT_FLOOD_DEG, type DraftEdge, type FeatureDraft } from './reTypes'
 
 /** A surface's box let go, with the expressions on its numbers: the region
@@ -289,13 +290,13 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
           draft = { kind: 'split', ...head, body: f.body, tools: [...f.tools], keep: f.keep, tolerance: f.tolerance, overlap: f.overlap, ...(f.within !== undefined ? { within: f.within } : {}) }
           break
         case 'loft':
-          draft = { kind: 'loft', ...head, sketches: [...f.sketches], ruled: f.ruled, op: f.op }
+          draft = { kind: 'loft', ...head, sketches: [...f.sketches], ruled: f.ruled, op: f.op, ...loftSkinFields(f) }
           break
         case 'curve':
           draft = { kind: 'curve', ...head, source: structuredClone(f.source), ...(f.tolerance !== undefined ? { tolerance: f.tolerance } : {}), ...(f.smooth ? { smooth: true } : {}) }
           break
         case 'sweep':
-          draft = { kind: 'sweep', ...head, profile: f.profile, path: f.path ?? null, ...(f.route ? { route: f.route } : {}), op: f.op }
+          draft = { kind: 'sweep', ...head, profile: f.profile, path: f.path ?? null, ...(f.route ? { route: f.route } : {}), op: f.op, ...sweepSkinFields(f) }
           break
         case 'thicken':
           draft = { kind: 'thicken', ...head, sheet: f.sheet, thickness: f.thickness, side: f.side, op: f.op }

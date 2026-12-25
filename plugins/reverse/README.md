@@ -450,7 +450,10 @@ the Move or takes it out.
    tolerance, over an overlap share — the plug of a window has its walls
    on the scan and its roof and floor on nothing, and falls out), or the
    largest or the smallest; **Loft** runs a solid through the profiles of
-   two or more sketches, straight or smooth; **Sweep** carries one sketch's
+   two or more sketches, straight or smooth — smooth, it can be led by one
+   or two curves beside it, leave its ends square to their sketches or on
+   from the faces beside them, close on itself, or be held even, no rail
+   going past the sections it runs between; **Sweep** carries one sketch's
    largest region along another sketch's chain of lines and arcs — a bent
    bar, a handle, a rim that follows a curve — its section square to the
    path, the profile sketched on a plane square to the path where it

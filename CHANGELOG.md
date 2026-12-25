@@ -24,6 +24,20 @@ the same number as `appVersion`. How a release is cut is in
   `{ kind: "curve", source }`, `path` on a sweep, a pattern
   (`mode: "curve"`) and `reverse.plane.along_path`, and `result.curve`.
 
+- **Sweeps and lofts led by more than their sketches** (Reverse engineer,
+  2026-12-24). A **Sweep** takes further sections along its path — a duct
+  from a rectangle to a circle round a bend is one feature — one or two
+  curves it is stretched to, a twist, and a stand: square to the path, one
+  side kept towards Z, or its own way all along. A smooth **Loft** takes
+  guides too, leaves each end square to its sketch or on from the faces
+  beside it with a weight, closes on itself, and can be held even: no rail
+  then goes past the sections it runs between, where a smooth one swelled or
+  folded. **Split face** goes along a curve as well. Where a skin would fold
+  through itself it is refused, with the place. A project with one of these
+  does not open right in an earlier version. For an agent: `sections`,
+  `guides`, `stretch`, `stand` and `twistDeg` on a sweep; `guides`,
+  `stretch`, `start`, `end`, `closed` and `even` on a loft.
+
 - **Mesh Tools: a feature taken off, an edge sharpened, a rim put right,
   even triangles, the mesh parted** (2026-12-24). A boss, lettering or a
   marker dot's scar comes off and the surface round it is carried across the
