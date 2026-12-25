@@ -229,6 +229,25 @@ describe('patch network commands', () => {
     expect((await refused('reverse.network.edit', { feature: 'Hood', set: [{ curve: 999, crease: true }] })).code).toBe('not_found')
     expect((await refused('reverse.network.read', { feature: 'Nope' })).code).toBe('not_found')
   })
+
+  it('fills all where a side runs along the edge of a body, a little off the scan', async () => {
+    // A block whose top edge at x = 50 is level, 0.35 mm off the sheet at
+    // most, which falls from 2.45 to 1.85 beside it.
+    await run('reverse.feature.add', { feature: { kind: 'sketch', name: 'Plan', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { shapes: [{ kind: 'rectangle', id: 1, from: [50, 20], to: [70, 60], fixed: true }] } } })
+    const block = await run<{ result: { status: string } }>('reverse.feature.add', { feature: { kind: 'extrude', name: 'Block', sketchId: 'Plan', regions: 'all', extent: { kind: 'distance', from: -10, to: 2.1 }, op: 'new' } })
+    expect(block.result.status).toBe('ok')
+    const at = (x: number, y: number) => sheet(x / 100, y / 80)
+    const edge = { where: { through: { at: [50, 40, 2.1] } } }
+    const curves = [
+      { points: [[50, 20, 2.1], [50, 60, 2.1]], along: { body: 'Block', edge } },
+      { points: [at(50, 60), at(35, 60), at(20, 60)] },
+      { points: [at(20, 60), at(20, 40), at(20, 20)] },
+      { points: [at(20, 20), at(35, 20), at(50, 20)] },
+    ]
+    const made = await run<Made>('reverse.network.create', { name: 'Hood', curves, fill: 'all' })
+    expect(made.result?.status, made.result?.message).toBe('ok')
+    expect(made.patches?.length).toBe(1)
+  })
 })
 
 describe('creases suggested', () => {

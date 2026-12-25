@@ -116,7 +116,7 @@ export type BuildStep =
   | { kind: 'cutPlane'; id: number; name: string; body: number; plane: PlaneGeometry; keep: 1 | -1 }
   | { kind: 'mirror'; id: number; name: string; body: number; plane: PlaneGeometry | { face: FaceRef }; join: boolean }
   /** `tool` one body or several — see BooleanFeature. */
-  | { kind: 'boolean'; id: number; name: string; op: BooleanOp; body: number; tool: number | number[]; keep?: boolean }
+  | { kind: 'boolean'; id: number; name: string; op: BooleanOp; body: number; tool: number | number[]; keep?: boolean; tolerance?: number; solid?: boolean }
   | { kind: 'draft'; id: number; name: string; body: number; neutral: PlaneGeometry | { face: FaceRef }; faces: FaceRef[]; facesWhere?: StoredPick<FaceRef>[]; angleRad: number; groups?: { faces: FaceRef[]; angleRad: number }[] }
   | { kind: 'moveFace'; id: number; name: string; body: number; faces: FaceRef[]; facesWhere?: StoredPick<FaceRef>[]; offset: number }
   | { kind: 'deleteFace'; id: number; name: string; body: number; faces: FaceRef[]; facesWhere?: StoredPick<FaceRef>[] }
@@ -155,7 +155,7 @@ export type BuildStep =
    *  is fitted: the step carries the network as drawn — its nodes, curves
    *  and cells by position — and the worker traces and fits it there. */
   | ({ kind: 'network'; id: number; name: string } & Pick<NetworkFeature, 'nodes' | 'curves' | 'cells' | 'spans' | 'fit' | 'region'>)
-  | { kind: 'trim'; id: number; name: string; bodies: number[]; primitives: TrimPrimitive[]; tolerance: number; overlap: number }
+  | { kind: 'trim'; id: number; name: string; bodies: number[]; primitives: TrimPrimitive[]; tolerance: number; overlap: number; take?: boolean }
   /** A sketch placed on the part before the features on it are built: its
    *  face found again and its projected pieces taken again from what they
    *  were projected from, the sketch solved on them — see build.ts

@@ -17,6 +17,7 @@ import type { OddEdge, OddKind, ShortEdge } from './kernelEdges'
 import type { CopyMark } from './patternCopies'
 import type { Region } from './regions'
 import type { Sketch } from './sketch'
+import type { SewReport } from './kernelSew'
 import type { StepBetween } from './stepsBetween'
 import type { Stray, SurfaceFitResult } from './surfaceFit'
 import type { TrapEdges } from './trapEdges'
@@ -88,6 +89,8 @@ export interface FeatureResult {
   /** A split by fitted sheets: how much of its cut face lies off the scan
    *  past each sheet's region. */
   offScan?: OffScanReport[]
+  /** Sheets joined: what the sewing closed and what it left open. */
+  sewn?: SewReport
   /** What a patch network reports: its cells, patches and curves. */
   network?: NetworkReport
   /** A sketch lying on a body's face: the frame the face was found in
@@ -101,7 +104,8 @@ export interface FeatureResult {
    *  came out of it — for its row to say which. */
   bodies?: number[]
   /** A combine's tools as the bodies it took: each one named and every
-   *  piece of it (familyOf) — a pattern's original and its copies. */
+   *  piece of it (familyOf) — a pattern's original and its copies. A trim's
+   *  sheets that went into its solid. */
   took?: number
   /** A join's: the steps it left between the faces it brought and those
    *  it found — two walls a hair apart, a round drawn twice — the

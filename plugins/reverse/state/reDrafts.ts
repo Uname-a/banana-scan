@@ -92,7 +92,7 @@ export function featureDraftReady(d: FeatureDraft): boolean {
     case 'mirror':
       return d.body !== null && d.plane !== null
     case 'boolean':
-      return d.body !== null && d.tool !== null && d.body !== d.tool && !(d.moreTools ?? []).includes(d.body)
+      return d.body !== null && d.tool !== null && d.body !== d.tool && !(d.moreTools ?? []).includes(d.body) && (d.tolerance === undefined || d.tolerance > 0)
     case 'sheet':
       return d.sketchId !== null && Math.abs(d.to - d.from) > 1e-9
     case 'split':
@@ -286,7 +286,7 @@ export function featureOfDraft(d: FeatureDraft, id: number, name: string): Featu
     case 'mirror':
       return { id, kind: 'mirror', name, body: d.body!, plane: d.plane!, join: d.join, visible: true }
     case 'boolean':
-      return { id, kind: 'boolean', name, op: d.op, body: d.body!, tool: draftTools(d), ...(d.keep ? { keep: true } : {}), visible: true }
+      return { id, kind: 'boolean', name, op: d.op, body: d.body!, tool: draftTools(d), ...(d.keep ? { keep: true } : {}), ...(d.op === 'join' && d.tolerance !== undefined ? { tolerance: d.tolerance } : {}), ...(d.op === 'join' && d.solid ? { solid: true } : {}), visible: true }
     case 'sheet':
       return { id, kind: 'sheet', name, sketchId: d.sketchId!, from: d.from, to: d.to, visible: true }
     case 'split':
@@ -304,7 +304,7 @@ export function featureOfDraft(d: FeatureDraft, id: number, name: string): Featu
     case 'surface':
       return { id, kind: 'surface', name, region: d.region, fit: { ...d.fit, net: d.fit.net ? { ...d.fit.net } : null }, shape: d.shape, constrain: { ...d.constrain }, ...(d.regionBox ? { regionBox: d.regionBox } : {}), ...(d.regionStale ? { regionStale: d.regionStale } : {}), visible: true }
     case 'trim':
-      return { id, kind: 'trim', name, tools: d.tools.map((t) => ({ ...t })), tolerance: d.tolerance, overlap: d.overlap, visible: true }
+      return { id, kind: 'trim', name, tools: d.tools.map((t) => ({ ...t })), tolerance: d.tolerance, overlap: d.overlap, ...(d.take ? { take: true } : {}), visible: true }
     case 'draft':
       return { id, kind: 'draft', name, body: d.body!, neutral: d.neutral!, faces: d.faces.map((f) => f.fingerprint), angleDeg: d.angleDeg, ...(d.groups?.length ? { groups: d.groups.map((g) => ({ faces: g.faces.map((f) => f.fingerprint), angleDeg: g.angleDeg })) } : {}), visible: true }
     case 'moveFace':

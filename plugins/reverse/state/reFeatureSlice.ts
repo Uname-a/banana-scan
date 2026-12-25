@@ -262,7 +262,7 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
           draft = { kind: 'mirror', ...head, body: f.body, plane: f.plane, join: f.join, symmetry: { status: 'idle' } }
           break
         case 'boolean':
-          draft = { kind: 'boolean', ...head, op: f.op, body: f.body, tool: toolsOf(f)[0], ...(toolsOf(f).length > 1 ? { moreTools: toolsOf(f).slice(1) } : {}), keep: f.keep ?? false }
+          draft = { kind: 'boolean', ...head, op: f.op, body: f.body, tool: toolsOf(f)[0], ...(toolsOf(f).length > 1 ? { moreTools: toolsOf(f).slice(1) } : {}), keep: f.keep ?? false, ...(f.tolerance !== undefined ? { tolerance: f.tolerance } : {}), ...(f.solid ? { solid: true } : {}) }
           break
         case 'sheet':
           draft = { kind: 'sheet', ...head, sketchId: f.sketchId, from: f.from, to: f.to }
@@ -310,7 +310,7 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
           draft = { kind: 'surface', ...head, region: f.region, floodDeg: DEFAULT_FLOOD_DEG, paint: false, fit: { ...f.fit, net: f.fit.net ? { ...f.fit.net } : null }, shape: f.shape ?? 'freeform', constrain: f.constrain ? { ...f.constrain } : { mode: 'auto' }, ...(f.regionBox ? { regionBox: f.regionBox } : {}), ...(f.regionStale ? { regionStale: f.regionStale } : {}) }
           break
         case 'trim':
-          draft = { kind: 'trim', ...head, tools: f.tools.map((t) => ({ ...t })), tolerance: f.tolerance, toleranceTyped: true, overlap: f.overlap }
+          draft = { kind: 'trim', ...head, tools: f.tools.map((t) => ({ ...t })), tolerance: f.tolerance, toleranceTyped: true, overlap: f.overlap, ...(f.take ? { take: true } : {}) }
           break
         case 'network':
           draft = { kind: 'network', ...head, ...networkDraftOf(f) }

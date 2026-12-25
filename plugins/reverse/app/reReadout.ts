@@ -154,7 +154,28 @@ export function resultOut(r: FeatureResult | undefined) {
     ...(r.surface ?{ surface: surfaceOut(r.surface) } : {}),
     ...(r.strays?.length ? { strays: r.strays } : {}),
     ...(r.offScan?.length ? { offScan: r.offScan } : {}),
+    ...(r.sewn ? { sewn: sewnOut(r.sewn) } : {}),
     ...(r.trim ? { trim: { faces: r.trim.faces, kept: r.trim.kept, closed: r.trim.closed, openEdges: r.trim.openEdges.length, nonManifoldEdges: r.trim.nonManifoldEdges.length } } : {}),
+  }
+}
+
+/** The open edges a sewing's answer gives with their lines, the longest. */
+const OPEN_EDGES_OUT = 40
+
+/** Sheets joined: what was sewn, the widest gap closed and what is open. */
+function sewnOut(s: NonNullable<FeatureResult['sewn']>) {
+  const r3 = (v: number) => Math.round(v * 1e3) / 1e3
+  return {
+    joined: s.joined,
+    tolerance: s.tolerance,
+    widestGap: Math.round(s.gap * 1e4) / 1e4,
+    faces: s.faces,
+    solid: s.solid,
+    closed: s.closed,
+    openEdges: s.open.length,
+    openLength: r3(s.open.reduce((n, e) => n + e.length, 0)),
+    ...(s.open.length > 0 ? { open: s.open.slice(0, OPEN_EDGES_OUT).map((e) => ({ length: r3(e.length), line: Array.from({ length: e.line.length / 3 }, (_, i) => [0, 1, 2].map((k) => r3(e.line[i * 3 + k]))) })) } : {}),
+    ...(s.nonManifold > 0 ? { nonManifoldEdges: s.nonManifold } : {}),
   }
 }
 

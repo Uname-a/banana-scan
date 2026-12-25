@@ -41,6 +41,7 @@ import { faceLoops, type LoopSummary, loopSummary } from './stepLoops'
 import { threadTracked } from './kernelThread'
 import { type Thickened, thickenSheet, type ThickenWay } from './kernelThicken'
 import { type Extended, extendSheet } from './kernelExtend'
+import { offsetSheet } from './kernelOffsetSheet'
 import { type LoftFold, loftFold, type LoftFoldOptions } from './loftFold'
 export { arcPiece, loopMiddle, piecePoints, rectangleLoop } from './loops'
 export { composeHistory } from './kernelMath'
@@ -1069,6 +1070,50 @@ export class ReKernel {
     })
   }
 
+  /** The solid a closed shell bounds, turned the right way out and mended
+   *  to the tolerance where it needs it — its faces as they are — or null
+   *  where the shell makes no valid one. The shell stays the caller's. */
+  solidOfShell(shell: Shape, tolerance: number): Shape | null {
+    return run('Closing the solid', () => {
+      const o = this.occt
+      const good = (s: number) => {
+        if (o.isNull(s) || o.getShapeType(s) !== 'solid' || !this.isClosedSolid(s as Shape)) return false
+        const { counts } = oddEdges(o, s as Shape, { limit: 0 })
+        return counts.free === 0 && counts.nonManifold === 0
+      }
+      const faces = o.getSubShapes(shell, 'face')
+      try {
+        for (const make of [() => o.makeSolid(shell), () => o.sewAndSolidify(faces, tolerance)]) {
+          let made: number
+          try {
+            made = make()
+          } catch {
+            continue
+          }
+          if (good(made)) return made as Shape
+          try {
+            const healed = o.isNull(made) || o.getShapeType(made) !== 'solid' ? null : o.healSolid(made, tolerance)
+            if (healed !== null && good(healed)) return healed as Shape
+            if (healed !== null) o.release(healed)
+          } catch {
+            // The next way.
+          } finally {
+            o.release(made)
+          }
+        }
+        return null
+      } finally {
+        for (const f of faces) o.release(f)
+      }
+    })
+  }
+
+  /** The edges of a shape with these hashes, held as one shape to measure
+   *  to. */
+  edgeCompound(shape: Shape, hashes: readonly number[]): Shape {
+    return run('Reading the edges', () => withSubShapes(this.occt, shape, 'edge', [...new Set(hashes)], (edges) => this.occt.makeCompound(edges) as Shape))
+  }
+
   /** Faces that meet edge to edge sewn into one shell — a solid where
    *  `closed` asks for one and they close, healed to the tolerance — and
    *  never unified: each face stays the face it came as, a patch of a
@@ -1426,6 +1471,24 @@ export class ReKernel {
         throw new KernelError(`${what} came out broken: ${fault}.`)
       }
       return asSolid(this.occt, made)
+    })
+  }
+
+  /** A sheet offset along its faces' normals by `distance`, against them by
+   *  a negative one: a sheet still, every face of it the distance off; see
+   *  kernelOffsetSheet.ts for what is refused. */
+  offsetSheet(sheet: Shape, distance: number): Shape {
+    return run('Offsetting the sheet', () => offsetSheet(this.occt, this, sheet, distance))
+  }
+
+  /** How many pieces a sheet is: its shells, and its faces in none. */
+  sheetPieceCount(sheet: Shape): number {
+    return run('Reading the sheet', () => {
+      const o = this.occt
+      const shells = o.getSubShapes(sheet, 'shell')
+      const inShells = shells.reduce((n, s) => n + o.subShapeCount(s, 'face'), 0)
+      for (const s of shells) o.release(s)
+      return shells.length + o.subShapeCount(sheet, 'face') - inShells
     })
   }
 

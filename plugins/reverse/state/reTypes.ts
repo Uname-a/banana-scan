@@ -408,7 +408,7 @@ export type FeatureDraft = { exprs?: ExprMap } & (
   /** `keep`: the tools stay bodies of their own (BooleanFeature).
    *  `moreTools`: the tools past the first, joined with it, or cut or
    *  intersected by in turn. */
-  | { kind: 'boolean'; featureId?: number; name?: string; op: BooleanOp; body: number | null; tool: number | null; moreTools?: number[]; keep: boolean }
+  | { kind: 'boolean'; featureId?: number; name?: string; op: BooleanOp; body: number | null; tool: number | null; moreTools?: number[]; keep: boolean; tolerance?: number; solid?: boolean }
   | { kind: 'sheet'; featureId?: number; name?: string; sketchId: number | null; from: number; to: number }
   | { kind: 'split'; featureId?: number; name?: string; body: number | null; tools: number[]; keep: SplitKeep; tolerance: number; overlap: number; within?: number }
   | { kind: 'loft'; featureId?: number; name?: string; sketches: number[]; ruled: boolean; op: BodyOp }
@@ -459,7 +459,7 @@ export type FeatureDraft = { exprs?: ExprMap } & (
   | { kind: 'surface'; featureId?: number; name?: string; region: Uint32Array; floodDeg: number; paint: boolean; fit: SurfaceFitParams; shape: SurfaceShape; constrain: ConstrainMode; regionBox?: RegionBox; regionStale?: true | string }
   /** The automatic trim: the surfaces and elements to close into a solid,
    *  the tolerance read off the surfaces' own fits until typed. */
-  | { kind: 'trim'; featureId?: number; name?: string; tools: TrimTool[]; tolerance: number; toleranceTyped: boolean; overlap: number }
+  | { kind: 'trim'; featureId?: number; name?: string; tools: TrimTool[]; tolerance: number; toleranceTyped: boolean; overlap: number; take?: boolean }
   /** A patch network being drawn: the network as the feature holds it, the
    *  curve being drawn, the editor's own undo, and the patch picked in the
    *  readout. */

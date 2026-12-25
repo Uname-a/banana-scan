@@ -273,6 +273,9 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
         Object.assign(out, { tool: tools[0], moreTools: tools.slice(1) })
       }
       if (has('keep')) out.keep = input.keep
+      if ((has('op') ? input.op : (box as { op?: string }).op) !== 'join' && ((input.tolerance ?? null) !== null || input.solid)) invalid('tolerance and solid are for sheets sewn together: op "join".')
+      // null takes either off.
+      for (const k of ['tolerance', 'solid']) if (has(k)) out[k] = input[k] ?? undefined
       break
     case 'sheet':
       if (has('sketchId')) out.sketchId = sketchNamed(input.sketchId as Ref).id
@@ -459,6 +462,7 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
       else if (has('tools') && !d) out.tolerance = trimToleranceFor(out.tools as TrimTool[], re().results)
       void d
       if (has('overlap')) out.overlap = input.overlap
+      if (has('take')) out.take = input.take || undefined
       break
   }
   return out

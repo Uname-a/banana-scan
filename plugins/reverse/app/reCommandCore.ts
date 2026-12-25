@@ -428,7 +428,7 @@ export type Topology = BuiltBody['topology']
  *  into another. */
 let stagedTopologies: Map<number, Topology> | null = null
 
-const topologyFor = (s: ReverseSession, bodyId: number): Topology | undefined => stagedTopologies?.get(bodyId) ?? s.topologies.get(bodyId)
+export const topologyFor = (s: ReverseSession, bodyId: number): Topology | undefined => stagedTopologies?.get(bodyId) ?? s.topologies.get(bodyId)
 
 /** Run `job` with the bodies as they stood before feature `f`, for a
  *  feature that works on a body and is given picks by index (or by a
@@ -491,7 +491,7 @@ export function topologyOf(s: ReverseSession, body: BodyInfo) {
   return t
 }
 
-const toleranceFor = (s: ReverseSession, body: number) => {
+export const toleranceFor = (s: ReverseSession, body: number) => {
   const mesh = s.meshes.get(body)
   return matchTolerance(mesh ? meshDiagonal(mesh) : useStore.getState().modelSize)
 }

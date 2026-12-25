@@ -93,6 +93,8 @@ export interface OcctLike {
   chamferDistAngle(solid: number, edges: number[], distance: number, angleDeg: number): number
   shell(solid: number, faces: number[], thickness: number, tolerance: number): number
   offset(solid: number, distance: number, tolerance: number): number
+  /** The shape turned the other way out. */
+  reverseShape(shape: number): number
   thicken(shape: number, thickness: number, tolerance: number): number
   thickenWithHistory(shape: number, thickness: number, tolerance: number, faces: number[], upper: number): { result: number; modified: number[] }
   defeature(shape: number, faces: number[], tolerance: number): number

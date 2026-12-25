@@ -379,7 +379,7 @@ export function resolveFeatures(
     }
     if (f.kind === 'boolean') {
       if (toolsOf(f).includes(f.body)) failed(f, 'A body cannot be combined with itself.')
-      else steps.push({ kind: 'boolean', id: f.id, name: f.name, op: f.op, body: f.body, tool: f.tool, ...(f.keep ? { keep: true } : {}) })
+      else steps.push({ kind: 'boolean', id: f.id, name: f.name, op: f.op, body: f.body, tool: f.tool, ...(f.keep ? { keep: true } : {}), ...(f.tolerance !== undefined ? { tolerance: f.tolerance } : {}), ...(f.solid ? { solid: true } : {}) })
       continue
     }
     if (f.kind === 'sheet') {
@@ -418,7 +418,7 @@ export function resolveFeatures(
       if (lost) failed(f, lost)
       else if (bodies.length + primitives.length === 0) failed(f, 'The trim has no surfaces to close.')
       else if (!(f.tolerance > 0) || !(f.overlap > 0 && f.overlap <= 1)) failed(f, 'The trim needs a tolerance above zero and an overlap between 0 and 1.')
-      else steps.push({ kind: 'trim', id: f.id, name: f.name, bodies, primitives, tolerance: f.tolerance, overlap: f.overlap })
+      else steps.push({ kind: 'trim', id: f.id, name: f.name, bodies, primitives, tolerance: f.tolerance, overlap: f.overlap, ...(f.take ? { take: true } : {}) })
       continue
     }
     if (f.kind === 'surface') {

@@ -788,6 +788,11 @@ export interface BooleanFeature extends FeatureFlags {
    *  turn. A project from before several keeps one. */
   tool: number | number[]
   keep?: boolean
+  /** Sheets joined: how far apart two of their edges may lie and still be
+   *  sewn, millimetres. Absent: within 0.05, the closest first. */
+  tolerance?: number
+  /** Sheets joined: made a solid where they close. */
+  solid?: boolean
   visible: boolean
 }
 
@@ -1202,6 +1207,9 @@ export interface TrimFeature extends FeatureFlags {
   tolerance: number
   /** The share of a face's samples that must lie on the scan. */
   overlap: number
+  /** The sheets it closed go into the solid, as a Combine's tools do.
+   *  Absent, they stay beside it. One that does not close takes none. */
+  take?: boolean
   /** The expressions driving the numbers above, by the field as the box
    *  shows it — see parameters.ts; the numbers hold what they last came
    *  to. Absent when every number was typed as one. */

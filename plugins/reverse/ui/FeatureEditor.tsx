@@ -1196,7 +1196,7 @@ export function FeatureEditor() {
             <input type="checkbox" data-test="offset-body-keep" checked={d.keep} onChange={(e) => set({ keep: e.target.checked })} />
             <span>Keep the body — the offset a new one</span>
           </label>
-          <p className="hint">{d.keep ? 'Cut it from a case with Combine to leave a pocket with the clearance.' : 'The body becomes the offset.'}</p>
+          <p className="hint">{bodies.find((b) => b.id === d.body)?.surface ? `A sheet goes along its normal, or against it by a negative distance, and stays a sheet${d.keep ? ' beside the first' : ''}.` : d.keep ? 'Cut it from a case with Combine to leave a pocket with the clearance.' : 'The body becomes the offset.'}</p>
         </>
       )
       break
@@ -1242,6 +1242,15 @@ export function FeatureEditor() {
             <span>Keep the tool body</span>
           </label>
           <p className="hint">{d.keep || (bodies.find((b) => b.id === d.body)?.surface && d.op !== 'join') ? 'The tool body stays as it is, beside the result.' : 'The tool body goes into the result.'}</p>
+          {bodies.find((b) => b.id === d.body)?.surface && d.op === 'join' && (
+            <>
+              <Num label="Tolerance" testId="boolean-tolerance" slot="tolerance" value={d.tolerance ?? 0.05} nominal="length" onCommit={(v) => set({ tolerance: Math.min(1, Math.abs(v)) || undefined })} hint="How far apart two of the sheets' edges may lie and still be sewn into one" />
+              <label className="checkrow" title="Where the sheets close, the solid they bound rather than a closed sheet; open, they stay a sheet and the row says where">
+                <input type="checkbox" data-test="boolean-solid" checked={d.solid ?? false} onChange={(e) => set({ solid: e.target.checked || undefined })} />
+                <span>A solid where they close</span>
+              </label>
+            </>
+          )}
           {bodies.find((b) => b.id === d.body)?.surface && (
             <p className="hint" data-test="boolean-sheet">
               {d.op === 'join' ? 'A sheet joins a sheet: the two are sewn into one where they meet edge to edge — split each by the other first.' : `The sheet is trimmed to the part of it ${d.op === 'intersect' ? 'inside' : 'outside'} the solid tool, and stays a sheet for Thicken; the tool stays a body, to trim another sheet with.`}
@@ -1393,6 +1402,10 @@ export function FeatureEditor() {
             <button type="button" data-test="trim-select-all" disabled={selected === tools.length} onClick={() => select(tools)}>Select all</button>
             <button type="button" data-test="trim-deselect-all" disabled={d.tools.length === 0} onClick={() => select([])}>Deselect all</button>
           </div>
+          <label className="checkrow" title="The surfaces that close go into the solid and stand beside it no more, as a Combine takes its tools; a set that does not close keeps them">
+            <input type="checkbox" data-test="trim-take" checked={d.take ?? false} onChange={(e) => set({ take: e.target.checked || undefined })} />
+            <span>Take the surfaces into the solid</span>
+          </label>
           <p className="hint">Click a surface in the viewport or use the checklist to change the selection.</p>
           <div className="checklist" data-test="trim-tools">
             {surfaces.map((b) => (

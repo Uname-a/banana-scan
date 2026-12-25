@@ -55,6 +55,7 @@ import { sameSurface } from './kernelMath'
 import type { RawFace } from './kernelTypes'
 import { sharedSolid } from './overlapMesh'
 import { volumeRefusal, type GuardAsk } from './booleanGuard'
+import { mmWords, sewReport, type SewReport } from './kernelSew'
 import { piecesAt, readPieces, type SplitPiece, type SplitPieces, words } from './splitPieces'
 import { type PieceSaid, planeWords, sideOfBox, SPLIT_TIE, splitWords, takesAllWords } from './splitWords'
 import { FUZZY_COARSE_MM, FUZZY_MM, isTrap, KernelError, KernelTrap } from './kernelOps'
@@ -164,6 +165,9 @@ type TrimPlane = Extract<TrimPrimitive, { kind: 'plane' }>
  *  the fit on a curved L — so their edges there are worked out twice. Far
  *  under anything a part means. */
 const SHEET_JOIN_MM = [SHEET_SEW_MM, 0.01, 0.05]
+
+/** The most a join's tolerance is worth widening to, mm (reSchemas). */
+const SEW_MOST_MM = 1
 
 /** An area in words: whole mm², or in powers of ten past a million — what
  *  a surface swung wild comes to. */
@@ -2456,7 +2460,7 @@ export class Builder {
     }
   }
 
-  private applyToBody(step: BodyStep): Tracked & { consumed?: number[]; edges?: EdgeBrief[]; copies?: Map<number, number>; patches?: Map<number, number>; fit?: SurfaceFitResult; offScan?: OffScanReport[] } {
+  private applyToBody(step: BodyStep): Tracked & { consumed?: number[]; edges?: EdgeBrief[]; copies?: Map<number, number>; patches?: Map<number, number>; fit?: SurfaceFitResult; offScan?: OffScanReport[]; sewn?: SewReport } {
     const k = this.kernel
     const body = this.bodyFor(step)
     switch (step.kind) {
@@ -2584,6 +2588,7 @@ export class Builder {
         if (body.surface && step.op === 'intersect' && groups.length > 1) throw new Error(`${body.name} is a sheet, trimmed inside one solid at a time — intersect it with each tool in a Combine of its own, or join the tools first.`)
         if (body.surface) return { ...this.combineSheet(step, body, tools), consumed: step.op === 'join' && !step.keep ? family : [] }
         const sheet = tools.find((t) => t.surface)
+        if (step.tolerance !== undefined || step.solid) throw new Error(`tolerance and solid are for sheets sewn together — ${body.name} is a solid.`)
         if (sheet) throw new Error(`${sheet.name} is a sheet, and ${body.name} a solid — a solid is combined with solids. Cut a body with a sheet by Split, or close sheets into a solid by Trim; to trim the sheet by the solid, make the sheet the body.`)
         // The pieces as one tool, and the body's pieces as one body, held
         // together for the operation alone. Several tools intersected are
@@ -2662,6 +2667,7 @@ export class Builder {
         return { shape, history }
       }
       case 'offsetBody':
+        if (body.surface) return { shape: this.offsetSheetOf(step, body), history: new Map() }
         // Every face of an offset is new, and the offset's own.
         return { shape: k.offsetSolid(body.shape, step.distance), history: new Map() }
       case 'extend': {
@@ -3359,22 +3365,15 @@ export class Builder {
    * cross meet there edge to edge. Each face keeps the maker of the face of
    * the sheet or the tool it is a piece of (tracedHistory).
    */
-  private combineSheet(step: Extract<BodyStep, { kind: 'boolean' }>, body: Body, tools: readonly Body[]): Tracked & { patches?: Map<number, number>; fit?: SurfaceFitResult } {
+  private combineSheet(step: Extract<BodyStep, { kind: 'boolean' }>, body: Body, tools: readonly Body[]): Tracked & { patches?: Map<number, number>; fit?: SurfaceFitResult; sewn?: SewReport } {
     const k = this.kernel
     const named = tools.length === 1 ? tools[0].name : 'the tool'
     if (step.op === 'join') {
       const solid = tools.find((t) => !t.surface)
       if (solid) throw new Error(`${body.name} is a sheet, and ${solid.name} a solid — a sheet joins sheets. Thicken the sheet first, then join the two.`)
-      let pieces = 0
-      for (const tolerance of SHEET_JOIN_MM) {
-        const sewn = k.sewSheet([body.shape, ...tools.map((t) => t.shape)], tolerance)
-        if (sewn.pieces === 1) return { shape: sewn.shape, ...this.sheetHistory([body, ...tools], sewn.shape) }
-        pieces = sewn.pieces
-        k.release(sewn.shape)
-      }
-      // units-ok: build message, also the agent's answer
-      throw new Error(`${body.name} and ${named} do not meet edge to edge — sewn within ${SHEET_JOIN_MM[SHEET_JOIN_MM.length - 1]} mm they stay ${pieces} sheets apart. Trim each by the other first (Split, keep scan), so that both end where they cross.`)
+      return this.sewSheets(step, [body, ...tools])
     }
+    if (step.tolerance !== undefined || step.solid) throw new Error(`tolerance and solid are for sheets sewn together (op "join") — ${body.name} is ${step.op === 'cut' ? 'cut' : 'intersected'} here.`)
     const sheet = tools.find((t) => t.surface)
     if (sheet) throw new Error(`${sheet.name} is a sheet: a Combine trims a sheet by a solid — intersect keeps it inside, cut outside. To trim a sheet by another sheet, Split it.`)
     const held = tools.length > 1 ? k.fuseAll(tools.map((t) => t.shape)) : null
@@ -3395,6 +3394,72 @@ export class Builder {
     }
     if (sewn.pieces > 1) this.stepWarnings.push(this.apartWords(body.name, sewn.pieces))
     return { shape: sewn.shape, ...this.sheetHistory([body], sewn.shape), ...(body.fit ? { fit: body.fit } : {}) }
+  }
+
+  /**
+   * Sheets sewn into one, no face dropped: within the tolerance given, or
+   * the closest of SHEET_JOIN_MM that leaves one sheet. Asked for a solid,
+   * the closest that closes: the solid it bounds, held to the kernel's
+   * check; one that does not close stands as the sheet, its open edges
+   * said. What was asked for by a number or as a solid is written as STEP
+   * and read back, and refused where it does not come back.
+   */
+  private sewSheets(step: Extract<BodyStep, { kind: 'boolean' }>, sheets: readonly Body[]): Tracked & { patches?: Map<number, number>; sewn: SewReport } {
+    const k = this.kernel
+    const named = sheets.length === 2 ? sheets[1].name : 'the tools'
+    const most = step.tolerance ?? SHEET_JOIN_MM[SHEET_JOIN_MM.length - 1]
+    const ladder = step.tolerance === undefined ? SHEET_JOIN_MM : step.solid ? [...SHEET_JOIN_MM.filter((t) => t < most), most] : [most]
+    let pieces = 0
+    let best: { shape: Shape; tolerance: number; closed: boolean } | null = null
+    for (const tolerance of ladder) {
+      const sewn = k.sewSheet(sheets.map((s) => s.shape), tolerance)
+      if (sewn.pieces !== 1) {
+        pieces = sewn.pieces
+        k.release(sewn.shape)
+        continue
+      }
+      if (best) k.release(best.shape)
+      const { counts } = step.solid ? k.oddEdges(sewn.shape, { limit: 0 }) : { counts: null }
+      best = { shape: sewn.shape, tolerance, closed: counts !== null && counts.free === 0 && counts.nonManifold === 0 }
+      if (!step.solid || best.closed) break
+    }
+    if (!best) {
+      const apart = Math.max(...sheets.map((a) => Math.min(...sheets.filter((b) => b !== a).map((b) => k.distanceBetween(a.shape, b.shape)))))
+      // units-ok: build message, also the agent's answer
+      throw new Error(`${sheets[0].name} and ${named} do not meet edge to edge — sewn within ${most} mm they stay ${pieces} sheets apart. Trim each by the other first (Split, keep scan), so that both end where they cross${apart > most && apart <= SEW_MOST_MM ? ', or give a wider tolerance' : ''}.${apart > most ? ` They are ${mmWords(apart)} mm off each other at the nearest.` : ''}`)
+    }
+    let shape = best.shape
+    try {
+      if (best.closed) {
+        const solid = k.solidOfShell(shape, best.tolerance)
+        if (!solid) throw new Error(`${sheets[0].name} and ${named} close, but the solid they bound fails the kernel's check — a face folds or runs through another. Look at the joined sheet (solid: false) and trim the faces to each other first.`)
+        k.release(shape)
+        shape = solid
+      }
+      if (step.tolerance !== undefined || best.closed) this.mustReadBack(sheets[0].name, shape, !best.closed)
+      const sewn = sewReport(k, sheets, shape, best.tolerance, best.closed, meshDeflection(diagonalOf(k, shape)))
+      if (step.solid && !best.closed) {
+        const longest = sewn.open[0]
+        const at = longest ? words([0, 1, 2].map((i) => longest.line[3 * Math.floor(longest.line.length / 6) + i]) as Vec3) : ''
+        // units-ok: build message, also the agent's answer
+        this.stepWarnings.push(`The sheets do not close, so this is a sheet, no solid: ${sewn.open.length} open edge${sewn.open.length === 1 ? '' : 's'}, ${mmWords(sewn.open.reduce((n, e) => n + e.length, 0))} mm in all${longest ? `, the longest about (${at})` : ''}${sewn.nonManifold > 0 ? `, and ${sewn.nonManifold} edge${sewn.nonManifold === 1 ? '' : 's'} with more than two faces` : ''}. Close them with a face or a patch, or give a wider tolerance.`)
+      }
+      return { shape, ...this.sheetHistory(sheets, shape), sewn }
+    } catch (e) {
+      k.release(shape)
+      throw e
+    }
+  }
+
+  /** A body made held to its STEP file: written and read back, it has to
+   *  come back the solid, or the sheet, it is, every face there — refused
+   *  otherwise. What else the reading finds is a warning. */
+  private mustReadBack(name: string, shape: Shape, surface: boolean): void {
+    const k = this.kernel
+    const check = k.verifyStep(k.exportStep([shape], [{ name }]), [shape], { sheets: [surface] })
+    const back = check.bodies[0]
+    if (!back || !back.valid || (!surface && !back.closed) || back.faces[0] !== back.faces[1]) throw new Error(`What this makes of ${name} does not come back whole from a STEP file, so it is not kept: ${check.problems[0] ?? 'nothing was read back.'}`)
+    if (check.problems.length > 0) this.stepWarnings.push(`Written as STEP and read back: ${check.problems[0]}`)
   }
 
   /** A sheet trimmed or sewn: its faces traced to the faces of the sheets
@@ -4030,8 +4095,16 @@ export class Builder {
           }
           own.set(f.hash, maker)
         }
+        // The sheets it closed gone into it, as a Combine's tools are. A
+        // solid it was closed against stays what it was.
+        const taken = step.take && !surface ? [...new Set(step.bodies.map((id) => this.resolve(id)))].filter((id) => this.bodies.get(id)?.surface) : []
+        for (const id of taken) {
+          this.stageBody(step.id, id, this.bodies.get(id)!)
+          this.bodies.delete(id)
+          this.aliases.set(id, step.id)
+        }
         this.bodies.set(step.id, { name: step.name, shape, origins: own, surface })
-        results.push({ id: step.id, status: 'ok', trim: report })
+        results.push({ id: step.id, status: 'ok', ...(taken.length > 0 ? { took: taken.length } : {}), trim: report })
         return
       }
       if (step.kind === 'network') {
@@ -4139,12 +4212,8 @@ export class Builder {
       // An offset that keeps its body is a body of its own beside it.
       if (step.kind === 'offsetBody' && step.keep) {
         const source = this.bodyFor(step)
-        if (source.surface) {
-          fail(step.id, 'A sheet has no inside to offset — offset a solid.')
-          return
-        }
-        const grown = k.offsetSolid(source.shape, step.distance)
-        const bodies = this.settle(this.freshId(step.id), step.name, grown, new Map(k.faceHashes(grown).map((h) => [h, step.id])), step.id)
+        const grown = source.surface ? this.offsetSheetOf(step, source) : k.offsetSolid(source.shape, step.distance)
+        const bodies = this.settle(this.freshId(step.id), step.name, grown, new Map(k.faceHashes(grown).map((h) => [h, step.id])), step.id, source.surface)
         results.push({ id: step.id, status: 'ok', bodies })
         return
       }
@@ -4172,8 +4241,8 @@ export class Builder {
       // copies; and trimmed before it is thickened: split by sheets or
       // solids, cut or intersected by a solid, sewn to another sheet. The
       // result stays a sheet.
-      if (body.surface && step.kind !== 'pattern' && step.kind !== 'split' && step.kind !== 'boolean' && step.kind !== 'extend') {
-        fail(step.id, 'A sheet is not worked on as a solid — split a body with it, or thicken it first. A sheet takes a Pattern, an Extend, a Split (by sheets or solids) and a Combine (trimmed by a solid, or sewn to a sheet).')
+      if (body.surface && step.kind !== 'pattern' && step.kind !== 'split' && step.kind !== 'boolean' && step.kind !== 'extend' && step.kind !== 'offsetBody') {
+        fail(step.id, 'A sheet is not worked on as a solid — split a body with it, or thicken it first. A sheet takes a Pattern, an Extend, an Offset body, a Split (by sheets or solids) and a Combine (trimmed by a solid, or sewn to a sheet).')
         return
       }
       // A Combine is held to its volume identity: the volumes before it,
@@ -4183,7 +4252,7 @@ export class Builder {
       const intoBodies = [body, ...intoPieces.map((id) => this.bodies.get(id)).filter((b): b is Body => b !== undefined)]
       const volumes = step.kind === 'boolean' ? { body: intoBodies.reduce((v, b) => v + this.volumeOf(b.shape), 0), tool: tools.reduce((v, t) => v + this.volumeOf(t.shape), 0) } : null
       const first = this.applyToBody(step)
-      let whole = body.surface ? k.isSurface(first.shape) : k.isClosedSolid(first.shape)
+      let whole = body.surface && !first.sewn?.solid ? k.isSurface(first.shape) : k.isClosedSolid(first.shape)
       let result: typeof first | null = first
       // A cut by a plane that leaves nothing takes the whole body: said,
       // with the pieces split off it — the one meant is likely among them
@@ -4278,20 +4347,22 @@ export class Builder {
         this.aliases.set(id, bodyId)
       }
       const split = step.kind === 'cutPlane' || step.kind === 'boolean'
-      const settled = this.settle(bodyId, body.name, result.shape, origins, step.id, body.surface, result.consumed ?? [], split)
+      // Sheets sewn into a solid are a body like any other from here on.
+      const sheet = body.surface && !result.sewn?.solid
+      const settled = this.settle(bodyId, body.name, result.shape, origins, step.id, sheet, result.consumed ?? [], split)
       // A sheet trimmed keeps what it was: a patch network's, each face the
       // patch of the face it is a piece of; a fitted surface's, its fit — a
       // split it cuts as a tool carries it on from the whole of it.
-      const trimmed = body.surface ? this.bodies.get(bodyId) : undefined
+      const trimmed = sheet ? this.bodies.get(bodyId) : undefined
       if (trimmed && result.patches) trimmed.patches = result.patches
       if (trimmed && result.fit) trimmed.fit = result.fit
       // No longer the whole patch it was fitted as (fittedFor); once
       // joined, never again one surface.
       if (trimmed && (step.kind === 'split' || step.kind === 'boolean')) trimmed.reshaped = body.reshaped === 'joined' || (step.kind === 'boolean' && step.op === 'join') ? 'joined' : 'trimmed'
       // Carried on past the patch it was fitted as: it cuts as it is.
-      if (trimmed && step.kind === 'extend') trimmed.reshaped = 'joined'
+      if (trimmed && (step.kind === 'extend' || step.kind === 'offsetBody')) trimmed.reshaped = 'joined'
       if (split) this.saySplit(step.kind === 'cutPlane' ? `The cut ${planeWords(step.plane.origin, step.plane.normal)}` : 'The combine', body.name, settled, step.id)
-      results.push({ id: step.id, status: 'ok', ...(result.note ? { note: result.note } : {}), ...(result.edges ? { edges: result.edges } : {}), ...(step.kind === 'boolean' ? { took: tools.length } : {}), ...(result.offScan ? { offScan: result.offScan } : {}) })
+      results.push({ id: step.id, status: 'ok', ...(result.note ? { note: result.note } : {}), ...(result.edges ? { edges: result.edges } : {}), ...(step.kind === 'boolean' ? { took: tools.length } : {}), ...(result.offScan ? { offScan: result.offScan } : {}), ...(result.sewn ? { sewn: result.sewn } : {}) })
     } catch (e) {
       // A trap is no failure of the step's own: the kernel is broken, and
       // the build stops for it to be started again — whatever was thrown
@@ -4666,6 +4737,15 @@ export class Builder {
       // units-ok: build message, also the agent's answer
       return { message: `The sheet does not thicken ${thickenWay(step.side)} by ${Math.round(step.thickness * 100) / 100} mm: ${said}; every face of it takes the thickness alone, so it fails at its edge or where its faces meet.`, where: [] }
     }
+  }
+
+  /** A sheet offset along its normal, or against it by a negative
+   *  distance — the faces that fold at it looked for first, as for a
+   *  thicken: the kernel folds them without a word. */
+  private offsetSheetOf(step: Extract<BodyStep, { kind: 'offsetBody' }>, sheet: Body): Shape {
+    const folds = thickenFolds(this.kernel, sheet, Math.abs(step.distance), step.distance > 0 ? 'out' : 'in', 'offset')
+    if (folds) throw new Error(folds.message.replace(' — outlined red on the part', ''))
+    return this.kernel.offsetSheet(sheet.shape, step.distance)
   }
 
   /** A thicken's solid for its ghost — or the reason it folds, thrown. */

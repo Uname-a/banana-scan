@@ -10,6 +10,32 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **Sheets sewn over a gap, and into a solid** (Reverse engineer,
+  2026-12-24). Combine, Join takes a **Tolerance** for sheets whose edges do
+  not quite meet, up to 1 mm, and makes **a solid where they close**: until
+  now only a trim did, and it dropped a side the scan does not show. What
+  does not close stays a sheet, its open edges said; a solid that is not
+  valid, or whose STEP does not read back, is refused. A project with either
+  does not open right in an earlier version. For an agent: `tolerance` and
+  `solid` on a `boolean` of `op: "join"`, and `sewn` in the result — what
+  was joined, the widest gap closed and every edge still open.
+
+- **A sheet offset** (Reverse engineer, 2026-12-24). Offset body takes a
+  fitted surface or a sheet: every face of it moved the distance along its
+  normal, or against it by a negative one, a sheet still. A face that curves
+  tighter than the distance is refused with the most it takes. For an agent:
+  `offsetBody` with a sheet as its `body`.
+
+- **A trim can take the surfaces it closes** (Reverse engineer, 2026-12-24).
+  Ticked, they go into the solid as a Combine's tools do, and no longer stand
+  beside it or in the exports; a trim made before stays as it was. For an
+  agent: `take: true` on a `trim`.
+
+- **Fill all along the edge of a body** (Reverse engineer, 2026-12-24). An
+  agent's `fill: "all"` left out every region with a side `along` a body's
+  edge, saying the curve found no path along the scan; it now reads the edge
+  as the build does.
+
 - **The pieces of a cut, seen before one is kept** (Reverse engineer,
   2026-12-24). A split can now keep the pieces named by points on them: at
   every rebuild the piece nearest each point stays, whichever is largest or
