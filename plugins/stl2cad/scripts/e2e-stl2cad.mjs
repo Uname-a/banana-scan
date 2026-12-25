@@ -120,6 +120,8 @@ if (!(await page.$('[data-test=stl2cad-solid]'))) {
 const state = (await run('session.state')).result
 const solid = state.plugins?.stl2cad?.solid ?? null
 check(solid?.valid === true && Math.abs(solid.volume / volume - 1) < 1e-4, `the solid is valid and has the rod's volume (${solid?.volume} of ${volume.toFixed(3)})`)
+const line = (await text('[data-test=stl2cad-step-check]')) ?? ''
+check(solid?.step?.readBack === true && /read back: closed, valid, the same \d+ faces, its volume within 0\.001 %/.test(line), `its STEP file is read back, in a line (${line})`)
 check(/Thread flanks/.test((await text('[data-test=stl2cad-solid]')) ?? ''), 'its flanks are listed as such')
 await run('view.set', { view: 'iso' })
 await sleep(1200)

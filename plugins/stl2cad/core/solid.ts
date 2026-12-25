@@ -665,13 +665,7 @@ export function buildSolid(k: SolidKernel, positions: Float32Array, indices: Uin
     report.volume = Math.abs(k.getVolume(solid))
     report.solids = k.getSubShapes(solid, 'solid').length
     report.closed = report.valid && report.solids >= 1
-    const kinds: Record<string, number> = {}
-    for (const f of k.getSubShapes(solid, 'face')) {
-      const kind = k.surfaceType(f)
-      kinds[kind] = (kinds[kind] ?? 0) + 1
-      k.release(f)
-    }
-    report.faces = kinds
+    report.faces = facesByKind(k, solid)
     const at = own.indexOf(solid)
     if (at >= 0) own.splice(at, 1)
     return done(null, solid)
@@ -729,6 +723,17 @@ export function buildSolid(k: SolidKernel, positions: Float32Array, indices: Uin
   } finally {
     releaseOwn()
   }
+}
+
+/** A shape's faces counted per surface kind, as the kernel reads them. */
+export function facesByKind(k: SolidKernel, shape: number): Record<string, number> {
+  const kinds: Record<string, number> = {}
+  for (const f of k.getSubShapes(shape, 'face')) {
+    const kind = k.surfaceType(f)
+    kinds[kind] = (kinds[kind] ?? 0) + 1
+    k.release(f)
+  }
+  return kinds
 }
 
 /** The solid as STEP text, in millimetres. */

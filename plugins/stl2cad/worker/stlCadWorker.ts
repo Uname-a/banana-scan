@@ -10,7 +10,8 @@ import { MessageError, type Message } from '../../../src/i18n'
 import { msg as words } from '../words'
 import { editFaces, editMesh, grownOverSmooth, reachOf, type EditFault, type EditMesh, type EditNote, type FaceEdit, type PickUnit } from '../core/edit'
 import { findFaces, type FaceFinding, type FindFacesOptions } from '../core/faces'
-import { buildSolid, solidStep, type SolidKernel, type SolidReport } from '../core/solid'
+import { buildSolid, type SolidReport } from '../core/solid'
+import { checkedStep, type StepCheck, type StepKernel } from '../core/stepBack'
 import type { Surface } from '../core/surfaces'
 
 /** A face as the panel and the viewport need it: its triangles stay here. */
@@ -49,7 +50,7 @@ export type StlCadResponse =
   | { type: 'edited'; requestId: number; fault: EditFault }
   | { type: 'edited'; requestId: number; fault: null; faceOf: Int32Array; faces: FaceSummary[]; note: EditNote }
   | { type: 'reached'; requestId: number; triangles: Uint32Array }
-  | { type: 'built'; requestId: number; report: SolidReport; mesh: SolidMesh | null }
+  | { type: 'built'; requestId: number; report: SolidReport; step: StepCheck | null; mesh: SolidMesh | null }
   | { type: 'step'; requestId: number; text: string | null }
   | { type: 'forgot'; requestId: number }
   | { type: 'error'; requestId: number; message: string; words?: Message }
@@ -59,7 +60,7 @@ interface MeshParts {
   indices: Uint32Array
 }
 
-type Kernel = SolidKernel & {
+type Kernel = StepKernel & {
   getSubShapes(shape: number, type: 'face' | 'solid' | 'shell'): number[]
 }
 
@@ -70,6 +71,8 @@ let edges: EditMesh | null = null
 const editable = (m: MeshParts): EditMesh => (edges ??= editMesh(m.positions, m.indices))
 const summaries = (f: FaceFinding): FaceSummary[] => f.faces.map((x) => ({ id: x.id, surface: x.surface, triangles: x.triangles.length, area: x.area, error: x.error }))
 let solid: number | null = null
+/** The solid's STEP file, once read back as the same solid. */
+let stepText: string | null = null
 let kernel: Promise<Kernel> | null = null
 
 function loadKernel(): Promise<Kernel> {
@@ -81,6 +84,7 @@ function loadKernel(): Promise<Kernel> {
 }
 
 async function dropSolid(): Promise<void> {
+  stepText = null
   if (solid === null || !kernel) return
   const k = await kernel
   k.release(solid)
@@ -185,17 +189,19 @@ self.onmessage = async (ev: MessageEvent<StlCadRequest>) => {
         const built = buildSolid(k, mesh.positions, mesh.indices, finding, { maxCells: 20000, onStep: progress })
         solid = built.shape
         const m = solid === null ? null : solidMesh(k, solid, sizeOf(mesh))
-        const out: StlCadResponse = { type: 'built', requestId: msg.requestId, report: built.report, mesh: m }
+        let step: StepCheck | null = null
+        if (solid !== null) {
+          progress(words('stl2cad.progress.step'))
+          const written = checkedStep(k, solid, built.report, sizeOf(mesh))
+          stepText = written.text
+          step = written.check
+        }
+        const out: StlCadResponse = { type: 'built', requestId: msg.requestId, report: built.report, step, mesh: m }
         reply(out, m ? [m.positions.buffer, m.normals.buffer, m.indices.buffer, m.faceOf.buffer] : [])
         return
       }
       case 'step': {
-        if (solid === null || !kernel) {
-          reply({ type: 'step', requestId: msg.requestId, text: null } satisfies StlCadResponse)
-          return
-        }
-        progress(words('stl2cad.progress.step'))
-        reply({ type: 'step', requestId: msg.requestId, text: solidStep(await kernel, solid) } satisfies StlCadResponse)
+        reply({ type: 'step', requestId: msg.requestId, text: stepText } satisfies StlCadResponse)
         return
       }
       case 'forget': {

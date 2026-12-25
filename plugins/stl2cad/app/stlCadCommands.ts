@@ -71,8 +71,9 @@ export function describeStlCad(): unknown {
 }
 
 function solidOut() {
-  const r = useStlCad.getState().solid?.report
-  if (!r) return null
+  const solid = useStlCad.getState().solid
+  if (!solid) return null
+  const r = solid.report, step = solid.step
   return {
     built: r.ok,
     why: r.why && english(r.why),
@@ -84,6 +85,7 @@ function solidOut() {
     route: r.route,
     pieces: r.route === 'cut' ? { inside: r.cellsInside, all: r.cells } : undefined,
     seconds: r6(r.seconds),
+    step: step ? { readBack: step.ok, why: step.why && english(step.why), faces: step.faces, volumeOff: Number.isFinite(step.volumeOff) ? r6(step.volumeOff) : null } : null,
   }
 }
 
@@ -256,7 +258,7 @@ const build: Command = {
   name: 'build_solid',
   title: 'Build the solid',
   description:
-    'Build the faces stl2cad.find_faces found, as edited, into one closed solid, every face on its exact surface. Refused (built: false, with why) while any face is freeform or a triangle is on none. A thread’s flank is a spline surface (bspline in the faces it answers). Returns whether it is valid, its bodies, its faces per surface kind as the CAD kernel reads them, its volume beside the mesh’s (mm³), how it was built — route sewn: its faces trimmed on their surfaces and sewn together; cut: the space round it cut up by the surfaces, with how many pieces were inside — and the time taken.',
+    'Build the faces stl2cad.find_faces found, as edited, into one closed solid, every face on its exact surface. Refused (built: false, with why) while any face is freeform or a triangle is on none. A thread’s flank is a spline surface (bspline in the faces it answers). Returns whether it is valid, its bodies, its faces per surface kind as the CAD kernel reads them, its volume beside the mesh’s (mm³), how it was built — route sewn: its faces trimmed on their surfaces and sewn together; cut: the space round it cut up by the surfaces, with how many pieces were inside — and the time taken. step: its STEP file, written and read back by the kernel at once — readBack true when it holds the same solid, closed and valid, with the same faces per kind and volumeOff (a share of the volume) no more than 0.00001; else why, and stl2cad.export_step gives no file.',
   input: obj({}),
   history: false,
   long: true,
@@ -271,7 +273,7 @@ const build: Command = {
 const exportStep: Command = {
   name: 'export_step',
   title: 'Export the solid as STEP',
-  description: 'The solid stl2cad.build_solid built, as a STEP file (AP214, millimetres). Returns the file’s bytes and the name the panel would save it under.',
+  description: 'The solid stl2cad.build_solid built, as a STEP file (AP214, millimetres) that has been read back as the same solid; refused, with why, when it was not. Returns the file’s bytes and the name the panel would save it under.',
   input: obj({}),
   readOnly: true,
   returnsFile: true,

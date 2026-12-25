@@ -10,6 +10,13 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **STL to CAD: the STEP file read back** (2026-12-25, beta). Once the solid is
+  built its STEP file is written and opened again by the CAD kernel, and the
+  tab says in a line what came back: closed, valid, the same faces of every
+  kind, the same volume within a hundred-thousandth. A file that comes back as
+  anything else is not offered, with the reason. For an agent: `step` in what
+  `stl2cad.build_solid` answers.
+
 - **Mesh Tools: a feature taken off, an edge sharpened, a rim put right,
   even triangles, the mesh parted** (2026-12-24). A boss, lettering or a
   marker dot's scar comes off and the surface round it is carried across the

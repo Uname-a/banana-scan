@@ -20,8 +20,11 @@ exactly. Model a scan in the Reverse engineer instead.
 4. `stl2cad.build_solid` makes the faces into a solid. Read `valid`,
    `bodies` and the volume beside the mesh's: a solid within a fraction of
    a percent of the mesh's volume (a little more, since the mesh's facets
-   cut the rounds' chords) is the part.
-5. `stl2cad.export_step` gives the STEP file (AP214, millimetres).
+   cut the rounds' chords) is the part. `step.readBack` says the STEP file,
+   written and opened again by the kernel, holds the same solid; when false,
+   `step.why` says what came back instead.
+5. `stl2cad.export_step` gives the STEP file (AP214, millimetres). It refuses
+   one that did not read back.
 
 ## Judging the faces
 

@@ -51,7 +51,7 @@ export async function buildSolid(scene: SceneManager | null) {
   try {
     await stlCadClient().hold(mesh, st.found)
     const answer = await stlCadClient().build()
-    useStlCad.getState().setSolid({ report: answer.report, mesh: answer.mesh })
+    useStlCad.getState().setSolid({ report: answer.report, step: answer.step, mesh: answer.mesh })
     return answer.report
   } catch (e) {
     useStlCad.getState().setError(wordsOf(e))
@@ -67,11 +67,16 @@ function baseName(): string {
   return name.replace(/\.[^.]+$/, '') || 'part'
 }
 
-/** The solid as a STEP file, not yet saved; null with no solid. */
+/** The solid as a STEP file, not yet saved; null with no solid, or with one
+ *  whose file did not read back as it. */
 export async function stepFile(): Promise<BuiltFile | null> {
   const st = useStlCad.getState()
   if (!st.solid?.report.ok) {
     st.setError(msg('stl2cad.error.noSolid'))
+    return null
+  }
+  if (!st.solid.step?.ok) {
+    st.setError(st.solid.step?.why ?? msg('stl2cad.error.solidGone'))
     return null
   }
   st.setRunning('step')

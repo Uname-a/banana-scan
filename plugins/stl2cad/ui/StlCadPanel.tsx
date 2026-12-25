@@ -11,6 +11,7 @@ import { NumberField } from '../../../src/ui/NumberField'
 import { looseCount, readsAsCad, wholeFace } from '../app/faceEdit'
 import { surfaceWords } from '../app/surfaceWords'
 import type { FaceEdit as Edit } from '../core/edit'
+import { STEP_VOLUME_SHARE } from '../core/stepBack'
 import { SURFACE_KINDS, type SurfaceKind } from '../core/surfaces'
 import { useStlCad, type StlCadShow } from '../state/stlCadStore'
 import { useT } from '../useT'
@@ -178,9 +179,10 @@ export function StlCadPanel({ onOpenModel, onFind, onEdit, onGrow, onBuild, onSa
           </button>
         </div>
         {solid && <SolidSummary />}
+        {solid?.step && <StepLine />}
         {solid?.report.ok && (
           <div className="toolrow">
-            <button disabled={busy} onClick={onSaveStep} data-test="stl2cad-step">
+            <button disabled={busy || !solid.step?.ok} onClick={onSaveStep} data-test="stl2cad-step">
               {t('stl2cad.solid.save')}
             </button>
           </div>
@@ -204,6 +206,20 @@ export function StlCadPanel({ onOpenModel, onFind, onEdit, onGrow, onBuild, onSa
         </p>
       )}
     </aside>
+  )
+}
+
+/** The STEP file read back, in a line. */
+function StepLine() {
+  const t = useT()
+  const check = useStlCad((s) => s.solid?.step)
+  if (!check) return null
+  return (
+    <p className={check.ok ? 'hint' : 'hint warn'} data-test="stl2cad-step-check">
+      {check.ok
+        ? t('stl2cad.step.good', { faces: t('stl2cad.step.faces', { n: check.faces }), percent: String(STEP_VOLUME_SHARE * 100) })
+        : check.why && t('stl2cad.step.bad', { why: t.words(check.why) })}
+    </p>
   )
 }
 

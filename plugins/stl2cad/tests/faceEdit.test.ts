@@ -140,7 +140,7 @@ describe('editing', () => {
   })
 
   it('takes the solid away, and says why an edit was not made', async () => {
-    st().setSolid({ report: { ok: true } as never, mesh: null })
+    st().setSolid({ report: { ok: true } as never, step: null, mesh: null })
     await editFaces(scene, { op: 'absorb' })
     expect(english(st().error!)).toBe('There is nothing in the selection this would change.')
     expect(st().solid).not.toBeNull()

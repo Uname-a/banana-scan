@@ -10,6 +10,7 @@ import type { Words } from '../../../src/i18n'
 import type { FaceEdit, PickUnit } from '../core/edit'
 import { DEFAULT_SMOOTH_DEG } from '../core/faces'
 import type { SolidReport } from '../core/solid'
+import type { StepCheck } from '../core/stepBack'
 import type { SurfaceKind } from '../core/surfaces'
 import type { FaceSummary, SolidMesh } from '../worker/stlCadWorker'
 import { msg } from '../words'
@@ -45,6 +46,8 @@ export const EDIT_ACTION = { make: 'makeFace', add: 'addToFace', remove: 'remove
 
 export interface BuiltSolid {
   report: SolidReport
+  /** Its STEP file read back; null with no solid. */
+  step: StepCheck | null
   mesh: SolidMesh | null
 }
 

@@ -35,7 +35,11 @@ on that edge. The **STL to CAD** workspace reads the model back from them.
 - **Solid.** **Build solid** makes the faces into one closed solid, every
   face on its exact surface, and says what it built: the faces per kind as
   the CAD kernel reads them, whether it is valid, its volume beside the
-  mesh's, how it was built and how long it took. **Save STEP…** writes it.
+  mesh's, how it was built and how long it took. The STEP file is written at
+  once and read back by the kernel, and a line says what came back: closed,
+  valid, the same faces per kind, the volume within a hundred-thousandth.
+  **Save STEP…** saves that file; one that did not read back as the same
+  solid is not offered, and the line says why.
 - **Show.** The faces found, the solid, or the mesh as loaded.
 
 ### How
@@ -81,8 +85,8 @@ several on the same surface.
 <!-- rebrand:off: ScanRuler's own site, named as theirs -->
 ScanRuler's own STL to CAD (on scanruler.com, not in its open-source
 repository) does more, which this does not have yet: freeform faces built as
-B-splines or kept as triangles, closing holes, the deviation views between
-mesh and solid, and reading the STEP file back.
+B-splines or kept as triangles, closing holes, and the deviation views
+between mesh and solid.
 <!-- rebrand:on -->
 
 Of its own: the faces, found or edited, are not saved in a project — save the

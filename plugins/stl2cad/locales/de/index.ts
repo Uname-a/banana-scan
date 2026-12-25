@@ -16,7 +16,7 @@ export default {
   'stl2cad.progress.cut': { one: 'Der Raum um das Teil wird mit {n} Fläche zerschnitten', other: 'Der Raum um das Teil wird mit {n} Flächen zerschnitten' },
   'stl2cad.progress.sort': { one: '{n} Stück wird nach innen und außen sortiert', other: '{n} Stücke werden nach innen und außen sortiert' },
   'stl2cad.progress.join': { one: '{n} Stück wird zum Volumenkörper', other: '{n} Stücke werden zum Volumenkörper verbunden' },
-  'stl2cad.progress.step': 'Die STEP-Datei wird geschrieben',
+  'stl2cad.progress.step': 'Die STEP-Datei wird geschrieben und zurückgelesen',
 
   // ---- Die Startseite -----------------------------------------------------------------
   'stl2cad.start.title': 'Ein aus CAD exportiertes STL öffnen',
@@ -123,7 +123,7 @@ export default {
   'stl2cad.solid.title': 'Volumenkörper',
   'stl2cad.solid.info.title': 'Den Volumenkörper bauen',
   'stl2cad.solid.info':
-    '<b>Körper bauen</b> macht aus den Flächen einen geschlossenen Volumenkörper, jede Fläche genau auf ihrer Form. Jede wird auf ihre Form gelegt und dort an ihren Kanten beschnitten, die das Netz angibt – seine Punkte liegen auf den Kanten des CAD-Modells –, und die Flächen werden vernäht. Wo sie sich nicht schließen lassen, wird stattdessen der Raum um das Teil mit den Formen der Flächen zerschnitten, und die Stücke im Inneren des Netzes werden zusammengesetzt. Die Flanke eines Gewindes wird als Spline-Fläche geschrieben, auf wenige Millionstel ihrer Größe genau, wie es CAD-Programme mit ihren tun. Eine Freiformfläche lässt sich nicht genau bauen; ein Netz mit einer wird abgelehnt.',
+    '<b>Körper bauen</b> macht aus den Flächen einen geschlossenen Volumenkörper, jede Fläche genau auf ihrer Form. Jede wird auf ihre Form gelegt und dort an ihren Kanten beschnitten, die das Netz angibt – seine Punkte liegen auf den Kanten des CAD-Modells –, und die Flächen werden vernäht. Wo sie sich nicht schließen lassen, wird stattdessen der Raum um das Teil mit den Formen der Flächen zerschnitten, und die Stücke im Inneren des Netzes werden zusammengesetzt. Die Flanke eines Gewindes wird als Spline-Fläche geschrieben, auf wenige Millionstel ihrer Größe genau, wie es CAD-Programme mit ihren tun. Eine Freiformfläche lässt sich nicht genau bauen; ein Netz mit einer wird abgelehnt. Die STEP-Datei wird sofort geschrieben und zurückgelesen: Sie wird nur angeboten, wenn sie denselben Körper enthält.',
   'stl2cad.solid.build': 'Körper bauen',
   'stl2cad.solid.again': 'Körper neu bauen',
   'stl2cad.solid.save': 'STEP speichern…',
@@ -147,6 +147,15 @@ export default {
   'stl2cad.solid.why.outside': 'Kein Stück des zerschnittenen Raums liegt im Netz: Ist es geschlossen, mit den Außenseiten nach außen?',
   'stl2cad.solid.why.kernel': 'Der CAD-Kern konnte den Volumenkörper nicht bauen: {reason}',
   'stl2cad.saved': '{name} gespeichert.',
+  'stl2cad.step.good': 'STEP-Datei zurückgelesen: geschlossen, gültig, {faces}, Volumen auf {percent} % gleich.',
+  'stl2cad.step.faces': { one: 'dieselbe {n} Fläche', other: 'dieselben {n} Flächen' },
+  'stl2cad.step.bad': 'Die STEP-Datei wird nicht angeboten. {why}',
+  'stl2cad.step.why.unread': 'Der CAD-Kern konnte sie nicht zurücklesen: {reason}',
+  'stl2cad.step.why.bodies': { one: 'Zurückgelesen enthält sie {read} geschlossene Körper, nicht den {n} geschriebenen.', other: 'Zurückgelesen enthält sie {read} geschlossene Körper, nicht die {n} geschriebenen.' },
+  'stl2cad.step.why.faces': { one: 'Zurückgelesen hat sie {read} Flächen, nicht die {n} geschriebene, oder Flächen anderer Art.', other: 'Zurückgelesen hat sie {read} Flächen, nicht die {n} geschriebenen, oder Flächen anderer Art.' },
+  'stl2cad.step.why.invalid': 'Zurückgelesen ist ihr Körper nicht gültig.',
+  'stl2cad.step.why.open': 'Zurückgelesen ist ihr Körper nicht geschlossen.',
+  'stl2cad.step.why.volume': 'Zurückgelesen weicht ihr Volumen um {percent} % von dem des Körpers ab.',
 
   // ---- Was gezeigt wird ---------------------------------------------------------------------------------
   'stl2cad.show.title': 'Zeigen',

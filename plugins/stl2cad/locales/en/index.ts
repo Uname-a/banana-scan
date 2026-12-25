@@ -16,7 +16,7 @@ export default {
   'stl2cad.progress.cut': { one: 'Cutting the space round the part by {n} surface', other: 'Cutting the space round the part by {n} surfaces' },
   'stl2cad.progress.sort': { one: 'Sorting {n} piece into inside and outside', other: 'Sorting {n} pieces into inside and outside' },
   'stl2cad.progress.join': { one: 'Joining {n} piece into the solid', other: 'Joining {n} pieces into the solid' },
-  'stl2cad.progress.step': 'Writing the STEP file',
+  'stl2cad.progress.step': 'Writing the STEP file and reading it back',
 
   // ---- The start pane ---------------------------------------------------------------
   'stl2cad.start.title': 'Open an STL exported from CAD',
@@ -123,7 +123,7 @@ export default {
   'stl2cad.solid.title': 'Solid',
   'stl2cad.solid.info.title': 'Building the solid',
   'stl2cad.solid.info':
-    '<b>Build solid</b> makes the faces into one closed solid, every face on its exact surface. Each face is put on its surface and trimmed there by its edges, which the mesh gives — its vertices lie on the CAD model’s edges — and the faces are sewn together. Where they will not sew shut, the space round the part is cut up by the faces’ surfaces instead and the pieces inside the mesh put together. A thread’s flank is written as a spline surface within a few millionths of its size, as CAD programs write theirs. A face of no simple surface — freeform — cannot be built exactly, so a mesh with one is refused.',
+    '<b>Build solid</b> makes the faces into one closed solid, every face on its exact surface. Each face is put on its surface and trimmed there by its edges, which the mesh gives — its vertices lie on the CAD model’s edges — and the faces are sewn together. Where they will not sew shut, the space round the part is cut up by the faces’ surfaces instead and the pieces inside the mesh put together. A thread’s flank is written as a spline surface within a few millionths of its size, as CAD programs write theirs. A face of no simple surface — freeform — cannot be built exactly, so a mesh with one is refused. The STEP file is written at once and read back: it is offered only when it holds the same solid.',
   'stl2cad.solid.build': 'Build solid',
   'stl2cad.solid.again': 'Build solid again',
   'stl2cad.solid.save': 'Save STEP…',
@@ -147,6 +147,15 @@ export default {
   'stl2cad.solid.why.outside': 'No piece of the cut space lies inside the mesh: is it closed and wound outward?',
   'stl2cad.solid.why.kernel': 'The CAD kernel could not build the solid: {reason}',
   'stl2cad.saved': 'Saved {name}.',
+  'stl2cad.step.good': 'STEP file read back: closed, valid, {faces}, its volume within {percent} %.',
+  'stl2cad.step.faces': { one: 'the same {n} face', other: 'the same {n} faces' },
+  'stl2cad.step.bad': 'The STEP file is not offered. {why}',
+  'stl2cad.step.why.unread': 'The CAD kernel could not read it back: {reason}',
+  'stl2cad.step.why.bodies': { one: 'Read back, it holds {read} closed bodies, not the {n} that was written.', other: 'Read back, it holds {read} closed bodies, not the {n} that were written.' },
+  'stl2cad.step.why.faces': { one: 'Read back, it has {read} faces, not the {n} that was written, or faces of other kinds.', other: 'Read back, it has {read} faces, not the {n} that were written, or faces of other kinds.' },
+  'stl2cad.step.why.invalid': 'Read back, its solid is not valid.',
+  'stl2cad.step.why.open': 'Read back, its solid is not closed.',
+  'stl2cad.step.why.volume': 'Read back, its volume is {percent} % off the solid’s.',
 
   // ---- What is shown ------------------------------------------------------------------------------
   'stl2cad.show.title': 'Show',
