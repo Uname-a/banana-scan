@@ -439,7 +439,7 @@ Close the other scan opened to merge (mesh.merge_open), without merging it. Chan
 **Open another scan to merge** · change — one undo step  
 MCP tool `mesh_merge_open` — takes `path` in place of `bytes` — adds `wait`, `timings`
 
-Open another scan of the same part — its other side, scanned on its own — beside the mesh, to be placed on it (mesh.merge_place) and merged into it (mesh.merge). STL, PLY, OBJ or 3MF. Opening another lets the last one go. Changes nothing on the mesh. Returns its size.
+Open another scan of the same part — its other side, scanned on its own — beside the mesh, to be placed on it (mesh.merge_place) and merged into it (mesh.merge). STL, PLY, OBJ or 3MF. Opening another lets the last one go. Changes nothing on the mesh. Returns its size, and cutShort as scan.open does for a file cut short.
 
 | Field | Type | Req. | Description |
 |---|---|:-:|---|

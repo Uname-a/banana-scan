@@ -36,6 +36,17 @@ the same number as `appVersion`. How a release is cut is in
   fit also stops once it only trembles, where some ran all their 70 passes: 7
   passes on average for 12.
 
+- **A file cut short says so** (2026-12-25). A binary STL broken off on its
+  way opened as the few triangles that were whole, without a word. It now
+  says how many triangles its header promises and how many came — on the
+  page, and to an agent as `cutShort` in the answers of `scan.open`,
+  `deviation.open_reference`, `mesh.merge_open` and `session.state` — and
+  is not opened where under half is there. An ASCII STL says it where its
+  solid has no end, one cut inside a facet having been refused as holding no
+  triangles; a PLY, refused before wherever it was cut, opens with the faces
+  that came. An STL whose count is merely wrong opens as it did, and so does
+  a project that holds a cut file.
+
 - **Curves in 3D, read off the scan** (Reverse engineer, 2026-12-24). A new
   feature, **Curve**: smoothly through points clicked on the scan, or down
   the middle of the tube they lie on; along a sharp edge; round a face's rim;

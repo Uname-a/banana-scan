@@ -30,6 +30,7 @@ import { BesideLayer } from '../viewer/besideLayer'
 import type { SceneManager } from '../viewer/SceneManager'
 import { besideSection } from './besideSection'
 import { prepareNominal, runImport, type PreparedNominal } from './imports'
+import { cutWarning, refuseCut } from '../core/parsers/cut'
 import type { ImportQueue } from './importQueue'
 import type { partAlignment } from './partAlignment'
 import { onPartMesh, partMesh, partVersion } from './partMesh'
@@ -136,8 +137,9 @@ export function besideWorkspace({ clientRef, sceneRef, imports, alignment }: {
   let standing: BesideReference['source'] | null = null
 
   /** Put a file in the worker and on the stage — or none. The store is the
-   *  caller's to set: a step of the history puts its own back. */
-  const load = async (source: BesideReference['source'] | null): Promise<PreparedNominal | null> => {
+   *  caller's to set: a step of the history puts its own back. A file opened
+   *  `anew` is refused where too much of it is missing. */
+  const load = async (source: BesideReference['source'] | null, anew = false): Promise<PreparedNominal | null> => {
     const client = clientRef.current!
     if (!source) {
       await client.commitImport({ beside: null })
@@ -149,6 +151,7 @@ export function besideWorkspace({ clientRef, sceneRef, imports, alignment }: {
     const file = source.file instanceof File ? source.file : new File([source.file], source.name)
     const prepared = await prepareNominal(client, null, file, source.units ?? 'mm') // units-ok: the file's own units, an id
     try {
+      if (anew) refuseCut(prepared.mesh.cut)
       await client.commitImport({ beside: prepared.id })
     } finally {
       await client.discardImport([prepared.id])
@@ -167,9 +170,9 @@ export function besideWorkspace({ clientRef, sceneRef, imports, alignment }: {
     if (!read) return
     await runImport(imports, msg(isStepFile(file.name) ? 'deviation.status.reading.step' : 'deviation.status.reading'), () =>
       historyAsync(step, async () => {
-        const { mesh, source } = (await load({ name: file.name, file, units: read }))!
+        const { mesh, source } = (await load({ name: file.name, file, units: read }, true))!
         useBeside.setState({ shown: true })
-        useBeside.getState().put(besideAt({ source, vertices: mesh.vertexCount, triangles: mesh.triangleCount, step: mesh.step ?? null }))
+        useBeside.getState().put(besideAt({ source, vertices: mesh.vertexCount, triangles: mesh.triangleCount, step: mesh.step ?? null, cut: mesh.cut }))
         // Wherever its own coordinates put it, which may be far off the scan.
         sceneRef.current?.fitToView()
         const store = useStore.getState()
@@ -178,6 +181,7 @@ export function besideWorkspace({ clientRef, sceneRef, imports, alignment }: {
           if (mesh.step.unsound) store.setError(mesh.step.warning)
           else store.setStatus(mesh.step.warning)
         }
+        if (mesh.cut) store.setError(cutWarning(mesh.cut))
       }))
   }
 
@@ -369,7 +373,7 @@ export function besideWorkspace({ clientRef, sceneRef, imports, alignment }: {
           try {
             const { mesh, source } = (await load({ name: file.name, file, units }))!
             useBeside.setState({ shown })
-            useBeside.getState().put(besideAt({ source, vertices: mesh.vertexCount, triangles: mesh.triangleCount, step: mesh.step ?? null }, pose, fit))
+            useBeside.getState().put(besideAt({ source, vertices: mesh.vertexCount, triangles: mesh.triangleCount, step: mesh.step ?? null, cut: mesh.cut }, pose, fit))
           } catch (e) {
             useStore.getState().setError(msg('beside.error.notOpened', { name: file.name, why: wordsOf(e) }))
           }

@@ -14,6 +14,7 @@ import type { ElementTarget, MaterialSide } from './deviation/elementField'
 import type { StepInfo } from './parsers/step'
 import type { ThicknessMethod } from './thickness/thickness'
 import type { AxialWindow, ElementKind, FitOutput, FitSettings, TextureNote, Vec3 } from './types'
+import type { CutFile } from './parsers/cut'
 import type { ObjCompanions } from './parsers/objTexture'
 import type { Message, Words } from '../i18n'
 import type { FitGuide } from './fit/guide'
@@ -338,6 +339,8 @@ export type WorkerResponse =
       texture?: TextureNote
       /** How a STEP file opened as the scan was converted. */
       step?: StepInfo
+      /** The file is cut short (see parsers/cut). */
+      cut?: CutFile
     }
   | { type: 'fit-ok'; requestId: number; result: FitOutput }
   | {
@@ -353,6 +356,8 @@ export type WorkerResponse =
       /** Present only when the reference was tessellated from a STEP file:
        *  how finely, and whether the conversion can be trusted. */
       step?: StepInfo
+      /** The file is cut short (see parsers/cut). */
+      cut?: CutFile
     }
   | {
       /** A pose from part-way through the refinement, so the viewport can show

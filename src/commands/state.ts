@@ -19,6 +19,7 @@ import type { DeviationSearch } from '../core/workerProtocol'
 import { noTrueSize, noTrueSizeText } from '../core/scanScale'
 import { roundTo } from '../core/round'
 import type { Vec3 } from '../core/types'
+import { cutWarning, type CutFile } from '../core/parsers/cut'
 import { isWorldAxis, worldPlaneName } from '../core/section/frame'
 import { cutoffLabel } from '../core/summary'
 import { useBeside } from '../state/besideStore'
@@ -332,6 +333,12 @@ export function thicknessFigures(): ThicknessStats | null {
   return thicknessStats(values, t.limit)
 }
 
+/** A file cut short, as an answer has it: how many triangles or faces its
+ *  header promises — null where it promises none — how many came, and the
+ *  warning the page shows. Nothing for a whole one. */
+export const describeCut = (cut: CutFile | null | undefined) =>
+  cut ? { cutShort: { promised: cut.promised, came: cut.came, warning: english(cutWarning(cut)) } } : {}
+
 /** The reference beside the part: its file, where it stands in the scan's
  *  frame, how the scan was fitted onto it while the two lie so, and what was
  *  read against it. Null with none open. */
@@ -345,6 +352,7 @@ export function describeBeside() {
     fileName: beside.source.name,
     triangles: beside.triangles,
     ...(beside.step ? { step: beside.step } : {}),
+    ...describeCut(beside.cut),
     shown,
     pose: rigidJson(beside.pose),
     fit: beside.fit,
@@ -363,6 +371,7 @@ export function describeDeviation() {
           fileName: d.nominalName,
           triangles: d.nominalTriangles,
           ...(d.nominalStep ? { step: d.nominalStep } : {}),
+          ...describeCut(d.nominalCut),
         }
       : null,
     ...(beside ? { beside } : {}),
@@ -577,6 +586,7 @@ export async function sessionState() {
           units,
           vertices: s.vertexCount,
           triangles: s.triangleCount,
+          ...describeCut(s.scanCut),
           bounds,
           center: s.modelCenter,
           size: 2 * s.modelSize,

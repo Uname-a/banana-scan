@@ -95,7 +95,10 @@ current session, but history itself is not stored in project or recovery files.
    millimetres; **Don't ask again** makes the answer stand for every STL,
    and **Settings → Files** brings the question back. A PLY or OBJ is taken
    in millimetres; a 3MF and a STEP file say their own units, and a GLB is
-   in metres by definition. A textured
+   in metres by definition. An STL or PLY cut short — a copy broken off —
+   opens with the triangles that came and says how many its header promised;
+   with under half of them there it is refused. The same goes for a
+   reference. A textured
    scan — an OBJ with its `.mtl` and image — opens in colour when the three
    are picked or dropped together, or their folder is dropped; a 3MF packs
    its images and colours and opens in colour by itself, and so does a GLB,

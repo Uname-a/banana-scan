@@ -6,6 +6,7 @@
 
 import { MessageError, msg, type Words } from '../../i18n'
 import type { ParsedMesh } from '../types'
+import { refuseCut } from './cut'
 import { gatherFloats, textPieces } from './textChunks'
 
 /** Binary if the byte length matches the triangle count in the header;
@@ -28,7 +29,15 @@ export function parseSTL(buffer: ArrayBuffer, onProgress?: (text: Words) => void
     // after them is padding. Else as many as the bytes hold.
     const declared = dv.getUint32(80, true)
     const fits = Math.floor((buffer.byteLength - 84) / 50)
-    return parseBinary(dv, declared > 0 && declared <= fits ? declared : fits, onProgress)
+    const mesh = parseBinary(dv, declared > 0 && declared <= fits ? declared : fits, onProgress)
+    // Fewer than promised, the last of them broken off: the file is cut
+    // short. Where it ends with a whole triangle it is the count that is
+    // wrong — some programs write none, or anything.
+    if (declared > fits && (buffer.byteLength - 84) % 50 !== 0) {
+      mesh.cut = { file: 'stl', promised: declared, came: fits }
+      if (fits === 0) refuseCut(mesh.cut)
+    }
+    return mesh
   }
   throw new MessageError(msg('parse.stl.invalid'))
 }
@@ -87,9 +96,25 @@ function parseAscii(buffer: ArrayBuffer, onProgress?: (text: Words) => void): Pa
     read(tail + text)
     onProgress?.(msg('parse.progress.stl.percent', { percent: Math.round(done * 100) }))
   }
+  const before = coords.length
   read(tail + '\n')
+  // A file cut short has no end to its solid, and may stop inside a facet or
+  // a number: only the facets surely whole are taken.
+  const cut = !endsSolid(tail)
+  if (cut) {
+    if (coords.length > before && coords.length > 9) coords.length = before
+    coords.length -= coords.length % 9
+  }
   if (coords.length === 0 || coords.length % 9 !== 0) {
     throw new MessageError(msg('parse.stl.noTriangles'))
   }
-  return { kind: 'soup', positions: coords.take() }
+  const mesh: ParsedMesh = { kind: 'soup', positions: coords.take() }
+  if (cut) mesh.cut = { file: 'stl', promised: null, came: mesh.positions.length / 9 }
+  return mesh
+}
+
+/** Whether what follows the last vertex ends the solid, no other begun after it. */
+function endsSolid(tail: string): boolean {
+  const end = tail.search(/\bend\s*solid\b(?![\s\S]*\bend\s*solid\b)/i)
+  return end >= 0 && !/^\s*(solid|facet)\b/im.test(tail.slice(end).replace(/^.*/, ''))
 }

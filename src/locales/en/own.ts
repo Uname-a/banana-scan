@@ -250,6 +250,15 @@ export default {
   'status.furthest.found': 'The furthest point of the scan, one vertex: on a rough or spiky scan, mark a clean surface to look on.',
   'status.furthest.marked': 'The furthest of the {n} marked points.',
   'status.furthest.failed': 'The furthest point could not be found.',
+  // ---- A mesh file cut short (core/parsers/cut) ------------------------------------
+  'file.cut.count': '{n}',
+  /** {promised} is file.cut.count, here and below. */
+  'file.cut.stl': 'This STL is cut short: its header promises {promised} triangles and {n} came. The rest of the part is missing — copy or export the file again.',
+  'file.cut.ply': 'This PLY is cut short: its header promises {promised} faces and {n} came. The rest of the part is missing — copy or export the file again.',
+  'file.cut.open': { one: 'This STL breaks off after {n} triangle, with no end to its solid: the rest of the part may be missing — copy or export the file again.', other: 'This STL breaks off after {n} triangles, with no end to its solid: the rest of the part may be missing — copy or export the file again.' },
+  'file.cut.refused.stl': 'This STL is cut short: its header promises {promised} triangles and only {n} came, under half. Copy or export the file again.',
+  'file.cut.refused.ply': 'This PLY is cut short: its header promises {promised} faces and only {n} came, under half. Copy or export the file again.',
+  'file.cut.vertices': { one: 'This PLY is cut short: it ends before the {n} point its header promises, so none of its faces came. Copy or export the file again.', other: 'This PLY is cut short: it ends before the {n} points its header promises, so none of its faces came. Copy or export the file again.' },
   // ---- The reference beside the part (app/besideWorkspace) ------------------------
   'beside.step.open': 'Open the reference beside the part',
   'beside.step.remove': 'Remove the reference beside the part',

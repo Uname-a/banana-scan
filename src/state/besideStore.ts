@@ -10,6 +10,7 @@ import { create } from 'zustand'
 import type { AlignSource } from '../core/deviation/align'
 import { identityRigid, rigidCompose, type Rigid } from '../core/deviation/rigid'
 import type { MeshUnits } from '../core/meshUnits'
+import type { CutFile } from '../core/parsers/cut'
 import type { StepInfo } from '../core/parsers/step'
 
 /** What is read against it: the scan, or the part modelled. */
@@ -33,6 +34,8 @@ export interface BesideReference {
   triangles: number
   /** How a STEP file was converted; null for a mesh. */
   step: StepInfo | null
+  /** Its file was cut short: what it promised and what came. */
+  cut?: CutFile
   /** Takes the file's coordinates into the scan's frame. */
   pose: Rigid
   fit: BesideFit | null
