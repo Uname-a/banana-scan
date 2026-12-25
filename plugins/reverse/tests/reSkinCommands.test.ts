@@ -244,6 +244,16 @@ describe('a sweep round sharp corners', () => {
     expect((await swept(kinked, pipe(2), 0)).status).toBe('ok')
     expect(Math.abs((await volume()) / (4 * Math.PI * (40 + 15 * Math.PI)) - 1)).toBeLessThan(0.004)
   })
+  it('is cut whole at a sharp corner its section lies inside of', async () => {
+    // An angle of 10 by 5, a millimetre thick, both legs on the inner side.
+    const angle = line([0, 0], [10, 0], [10, 1], [1, 1], [1, 5], [0, 5], [0, 0])
+    const a = (135 * Math.PI) / 180
+    const r = await swept(line([0, 0], [60, 0], [60 + 60 * Math.cos(a), 60 * Math.sin(a)]), angle, 0)
+    expect(r.status, r.message).toBe('ok')
+    // Its middle runs that much shorter at the corner, on each side of it.
+    const middle = (10 * 5 + 4 * 0.5) / 14
+    expect(await volume()).toBeCloseTo(14 * (120 - 2 * middle * Math.tan(a / 2)), 3)
+  })
   it('says which corner does not go, and what it would take', async () => {
     const low = await swept(line([0, 0], [40, 0], [40, 8], [0, 8], [0, 0]), pipe(5))
     expect(low.status).toBe('failed')

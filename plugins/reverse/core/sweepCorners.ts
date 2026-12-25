@@ -169,7 +169,9 @@ export function mitredSweep(k: ReKernel, profile: Profile, pieces: readonly Loop
       for (const [m, out] of [[before, -1], [after, 1]] as const) {
         if (!m) continue
         const normal = scale(m.normal, out)
-        const size = 2 * (past(m) + m.reach) + 1e-3
+        // As far as the mitre itself reaches: on the inside of a sharp corner
+        // well past the section.
+        const size = 2 * (past(m) + m.back + m.reach) + 1e-3
         const block = k.extrude(...blockOn(k, m.at, normal, size, made))
         made.push(block)
         side = k.cut(side, block)
