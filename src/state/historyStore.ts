@@ -223,6 +223,26 @@ export function historyAction<T>(label: Words, job: () => T): T {
   finally { depth--; record(before, captureHistory(), label, workspace, generation) }
 }
 
+/** What follows from a step once the worker has had its say — a line read
+ *  off a surface that was just fitted anew — and so belongs to that step:
+ *  folded into the newest one, so that a step back undoes both and a step
+ *  forward does both. Within a step still open, that step has it anyway;
+ *  with none on the stack, or after a step back, it is no step at all. */
+export function historyAmend(job: () => void): void {
+  if (depth || paused || useHistory.getState().restoring) return job()
+  const before = captureHistory(), generation = epoch
+  job()
+  const after = captureHistory()
+  if (generation !== epoch) return
+  const keys = Object.keys(before).filter((key) =>
+    comparedByIdentity(key) ? before[key] !== after[key] : !same(before[key] as object, after[key] as object))
+  useHistory.setState((state) => {
+    const last = state.past.at(-1)
+    if (!last || !keys.length || state.future.length) return {}
+    return { past: [...state.past.slice(0, -1), { ...last, before: { ...pick(before, keys), ...last.before }, after: { ...last.after, ...pick(after, keys) } }] }
+  })
+}
+
 /** Run `job` with nothing it changes recorded as a step: a read-only
  *  command that has to switch what is shown — a picture with the scan put
  *  away, a reading that needs the reference's map on — goes through the

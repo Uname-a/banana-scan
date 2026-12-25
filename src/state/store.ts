@@ -89,7 +89,7 @@ import type {
   Vec3,
 } from '../core/types'
 import { usePrefs } from './prefsStore'
-import { blockedRefs, type CaliperDraft, caliperOf, defaultMethod, dependentsOf, type DimensionDraft, type Draft, draftFromElement, type Element, elementColor, evalConstructDraft, freshCounters, freshCaliper, freshDraft, keptOf, nextPointPick, reevaluateConstructions, type SelectMode, transformSource, unlinkedSource, withJaw, withoutRegion } from './elementModel'
+import { blockedRefs, type CaliperDraft, caliperOf, defaultMethod, dependentsOf, type DimensionDraft, type Draft, draftFromElement, type Element, elementColor, evalConstructDraft, freshCounters, freshCaliper, freshDraft, keptOf, nextElementName, nextPointPick, reevaluateConstructions, type SelectMode, transformSource, unlinkedSource, withJaw, withoutRegion } from './elementModel'
 import {
   type AlignDraft,
   type AlignmentProposal,
@@ -307,6 +307,9 @@ interface AppState {
   /** Every number of a construction at once — what a search on the scan
    *  hands back — with a note on how it was got. */
   setDraftParams: (params: number[], note?: Words) => void
+  /** The lines read off a region (elements/found) as they were found again,
+   *  by element: they move, and everything built on them. */
+  setFound: (found: ReadonlyMap<number, number[]>) => void
   /** The draft is waiting on the scan: a centroid being measured, a symmetry
    *  plane being searched for. */
   setDraftWorking: (note?: Words) => void
@@ -897,9 +900,11 @@ export const useStore = create<AppState>()((set, get) => ({
       const refs = s.draft.refs.map((r, i) => (i === slot ? id : r))
       // The slot past those of a construction that takes any number.
       if (m.repeat && slot === refs.length && id !== null) refs.push(id)
-      // What was found along the direction before was along another.
-      const params = m.along ? unfound(m, s.draft.params) : s.draft.params
-      const draft = evalConstructDraft({ ...s.draft, refs, params, ...(m.along ? { note: undefined } : {}) }, constructionRefsOf(s.elements, s.sections, s.modelSize), s.modelSize)
+      // What was found before was along another direction, or on other
+      // surfaces.
+      const finds = m.along || m.region
+      const params = finds ? unfound(m, s.draft.params) : s.draft.params
+      const draft = evalConstructDraft({ ...s.draft, refs, params, ...(finds ? { note: undefined } : {}) }, constructionRefsOf(s.elements, s.sections, s.modelSize), s.modelSize)
       // A slot filled from the list or by a click on an element hands the
       // pick on to the next empty one, as a click on the scan does.
       const waiting = s.draft.pickSlot
@@ -964,6 +969,17 @@ export const useStore = create<AppState>()((set, get) => ({
       const params = s.draft.params.map((p, i) => (i === index ? value : p))
       return { draft: evalConstructDraft({ ...s.draft, params }, constructionRefsOf(s.elements, s.sections, s.modelSize), s.modelSize) }
     }),
+
+  setFound: (found) =>
+    set((s) => ({
+      elements: rebuilt(
+        s.elements.map((e) => {
+          const params = found.get(e.id)
+          return params && e.source.type === 'constructed' ? { ...e, source: { ...e.source, params } } : e
+        }),
+        s,
+      ),
+    })),
 
   setDraftParams: (params, note) =>
     set((s) => {
@@ -1138,7 +1154,7 @@ export const useStore = create<AppState>()((set, get) => ({
           : {
               type: 'constructed',
               method: d.method,
-              refs: d.refs as number[],
+              refs: d.refs.filter((r): r is number => r !== null),
               params: d.params,
               // The surface a scan search was confined to goes with the
               // element, so it re-opens marked and searches the same again.
@@ -1176,6 +1192,7 @@ export const useStore = create<AppState>()((set, get) => ({
     const id = get().nextId
     const num = get().nextNumber
     const ofKind = get().nextOfKind[d.kind]
+    const next = nextElementName(d.kind, d.method, ofKind, get().elements)
     // The kind stays in hand for the next one, as a sketch tool does, until
     // Cancel or Escape puts it down — one plane is seldom the last. The
     // point picked for a dimension slot is the exception: a one-off, and
@@ -1187,7 +1204,7 @@ export const useStore = create<AppState>()((set, get) => ({
     set((s) => ({
       nextId: id + 1,
       nextNumber: num + 1,
-      nextOfKind: { ...s.nextOfKind, [d.kind]: ofKind + 1 },
+      nextOfKind: { ...s.nextOfKind, [d.kind]: next.counted ? ofKind + 1 : ofKind },
       draft: forSlot ? null : freshDraft(d.kind, d.method, nextSettings),
       elements: rebuilt(
         [
@@ -1196,7 +1213,7 @@ export const useStore = create<AppState>()((set, get) => ({
             id,
             kind: d.kind,
             // The name typed in the box, or the kind's next one.
-            name: d.name?.trim() || `${inLanguage(`kind.${d.kind}`)} ${ofKind}`,
+            name: d.name?.trim() || next.name,
             color: elementColor(num),
             source,
             status: 'done' as const,

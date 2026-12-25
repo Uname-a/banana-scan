@@ -35,6 +35,7 @@
     "e2e:touch": "node scripts/e2e-touch.mjs",
     "e2e:edit": "node scripts/e2e-edit.mjs",
     "e2e:pick-slot": "node scripts/e2e-pick-slot.mjs",
+    "e2e:finders": "node scripts/e2e-finders.mjs",
     "e2e:orient": "node scripts/e2e-orient.mjs",
     "e2e:paint": "node scripts/e2e-paint.mjs",
     "e2e:extend": "node scripts/e2e-extend.mjs",

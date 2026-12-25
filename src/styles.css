@@ -2052,6 +2052,12 @@ button.x:disabled {
   vector-effect: non-scaling-stroke;
 }
 
+/* The line a plane across the view is drawn by. */
+.viewline line {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
 /* Rubbing out reads inverted: the same outline, in the tone of surface being
    handed back rather than taken. The custom properties carry the viewport
    colour scheme's accents (set on the SVG by the marking); the fallbacks are

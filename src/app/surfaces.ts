@@ -101,6 +101,10 @@ export function hasSurface(elementId: number): boolean {
  *  before the viewport is up. */
 export const surfaceSource: SurfaceSource = (elementId) => surfaceOfElement(elementId)?.points ?? null
 
+/** The scan vertices an element's fit rests on, or null where none are on
+ *  record. */
+export const surfaceVertices = (elementId: number): Uint32Array | null => regions.get(elementId) ?? null
+
 /** The same surface as scan vertex numbers beside their points, for a fit
  *  that is to be made on it. */
 export function surfaceOfElement(elementId: number): { vertices: Uint32Array; points: Float32Array } | null {

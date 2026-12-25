@@ -32,7 +32,7 @@ import {
 } from './core/section/frame'
 import { chainBounds, projectCut } from './core/section/slice'
 import { shadowFlatFits } from './core/section/shadow'
-import { creationMethod, openSlot, slotRoles, takesSurface } from './core/elements/construct'
+import { creationMethod, holdsSurface, openSlot, slotRoles, takesSurface } from './core/elements/construct'
 import { extensionOf, fitWindow, isExtendable, sideValue } from './core/elements/extend'
 import { providesRole, roleOf, type RefRole } from './core/elements/refs'
 import { evaluateDimensions } from './core/dimensions'
@@ -65,6 +65,7 @@ import { SettingsModal } from './ui/SettingsModal'
 import { UnitsModal } from './ui/UnitsModal'
 import { SupportAsk, SupportCard } from './ui/SupportCard'
 import { ViewBar } from './ui/ViewBar'
+import { ViewLineTool } from './ui/ViewLineTool'
 import { DeviationPanel } from './ui/DeviationPanel'
 import { ThicknessPanel } from './ui/ThicknessPanel'
 import { FlatPanel } from './ui/FlatPanel'
@@ -1039,7 +1040,7 @@ function Workbench() {
       // round, so slots of either kind take them: the one for the role it
       // plays first, where both are open.
       const open = (plays: (role: RefRole) => boolean) =>
-        openSlot(method, store.draft!.refs, (sl) => slotRoles(sl).some(plays) && (!sl.kinds || sl.kinds.includes(el.kind)))
+        openSlot(method, store.draft!.refs, (sl) => slotRoles(sl).some(plays) && (!sl.kinds || sl.kinds.includes(el.kind)) && (sl.role !== 'surface' || holdsSurface(el)))
       const own = open((role) => role === roleOf(el.kind))
       const slot = own >= 0 ? own : open((role) => providesRole(el.kind, role))
       if (slot >= 0) store.setDraftRef(slot, id)
@@ -2067,6 +2068,7 @@ function Workbench() {
               combinator, which only reaches forwards. The point picker takes
               the stage and both go with it; the 2D sheet has no surface for
               the bar's switches to act on. */}
+          {!picking && !onFlat && <ViewLineTool scene={() => sceneRef.current} />}
           <div className="stagecorner">
             {!picking && !only && <SupportCard />}
             {!picking && !onFlat && <ViewBar partKeys={active?.partKeys} sideKeys={active?.viewKeys} scanKey={active?.scanKey} hideModelKeys={active?.hideModelKeys} viewDirection={() => sceneRef.current?.viewDirection() ?? [0, 0, -1]} stageCentre={() => sceneRef.current?.stageCentre() ?? [0, 0, 0]} />}
