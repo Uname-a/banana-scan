@@ -25,6 +25,8 @@ export interface BesideFit {
   iterations: number
   ambiguous?: boolean
   underconstrained?: boolean
+  little?: boolean
+  far?: boolean
 }
 
 export interface BesideReference {

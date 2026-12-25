@@ -167,10 +167,9 @@ describe('a fit that can be stopped', () => {
       seams++
       step = steps.next()
     }
-    // A picked-point fit is one ICP run, so the seams are its passes exactly —
-    // which is the granularity a stop has to land at.
-    expect(seams).toBe(step.value.iterations)
-    expect(seams).toBeGreaterThan(1)
+    // Every pass is a seam, those of the first look at the picked pose too:
+    // the granularity a stop has to land at.
+    expect(seams).toBeGreaterThan(step.value.iterations)
     expect(step.value.transform.t).toEqual(
       alignFromPairs(surface, positions, normals, pairs, {}, cleanVertices).transform.t,
     )

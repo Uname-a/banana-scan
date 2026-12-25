@@ -11,6 +11,7 @@ import { useStore } from '../state/store'
 import { usePulse } from '../app/useHints'
 import { CopyButton } from './CopyButton'
 import { InfoDot } from './InfoDot'
+import { ScanCutNote } from './CutNote'
 import { ModelSlot } from './ModelSlot'
 import { NumberField } from './NumberField'
 import { useLength } from '../app/useUnits'
@@ -89,6 +90,7 @@ export function ThicknessPanel({
           busy={busy}
           onOpen={onOpenScan}
         />
+        <ScanCutNote />
         {!scanName && <p className="hint">{t('model.dropHint')}</p>}
       </div>
 

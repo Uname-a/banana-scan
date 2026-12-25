@@ -13,6 +13,11 @@ import type { ParsedMesh } from '../types'
 import { bakeObjTexture, mtllibNames, type ObjCompanions } from './objTexture'
 import { eachLine, gatherFloats, gatherIndices } from './textChunks'
 
+/** With more than this share of its points after the last one a face names,
+ *  an OBJ has lost faces, wherever it ends: writers put them in the order of
+ *  their points, near enough. */
+const BARE = 0.1
+
 export function parseOBJ(buffer: ArrayBuffer, onProgress?: (text: Words) => void, companions?: ObjCompanions): ParsedMesh {
   onProgress?.(msg('parse.progress.obj'))
   const coords = gatherFloats()
@@ -99,12 +104,40 @@ export function parseOBJ(buffer: ArrayBuffer, onProgress?: (text: Words) => void
       libraries.push(...mtllibNames(line.slice(6)))
     }
   }
-  eachLine(new Uint8Array(buffer), readLine, (done) => onProgress?.(msg('parse.progress.obj.percent', { percent: Math.round(done * 100) })))
+  const bytes = new Uint8Array(buffer)
+  let whole = bytes.length
+  while (whole > 0 && bytes[whole - 1] !== 10 && bytes[whole - 1] !== 13) whole--
+  let lines = 0
+  eachLine(bytes.subarray(0, whole), (line, i) => { lines = i + 1; readLine(line, i) }, (done) => onProgress?.(msg('parse.progress.obj.percent', { percent: Math.round(done * 100) })))
+  // A last line without its end: all there is of a whole file from some
+  // writers, and where one cut short breaks off, in the middle of a word or
+  // of a number that still reads as one.
+  const came = indices.length
+  let broken = false
+  if (whole < bytes.length) {
+    const last = new TextDecoder().decode(bytes.subarray(whole))
+    try {
+      readLine(last, lines)
+      broken = /^\s*f(\s+\S+){0,2}\s*$/.test(last)
+    } catch (e) {
+      if (indices.length === 0) throw e
+      broken = true
+    }
+  }
 
-  if (coords.length === 0) throw new MessageError(msg('parse.obj.noVertices'))
-  if (indices.length === 0) throw new MessageError(msg('parse.obj.noFaces'))
   const n = coords.length / 3
+  if (n === 0) throw new MessageError(msg('parse.obj.noVertices'))
+  if (indices.length === 0) throw new MessageError(msg(whole < bytes.length ? 'file.cut.obj.none' : 'parse.obj.noFaces'))
+  // Points after the last one a face names: theirs did not come.
+  const all = indices.peek()
+  let named = 0
+  for (let i = 0; i < all.length; i++) if (all[i] >= named) named = all[i] + 1
+  const bare = n - named
+  const cut = broken || bare > BARE * n || (bare > 0 && whole < bytes.length)
+  if (cut) indices.length = came
+  if (indices.length === 0) throw new MessageError(msg('parse.obj.noFaces'))
   const mesh: ParsedMesh = { kind: 'indexed', positions: coords.take(), indices: indices.take() }
+  if (cut) mesh.cut = { file: 'obj', promised: null, came: came / 3 }
 
   if (colored) {
     // Colours run 0…1 as most writers put them; a file with any channel

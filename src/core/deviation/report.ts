@@ -100,6 +100,8 @@ export function buildDeviationReport(
           `Alignment: rigid best fit (6 DOF, no scale), ${align.fittedOn ? 'local fine fit on chosen elements' : SOURCE[align.source]}`,
           `  fit RMS         ${len(align.rms)} over ${align.matched} of ${align.sampled} sampled points`,
           `  passes          ${align.iterations}${align.ambiguous ? '  (a second starting pose fitted almost as well)' : ''}`,
+          ...(align.little ? ['  NOTE: under half of the points fitted lie on the reference'] : []),
+          ...(align.underconstrained && align.source !== 'local' ? ['  NOTE: the scan is free to slide or turn on the reference'] : []),
         ]),
     // Which surface a fit was measured on decides what the whole map means, so
     // a local fit says so here rather than passing for a whole-part best fit.

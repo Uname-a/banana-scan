@@ -95,10 +95,12 @@ current session, but history itself is not stored in project or recovery files.
    millimetres; **Don't ask again** makes the answer stand for every STL,
    and **Settings → Files** brings the question back. A PLY or OBJ is taken
    in millimetres; a 3MF and a STEP file say their own units, and a GLB is
-   in metres by definition. An STL or PLY cut short — a copy broken off —
+   in metres by definition. An STL, PLY or OBJ cut short — a copy broken off —
    opens with the triangles that came and says how many its header promised;
-   with under half of them there it is refused. The same goes for a
-   reference. A textured
+   with under half of them there it is refused. An STL that ends with a whole
+   triangle may have its count wrong instead, and says that. The warning
+   stays under the file's name. A 3MF or GLB cut short is refused. The same
+   goes for a reference. A textured
    scan — an OBJ with its `.mtl` and image — opens in colour when the three
    are picked or dropped together, or their folder is dropped; a 3MF packs
    its images and colours and opens in colour by itself, and so does a GLB,
@@ -1666,6 +1668,16 @@ the best scored of them. The score alone would not do: a scan's noise turns
 the normals of a few samples on every edge, whether those count is chance, and
 an early pass can score best with the part a few hundredths of a millimetre
 off.
+
+The fit runs on 25 000 of the scan's vertices. A mesh whose vertices do not
+tile it — a CAD file's STL, a mesh reduced to a few triangles — is sampled
+over its triangles instead, by their area: its corners alone would weigh its
+edges and nothing else.
+
+A fit says what there is to doubt in it, under the key that made it: that a
+second pose fitted almost as well, that under half of the points lie on the
+reference, or that what was scanned leaves the part free to slide or turn, as
+a plate scanned without its rim is.
 
 A fit that is visibly heading somewhere wrong does not have to be waited out:
 **Stop aligning** — or `Esc` — ends it wherever it has got to. Nothing is

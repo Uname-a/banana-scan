@@ -4,9 +4,14 @@
 // opens with what came of it and says so, and is refused under half; an STL
 // whose count is merely wrong opens as ever.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { cutWarning } from '../src/core/parsers/cut'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
+import { build3mf } from '../src/core/export3mf'
+import { cutWarning, refuseCut } from '../src/core/parsers/cut'
+import { parseGLB } from '../src/core/parsers/glb'
+import { parseOBJ } from '../src/core/parsers/obj'
 import { parsePLY } from '../src/core/parsers/ply'
 import { parseSTL } from '../src/core/parsers/stl'
+import { parse3MF } from '../src/core/parsers/threemf'
 import { english } from '../src/i18n'
 import { useStore } from '../src/state/store'
 import { bracketMesh, scanOf } from './besideKit'
@@ -55,8 +60,8 @@ describe('an STL cut short', () => {
       'This STL is cut short: its header promises 12,000 triangles and 8,123 came. The rest of the part is missing — copy or export the file again.')
   })
 
-  it('is not one whose count is wrong and whose length is a whole number of triangles', () => {
-    for (const count of [0, 1e6, 0xffffffff]) {
+  it('is not one that counts none, or what no file holds', () => {
+    for (const count of [0, 0x20202020, 0xffffffff]) {
       const bytes = STL.slice()
       new DataView(bytes.buffer).setUint32(80, count, true)
       const mesh = parseSTL(buffer(bytes))
@@ -68,6 +73,28 @@ describe('an STL cut short', () => {
     longer.set(STL)
     expect(parseSTL(buffer(longer)).cut).toBeUndefined()
     expect(parseSTL(buffer(cutStl(0.7, 0))).cut).toBeUndefined()
+  })
+
+  it('just between two triangles, or with its count wrong, says it may be either, and opens', () => {
+    for (const [came, count] of [[Math.floor(0.7 * COUNT), COUNT], [Math.floor(0.2 * COUNT), COUNT], [COUNT, COUNT + 1], [COUNT, 1e6]]) {
+      const bytes = STL.slice(0, 84 + 50 * came)
+      new DataView(bytes.buffer).setUint32(80, count, true)
+      const mesh = parseSTL(buffer(bytes))
+      expect(mesh.positions.length).toBe(came * 9)
+      expect(mesh.cut).toEqual({ file: 'stl', promised: count, came, unsure: true })
+      expect(() => refuseCut(mesh.cut)).not.toThrow()
+    }
+    expect(english(cutWarning({ file: 'stl', promised: 12000, came: 8000, unsure: true }))).toMatch(/ends after 8,000 triangles, but its header counts 12,000: the file is cut short, or some program counted wrong/)
+    // Not a triangle of it there: no telling needed.
+    expect(() => parseSTL(buffer(STL.slice(0, 84)))).toThrow(/only 0 came/)
+  })
+
+  it('is told by its bytes where its header starts "solid", as ASCII in capitals is by its words', () => {
+    const bytes = cutStl(0.7)
+    bytes.set(new TextEncoder().encode('solid made by a program that should know better'))
+    expect(parseSTL(buffer(bytes)).cut).toEqual({ file: 'stl', promised: COUNT, came: Math.floor(0.7 * COUNT) })
+    const capitals = parseSTL(buffer(asciiStl(10).toUpperCase()))
+    expect([capitals.positions.length, capitals.cut]).toEqual([90, undefined])
   })
 
   it('with not one triangle whole is refused', () => {
@@ -134,6 +161,63 @@ describe('a PLY cut short', () => {
     // Face 90 reads 3 90 91 92, cut to 3 90 91 9.
     const mesh = parsePLY(buffer(text.slice(0, text.indexOf('3 90 91 92') + 9)))
     expect(mesh.cut).toEqual({ file: 'ply', promised: 100, came: 90 })
+  })
+})
+
+describe('an OBJ cut short', () => {
+  const points = Array.from({ length: 40 }, (_, i) => `v ${i} ${i % 2} 0\n`).join('')
+  const faces = Array.from({ length: 38 }, (_, i) => `f ${i + 1} ${i + 2} ${i + 3}\n`)
+  const whole = points + faces.join('')
+
+  it('says so wherever it breaks off among its faces, and takes no face the cut went through', () => {
+    expect(parseOBJ(buffer(whole)).cut).toBeUndefined()
+    expect(parseOBJ(buffer(whole.trimEnd())).cut).toBeUndefined()
+    expect(parseOBJ(buffer(whole.trimEnd() + '\n# the end')).cut).toBeUndefined()
+    const from = points.length + faces.slice(0, 30).join('').length
+    for (let at = from; at < from + faces[30].length; at++) {
+      const mesh = parseOBJ(buffer(whole.slice(0, at)))
+      expect(mesh.cut, whole.slice(from, at)).toEqual({ file: 'obj', promised: null, came: 30 })
+      expect(mesh.indices!.length).toBe(90)
+      expect(Array.from(mesh.indices!.slice(-3))).toEqual([29, 30, 31])
+    }
+    expect(english(cutWarning({ file: 'obj', promised: null, came: 30 }))).toMatch(/seems to be cut short: after 30 triangles it breaks off/)
+  })
+
+  it('in the points of its second object, says so; before any face, is refused', () => {
+    expect(parseOBJ(buffer(whole + points.slice(0, 57))).cut?.came).toBe(38)
+    expect(() => parseOBJ(buffer(points.slice(0, 100)))).toThrow(/cut short before its faces|vertex on line/)
+    expect(() => parseOBJ(buffer(points + 'f 1 2'))).toThrow(/cut short before its faces/)
+  })
+})
+
+describe('a 3MF or a GLB cut short', () => {
+  const threemf = build3mf([{ name: 'part', positions: SOUP, indices: null }], null, 'part')!.bytes
+  it('is refused wherever it is cut', () => {
+    expect(parse3MF(buffer(threemf)).indices!.length).toBe(COUNT * 3)
+    for (let k = 1; k < 40; k++) expect(() => parse3MF(buffer(threemf.slice(0, Math.floor((threemf.length * k) / 40)))), `${k} of 40`).toThrow(/damaged/)
+    expect(() => parse3MF(buffer(threemf.slice(0, -1)))).toThrow(/damaged/)
+
+    const json = new TextEncoder().encode(JSON.stringify({
+      asset: { version: '2.0' }, buffers: [{ byteLength: 36 }], bufferViews: [{ buffer: 0, byteLength: 36 }], accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], nodes: [{ mesh: 0 }], scenes: [{ nodes: [0] }],
+    }).padEnd(400))
+    const glb = new Uint8Array(12 + 8 + 400 + 8 + 36)
+    const dv = new DataView(glb.buffer)
+    ;[0x46546c67, 2, glb.length, 400, 0x4e4f534a].forEach((v, i) => dv.setUint32(i * 4, v, true))
+    glb.set(json, 20)
+    dv.setUint32(420, 36, true)
+    dv.setUint32(424, 0x004e4942, true)
+    ;[0, 0, 0, 1, 0, 0, 0, 1, 0].forEach((v, i) => dv.setFloat32(428 + i * 4, v, true))
+    expect(parseGLB(buffer(glb)).indices!.length).toBe(3)
+    for (let at = 0; at < glb.length; at++) expect(() => parseGLB(buffer(glb.slice(0, at))), String(at)).toThrow(/GLB/)
+  })
+
+  it('is refused where the zip is whole and the model in it is not', () => {
+    const files = unzipSync(threemf)
+    const model = Object.keys(files).find((n) => n.endsWith('.model'))!
+    const text = strFromU8(files[model])
+    const at = text.indexOf('<triangle ', text.length >> 1)
+    expect(() => parse3MF(buffer(zipSync({ ...files, [model]: strToU8(text.slice(0, at)) })))).toThrow(/cut short: its model has no end/)
   })
 })
 

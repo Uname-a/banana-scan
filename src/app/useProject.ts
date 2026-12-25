@@ -16,6 +16,7 @@ import { useDeviation } from '../state/deviationStore'
 import { useThickness } from '../state/thicknessStore'
 import { useFlat } from '../state/flatStore'
 import { forgetKeptParts, keepUnownedParts, projectSections } from './projectSections'
+import { cutWarning } from '../core/parsers/cut'
 import { ProjectClient } from '../core/project/projectClient'
 import { isProjectName, PROJECT_EXTENSION, projectStem, rigidFromJson, startsAsProject } from '../core/project/manifest'
 import { saveFile } from './exports'
@@ -241,6 +242,7 @@ export function useProject({
         busy: false,
         statusText: sentences([
           msg('project.opened', { name: file.name }),
+          ...[scan?.mesh.cut, nominal?.mesh.cut].flatMap((cut) => (cut ? [cutWarning(cut)] : [])),
           ...(lostNote ? [lostNote] : []),
           ...(unowned.length > 0 ? [msg('project.unowned')] : []),
         ]),

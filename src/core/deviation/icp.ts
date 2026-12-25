@@ -72,6 +72,8 @@ interface Measured {
   mean: number
   matched: number
   score: number
+  lying: number
+  held: number
 }
 
 /** The pose the passes settled at is the answer where it lies as close as the
@@ -92,6 +94,13 @@ export interface IcpResult {
   matched: number
   sampled: number
   converged: boolean
+  /** The samples that lie on the surface, facing its way: accepted pairs, and
+   *  those the cut leaves out on a close fit though they are within LYING. */
+  lying: number
+  /** How firmly the accepted pairs hold the freedom of the pose they hold
+   *  least, as a share of the one they hold most: nothing for a plate's face
+   *  alone, which slides, or a ball, which turns. */
+  held: number
 }
 
 /** Evenly thinned sample of a scan's vertices. A deterministic stride with a
@@ -283,6 +292,8 @@ const HELD_SHARE = 0.1
  *  faces for ever, and the part trembles with them, one 100 mm across by
  *  less than a ten-thousandth of a millimetre. */
 const TREMBLE = 1e-6
+/** A sample within this share of the reference's diagonal lies on it. */
+const LYING = 0.002
 /** A freedom held by less than this share of what holds the firmest one is
  *  not held at all: a plate's slide in its own plane, scanned without its rim. */
 const HELD_AT_ALL = 1e-3
@@ -437,6 +448,15 @@ function heldScale(pairs: PairArrays, n: number, scale: number): number {
   return scale
 }
 
+/** What the normal equations `ata` hold of the freedom held least, as a share
+ *  of the one held most, turns taken at the pairs' own `radius` to stand
+ *  beside shifts. */
+function heldLeast(ata: Float64Array, radius: number): number {
+  if (!(radius > 0)) return 0
+  const { values } = symmetricEigenN(6, ata.map((v, i) => v / ((i < 18 ? radius : 1) * (i % 6 < 3 ? radius : 1))))
+  return values[5] > 0 ? Math.max(0, values[0]) / values[5] : 0
+}
+
 /**
  * Point-to-plane ICP fitting `samples` (scan frame) onto `surface` (nominal
  * frame), starting from `initial`.
@@ -481,6 +501,7 @@ export function* icpSteps(
     Number.isFinite(maxPairDistance)
   const tolerance = options.tolerance ?? surface.bboxDiagonal * 1e-7
   const scoreCap = options.scoreCap ?? surface.bboxDiagonal * 0.05
+  const onSurface = surface.bboxDiagonal * LYING
 
   let transform = cloneRigid(initial)
   let best: Measured | null = null
@@ -546,9 +567,11 @@ export function* icpSteps(
 
     let cx = 0, cy = 0, cz = 0
     let matched = 0
+    let lying = 0
     let sumAbs = 0
     for (let i = 0; i < n; i++) {
       if (!ok[i]) continue
+      if (dist[i] <= onSurface) lying++
       if (dist[i] > cutoff) {
         ok[i] = 0
         continue
@@ -563,6 +586,7 @@ export function* icpSteps(
     ata.fill(0)
     atb.fill(0)
     let sumSq = 0
+    let spread = 0
     for (let i = 0; i < n; i++) {
       if (!ok[i]) continue
       const qx = q[i * 3] - cx, qy = q[i * 3 + 1] - cy, qz = q[i * 3 + 2] - cz
@@ -580,6 +604,7 @@ export function* icpSteps(
       row[3] = nx
       row[4] = ny
       row[5] = nz
+      spread += qx * qx + qy * qy + qz * qz
       for (let a = 0; a < 6; a++) {
         atb[a] -= row[a] * r
         for (let b = a; b < 6; b++) ata[a * 6 + b] += row[a] * row[b]
@@ -594,7 +619,7 @@ export function* icpSteps(
     // Score the pose just measured, not the one about to be made: this
     // is the only place a transform is evaluated, so keeping the best-scoring
     // one means a final bad step can never be what gets returned.
-    last = { transform: cloneRigid(transform), rms, mean: meanDistance, matched, score }
+    last = { transform: cloneRigid(transform), rms, mean: meanDistance, matched, score, lying: Math.max(lying, matched), held: heldLeast(ata, Math.sqrt(spread / matched)) }
     if (!best || score < best.score) best = last
 
     // A touch of Levenberg damping on the diagonal. Point-to-plane goes
@@ -671,5 +696,7 @@ export function* icpSteps(
     matched: answer?.matched ?? 0,
     sampled: n,
     converged,
+    lying: answer?.lying ?? 0,
+    held: answer?.held ?? 0,
   }
 }

@@ -9,6 +9,10 @@ import type { ParsedMesh } from '../types'
 import { refuseCut } from './cut'
 import { gatherFloats, textPieces } from './textChunks'
 
+/** Triangles that would make a file of 13 GB: a count from here on is filler
+ *  (every bit set, spaces) and not one of triangles. */
+const COUNTS_NOTHING = 2 ** 28
+
 /** Binary if the byte length matches the triangle count in the header;
  *  some binary files start with "solid", so the size check comes first.
  *  Past that, a file starting "solid" is ASCII only if it reads as text
@@ -22,7 +26,7 @@ export function parseSTL(buffer: ArrayBuffer, onProgress?: (text: Words) => void
     if (84 + triCount * 50 === buffer.byteLength) return parseBinary(dv, triCount, onProgress)
   }
   const head = new TextDecoder().decode(new Uint8Array(buffer, 0, Math.min(512, buffer.byteLength)))
-  if (/^\s*solid/.test(head) && looksAscii(buffer)) return parseAscii(buffer, onProgress)
+  if (/^\s*solid/i.test(head) && looksAscii(buffer)) return parseAscii(buffer, onProgress)
   if (buffer.byteLength >= 84) {
     const dv = new DataView(buffer)
     // The count the header gives, where the file holds that many: anything
@@ -30,12 +34,14 @@ export function parseSTL(buffer: ArrayBuffer, onProgress?: (text: Words) => void
     const declared = dv.getUint32(80, true)
     const fits = Math.floor((buffer.byteLength - 84) / 50)
     const mesh = parseBinary(dv, declared > 0 && declared <= fits ? declared : fits, onProgress)
-    // Fewer than promised, the last of them broken off: the file is cut
-    // short. Where it ends with a whole triangle it is the count that is
-    // wrong — some programs write none, or anything.
-    if (declared > fits && (buffer.byteLength - 84) % 50 !== 0) {
+    // Fewer than promised: the file is cut short, if the last of them is
+    // broken off. Where it ends with a whole triangle it may be the count
+    // that is wrong, which is said too. A count no file reaches is none:
+    // some programs write anything there.
+    if (declared > fits && declared < COUNTS_NOTHING) {
       mesh.cut = { file: 'stl', promised: declared, came: fits }
       if (fits === 0) refuseCut(mesh.cut)
+      if ((buffer.byteLength - 84) % 50 === 0) mesh.cut.unsure = true
     }
     return mesh
   }
@@ -53,7 +59,7 @@ function looksAscii(buffer: ArrayBuffer): boolean {
     if ((b < 32 && b !== 9 && b !== 10 && b !== 13) || b === 127) return false
   }
   const text = new TextDecoder().decode(bytes)
-  return /\bfacet\b|\bendsolid\b/.test(text) || bytes.length < 84
+  return /\bfacet\b|\bendsolid\b/i.test(text) || bytes.length < 84
 }
 
 function parseBinary(dv: DataView, triCount: number, onProgress?: (text: Words) => void): ParsedMesh {
@@ -78,7 +84,7 @@ function parseAscii(buffer: ArrayBuffer, onProgress?: (text: Words) => void): Pa
   onProgress?.(msg('parse.progress.stl'))
   // A piece at a time, as a large file is too long to hold as text. The last
   // number must have a space after it: without one the piece may have cut it.
-  const re = /vertex\s+(\S+)\s+(\S+)\s+(\S+)(?=\s)/g
+  const re = /vertex\s+(\S+)\s+(\S+)\s+(\S+)(?=\s)/gi
   const coords = gatherFloats()
   let tail = ''
   const read = (text: string) => {

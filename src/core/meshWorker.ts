@@ -518,6 +518,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     try {
       const options = {
         onProgress: progress,
+        indices: graph.indices,
         // One small message per refinement pass — a pass costs tens of
         // milliseconds of closest-point queries, so the post is noise beside it
         // and the viewport gets to show the part settling into place.

@@ -222,6 +222,7 @@ function readModel(text: string, defaultScale: number): ModelFile {
   let object: ModelObject | null = null
   let mesh: MeshObject | null = null
   let group: Group | null = null
+  let ended = false
   // A triangle naming a group not read here — multiproperties, composite
   // materials — takes no colour from it.
   scanXml(
@@ -305,11 +306,13 @@ function readModel(text: string, defaultScale: number): ModelFile {
       }
     },
     (name) => {
-      if (name === 'object') object = null
+      if (name === 'model') ended = true
+      else if (name === 'object') object = null
       else if (name === 'mesh') mesh = null
       else if (name === 'basematerials' || name === 'colorgroup' || name === 'texture2dgroup') group = null
     },
   )
+  if (!ended) throw new MessageError(msg('file.cut.3mf'))
   return model
 }
 

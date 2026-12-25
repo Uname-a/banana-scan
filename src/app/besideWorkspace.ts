@@ -11,6 +11,7 @@ import type { RefObject } from 'react'
 import { deviationScale, type DeviationStats } from '../core/deviation/deviation'
 import type { AlignResult, PointPair } from '../core/deviation/align'
 import { referenceCoverage, wantedSpacing, type ReferenceCoverage, type ReferenceSamples } from '../core/deviation/onReference'
+import { fitDoubts } from '../core/deviation/fitDoubts'
 import { rigidCompose, rigidInvert, type Rigid } from '../core/deviation/rigid'
 import { colormapById, paintField, paintKey, type FieldScale } from '../core/field/colormap'
 import { cachedDeviationStats, cachedHistogram } from '../core/field/readoutCache'
@@ -18,7 +19,7 @@ import { isStepFile } from '../core/formats'
 import type { MeshUnits } from '../core/meshUnits'
 import type { LoadedNominal, MeshWorkerClient } from '../core/workerClient'
 import type { DeviationSearch } from '../core/workerProtocol'
-import { english, MessageError, msg, wordsOf, type Words } from '../i18n'
+import { english, MessageError, msg, sentences, wordsOf, type Words } from '../i18n'
 import { besideAt, useBeside, type BesideKept, type BesideOf, type BesideReference } from '../state/besideStore'
 import { useDeviation } from '../state/deviationStore'
 import { historyAsync, registerHistory } from '../state/historyStore'
@@ -235,10 +236,10 @@ export function besideWorkspace({ clientRef, sceneRef, imports, alignment }: {
     // The fit takes the scan into the file's coordinates; it stands posed.
     const move = rigidCompose(beside.pose, fit.transform)
     if (!(await alignment.applyRigidToPart(move, { carry, ontoBeside: true, unless: () => (moved() ? msg('beside.error.changed') : null) }))) throw new Error(english(useStore.getState().errorText ?? ''))
-    const { source, rms, matched, sampled, iterations, ambiguous, underconstrained } = fit
-    useBeside.getState().put({ ...beside, fit: { source, rms, matched, sampled, iterations, ...(ambiguous ? { ambiguous } : {}), ...(underconstrained ? { underconstrained } : {}) } })
+    const { source, rms, matched, sampled, iterations, ambiguous, underconstrained, little, far } = fit
+    useBeside.getState().put({ ...beside, fit: { source, rms, matched, sampled, iterations, ...(ambiguous ? { ambiguous } : {}), ...(underconstrained ? { underconstrained } : {}), ...(little ? { little } : {}), ...(far ? { far } : {}) } })
     if (!useDeviation.getState().align) sceneRef.current?.frameAll()
-    store.setStatus(msg('beside.status.aligned', { name: beside.source.name, rms: boundLength(usePrefs.getState().units).fmt(rms, 4), n: matched }))
+    store.setStatus(sentences([msg('beside.status.aligned', { name: beside.source.name, rms: boundLength(usePrefs.getState().units).fmt(rms, 4), n: matched }), ...fitDoubts(fit)]))
     return move
   }
 

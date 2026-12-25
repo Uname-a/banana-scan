@@ -57,6 +57,16 @@ the same number as `appVersion`. How a release is cut is in
   fit also stops once it only trembles, where some ran all their 70 passes: 7
   passes on average for 12.
 
+- **A fit no longer ends beside the part without a word** (Deviation,
+  2026-12-25). Aligning by picked points read which way the scan is wound at
+  the clicks' own rough pose; on a thin wall that came out turned over, one
+  time in seven on a real bracket, and the fit ended 2 to 3 mm off. Both ways
+  are now tried, as the automatic fit does. A CAD file's STL opened as the
+  scan was fitted on its corners alone, and a real one came to lie turned
+  over, 75 mm off: such a mesh is sampled over its triangles. And a fit says
+  what there is to doubt in it: the scan free to slide or turn, most of it
+  off the reference, or an RMS large for a small part; for an agent, `doubts`.
+
 - **A file cut short says so** (2026-12-25). A binary STL broken off on its
   way opened as the few triangles that were whole, without a word. It now
   says how many triangles its header promises and how many came — on the
@@ -65,8 +75,12 @@ the same number as `appVersion`. How a release is cut is in
   is not opened where under half is there. An ASCII STL says it where its
   solid has no end, one cut inside a facet having been refused as holding no
   triangles; a PLY, refused before wherever it was cut, opens with the faces
-  that came. An STL whose count is merely wrong opens as it did, and so does
-  a project that holds a cut file.
+  that came. An STL that ends with a whole triangle opens and says that it is cut
+  short or counts wrong; one that counts none opens as it did. An OBJ, which
+  counts nothing, says it where it breaks off in a line or holds points no
+  face came for. A 3MF whose model has no end is refused. The warning stays
+  under the file's name, and a project that holds such a file opens and says
+  it too. An ASCII STL written in capitals is read.
 
 - **Curves in 3D, read off the scan** (Reverse engineer, 2026-12-24). A new
   feature, **Curve**: smoothly through points clicked on the scan, or down
