@@ -1106,9 +1106,79 @@ the ring, eight lines and three bands: 32 faces, 84.7 % within 0.1 mm and
 Not there: a region with a hole through it, and creases that run askew to the
 tube.
 
+**Auto layout that closes the whole part.** Where the creases leave a region
+out, and for a shape with none, an even net is laid over the whole scan
+instead (`core/evenLayout.ts`; `reverse.network.auto`, `mode`, `patches`,
+`fallback`). The scan is closed first (`regionMesh.ts`: its pieces mended
+together, a bore cut off short closed flat ring by ring), coarsened to a few
+hundred triangles whose edges are as long as the bend there lets a patch be,
+and the triangles taken two by two for four-sided cells
+(`pairTriangles.ts`). In mode mechanical the sharp edges found on it
+(`evenFolds.ts`) are lines the coarse mesh goes along and never across. It
+closes by how it is joined, whatever the scan's points are. No coarse triangle
+or cell may stand off the scan by more than a round its size does, nor a corner
+leave the scan behind it — a thin sheet's rim, a rib's top: without
+that a net spanned the mouths of blind bores, and a body closed, valid and
+99 % within 0.1 mm still stood out 3 to 5 mm there, on the bolt 142 mm — so
+both ways are answered, `follows.max` and `follows.bodyToScan`. A net a few
+hundred triangles coarse goes past a pin of 1 mm altogether, and the body is
+closed and valid without it: every point of the scan is measured to the net,
+and where one lies over twice the limit off, the scan is coarsened again
+with triangles no longer there than the pin is wide, three of the scan's
+edges and then two, kept while that finds more of it. What a body still lacks
+is read when it is built (`core/bodyCheck.ts`), by the scan against the body
+and the body against the scan: past 0.5 % of the part's diagonal (0.5 mm at
+most, no less than the scan's own spacing) it is said with the place, past
+twice that, or with over 1 % of it closing over what the scan does not show,
+the network is not the part (`complete: false`), and nothing says it is. A side gets
+8 spans at most (a strip runs right round the part, and unknowns doubled every
+round past a million on a flange), and a patch whose fit runs further from its
+points than the one without tangency is put back as that (`takenBack`).
+Where the kernel sews no solid — two corners on one spot, at a slit of no
+width — the command lays the net out again in 1.4 and 0.7 times as many. It takes the
+even net too where the creases' own closes and is another shape: over 5 % of
+the scan further than half the limit off it (the wedge, six patches, 27 mm
+out), or a piece of the scan missing from it. Half the time a limit gives is
+kept for it, and the one it is tried in place of is put back where it does no
+better.
+
+Held against real scans, every one closed, valid and closed again when read
+back from STEP; the share of the scan within 0.1 mm of the body, how far the
+body stands off the scan at worst, and the whole time:
+
+| Scan | Triangles | Patches | Within 0.1 mm | Body off at worst | Time |
+| --- | --- | --- | --- | --- | --- |
+| flange | 171,032 | 471 | 99.9 % | 0.27 mm | 66 s |
+| plate | 135,084 | 398 | 99.5 % | 0.37 mm | 64 s |
+| bracket | 122,274 | 449 | 99.7 % | 0.31 mm | 90 s |
+| link | 61,330 | 384 | 99.6 % | 0.38 mm | 73 s |
+| block | 113,479 | 403 | 99.2 % | 0.90 mm | 84 s |
+| wedge | 105,925 | 320 | 99.7 % | 0.39 mm | 46 s |
+| corner | 137,124 | 420 | 99.9 % | 0.65 mm | 77 s |
+| bolt | 109,064 | 715 | 99.3 % | 0.69 mm | 194 s |
+| housing, 900 asked | 298,148 | 959 | 98.4 % | 0.79 mm | 193 s |
+| fridge bracket | 288,582 | 680 | 98.8 % | 0.86 mm | 141 s |
+| screw (organic) | 89,018 | 376 | 99.9 % | 0.22 mm | 45 s |
+| fulcrum (organic) | 3,662 | 411 | 96.2 % | 1.20 mm | 154 s |
+| a face scanned whole (organic) | 199,730 | 600 | 95.7 % | 0.71 mm | 164 s |
+| moulded cap, two skins | 1,365,427 | 1,399 | 94.8 % | 2.95 mm | 619 s |
+| spur gear | 500,000 | 1,730 | 91.0 % | 3.50 mm | 501 s |
+
+The bolt and the fulcrum are laid out three times, for places the first net
+goes past, and take twice as long for it: the bolt lacked 16 places, 0.55 mm
+deep at most, and lacks 5, 0.31 mm; the fulcrum 17, 1.27 mm, and 14, 0.65 mm.
+Those rows and the flange's, the plate's, the wedge's and the screw's were
+measured since, on a busy machine; the others are from before. The flange, the
+plate and the wedge were scanned from one side: 30 to 37 % of their bodies
+closes over what the scan does not show, and is said to.
+
+The cap in mode organic, 400 patches, holds 81 %. Two of them, the gear and
+the cap, take over five minutes.
+
 Not there yet: a loft through curves on the mesh (Loft lofts between
 sketches today), Auto layout on an open scan, and a whole real mechanical
-part. On the sample fridge bracket (288,582 triangles) the creases left one
+part laid out by its creases, in dozens of patches where the even net takes
+hundreds. On the sample fridge bracket (288,582 triangles) the creases left one
 region of 95 % of it; laid out from its 21 faces, 20 cells in 36 s hold
 72.1 % of its triangles and the build makes all of them in 52 s: 22 patches,
 0.031 mm RMS at the median, 0.92 mm at worst — a cell at the flange's
@@ -1152,7 +1222,7 @@ models in the workspace with the commands under `reverse.` — tools
 | `reverse.network.create / edit / read` | a Patch network from curves given as points on the scan — joined where one lands on another, its regions filled (`fill: "all"`); edited in one undo step (curves and points added, moved and taken out, creases, a strip's spans, the side on a body); read as the box reads it: cells with their sides or why refused, patches with σ, worst and net, curves with their gap and angle |
 | `reverse.network.suggest_creases` | the scan's sharp edges and folds as crease curves, ready to add, with their length and angle |
 | `reverse.freeform.body` | a closed solid over a region of the scan where profiles stop — the piece that holds a point, between planes, each cut capped and carried `sink` mm past — laid out by its shape in four-sided patches, layouts tried finer until it follows the scan, measured both ways and checked; for a boolean to join or cut |
-| `reverse.network.auto` | a Patch network laid out by itself over the whole scan, as Auto layout lays it out: the creases, the regions cut into cells, filled and built — with the layout (creases, how the crease graph was closed, cuts, cells, each region and what was done), the deviation in short and how the patches meet (tangent, corners, and the curvature's step across each curve — G2 held with `fit.continuity: "g2"`) |
+| `reverse.network.auto` | a Patch network laid out by itself over the whole scan, as Auto layout lays it out: the creases, the regions cut into cells, filled and built — with the layout (creases, how the crease graph was closed, cuts, cells, each region and what was done), the deviation in short and how the patches meet (tangent, corners, and the curvature's step across each curve — G2 held with `fit.continuity: "g2"`); `mode: "organic"` an even net with no creases, and an even net with the creases kept wherever those leave a region out or the network open |
 | `reverse.import.step` | a STEP file brought in as bodies, as Import STEP brings one: a body for every solid, named after its part; a `moveBody` feature puts them in place |
 | `reverse.note.list / add / resolve` | the notes pinned on the part (below): each with its pin, and what it is on found again on the bodies as they stand — a face or an edge by its index in `body.describe` and the feature that made it, or the scan with the body face nearest; `add` pins the agent's own question — on faces or edges picked as `body.describe` gives them, or at a point; `resolve` marks a note handled with a line on what was done, or closes the agent's question once answered |
 

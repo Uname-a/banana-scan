@@ -22,6 +22,7 @@ import type { Sketch } from './sketch'
 import type { SewReport } from './kernelSew'
 import type { StepBetween } from './stepsBetween'
 import type { Stray, SurfaceFitResult } from './surfaceFit'
+import type { HeldSide } from './surfaceSides'
 import type { TrapEdges } from './trapEdges'
 import { type EdgeFingerprint, type FaceFingerprint, matchTolerance } from './topo'
 
@@ -318,6 +319,8 @@ export interface SurfaceReport {
    *  off the scan under it past its region, the most, and where
    *  (surfaceRegion.ts pastRegion) — absent with no scan under it. */
   pastRegion?: { off: number; at: Vec3 }
+  /** How the edges held to faces beside them came out (surfaceSides.ts). */
+  sides?: HeldSide[]
 }
 
 /** How much of a split's cut face lies off the scan past a fitted tool's
@@ -352,6 +355,9 @@ export interface EdgeInfo {
   /** The faces on either side, by hash — what says which edges bound a
    *  face, for a sketch that starts from the face's outline. */
   faces: number[]
+  /** An edge of a sheet with one face, and that on both its sides: where a
+   *  round one closes on itself, or a pole. No end of the sheet. */
+  seam?: true
   /** The two ends and the unit tangent at each — what a tangent chain is
    *  walked by (topo.ts tangentChain), here so the viewport can light the
    *  chain a fillet will run along before the kernel is asked. */

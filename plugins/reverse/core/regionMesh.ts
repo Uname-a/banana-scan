@@ -44,7 +44,17 @@ export interface NetworkRegion {
    *  lays it out again from the scan, and the feature's nodes, curves and
    *  cells show it. Absent once the network was edited by hand: they are
    *  then what is built. */
-  laid?: { density: number; lines: 4 | 8 }
+  laid?: { density: number; lines: 4 | 8 } | EvenlyLaid
+}
+
+/** Laid out evenly over the whole piece (evenLayout.ts), handles and all:
+ *  with its sharp edges kept as sides (mechanical) or none (organic), and
+ *  about how many patches, by the scan's bends when absent. The holes of the
+ *  scan are then closed with one inside another as one, a plate's
+ *  unscanned underside with its bores through it. */
+export interface EvenlyLaid {
+  even: 'mechanical' | 'organic'
+  patches?: number
 }
 
 /** What a region's triangle is of. */
@@ -99,6 +109,10 @@ const MAX_REFINED = 120_000
 /** A skirt's rows at the most, and the sides its triangles are made as long
  *  as the rim's own edges with. */
 const SKIRT_ROWS = 6
+/** A hole of so many edges may hold others, or lie in one: rims no farther
+ *  off its mean plane than this share of its size. */
+const NESTED_LOOP = 8
+const NESTED_OFF = 0.05
 /** Rounds of opening and closing a region's odd edges. */
 const MEND_ROUNDS = 4
 /** Pieces the mending cut off the seed's are let go up to this share of
@@ -133,7 +147,11 @@ export function regionMesh(scan: ScanPaths, r: NetworkRegion): RegionMesh | stri
   // The piece the seed is on, the caps joining what they close.
   const piece = pieceAt(w, r.seed)
   if (!piece) return 'The scan has nothing at the seed.'
-  const mended = mend(piece)
+  // For an even layout the scan's other pieces are closed with it: an open
+  // housing's inside and its outside, a blind bore and the plate it is in,
+  // meet only in the face the scanner did not see.
+  const even = r.laid !== undefined && 'even' in r.laid
+  const mended = mend(even ? w : piece, even)
   if (typeof mended === 'string') return mended
   // Mending can cut the piece apart: an edge of three triangles opened, two
   // fans that met at a vertex made two, and each part closed on its own.
@@ -142,7 +160,7 @@ export function regionMesh(scan: ScanPaths, r: NetworkRegion): RegionMesh | stri
   // is a scrap of the scan, said when it is more.
   const whole = pieceAt(mended.mesh, r.seed)
   if (!whole) return 'The scan has nothing at the seed.'
-  const before = scanArea(mended.mesh)
+  const before = scanArea(even ? piece : mended.mesh)
   const kept = scanArea(whole)
   if (before - kept > APART_SHARE * before) {
     const pieces = piecesOf(mended.mesh)
@@ -430,7 +448,7 @@ function compact(w: Work, keep: (triangle: number) => boolean): Work {
 /** The mesh with its holes closed and its edges of more than two triangles
  *  opened and closed again — every edge between two triangles, each walking
  *  it its own way — or why not. */
-function mend(w: Work): { mesh: Work; filled: number; opened: number } | string {
+function mend(w: Work, nested = false): { mesh: Work; filled: number; opened: number } | string {
   let mesh = w
   let filled = 0
   let opened = 0
@@ -458,6 +476,7 @@ function mend(w: Work): { mesh: Work; filled: number; opened: number } | string 
       if (!half.has(b * 0x4000000 + a)) next.set(b, a)
     }
     if (next.size === 0) return { mesh, filled, opened }
+    const loops: number[][] = []
     while (next.size > 0) {
       const start = next.keys().next().value as number
       const loop: number[] = []
@@ -470,10 +489,87 @@ function mend(w: Work): { mesh: Work; filled: number; opened: number } | string 
       }
       if (at !== start || loop.length < 3) continue
       filled++
-      fillLoop(mesh, loop)
+      loops.push(loop)
     }
+    for (const loop of nested ? fillNested(mesh, loops) : loops) fillLoop(mesh, loop)
   }
   return 'The scan has edges in the region that could not be closed — repair it (mesh tools) first.'
+}
+
+/** Holes that lie in the plane of a larger one, inside it and walked the
+ *  other way — a bore's rim in the open underside of a plate — closed with
+ *  it by one flat face with them left out; and one alone whose rim is too
+ *  ragged to close as it is. Gives the holes left. */
+function fillNested(w: Work, loops: number[][]): number[][] {
+  const frames = loops.map((loop) => {
+    const n: Vec3 = [0, 0, 0]
+    const mid: Vec3 = [0, 0, 0]
+    for (let i = 0; i < loop.length; i++) {
+      const [a, b] = [loop[i] * 3, loop[(i + 1) % loop.length] * 3]
+      n[0] += (w.p[a + 1] - w.p[b + 1]) * (w.p[a + 2] + w.p[b + 2])
+      n[1] += (w.p[a + 2] - w.p[b + 2]) * (w.p[a] + w.p[b])
+      n[2] += (w.p[a] - w.p[b]) * (w.p[a + 1] + w.p[b + 1])
+      for (let k = 0; k < 3; k++) mid[k] += w.p[a + k] / loop.length
+    }
+    return { mid, area: Math.hypot(n[0], n[1], n[2]) / 2, way: normalize(n) }
+  })
+  const order = loops.map((_, i) => i).sort((a, b) => frames[b].area - frames[a].area)
+  const done = new Set<number>()
+  for (const i of order) {
+    const { way, mid, area } = frames[i]
+    if (done.has(i) || !way || loops[i].length < NESTED_LOOP) continue
+    const off = NESTED_OFF * Math.sqrt(area)
+    const flat = (loop: readonly number[]) => loop.every((v) => Math.abs((w.p[v * 3] - mid[0]) * way[0] + (w.p[v * 3 + 1] - mid[1]) * way[1] + (w.p[v * 3 + 2] - mid[2]) * way[2]) <= off)
+    if (!flat(loops[i])) continue
+    const frame = sketchFrameOn({ origin: mid, normal: way })!
+    const seen = (loop: readonly number[]) => loop.map((v) => new Vector2(w.p[v * 3] * frame.basisU[0] + w.p[v * 3 + 1] * frame.basisU[1] + w.p[v * 3 + 2] * frame.basisU[2], w.p[v * 3] * frame.basisV[0] + w.p[v * 3 + 1] * frame.basisV[1] + w.p[v * 3 + 2] * frame.basisV[2]))
+    const outer = seen(loops[i])
+    const inside = order.filter((j) => j !== i && !done.has(j) && loops[j].length >= NESTED_LOOP && frames[j].way && frames[j].area < area && dot(frames[j].way!, way) < -0.8 && flat(loops[j]) && seen(loops[j]).every((p) => contains(outer, p)))
+    if (closeFlat(w, [i, ...inside].map((j) => loops[j]), mid, way)) for (const j of [i, ...inside]) done.add(j)
+  }
+  return loops.filter((_, i) => !done.has(i))
+}
+
+/** Rims in one plane closed by one flat face, the first the outer one: as
+ *  they are, or, ragged so that they cross themselves seen square to it,
+ *  each with a strip to a smoother copy of it in the plane. Whether it was. */
+function closeFlat(w: Work, loops: readonly number[][], mid: Vec3, way: Vec3): boolean {
+  const frame = sketchFrameOn({ origin: mid, normal: way })!
+  for (const rounds of [0, 6, 24, 96]) {
+    const p = rounds === 0 ? w.p : w.p.slice()
+    const strip: number[] = []
+    const rims = rounds === 0 ? loops : loops.map((loop) => {
+      let q = loop.map((v): Vec3 => {
+        const at: Vec3 = [w.p[v * 3], w.p[v * 3 + 1], w.p[v * 3 + 2]]
+        const off = dot(sub(at, mid), way)
+        return [at[0] - off * way[0], at[1] - off * way[1], at[2] - off * way[2]]
+      })
+      const n = q.length
+      for (let r = 0; r < rounds; r++) q = q.map((x, i) => [0, 1, 2].map((k) => (q[(i + n - 1) % n][k] + 2 * x[k] + q[(i + 1) % n][k]) / 4) as Vec3)
+      const first = p.length / 3
+      for (const x of q) p.push(...x)
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n
+        strip.push(loop[i], loop[j], first + j, loop[i], first + j, first + i)
+      }
+      return loop.map((_, i) => first + i)
+    })
+    const caps = planarCaps(p, rims, frame.basisU, frame.basisV)
+    if (caps.length !== 1) continue
+    const flat = (l: readonly number[]) => areaOf(l.map((v) => new Vector2(p[v * 3] * frame.basisU[0] + p[v * 3 + 1] * frame.basisU[1] + p[v * 3 + 2] * frame.basisU[2], p[v * 3] * frame.basisV[0] + p[v * 3 + 1] * frame.basisV[1] + p[v * 3 + 2] * frame.basisV[2])))
+    const wanted = Math.abs(flat(rims[0])) - rims.slice(1).reduce((sum, l) => sum + Math.abs(flat(l)), 0)
+    let made = 0
+    for (let k = 0; k < caps[0].length; k += 3) made += triangleArea(p, caps[0][k], caps[0][k + 1], caps[0][k + 2])
+    // Where the rims cross, the triangles overlap or leave some out. (Rim
+    // points in a row are left out of them too: those slits close after.)
+    if (!(Math.abs(made - wanted) < 1e-3 * wanted)) continue
+    if (rounds > 0) w.p.push(...p.slice(w.p.length))
+    const t = [...strip, ...caps[0]]
+    for (const v of t) w.t.push(v)
+    for (let k = 0; k < t.length; k += 3) w.of.push(OF_FILL)
+    return true
+  }
+  return false
 }
 
 /** A vertex two fans of triangles meet at (and nothing else) made two. */
@@ -619,7 +715,7 @@ function halved(v: readonly number[], m: readonly number[], l2: (a: number, b: n
   return l2(a, bc) < l2(b, ca) ? [[bc, c, ca], [a, b, bc], [a, bc, ca]] : [[bc, c, ca], [a, b, ca], [b, bc, ca]]
 }
 
-function triangleArea(p: ArrayLike<number>, a: number, b: number, c: number): number {
+export function triangleArea(p: ArrayLike<number>, a: number, b: number, c: number): number {
   const ux = p[b * 3] - p[a * 3], uy = p[b * 3 + 1] - p[a * 3 + 1], uz = p[b * 3 + 2] - p[a * 3 + 2]
   const vx = p[c * 3] - p[a * 3], vy = p[c * 3 + 1] - p[a * 3 + 1], vz = p[c * 3 + 2] - p[a * 3 + 2]
   return Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2

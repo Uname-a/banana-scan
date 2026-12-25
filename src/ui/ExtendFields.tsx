@@ -30,7 +30,9 @@ const SIDE_AXIS: Partial<Record<ExtendSide, string>> = {
   vMax: '+ V',
 }
 
-export function ExtendFields({ fit }: { fit: ExtendableFit }) {
+/** `fitted`: the element is measured on the scan, so its fit can be held to
+ *  the span drawn; one typed in has no fit to hold. */
+export function ExtendFields({ fit, fitted }: { fit: ExtendableFit; fitted: boolean }) {
   const extend = useStore((s) => s.draft?.extend)
   const setDraftExtend = useStore((s) => s.setDraftExtend)
   const squareDraftExtend = useStore((s) => s.squareDraftExtend)
@@ -76,7 +78,7 @@ export function ExtendFields({ fit }: { fit: ExtendableFit }) {
         ))}
       </div>
 
-      {!plane && (
+      {!plane && fitted && (
         <label className="checkrow" title={t('field.extend.inside.title')}>
           <input
             type="checkbox"

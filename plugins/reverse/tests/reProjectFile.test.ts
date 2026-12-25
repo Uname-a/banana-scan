@@ -9,7 +9,7 @@ import { useThickness } from '../../../src/state/thicknessStore'
 import { useFlat } from '../../../src/state/flatStore'
 import { useShell } from '../../../src/state/shellStore'
 import { useReverse } from '../state/reStore'
-import { applyReversePart, type ReversePart } from '../app/projectSection'
+import { applyReversePart, reverseSection, type ReversePart } from '../app/projectSection'
 import reversePlugin from '../plugin'
 import { sources } from '../../../tests/projectKit'
 
@@ -188,5 +188,31 @@ describe('the Reverse engineer part of a project', () => {
     const json = JSON.parse(JSON.stringify(manifest))
     expect(() => prepareProjectState(validateManifest({ ...json, reverse: { features: 'none' } }))).toThrow('reverse engineer entry')
     expect(() => prepareProjectState(validateManifest({ ...json, reverse: { features: [], nextFeatureId: 1, nextOfKind: {}, rolledTo: 3 } }))).toThrow(/Malformed/)
+  })
+})
+
+describe('the version a project is saved as', () => {
+  const asks = (...features: object[]) => reverseSection.schema!({ features } as never)
+  const box = { id: 1, kind: 'extrude', name: 'Box', visible: true }
+
+  it('stays the one older builds open while they know all of it', () => {
+    expect(asks()).toBeLessThan(3)
+    expect(asks(box, { id: 2, kind: 'shell', thickness: 2 }, { id: 3, kind: 'split', keep: 'largest' }, { id: 4, kind: 'surface', fit: {} })).toBeLessThan(3)
+  })
+
+  it('goes up with a feature, or a way of one, they would pass over', () => {
+    for (const kind of ['extend', 'fill', 'replaceFace', 'splitFace', 'curve', 'rib', 'refitBody', 'untrim']) expect(asks(box, { id: 2, kind }), kind).toBe(3)
+    const ways: [string, object][] = [
+      ['extrude', { thin: { thickness: 2 } }],
+      ['shell', { walls: [{ faces: [], thickness: 3 }] }],
+      ['fillet', { full: [] }],
+      ['sweep', { guides: [4] }],
+      ['loft', { closed: true }],
+      ['pattern', { skip: [2] }],
+      ['boolean', { solid: true }],
+      ['split', { keep: { at: [[0, 0, 0]] } }],
+      ['plane', { plane: { kind: 'world', axis: 'z', offset: 2, pose: { rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1], translation: [1, 0, 0] } } }],
+    ]
+    for (const [kind, way] of ways) expect(asks({ id: 2, kind, ...way }), kind).toBe(3)
   })
 })

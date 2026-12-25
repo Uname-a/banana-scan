@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Which builds open which projects. A project is saved as PROJECT_SCHEMA, and
-// a build refuses a higher one. Past that, a project from a newer build is
+// Which builds open which projects. A project is saved as schema 2, or as the
+// one a part of it asks for, PROJECT_SCHEMA at most, and a build refuses a
+// higher one than that. Past that, a project from a newer build is
 // told by its names: an element kind, a way of making one or a dimension
 // type this build does not know is refused with the reload that brings the
 // newer build, instead of the project opening with that element failed and
@@ -11,6 +12,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { PROJECT_SCHEMA, validateManifest } from '../src/core/project/manifest'
 import { NEWER_PROJECT, PROJECT_NAMES } from '../src/core/project/validation'
 import { collectProject } from '../src/app/project'
+import { forgetKeptParts, keepUnownedParts, registerProjectSection } from '../src/app/projectSections'
 import { useStore } from '../src/state/store'
 import { useFlat } from '../src/state/flatStore'
 import { useDeviation } from '../src/state/deviationStore'
@@ -24,7 +26,7 @@ const SCHEMA_2_NAMES: Record<keyof typeof PROJECT_NAMES, string[]> = {
   elementKinds: ['circle', 'cone', 'cylinder', 'line', 'plane', 'point', 'slot', 'sphere', 'torus'],
   creationMethods: [
     'circle:circle-coords', 'circle:circle-plane-cylinder', 'circle:circle-plane-sphere', 'circle:circle-points',
-    'cone:fit', 'cylinder:fit', 'plane:fit', 'slot:fit', 'slot:slot-coords', 'sphere:fit', 'torus:fit',
+    'cone:cone-coords', 'cone:fit', 'cylinder:cylinder-coords', 'cylinder:fit', 'plane:fit', 'slot:fit', 'slot:slot-coords', 'sphere:fit', 'sphere:sphere-coords', 'torus:fit',
     'line:line-axis', 'line:line-coords', 'line:line-plane-plane', 'line:line-plane-point', 'line:line-project', 'line:line-pull-direction', 'line:line-slot-length', 'line:line-turned-axis', 'line:line-two-points',
     'plane:plane-angle', 'plane:plane-coords', 'plane:plane-line-plane', 'plane:plane-line-point', 'plane:plane-midplane',
     'plane:plane-offset', 'plane:plane-offset-point', 'plane:plane-slot-middle', 'plane:plane-symmetry', 'plane:plane-tangent-cylinder',
@@ -84,13 +86,25 @@ describe('project schema', () => {
     useThickness.setState(useThickness.getInitialState(), true)
   })
 
-  it('saves as schema 2 and opens schema 1 and 2', () => {
+  it('saves as schema 2, as 3 where a part asks for it, and opens 1 to 3', () => {
     const manifest = project()
-    expect(PROJECT_SCHEMA).toBe(2)
+    expect(PROJECT_SCHEMA).toBe(3)
     expect(manifest.schemaVersion).toBe(2)
-    expect(() => validateManifest(manifest)).not.toThrow()
-    expect(() => validateManifest({ ...manifest, schemaVersion: 1 })).not.toThrow()
-    expect(() => validateManifest({ ...manifest, schemaVersion: 3 })).toThrow(NEWER_PROJECT)
+    for (const schemaVersion of [1, 2, 3]) expect(() => validateManifest({ ...manifest, schemaVersion })).not.toThrow()
+    expect(() => validateManifest({ ...manifest, schemaVersion: 4 })).toThrow(NEWER_PROJECT)
+    const stop = registerProjectSection({ key: 'newer', collect: () => ({ held: true }), schema: (part) => ((part as { held: boolean }).held ? 3 : 0), prepare: () => () => {} })
+    try {
+      expect(project().schemaVersion).toBe(3)
+    } finally {
+      stop()
+    }
+    // A part carried for a plugin that is not here keeps its project's.
+    keepUnownedParts({ ...manifest, schemaVersion: 3, newer: { held: true } }, new Map())
+    try {
+      expect(JSON.parse(JSON.stringify(collectProject(sources(), null, 'test').manifest))).toMatchObject({ schemaVersion: 3, newer: { held: true } })
+    } finally {
+      forgetKeptParts()
+    }
   })
 
   it('still knows every name a schema 2 project can hold', () => {

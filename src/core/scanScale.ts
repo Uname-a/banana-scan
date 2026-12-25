@@ -176,6 +176,15 @@ export function scaleSource(source: ElementSource, s: number): ElementSource {
     case 'circle-coords':
       // The diameter, the normal, the centre.
       return { ...source, params: p.map((v, i) => (i === 0 || i >= 4 ? v * s : v)) }
+    case 'sphere-coords':
+      // The diameter, the centre.
+      return { ...source, params: times(0, 4) }
+    case 'cylinder-coords':
+      // The diameter and the length, the axis, the centre.
+      return { ...source, params: p.map((v, i) => (i < 2 || i >= 5 ? v * s : v)) }
+    case 'cone-coords':
+      // The diameter, the half angle, the length, the axis, the centre.
+      return { ...source, params: p.map((v, i) => (i === 0 || i === 2 || i >= 6 ? v * s : v)) }
     case 'slot-coords':
       // Length, width and depth, the two directions, the centre.
       return { ...source, params: p.map((v, i) => (i < 3 || i >= 9 ? v * s : v)) }

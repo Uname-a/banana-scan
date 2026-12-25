@@ -343,10 +343,11 @@ export function createReverseSession({
       running--
       kernelBuilds--
     }
-    // A curve and a refitted body are read off the scan again at every
-    // build: the scan is handed over before the first that has one, or it
-    // would find none.
-    const sent = steps.some((step) => step.kind === 'curve' || step.kind === 'refitBody') ? syncScan().catch(() => 'none' as const) : null
+    // A curve, a surface, a network and a refitted body are read off the
+    // scan again at every build: the scan is handed over before the first
+    // that has one, or it would find none — or the scan as it lay before it
+    // was aligned again.
+    const sent = steps.some((step) => step.kind === 'curve' || step.kind === 'surface' || step.kind === 'network' || step.kind === 'refitBody') ? syncScan().catch(() => 'none' as const) : null
     if (sent) letGo = uncount
     ;(sent
       ? sent.then(() => {
@@ -890,12 +891,12 @@ export function createReverseSession({
     return c.compare(bodyIds, range, spots, patches, within, far, side)
   }
 
-  /** The given solid bodies meshed to the chord and the angle (degrees;
+  /** The given bodies meshed to the chord and the angle (degrees;
    *  see core/meshResolution) — what a printer takes — as one binary STL,
    *  or a 3MF with each body an object of its own under its name, and how
    *  many triangles it holds. */
-  const meshFile = async (bodies: { id: number; name: string }[], chord: number, format: MeshFormat, angleDeg?: number): Promise<(MeshFile & { name: string }) | null> => {
-    const meshes = await requireClient().referenceMeshes(bodies.map((b) => b.id), chord, false, angleDeg !== undefined ? (angleDeg * Math.PI) / 180 : undefined, true)
+  const meshFile = async (bodies: { id: number; name: string; surface?: boolean }[], chord: number, format: MeshFormat, angleDeg?: number): Promise<(MeshFile & { name: string }) | null> => {
+    const meshes = await requireClient().referenceMeshes(bodies.map((b) => b.id), chord, bodies.some((b) => b.surface), angleDeg !== undefined ? (angleDeg * Math.PI) / 180 : undefined, true)
     const parts = meshes.map((m, i) => ({ name: meshes.length === bodies.length ? bodies[i].name : `Body ${i + 1}`, positions: m.positions, indices: withoutCollapsed(m.positions, m.indices) }))
     const file = buildMeshFile(format, parts, null, 'Banana Scan - bodies from Reverse engineer')
     return file && { ...file, name: `${exportStem('model')}-body.${file.extension}` }

@@ -27,6 +27,7 @@ import { computeVertexNormals } from '../../../src/core/geometry/normals'
 import { bumpCurvature, CurvatureFitter, type CurvatureMesh, defaultCurvatureRadius } from '../../../src/core/geometry/principalCurvature'
 import type { ScanPaths } from '../../../src/core/geometry/scanPath'
 import type { Vec3 } from '../../../src/core/types'
+import { MinHeap } from './minHeap'
 import { checkTime } from './timeLimit'
 
 /** A face bends less than this radius's curvature either way, mm. */
@@ -355,51 +356,3 @@ export function regionPath(scan: ScanPaths, triangles: ArrayLike<number>, from: 
  *  but within END_EDGES mean edges of either end, which are on it. */
 const OFF_BOUNDARY = 6
 const END_EDGES = 2
-
-/** A binary min-heap of (index, key). */
-class MinHeap {
-  private ids: number[] = []
-  private keys: number[] = []
-  get size() {
-    return this.ids.length
-  }
-  push(id: number, k: number) {
-    const ids = this.ids
-    const keys = this.keys
-    let i = ids.length
-    ids.push(id)
-    keys.push(k)
-    while (i > 0) {
-      const p = (i - 1) >> 1
-      if (keys[p] <= k) break
-      ids[i] = ids[p]
-      keys[i] = keys[p]
-      i = p
-    }
-    ids[i] = id
-    keys[i] = k
-  }
-  pop(): [number, number] {
-    const ids = this.ids
-    const keys = this.keys
-    const top: [number, number] = [ids[0], keys[0]]
-    const lastId = ids.pop()!
-    const lastK = keys.pop()!
-    if (ids.length > 0) {
-      let i = 0
-      for (;;) {
-        const l = 2 * i + 1
-        if (l >= ids.length) break
-        const r = l + 1
-        const c = r < ids.length && keys[r] < keys[l] ? r : l
-        if (keys[c] >= lastK) break
-        ids[i] = ids[c]
-        keys[i] = keys[c]
-        i = c
-      }
-      ids[i] = lastId
-      keys[i] = lastK
-    }
-    return top
-  }
-}

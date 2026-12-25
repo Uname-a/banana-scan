@@ -93,6 +93,8 @@ const BENDS_MOVE = 0.08
 /** A cell said to bend does where its points lie this far off its sides'
  *  Coons surface, as a share of its size. */
 const BENDS_OFF = 0.12
+/** Places each way a patch is read at for having run away. */
+const AWAY_GRID = 12
 /** Robust: points past this many robust sigmas of the first pass are left
  *  out, never closer than ROBUST_FLOOR mm. */
 const ROBUST_SIGMAS = 3
@@ -175,6 +177,10 @@ export interface NetworkFitInput {
   tolerance?: number
   /** The scan's mean edge, mm: what Auto holds a strip's spans to. */
   spacing?: number
+  /** An even net's (evenLayout.ts): the most spans Auto gives a strip, in
+   *  place of SPANS_MAX, and no patch of it running away from its points
+   *  (takenBack). */
+  even?: { mostSpans: number }
   /** Hold curvature across every tie too (G2), by weight (see above). */
   g2?: boolean
   /** Curves beside a body's face (PN11): the patch on the curve meets the
@@ -209,8 +215,10 @@ export interface SharedCurve {
    *  share its poles; a T-junction's side, made of more than one curve,
    *  does not. */
   gap: number
-  /** The largest angle between the two patches' normals along it, deg. */
+  /** The largest angle between the two patches' normals along it, deg, and
+   *  where it is. */
   angle: number
+  at?: Vec3
   crease: boolean
   /** The curve is the whole side of the first patch and a piece of the
    *  second's: a T-junction's, whose two edges do not share poles — held
@@ -327,7 +335,7 @@ export function fitNetwork(input: NetworkFitInput): NetworkFitResult {
     const length = sideTrace(s).length
     strips.sideLength[i][k] = length
     const dense = input.spacing ? Math.max(SPANS_MIN, Math.floor(length / (EDGES_PER_SPAN * input.spacing))) : SPANS_MAX
-    cap[st] = Math.max(cap[st], Math.min(SPANS_MAX, dense))
+    cap[st] = Math.max(cap[st], Math.min(input.even?.mostSpans ?? SPANS_MAX, dense))
   }))
   let spans = cap.map((c) => Math.min(AUTO_START, c))
   strips.curves.forEach((curves, st) => {
@@ -1060,6 +1068,10 @@ function fitAt(input: NetworkFitInput, strips: Strips, stripSpans: readonly numb
     }
     if (rounds < ROUNDS - 1) assemble()
   }
+  if (input.even && takenBack(nets, data, freePoles, poleBase)) {
+    project(nets, data, bends)
+    res = residualRms(nets, data).res
+  }
 
   // ---- the answers ------------------------------------------------------------
   const fitted: FittedPatch[] = nets.map((net, i) => {
@@ -1484,6 +1496,50 @@ function tornCorners(nets: readonly PatchNet[], free: Float64Array, poleBase: re
   return torn
 }
 
+/** The patches that ran away from their points put back, and whether any
+ *  was. Held tangent on four sides over few points, a patch of an even net
+ *  can stand far out between them — a spike 142 mm long on a bolt, in a body
+ *  that closed. Its sides are the curves it shares and stay, so the body
+ *  closes as before; what is given up is that it meets its neighbours
+ *  tangent. It is put back as the first fit had it, free of the ties, or as
+ *  the surface its sides span, whichever keeps nearer its points. */
+function takenBack(nets: readonly PatchNet[], data: readonly PatchData[], free: Float64Array, base: readonly number[] | Int32Array): boolean {
+  let any = false
+  nets.forEach((net, i) => {
+    const d = data[i]
+    if (d.count === 0) return
+    const far = (poles: Float64Array): number => {
+      const p: Vec3 = [0, 0, 0]
+      let most = 0
+      for (let a = 1; a < AWAY_GRID; a++) for (let b = 1; b < AWAY_GRID; b++) {
+        patchPoint({ ...net, poles }, a / AWAY_GRID, b / AWAY_GRID, p)
+        let near = Infinity
+        for (let k = 0; k < d.count; k++) near = Math.min(near, (d.xyz[k * 3] - p[0]) ** 2 + (d.xyz[k * 3 + 1] - p[1]) ** 2 + (d.xyz[k * 3 + 2] - p[2]) ** 2)
+        most = Math.max(most, near)
+      }
+      return Math.sqrt(most)
+    }
+    const tied = far(net.poles)
+    const others = [free.slice(base[i] * 3, (base[i] + (net.nu + 3) * (net.nv + 3)) * 3), coonsPoles(net)].map((poles) => ({ poles, off: far(poles) }))
+    const best = others[1].off < others[0].off ? others[1] : others[0]
+    if (!(tied > best.off + spacingOf(net, d))) return
+    net.poles.set(best.poles)
+    any = true
+  })
+  return any
+}
+
+/** About how far a patch's points lie from each other. */
+function spacingOf(net: PatchNet, d: PatchData): number {
+  const p = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => {
+    const at: Vec3 = [0, 0, 0]
+    patchPoint(net, u, v, at)
+    return at
+  })
+  const l = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+  return Math.sqrt((((l(p[0], p[1]) + l(p[2], p[3])) / 2) * ((l(p[1], p[2]) + l(p[3], p[0])) / 2)) / d.count)
+}
+
 /** How far points lie off a net where the map put them, RMS, against the
  *  net's size (its corners' spread). */
 function offCoons(net: PatchNet, d: PatchData): number {
@@ -1627,6 +1683,7 @@ function edgeReading(s: { curve: number; patches: [number, number]; crease: bool
   // finer there, where it changes fastest.
   let nearFrom = 0
   let nearTo = 0
+  let at: Vec3 | undefined
   const np: Vec3 = [0, 0, 0]
   const nq: Vec3 = [0, 0, 0]
   const pp: Vec3 = [0, 0, 0]
@@ -1651,6 +1708,7 @@ function edgeReading(s: { curve: number; patches: [number, number]; crease: bool
     // not at all: that is the corner's reading.
     if (k === 0 || k === EDGE_SAMPLES || t < skipFrom || t > 1 - skipTo) continue
     const a = angleAt(t)
+    if (a > angle || !at) at = [pp[0], pp[1], pp[2]]
     angle = Math.max(angle, a)
     sum += a
     count++
@@ -1693,7 +1751,7 @@ function edgeReading(s: { curve: number; patches: [number, number]; crease: bool
     }
     curvature = { jump, share, g2 }
   }
-  return { curve: s.curve, patches: s.patches, gap, angle, crease: s.crease, nearFrom, nearTo, ...(curvature ? { curvature } : {}) }
+  return { curve: s.curve, patches: s.patches, gap, angle, ...(at ? { at } : {}), crease: s.crease, nearFrom, nearTo, ...(curvature ? { curvature } : {}) }
 }
 
 /** A patch's normal curvature, 1/mm, at f along its side k, in the
