@@ -193,7 +193,6 @@ describe('a curve beside another over a scan’s edge', () => {
       const made = curveBeside(g, pathOf([{ kind: 'line', a: [10, 35, 20], b: [50, 35, 20] }]), 10, 60, 0.02, false)
       if (typeof made === 'string') throw new Error(made)
       const off = pathOff(made.pieces, lineOff([10, 40, 20 - down], [50, 40, 20 - down])).max
-      console.log('OFFSET', r, noise, each, 'off', off.toFixed(3), 'told', made.max.toFixed(3))
       expect(off).toBeLessThan(0.04)
       expect(off).toBeLessThan(made.max + 0.02)
     }

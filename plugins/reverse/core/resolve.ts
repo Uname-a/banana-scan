@@ -763,6 +763,13 @@ export function resolveFeatures(
       steps.push({ kind: 'failed', id: f.id, name: f.name, message: profiles })
       continue
     }
+    if (thin?.toPart && f.kind === 'extrude') {
+      const wrong = f.op !== 'join' ? 'A wall’s ends run on to the part it is joined to: join it (op: "join"), or leave them as drawn (toPart: false).' : f.extent.kind === 'toNext' || f.extent.kind === 'toLast' || f.extent.kind === 'toBody' || f.extent.kind === 'fromBody' || f.extent.kind === 'toFace' ? 'A wall whose ends run on to the part ends at a distance or at a plane, not on the part: past the ends drawn there may be none of it. Give a distance, or draw the ends on the part (toPart: false).' : null
+      if (wrong) {
+        steps.push({ kind: 'failed', id: f.id, name: f.name, message: wrong })
+        continue
+      }
+    }
     if (f.kind === 'extrude') {
       if (Math.abs(f.draftDeg ?? 0) >= 89) {
         steps.push({ kind: 'failed', id: f.id, name: f.name, message: 'The taper has to stay under 89° — the sides would lie down flat.' })
@@ -834,7 +841,7 @@ export function resolveFeatures(
           break
         }
       }
-      steps.push({ kind: 'extrude', id: f.id, name: f.name, sketchId: f.sketchId, profiles, regions: f.regions, ...byPlaceOf(f), dir, origin, from, to, ...(until ? { until } : {}), draftDeg: f.draftDeg ?? 0, ...(along ? { along } : {}), op: f.op, target: f.target, ...onFace, ...(faceProfile ? { faceProfile } : {}), ...(thin ? { thin } : {}) })
+      steps.push({ kind: 'extrude', id: f.id, name: f.name, sketchId: f.sketchId, profiles, regions: f.regions, ...byPlaceOf(f), dir, origin, from, to, ...(until ? { until } : {}), draftDeg: f.draftDeg ?? 0, ...(along ? { along } : {}), op: f.op, target: f.target, ...onFace, ...(faceProfile ? { faceProfile } : {}), ...(thin ? { thin } : {}), ...(thin?.toPart ? { thinOf: { frame: sketch!.frame, sketch: sketch!.sketch } } : {}) })
       continue
     }
     const axis = resolveAxis(f.axis, sketch!, ctx)

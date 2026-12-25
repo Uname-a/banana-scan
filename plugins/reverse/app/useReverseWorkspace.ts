@@ -767,7 +767,7 @@ export function useReverseWorkspace({
       // this extrude when the extrude is being edited: the ghost carries
       // the feature's own id, its operation and its target for that. The
       // ghost is still the tool alone; a preview places nothing.
-      const onPart = e.kind === 'toFace' || e.kind === 'toBody' || e.kind === 'fromBody' || e.kind === 'toNext' || e.kind === 'toLast'
+      const onPart = e.kind === 'toFace' || e.kind === 'toBody' || e.kind === 'fromBody' || e.kind === 'toNext' || e.kind === 'toLast' || (extrudeDraft.thin?.toPart === true && !extrudeDraft.face)
       // A face pulled is previewed under the feature's own id too: the
       // face is found on the body as it stood before the extrude.
       const own = onPart || extrudeDraft.face !== undefined
@@ -914,7 +914,7 @@ export function useReverseWorkspace({
     // tapered one is not: stretched, its sides would lean the wrong amount;
     // nor one swept askew, whose stretch would be a shear.
     const prism =
-      step.kind === 'extrude' && typeof step.from === 'number' && typeof step.to === 'number' && !step.until && step.draftDeg === 0 && !step.along
+      step.kind === 'extrude' && typeof step.from === 'number' && typeof step.to === 'number' && !step.until && step.draftDeg === 0 && !step.along && !step.thinOf
         ? { key: `${step.sketchId}|${extrudeDraft?.regions.join(',')}|${extrudeDraft?.thin ? `${extrudeDraft.thin.side}:${extrudeDraft.thin.thickness}` : ''}|${step.faceProfile ? `face:${step.faceProfile.body}:${step.faceProfile.face.centroid.join(',')}` : ''}|${step.draftDeg}`, origin: step.origin, dir: step.dir, from: step.from, to: step.to }
         : null
     ghostWanted.current = prism

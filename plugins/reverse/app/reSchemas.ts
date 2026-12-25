@@ -723,7 +723,7 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
       regions: regionsIn,
       face: obj({ body: bodyRef, face: facePick }, ['body', 'face'], 'Pull a flat face of a body instead of a sketch’s regions.'),
       thin: oneOf(
-        [obj({ thickness: num('The wall, mm.', { exclusiveMinimum: 0 }), side: str('Where it stands: half to each side of the line (both, the default), or all to its left or right as it was drawn.', { enum: ['both', 'left', 'right'] }) }, ['thickness'], 'The wall.'), { type: 'null' }],
+        [obj({ thickness: num('The wall, mm.', { exclusiveMinimum: 0 }), side: str('Where it stands: half to each side of the line (both, the default), or all to its left or right as it was drawn.', { enum: ['both', 'left', 'right'] }), toPart: bool('With op join: each open end of the lines runs on straight, the way it goes there, to the part it is joined to, as a rib’s does, and follows it when it changes; one that meets nothing over the wall’s whole height stays as drawn, with a warning. Off by default. With an extent by distance or to a plane.') }, ['thickness'], 'The wall.'), { type: 'null' }],
         'In place of regions: every line, arc and spline drawn in the sketch gets this wall, following them as they change — an open chain a strip, a closed one a tube. null goes back to regions.',
       ),
       extent: extentIn,

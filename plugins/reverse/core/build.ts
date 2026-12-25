@@ -55,6 +55,7 @@ import { WallOver, WallsApart } from './kernelShellWalls'
 import { ribbed } from './rib'
 import { refitted, untrimmed } from './buildRefit'
 import { flatChains, thinProfiles } from './thinWall'
+import { wallsToPart } from './wallToPart'
 import { facesBeside } from './loftBeside'
 import { loftedSkin, type LoftEnd } from './loftSkin'
 import { sweptSkin } from './sweepSkin'
@@ -85,7 +86,7 @@ import { edgesAsked, type RoundsAround, type TrapEdges } from './trapEdges'
 import { copyMarkOf, copyMotions, markCopy, traceCopies } from './patternCopies'
 import type { Rigid } from '../../../src/core/deviation/rigid'
 import type { GuideStep } from './buildSteps'
-import type { FaceRef, LoftEndWay } from './features'
+import type { FaceRef, LoftEndWay, SketchFeature, ThinWall } from './features'
 import { motionsAlong } from './patternPath'
 import { type Change, changeOf, matrixOf, repeatChanges } from './patternFeatures'
 import type { ManifoldToplevel } from 'manifold-3d'
@@ -2045,6 +2046,7 @@ export class Builder {
     step = this.onPlacedSketch(step)
     sketch = this.placed.get(step.sketchId)?.sketch ?? sketch
     if (step.kind === 'revolve' && step.pitch !== 0) return this.coilOf(step)
+    if (step.kind === 'extrude' && step.thinOf && step.thin && step.op === 'join') return this.wallsOn(step, step.thin, this.placed.get(step.sketchId) ?? step.thinOf, sketch)
     // Drafted, the kernel leans each side face alone and cannot join two
     // that meet a hair off tangent: such joins are made tangent first, and
     // one too far off to mend is named if the kernel then refuses.
@@ -2099,6 +2101,26 @@ export class Builder {
     } finally {
       k.release(...faces)
     }
+  }
+
+  /** A wall along a sketch's lines, its ends run on to the part it is
+   *  joined to (wallToPart.ts) — or, met by nothing, where they were drawn,
+   *  which is said. */
+  private wallsOn(step: Extract<BuildStep, { kind: 'extrude' }>, thin: ThinWall, of: Pick<SketchFeature, 'frame' | 'sketch'>, sketch: Sketch | undefined): Shape {
+    const k = this.kernel
+    const onto = (step.target !== undefined ? [this.bodyBefore(step.id, step.target)] : [...new Set([...this.bodies.keys()].map((id) => this.bodyBefore(step.id, id)))]).filter((b): b is Body => b !== undefined && !b.surface)
+    const solid = (profile: Profile): Shape => {
+      const face = k.face(Math.abs(step.draftDeg) > 1e-9 ? mendNearTangent([profile]).profiles[0] : profile)
+      try {
+        return this.extrude(step, [face], sketch)
+      } finally {
+        k.release(face)
+      }
+    }
+    const { walls, free } = wallsToPart(k, of, thin, onto.map((b) => b.shape), solid)
+    const at = (p: Vec3) => `(${p.map((x) => Math.round(x * 100) / 100 + 0).join(', ')})`
+    if (free.length > 0) this.stepWarnings.push(`The wall’s end${free.length === 1 ? '' : 's'} at ${free.map(at).join(' and at ')} meet${free.length === 1 ? 's' : ''} nothing of ${onto.length === 1 ? onto[0].name : 'the part'} running on over ${free.length === 1 ? 'its' : 'their'} whole height, and stay${free.length === 1 ? 's' : ''} as drawn.`)
+    return fuseAll(k, walls)
   }
 
   /**

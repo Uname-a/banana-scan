@@ -10,6 +10,12 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **A wall's ends run on to the part** (Reverse engineer, 2026-12-25). A wall
+  along a sketch's open lines that is joined to a part can run its ends on to
+  it, straight on from where they were drawn, and follows the part when it
+  changes; an end that meets nothing stays where it was drawn, and that is
+  said. For an agent: `toPart` in an extrude's `thin`.
+
 - **A round between two faces read off the scan, for an agent** (Reverse
   engineer, 2026-12-25). `radius: "fit"` on a fillet `between` faces reads it
   across the edges where they meet, when it is added and on one that stands.

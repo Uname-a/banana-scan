@@ -8,7 +8,7 @@ import type { SectionFrame } from '../../../src/core/section/frame'
 import type { FitData, Vec3 } from '../../../src/core/types'
 import type { Pose } from '../../../src/core/systems'
 import type { ConstrainMode, ConstrainRef } from './autoConstrain'
-import type { BodyOp, BooleanOp, ChamferMode, CurveOn, CurveSource, RegionPick, EdgeRef, ExtendWay, ExtrudeUntil, FaceProfile, FaceRef, FillHold, LoftEndWay, ShellWall, SweepStand, ThinWall, NetworkFeature, Primitive, SplitKeep, SurfaceFitParams, SurfaceShape, ThickenSide, TrimPrimitive, VariableEdge } from './features'
+import type { BodyOp, BooleanOp, ChamferMode, CurveOn, CurveSource, RegionPick, EdgeRef, ExtendWay, ExtrudeUntil, FaceProfile, FaceRef, FillHold, LoftEndWay, ShellWall, SketchFeature, SweepStand, ThinWall, NetworkFeature, Primitive, SplitKeep, SurfaceFitParams, SurfaceShape, ThickenSide, TrimPrimitive, VariableEdge } from './features'
 import type { LoopPiece, Profile } from './kernel'
 import type { ShadowSource } from './shadowPieces'
 import type { FlatChain } from './rib'
@@ -88,6 +88,8 @@ export type BuildStep =
       faceProfile?: FaceProfile
       /** The profiles are a wall along the sketch's lines. */
       thin?: ThinWall
+      /** That sketch, where the walls' ends run on to the part. */
+      thinOf?: Pick<SketchFeature, 'frame' | 'sketch'>
     }
   | {
       kind: 'revolve'

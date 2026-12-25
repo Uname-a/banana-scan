@@ -113,6 +113,59 @@ describe('a wall along a sketch’s lines', () => {
   })
 })
 
+describe('a wall whose ends run on to the part', () => {
+  const TRAY = 72000 - 56 * 36 * 28
+  const tray = async () => {
+    await box('Tray', [0, 0], [60, 40], [0, 30])
+    await add({ kind: 'shell', name: 'Hollow', body: 'Tray', faces: [{ near: { at: [30, 20, 30], radius: 1 } }], thickness: 2 })
+  }
+  const joined = (thickness: number, more: Record<string, unknown> = {}) => thin('L', { thickness, toPart: true }, { extent: { kind: 'distance', from: 1, to: 20 }, op: 'join', ...more })
+
+  it('meets a tray’s walls from a line drawn short of them, follows them, and is saved', async () => {
+    await tray()
+    await sketch('L', 'z', 0, [line(1, [10, 20], [50, 20])])
+    // From the floor, 2 thick, up to 20: 18 high from wall to wall.
+    await add(joined(3))
+    expect(await volume()).toBeCloseTo(TRAY + 56 * 3 * 18, 4)
+    expect((await run<A>('reverse.export.step', { verify: true })).verify).toMatchObject({ ok: true })
+    await set('Hollow', { thickness: 4 })
+    expect(await volume()).toBeCloseTo(72000 - 52 * 32 * 26 + 52 * 3 * 16, 4)
+    await set('Hollow', { thickness: 2 })
+    const part = JSON.parse(JSON.stringify(collectReversePart()!))
+    resetReverse()
+    validateReversePart(part)
+    applyReversePart(part)
+    await run('reverse.build')
+    expect(await volume()).toBeCloseTo(TRAY + 56 * 3 * 18, 4)
+    await set('Wall', { thin: { thickness: 3, toPart: false } })
+    expect(await volume()).toBeCloseTo(TRAY + 40 * 3 * 18, 4)
+    expect((await run<A>('reverse.feature.list', { feature: 'Wall' })).thin).toEqual({ thickness: 3, side: 'both' })
+  })
+
+  it('runs on at a slant and to a line of the sketch, and leaves an end that meets nothing', async () => {
+    await tray()
+    // A T: the stem ends on the bar, and only its other end runs on.
+    await sketch('L', 'z', 0, [line(1, [10, 20], [50, 20]), line(2, [30, 20], [30, 10])])
+    await add(joined(2))
+    expect(await volume()).toBeCloseTo(TRAY + (56 * 2 + 17 * 2) * 18, 4)
+    // Turned 45° towards a wall: its middle line is √2 as long as deep.
+    await run('reverse.feature.remove', { feature: 'Wall' })
+    await sketch('Slant', 'z', 0, [line(1, [20, 15], [25, 20])])
+    await add({ ...joined(2), sketchId: 'Slant' })
+    expect(await volume()).toBeCloseTo(TRAY + 36 * Math.SQRT2 * 2 * 18, 4)
+    // Higher than the walls it runs over them: both ends as drawn, and told.
+    const over = (await set('Wall', { extent: { kind: 'distance', from: 1, to: 40 } })).result
+    expect(over.status).toBe('ok')
+    expect(over.warning).toMatch(/The wall’s ends at \(20, 15, 0\) and at \(25, 20, 0\) meet nothing of .* running on over their whole height, and stay as drawn/)
+    expect(await volume()).toBeCloseTo(TRAY + 5 * Math.SQRT2 * 2 * 38, 4)
+    // It has to be joined to something, by a distance.
+    const alone = await tried({ ...joined(2, { op: 'new' }), name: 'Alone' })
+    expect(alone).toMatchObject({ status: 'failed', message: expect.stringMatching(/run on to the part it is joined to: join it/) })
+    const next = await tried({ ...joined(2, { extent: { kind: 'toNext', from: 0 } }), name: 'Next' })
+    expect(next).toMatchObject({ status: 'failed', message: expect.stringMatching(/ends at a distance or at a plane/) })
+  })
+})
+
 describe('a rib', () => {
   /** A tray 60 × 40 × 30 with walls and floor of 2, open at the top. */
   async function tray() {

@@ -300,6 +300,9 @@ export interface FaceProfile {
 export interface ThinWall {
   thickness: number
   side?: 'both' | 'left' | 'right'
+  /** An open line's ends run on straight to the part it is joined to, as a
+   *  rib's do — found again at every build (wallToPart.ts). */
+  toPart?: boolean
 }
 
 export interface ExtrudeFeature extends FeatureFlags {

@@ -821,6 +821,7 @@ function commitExtrude(s: ReverseSession, input: Json): number {
   if (input.thin) {
     if (before.face && input.sketchId === undefined) invalid('thin gives a sketch’s lines a wall; this extrude is pulled from a body’s face. Give a sketch (sketchId).')
     patch.thin = { side: 'both', ...before.thin, ...(input.thin as object) } as ExtrudeDraft['thin']
+    if (!patch.thin!.toPart) delete patch.thin!.toPart
     patch.regions = []
   } else if (input.thin === null) patch.thin = undefined
   const walled = input.thin !== undefined ? Boolean(input.thin) : Boolean(before.thin) && input.regions === undefined

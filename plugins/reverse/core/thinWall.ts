@@ -298,13 +298,34 @@ export function lifted(p: FlatPiece): LoopPiece {
 /** A profile drawn in the flat, in the sketch's plane. */
 export const placedFlat = (profiles: readonly Profile[], frame: SketchFeature['frame']): Profile[] => moveProfiles(profiles, frameMap({ ...FLAT } as unknown as SketchFeature['frame'], frame))
 
-/** The walls along a sketch's chains, or why one does not stand. */
-export function thinProfiles(sketch: Pick<SketchFeature, 'frame' | 'sketch'>, thin: ThinWall): Profile[] | string {
-  const chains = flatChains(sketch)
+/** A stretch of the straight a chain's end runs on along, from so far past it
+ *  to so far, the way the chain runs there: before its start, or after it. */
+export function runOnBy(pieces: readonly FlatPiece[], end: 0 | 1, from: number, to: number): FlatLine {
+  const { at, dir } = endAt(end ? pieces[pieces.length - 1] : pieces[0], end)
+  return end ? { kind: 'line', a: off(at, dir, from), b: off(at, dir, to) } : { kind: 'line', a: off(at, dir, -to), b: off(at, dir, -from) }
+}
+
+/** The wall along one straight in the sketch's plane. */
+export function thinStrip(sketch: Pick<SketchFeature, 'frame'>, thin: ThinWall, line: FlatLine): Profile {
+  const [l, r] = sidesOf(thin)
+  const [a, b] = [beside(line, l), beside(line, r)] as [FlatLine, FlatLine]
+  return placedFlat([{ outer: ([[b.a, b.b], [b.b, a.b], [a.b, a.a], [a.a, b.a]] as [Vec2, Vec2][]).map(([p, q]) => lifted({ kind: 'line', a: p, b: q })), holes: [] }], sketch.frame)[0]
+}
+
+/** How far to the left of its line a wall reaches, and to the right. */
+const sidesOf = ({ thickness: t, side }: ThinWall): [number, number] => (side === 'left' ? [t, 0] : side === 'right' ? [0, -t] : [t / 2, -t / 2])
+
+/** The walls along a sketch's chains, or why one does not stand. `on`: how
+ *  far a chain's start and its end are run on straight, by its place. */
+export function thinProfiles(sketch: Pick<SketchFeature, 'frame' | 'sketch'>, thin: ThinWall, on?: ReadonlyMap<number, readonly [number, number]>): Profile[] | string {
+  const chains = flatChains(sketch).map((chain, i) => {
+    const [s, e] = on?.get(i) ?? [0, 0]
+    return s > 0 || e > 0 ? { ...chain, pieces: [...(s > 0 ? [runOnBy(chain.pieces, 0, 0, s)] : []), ...chain.pieces, ...(e > 0 ? [runOnBy(chain.pieces, 1, 0, e)] : [])] } : chain
+  })
   if (chains.length === 0) return 'The sketch has no lines for a wall to stand on.'
   const t = thin.thickness
   if (!(t > 0)) return 'The wall needs a thickness.'
-  const [l, r] = thin.side === 'left' ? [t, 0] : thin.side === 'right' ? [0, -t] : [t / 2, -t / 2]
+  const [l, r] = sidesOf(thin)
   const out: Profile[] = []
   for (const { pieces, closed } of chains) {
     const a = besideChain(pieces, closed, l, t)
