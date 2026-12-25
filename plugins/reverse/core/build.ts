@@ -50,12 +50,13 @@ import { curveLength, curveOfPieces, type PathCurve } from './pathPlanes'
 import { nearestOnPath } from './pathPieces'
 import { curveRibbon } from './curveCutter'
 import { fullRound, roundBetween } from './faceRound'
-import { WallsApart } from './kernelShellWalls'
+import { WallOver, WallsApart } from './kernelShellWalls'
 import { ribbed } from './rib'
 import { flatChains, thinProfiles } from './thinWall'
 import { facesBeside } from './loftBeside'
 import { loftedSkin, type LoftEnd } from './loftSkin'
 import { sweptSkin } from './sweepSkin'
+import { hasCorners, mitredSweep, sectionArea } from './sweepCorners'
 import { profileOnCurve, runFrom } from './sweepCurve'
 import { buildCurve, type BuiltCurve, type CurveHost, planeFace } from './curveBuild'
 import type { BodyEdge } from './curveEdges'
@@ -2442,15 +2443,34 @@ export class Builder {
     if (step.skin) return this.sweepSkinned(step, step.skin, say)
     if (step.curve === undefined) {
       const placed = this.sweepPlaced(step)
-      return this.kernel.sweep(placed.profile, placed.path)
+      return this.sweptPieces(placed.profile, placed.path)
     }
     const placed = this.sweepAlongCurve(step, step.curve, say)
     // Straights and round bends are the kernel's own; anything freer is
     // laid by numbers (sweepSkin.ts).
-    if (placed.path.every((p) => p.kind === 'line' || p.kind === 'arc')) return this.kernel.sweep(placed.profile, placed.path)
+    if (placed.path.every((p) => p.kind === 'line' || p.kind === 'arc')) return this.sweptPieces(placed.profile, placed.path)
     const path = curveOfPieces(placed.path)
     if (typeof path === 'string') throw new Error(path)
     return sweptSkin(this.kernel, { path, sections: [{ profile: placed.profile, at: 0, name: 'The profile' }], what: this.curves.get(step.curve)!.name })
+  }
+
+  /** A profile swept along lines and arcs by the kernel — or, where the path
+   *  turns sharp corners and the kernel's skin comes open there, side by
+   *  side with each corner mitred (sweepCorners.ts). */
+  private sweptPieces(profile: Profile, path: readonly LoopPiece[]): Shape {
+    const run = curveOfPieces(path)
+    const cornered = typeof run !== 'string' && run.spans.length === path.length && hasCorners(run) && path.every((p) => p.kind !== 'spline')
+    if (!cornered) return this.kernel.sweep(profile, path)
+    try {
+      const plain = this.kernel.sweep(profile, path)
+      // Closed, it can still be next to nothing: round a sharp turn the skin
+      // is folded flat and says so by its volume alone.
+      if (this.kernel.isClosedSolid(plain) && this.kernel.volume(plain) > 0.5 * sectionArea(this.kernel, profile) * curveLength(run)) return plain
+      this.kernel.release(plain)
+    } catch (e) {
+      if (!(e instanceof KernelError)) throw e
+    }
+    return mitredSweep(this.kernel, profile, path)
   }
 
   /** A sweep's profile set onto the Curve it follows, as this build made it. */
@@ -2765,9 +2785,14 @@ export class Builder {
     try {
       return this.kernel.shellWallsTracked(body.shape, open, step.thickness, picked)
     } catch (e) {
-      if (!(e instanceof WallsApart)) throw e
+      if (!(e instanceof WallsApart) && !(e instanceof WallOver)) throw e
       const w = picked[e.wall]
       const these = w.faces.map(named).join('; ')
+      if (e instanceof WallOver) {
+        const [it, is] = e.faces.length === 1 ? ['it', 'is'] : ['them', 'are']
+        // units-ok: build message, also the agent's answer
+        throw new Error(`The wall of ${mmWords(w.thickness)} mm under ${these} takes up all of ${e.faces.map(named).join('; ')}, which ${is} to ${e.opens ? 'be opened' : 'have a wall of its own'}: the hollow never comes near ${it}. Make that wall thinner, or leave ${it} out of the ${e.opens ? 'faces opened' : 'walls'}.`)
+      }
       const beside = e.beside.map(named).join('; ')
       // units-ok: build message, also the agent's answer
       throw new Error(e.beside.length > 0 ? `The wall of ${mmWords(w.thickness)} mm under ${these} does not meet the ${mmWords(step.thickness)} mm beside it: ${beside} run${e.beside.length === 1 ? 's' : ''} on smoothly from there, with no edge for the wall to change at. Give ${e.beside.length === 1 ? 'that face' : 'those faces'} the same wall — or shell first and round after.` : `The wall of ${mmWords(w.thickness)} mm under ${these} does not meet the walls beside it: the faces round it do not run on to where it would lie. Give them its wall too, or one nearer the ${mmWords(step.thickness)} mm of the rest.`)

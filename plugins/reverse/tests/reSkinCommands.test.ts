@@ -190,3 +190,61 @@ describe('a wing', () => {
     await stepBack()
   })
 })
+
+describe('a sweep round sharp corners', () => {
+  const swept = async (path: unknown[], profile: unknown[], at = 20) => {
+    resetReverse()
+    await sketch('Path', world('z'), [], path)
+    await sketch('Section', world('x', at), [], profile)
+    return tried({ kind: 'sweep', name: 'Frame', profile: 'Section', path: 'Path', op: 'new' })
+  }
+  const pipe = (r: number) => [circle(r)]
+  it('is mitred round a rectangle, a triangle, a bore in it, and into a round', async () => {
+    // Drawn half way along a side, and closed: 4 × 4 round 160.
+    await sketch('Path', world('z'), [box(40, 40, 20, 20)])
+    await sketch('Section', world('x', 20), [box(4, 4)])
+    await add({ kind: 'sweep', name: 'Frame', profile: 'Section', path: 'Path', op: 'new' })
+    expect(await volume()).toBeCloseTo(16 * 160, 6)
+    const square = line([0, 0], [40, 0], [40, 40], [0, 40], [0, 0])
+    expect((await swept(square, [circle(3), { ...circle(2), id: 2 }])).status).toBe('ok')
+    expect(await volume()).toBeCloseTo(5 * Math.PI * 160, 3)
+    // A sharp turn at each end of a side: the kernel's own skin came out
+    // closed and empty.
+    expect((await swept(line([0, 0], [60, 0], [20, 50], [0, 0]), pipe(3))).status).toBe('ok')
+    expect(await volume()).toBeCloseTo(9 * Math.PI * (60 + Math.hypot(40, 50) + Math.hypot(20, 50)), 3)
+    // One corner, the rest round: two tangents from it to a circle.
+    const turn = 2 * Math.atan2(20, 40)
+    const drop = [...line([0, 0], [40, 0]), { id: 8, kind: 'arc', c: [40, 20], r: 20, start: -Math.PI / 2, sweep: Math.PI + turn, fixed: true }, { id: 9, kind: 'line', a: [24, 32], b: [0, 0], fixed: true }]
+    expect((await swept(drop, pipe(3))).status).toBe('ok')
+    expect(await volume()).toBeCloseTo(9 * Math.PI * (80 + 20 * (Math.PI + turn)), 1)
+  })
+  it('says which corner does not go, and what it would take', async () => {
+    const low = await swept(line([0, 0], [40, 0], [40, 8], [0, 8], [0, 0]), pipe(5))
+    expect(low.status).toBe('failed')
+    expect(low.message).toMatch(/^The path turns a corner at \(40, [08], 0\) and the section reaches 5\.00 mm from it: on the inside the mitre takes 5\.00 mm of the side beside it, which is straight for 3\.00 mm there\./)
+    const back = await swept(line([0, 0], [40, 0], [0, 3]), pipe(1), 0)
+    expect(back.message).toMatch(/^The path turns back by 176° at \(40, 0, 0\)/)
+  })
+})
+
+describe('an empty list', () => {
+  it('of guides asks a ruled loft for nothing, and one of faces is refused a fillet', async () => {
+    await sketch('Low', world('z'), [box(40, 30)])
+    await sketch('Mid', world('z', 20), [box(20, 15)])
+    await sketch('Top', world('z', 40), [box(40, 30)])
+    await add({ kind: 'loft', name: 'Waist', sketches: ['Low', 'Mid', 'Top'], op: 'new' })
+    const ruled = await volume()
+    await sets('Waist', { guides: [] })
+    expect(await volume()).toBeCloseTo(ruled, 6)
+    await run('reverse.feature.remove', { feature: 'Waist' })
+    await add({ kind: 'loft', name: 'Second', sketches: ['Low', 'Mid', 'Top'], ruled: true, guides: [], op: 'new' })
+    expect(await volume()).toBeCloseTo(ruled, 6)
+    expect((await run<A>('reverse.feature.list', { feature: 'Second' })).ruled).toBe(true)
+    await sets('Second', { even: true })
+    expect((await run<A>('reverse.feature.list', { feature: 'Second' })).ruled).toBe(false)
+    resetReverse()
+    await sketch('Base', world('z'), [box(40, 30)])
+    await add({ kind: 'extrude', name: 'Block', sketchId: 'Base', extent: { kind: 'distance', from: 0, to: 10 }, op: 'new' })
+    await expect(run('reverse.feature.add', { feature: { kind: 'fillet', name: 'Round', body: 'Block', edges: [{ near: { at: [20, 15, 5], radius: 1 } }], radius: 2, full: [] } })).rejects.toThrow(/full: expected at least 1 item/)
+  })
+})
