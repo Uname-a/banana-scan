@@ -995,43 +995,48 @@ function repairFor(f: Finding, faces: readonly { index: number; kind: string; ma
   }
 }
 
-export const step: Command<{ bodies?: Ref[]; verify?: boolean; schema?: 'AP214' | 'AP242'; system?: string }> = {
+export const step: Command<{ bodies?: Ref[]; verify?: boolean; schema?: 'AP214' | 'AP242'; system?: string; sheets?: boolean }> = {
   name: 'step',
   title: 'Export the bodies as STEP',
   description:
-    'The bodies as one STEP file of solids, for CAD — the visible ones by default, as the panel’s Export STEP writes them: each a part of its own, under its name and in its colour (reverse.body.set). Returns the file’s bytes and the name the panel would save it under. A body that reads back open only by free edges a hair long (under 0.01 mm) has the curves there made to end on their corners in the file, kept only where it then reads back a closed, valid solid within 0.001 mm of the body (mended names each such part, and the status says so); a body that reads back whole is never touched. verify: true reads the file back and holds it against the bodies, in place of opening it as a reference: verify: { ok, problems, notes, parts, bodies: [{ name, volume, faces, shells, closed, gap, freeEdges, freeEdgeCount, strayShells }], loops: { read, of, unread, wrong } } — unread counts by surface type the faces whose loops are not read (not a fault), wrong the faces whose loops a strict reader (Onshape, SolidWorks) takes the wrong way round. system: writes the coordinates of another coordinate system — "scanner", or one made with align.system.add — and is answered as system { name, origin, x, y, z }, its zero and axes on the part; places the answer gives are then in that system too.',
+    'The bodies as one STEP file of solids, for CAD — the visible ones by default, as the panel’s Export STEP writes them: each a part of its own, under its name and in its colour (reverse.body.set). A surface body that is no Patch network stays out, named in left; sheets: true writes those too, each as an open shell with its name and colour, its trims as they are. Returns the file’s bytes and the name the panel would save it under. A body that reads back open only by free edges a hair long (under 0.01 mm) has the curves there made to end on their corners in the file, kept only where it then reads back a closed, valid solid within 0.001 mm of the body (mended names each such part, and the status says so); a body that reads back whole is never touched. verify: true reads the file back and holds it against the bodies, in place of opening it as a reference: verify: { ok, problems, notes, parts, bodies: [{ name, volume, faces, shells, closed, gap, freeEdges, freeEdgeCount, strayShells }], loops: { read, of, unread, wrong } } — unread counts by surface type the faces whose loops are not read (not a fault), wrong the faces whose loops a strict reader (Onshape, SolidWorks) takes the wrong way round. system: writes the coordinates of another coordinate system — "scanner", or one made with align.system.add — and is answered as system { name, origin, x, y, z }, its zero and axes on the part; places the answer gives are then in that system too.',
   input: obj({
     bodies: arr(bodyRef, 'The bodies; the visible ones by default.', { minItems: 1 }),
     verify: bool('Read the file back and check it against the bodies (off by default).'),
     schema: enumOf(['AP214', 'AP242'], 'The application protocol written: AP214, the default, or AP242, which newer CAD systems ask for. The solids, names and colours are the same.'),
+    sheets: bool('Write surface bodies too — sheets, fitted surfaces, trimmed or imported ones: those named in bodies, or every visible one (off by default). verify reads each back as a sheet: its faces, open only at its own rim, and how far off it lies.'),
     system: systemIn('Write the file in another coordinate system than the part’s, so that the part lands in its place where that frame is the origin'),
   }),
   readOnly: true,
   long: true,
   returnsFile: true,
   timeoutMs: 600_000,
-  run: async ({ bodies, verify = false, schema, system: named }) => {
+  run: async ({ bodies, verify = false, schema, system: named, sheets = false }) => {
     const system = named === undefined ? null : systemNamed(named)
     const s = await ready()
     const picked = bodies ? bodies.map(bodyNamed) : re().bodies.filter((b) => b.visible)
     if (picked.length === 0) throw new CommandError('invalid_state', 'There is no visible body to export — build one first.')
-    const { name, text, check, mended } = await s.stepFile(picked.map((b) => b.id), verify, schema, system && intoSystem(system.pose)).catch((e) => {
+    const networks = new Set(allFeatures().filter((f) => f.kind === 'network').map((f) => f.id))
+    const written = picked.filter((b) => !b.surface || sheets || networks.has(bodyMaker(b.id)))
+    const left = picked.filter((b) => !written.includes(b))
+    if (written.length === 0) throw new CommandError('invalid_state', `${left.map((b) => b.name).join(', ')} ${left.length === 1 ? 'is a surface body' : 'are surface bodies'}, and the file is one of solids: sheets: true writes ${left.length === 1 ? 'it' : 'them'} too, or thicken or sew ${left.length === 1 ? 'it' : 'them'} to a solid first.`)
+    const { name, text, check, mended } = await s.stepFile(written.map((b) => b.id), verify, schema, system && intoSystem(system.pose), sheets).catch((e) => {
       throw new CommandError('failed', `STEP export failed: ${errorMessage(e)}`)
     })
-    // The check's bodies are the solids among those picked, in order, and a
-    // Patch network's sheet — a skin of the part, which the file holds as
-    // any other sheet it leaves out; each odd edge's faces by index on its
-    // body, with their makers.
+    // The check's bodies are those written, in order — the solids among those
+    // picked, a Patch network's sheet, a skin of the part, and any other
+    // sheet asked for; each odd edge's faces by index on its body, with
+    // their makers.
     const missing = notBuilt()
     const features = check ? allFeatures() : []
-    const networks = new Set(allFeatures().filter((f) => f.kind === 'network').map((f) => f.id))
-    const solids = picked.filter((b) => !b.surface || networks.has(bodyMaker(b.id)))
-    const namers = solids.map((b) => faceNamer(s.topologies.get(b.id), features))
+    const surfaces = written.filter((b) => b.surface).length
+    const namers = written.map((b) => faceNamer(s.topologies.get(b.id), features))
     const problems = check ? check.problems.map((line) => check.bodies.reduce((l, body, i) => (l.startsWith(body.name ?? `Part ${i + 1}`) ? (problemsNamed([l], body, namers[i])[0] ?? l) : l), line)) : []
     return {
       file: { name, mimeType: 'model/step', bytes: new TextEncoder().encode(text) },
-      bodies: picked.map((b) => ({ id: b.id, name: b.name })),
-      status: `${picked.length} bod${picked.length === 1 ? 'y' : 'ies'} as STEP solids, each under its name${system ? `, in the coordinates of ${system.name}` : ''}.${mended ? ` Mended: ${mended.map(mendWords).join(' ')}` : ''}${check ? (check.ok ? ' Read back and checked: it holds.' : ` Read back: ${check.problems.length} problem${check.problems.length === 1 ? '' : 's'}.`) : ''}${missing?.words ?? ''}`,
+      bodies: written.map((b) => ({ id: b.id, name: b.name, ...(b.surface ? { surface: true } : {}) })),
+      ...(left.length > 0 ? { left: left.map((b) => ({ id: b.id, name: b.name })) } : {}),
+      status: `${written.length} bod${written.length === 1 ? 'y' : 'ies'} as STEP ${surfaces === 0 ? 'solids' : surfaces === written.length ? 'surfaces' : 'solids and surfaces'}, each under its name${system ? `, in the coordinates of ${system.name}` : ''}.${mended ? ` Mended: ${mended.map(mendWords).join(' ')}` : ''}${check ? (check.ok ? ' Read back and checked: it holds.' : ` Read back: ${check.problems.length} problem${check.problems.length === 1 ? '' : 's'}.`) : ''}${left.length > 0 ? ` Left out, ${left.length === 1 ? 'a surface body' : 'surface bodies'}: ${left.map((b) => b.name).join(', ')} — sheets: true writes ${left.length === 1 ? 'it' : 'them'} too.` : ''}${missing?.words ?? ''}`,
       ...(system ? { system: describeSystem(system) } : {}),
       ...(missing ? { failed: missing.failed } : {}),
       ...(mended ? { mended: mended.map(mendOut) } : {}),

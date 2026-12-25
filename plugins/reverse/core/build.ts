@@ -5933,8 +5933,8 @@ export class Builder {
 
   /** One STEP file of the given bodies — the solids, and a patch network's
    *  sheet, a part's skin; any other sheet is a cutter, not a part, and
-   *  stays out. With labels, one per id, each body is a part under its name
-   *  and in its colour. */
+   *  stays out unless exportStepMended is asked for `sheets`. With labels,
+   *  one per id, each body is a part under its name and in its colour. */
   exportStep(ids: readonly number[], labels?: readonly StepLabel[], schema?: StepSchema): string {
     return this.exportStepMended(ids, labels, schema).text
   }
@@ -5942,14 +5942,14 @@ export class Builder {
   /** The same, and what was mended in it: a part that read back open by
    *  hairs, its curves made to end on their corners
    *  (ReKernel.exportStepMended). */
-  exportStepMended(ids: readonly number[], labels?: readonly StepLabel[], schema?: StepSchema, into?: Pose): { text: string; mended: StepMend[]; check?: StepCheck } {
-    const kept = this.stepBodies(ids, labels)
+  exportStepMended(ids: readonly number[], labels?: readonly StepLabel[], schema?: StepSchema, into?: Pose, sheets = false): { text: string; mended: StepMend[]; check?: StepCheck } {
+    const kept = this.stepBodies(ids, labels, sheets)
     const bodies = kept.map((x) => x.body)
     return this.laid(bodies, into, (shapes, was) => {
       const out = this.kernel.exportStepMended(
         shapes,
         labels ? kept.map((x) => x.label ?? { name: x.body.name }) : undefined,
-        bodies.map((b) => b.surface === true && b.patches !== undefined),
+        bodies.map((b) => b.surface === true),
         schema,
       )
       return out.check ? { ...out, check: this.withMakers(out.check, bodies, was) } : out
@@ -6010,15 +6010,16 @@ export class Builder {
 
   /** The STEP file exportStep wrote of these bodies, read back and held
    *  against them (ReKernel.verifyStep). */
-  verifyStep(ids: readonly number[], text: string, into?: Pose): StepCheck {
-    const bodies = this.stepBodies(ids).map((x) => x.body)
-    return this.laid(bodies, into, (shapes, was) => this.withMakers(this.kernel.verifyStep(text, shapes, { sheets: bodies.map((b) => b.surface === true && b.patches !== undefined) }), bodies, was))
+  verifyStep(ids: readonly number[], text: string, into?: Pose, sheets = false): StepCheck {
+    const bodies = this.stepBodies(ids, undefined, sheets).map((x) => x.body)
+    return this.laid(bodies, into, (shapes, was) => this.withMakers(this.kernel.verifyStep(text, shapes, { sheets: bodies.map((b) => b.surface === true) }), bodies, was))
   }
 
   /** The solids of the given bodies, and a network's sheet, each with its
-   *  label: what a STEP file holds of them. */
-  private stepBodies(ids: readonly number[], labels?: readonly StepLabel[]) {
-    return ids.map((id, i) => ({ body: this.bodyById(id), label: labels?.[i] })).filter((x): x is { body: Body; label: StepLabel | undefined } => x.body !== undefined && (!x.body.surface || x.body.patches !== undefined))
+   *  label: what a STEP file holds of them — every other sheet too where
+   *  `sheets` asks for them. */
+  private stepBodies(ids: readonly number[], labels?: readonly StepLabel[], sheets = false) {
+    return ids.map((id, i) => ({ body: this.bodyById(id), label: labels?.[i] })).filter((x): x is { body: Body; label: StepLabel | undefined } => x.body !== undefined && (!x.body.surface || sheets || x.body.patches !== undefined))
   }
 
   dispose(): void {

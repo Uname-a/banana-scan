@@ -10,6 +10,13 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **Surface bodies in a STEP file, for an agent** (Reverse engineer,
+  2026-12-25). A fitted, trimmed or imported surface can be written with the
+  solids, each a part under its name and in its colour, and is read back and
+  held against the body as a solid is: `sheets: true` on
+  `reverse.export.step`. Left off, the answer names the surfaces it left out
+  (`left`), where it counted them as written.
+
 - **A tube's middle to its very end, and through a change of size** (Reverse
   engineer, 2026-12-25). A curve down a tube's middle can go on to the tube's
   end wall, or to the rim of an open pipe, and through a neck, a cone or a
