@@ -26,7 +26,7 @@ interface Result {
   warning?: string
   note?: string
   untrimmed?: { kind: string; area: number; from: number; holes: number; outer: string; by?: number }
-  refit?: { faces: FaceSaid[]; relations: { kind: string; of: number[]; to?: number[]; kept: boolean; off: number }[] }
+  refit?: { coverPct: number; faces: (FaceSaid & { unlike?: boolean })[]; relations: { kind: string; of: number[]; to?: number[]; kept: boolean; off: number }[] }
 }
 
 let headless: Headless
@@ -182,6 +182,62 @@ describe('a brought-in body refitted', () => {
     expect(r.warning).not.toContain(left.face)
     expect(size().min[0]).toBeCloseTo(0, 2)
     expect(size().min[2]).toBeCloseTo(0, 2)
+  })
+
+  it('says where the body is of another unit or lies elsewhere, and what the scan has in another shape', async () => {
+    const block = (x: number, y: number, z: number, s = 1) => kernel.box([0, 0, 0], [x * s, y * s, z * s])
+    const open = async (scan: unknown, cad: unknown) => {
+      resetReverse()
+      await run('scan.open', { bytes: stlBytes(soupOf(meshOf(kernel, scan as never, { edge: 2 }))), name: 'part.stl', discard: true })
+      await run('reverse.import.step', { bytes: new TextEncoder().encode(kernel.exportStep([cad as never])), name: 'part.step' })
+      return attempt({ kind: 'refitBody', name: 'As made', body: solid().name })
+    }
+    const inches = await open(block(60, 40, 20), block(60, 40, 20, 1 / 25.4))
+    expect(inches.warning).toContain('The scan is about 25 times as long as the body: see that both are of one unit — 25.4 is an inch in millimetres.')
+    // Its roof in two levels, 0.6 mm apart.
+    const stepped = await open(kernel.fuse(block(60, 40, 10), block(30, 40, 10.6)), block(60, 40, 10))
+    expect(stepped.warning).toMatch(/The scan is of another shape than a face as made: plane .* — the scan up to 0\.\d+ mm off it\.$/)
+    expect(stepped.refit!.faces.filter((f) => f.unlike)).toHaveLength(1)
+    expect(stepped.refit!.coverPct).toBeGreaterThan(95)
+    // Set 30 mm off along its side, two of its faces under scan of others.
+    const off = await open(kernel.box([30, 0, 0], [90, 40, 10]), block(60, 40, 10))
+    expect(off.warning).toMatch(/Only \d+ % of the body’s skin has scan within|faces stay where they were/)
+  })
+
+  it('says that a face was found by the looser look, and that a round held goes with its faces', async () => {
+    await bring()
+    const name = solid().name
+    const upright = kernel.faces(madeOf(kernel, spec(drawn()))).find((f) => f.kind === 'cylinder' && Math.abs((f.radius ?? 0) - 4) < 1e-6)!
+    const r = await add({ kind: 'refitBody', name: 'As made', body: name, holds: [{ faces: near(upright.centroid, 1.5), hold: 'left' }] })
+    expect(r.warning).toContain('A face held is a round, which goes with the faces it runs between: hold those.')
+    // The pin's end held, and the pin made 3 mm longer above that: its cone
+    // is narrower there, so the face is found by its place and not its size.
+    await run('reverse.feature.remove', { feature: 'As made' })
+    await add({ kind: 'moveFace', name: 'Pin', body: name, faces: [{ box: { min: [55, 18, 27.9], max: [69, 32, 28.1] } }], offset: 0.1 })
+    const held = await add({ kind: 'refitBody', name: 'As made', body: name, holds: [{ faces: [{ box: { min: [55, 18, 28.05], max: [69, 32, 28.15] } }], hold: 'left' }] })
+    expect(held.warning ?? '').not.toContain('loosely')
+    const seen: string[] = []
+    for (const offset of [3, 6, 9, -5]) {
+      await run('reverse.feature.update', { feature: 'Pin', set: { offset } })
+      const r = last()
+      const kept = r.refit?.faces.filter((f) => f.hold === 'left') ?? []
+      seen.push(`${offset}: ${r.status} ${kept.map((f) => f.at.map((x) => x.toFixed(1)).join()).join(' ')} ${r.message ?? r.warning ?? ''}`)
+      // The pin's own end, or none and the row says so.
+      if (r.status === 'ok') expect(kept.map((f) => f.at.map((x) => Math.round(x))), seen.at(-1)).toEqual([[62, 25, 28 + offset]])
+      else expect(r.message).toContain('is gone')
+    }
+    expect(seen.join('\n')).toMatch(/found again only loosely|is gone/)
+  })
+
+  it('refits two bodies of one file, each by itself', async () => {
+    const two = (a: number) => [kernel.box([0, 0, 0], [20 + a, 20, 10]), kernel.box([40, 0, 0], [60 + a, 20, 10])]
+    const real = two(0.4)
+    await run('scan.open', { bytes: stlBytes(soupOf(meshOf(kernel, kernel.fuse(real[0], real[1]), { edge: 1.5 }))), name: 'two.stl', discard: true })
+    await run('reverse.import.step', { bytes: new TextEncoder().encode(kernel.exportStep(two(0))), name: 'two.step' })
+    const names = useReverse.getState().bodies.map((b) => b.name)
+    expect(names).toHaveLength(2)
+    for (const body of names) expect((await add({ kind: 'refitBody', name: `${body} as made`, body })).warning).toBeUndefined()
+    for (const b of useReverse.getState().bodies) expect(b.volume).toBeCloseTo(20.4 * 20 * 10, -1)
   })
 
   it('is refused without a scan, on a sheet, and where a face is held two ways', async () => {

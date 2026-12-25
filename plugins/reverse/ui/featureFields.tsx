@@ -226,6 +226,7 @@ export function RefitSays({ featureId }: { featureId: number | undefined }) {
           <li key={i}>
             {f.face}: {f.moved ? `${lenShort(f.shift, len.units, 3)}, ${f.turn.toFixed(2)}°` : 'stayed'} · {Math.round(f.coverPct)} % scanned
             {f.before && f.after ? ` · scan off by ${lenShort(f.before.rms, len.units, 3)}, now ${lenShort(f.after.rms, len.units, 3)}` : ''}
+            {f.unlike ? ' · the scan is of another shape' : ''}
             {f.why ? ` · ${f.why}` : ''}
           </li>
         ))}

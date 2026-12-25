@@ -163,7 +163,9 @@ function refitOut(r: RefitSaid) {
       points: f.points,
       ...(f.before ? { before: off(f.before) } : {}),
       ...(f.after ? { after: off(f.after) } : {}),
+      ...(f.unlike ? { unlike: true } : {}),
     })),
+    coverPct: Math.round(r.coverPct),
     relations: r.relations.map((x) => ({ kind: x.kind, of: x.of, ...(x.to ? { to: x.to } : {}), kept: x.kept, off: r4(x.off) })),
   }
 }

@@ -1131,7 +1131,7 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
       exprs: exprsIn('tolerance, toleranceDeg, reach'),
     },
     ['kind', 'body'],
-    'Move the faces of a solid onto the scan: planes, cylinders, cones and spheres fitted to the scan under each, the faces beside them carried on or cut back to meet them, the rounds taken off and put back at their radius. A freeform face, and one with too little scan under it, stays where it was and is named in the warning. refit gives each face’s shift and turn, how much of it is scanned, its fit before and after, and each relation kept or let go. Read off the scan again at every rebuild. Refused, naming the face, where the result would not be a valid closed solid.',
+    'Move the faces of a solid onto the scan: planes, cylinders, cones and spheres fitted to the scan under each, the faces beside them carried on or cut back to meet them, the rounds taken off and put back at their radius. A freeform face, and one with too little scan under it, stays where it was and is named in the warning. refit gives each face’s shift and turn, how much of it is scanned, its fit before and after, unlike where the scan is of another shape than the face — stepped, bowed, of another radius —, and each relation kept or let go. Read off the scan again at every rebuild. Refused, naming the face, where the result would not be a valid closed solid.',
   ),
   rib: obj(
     {

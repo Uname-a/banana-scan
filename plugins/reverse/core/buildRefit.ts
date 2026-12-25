@@ -31,8 +31,13 @@ export function untrimmed(kernel: ReKernel, body: Body, step: Extract<BodyStep, 
 export interface RefitSaid {
   faces: (Omit<RefitFaceReport, 'hash' | 'from'> & { face: string })[]
   relations: RefitReport['relations']
+  /** How much of the whole skin the scan lies near, percent. */
+  coverPct: number
 }
 
+/** A scan this many times as long as the body, or as short, is told: the one
+ *  is in another unit, or the scan holds more than the part. */
+const ODD_SIZE = 3
 /** At most this many faces that stayed are named in the row's warning. */
 const NAMED = 6
 
@@ -71,12 +76,24 @@ export function refitted(
   // Those that stayed though asked to move, by why.
   const stayed = said.filter((f) => !f.moved && f.hold !== 'left' && f.hold !== 'round' && f.why)
   const kept = said.filter((f) => f.moved && f.why)
+  // Those the scan has in another shape than they stand in.
+  const unlike = said.filter((f) => f.unlike && f.hold !== 'left')
+  const { coverPct, reach } = made.report
+  const rounds = [...holds.keys()].filter((h) => said.some((f) => f.hold === 'round' && f.from.includes(h)))
   const list = (of: typeof said) => `${of.slice(0, NAMED).map((f) => `${f.face} — ${f.why}`).join('; ')}${of.length > NAMED ? `; and ${of.length - NAMED} more` : ''}`
+  const { min, max } = kernel.extent(body.shape)
+  const size = scan.bboxDiagonal / Math.max(1e-9, Math.hypot(...max.map((x, i) => x - min[i])))
   const words = [
+    ...(size > ODD_SIZE || size < 1 / ODD_SIZE ? [`The scan is ${size > 1 ? `about ${Number(size.toPrecision(2))} times as long as the body` : `about ${Number((1 / size).toPrecision(2))} times as short as the body`}: see that both are of one unit${Math.abs((size > 1 ? size : 1 / size) / 25.4 - 1) < 0.1 ? ' — 25.4 is an inch in millimetres' : ''}.`] : []),
+    // units-ok: build message, also the agent's answer
+    ...(coverPct < 50 ? [`Only ${Math.round(coverPct)} % of the body’s skin has scan within ${mmWords(reach)} mm of it: see that the body lies where the scan does and is of its size.`] : []),
     ...(stayed.length > 0 ? [`${stayed.length === 1 ? 'A face stays' : `${stayed.length} faces stay`} where ${stayed.length === 1 ? 'it was' : 'they were'}: ${list(stayed)}.`] : []),
     ...(kept.length > 0 ? [`Moved, but not in all: ${list(kept)}.`] : []),
+    // units-ok: build message, also the agent's answer
+    ...(unlike.length > 0 ? [`The scan is of another shape than ${unlike.length === 1 ? 'a face' : `${unlike.length} faces`} as made: ${list(unlike.map((f) => ({ ...f, why: `${f.hold === 'round' ? 'put back at its own radius, ' : ''}the scan up to ${mmWords(f.after?.max ?? 0)} mm off it` })))}.`] : []),
+    ...(rounds.length > 0 ? [`${rounds.length === 1 ? 'A face held is a round, which goes' : `${rounds.length} of the faces held are rounds, which go`} with the faces ${rounds.length === 1 ? 'it runs' : 'they run'} between: hold those.`] : []),
   ]
-  const refit: RefitSaid = { faces: said.map(({ from: _from, ...f }) => (void _from, f)), relations }
+  const refit: RefitSaid = { faces: said.map(({ from: _from, ...f }) => (void _from, f)), relations, coverPct }
   return { shape: made.shape, history: made.history, note: refitWords(refit), refit, warning: words.length > 0 ? words.join(' ') : null }
 }
 

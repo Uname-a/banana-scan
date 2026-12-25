@@ -2963,12 +2963,12 @@ export class Builder {
       case 'splitFace':
         return this.splitFaceOf(step, body)
       case 'untrim': {
-        const { shape, said } = untrimmed(k, body, step, this.findFaces(step.body, step.faces, step.id, { asked: step.facesWhere }), step.edges.length > 0 ? this.findEdges(step.body, step.edges, step.id) : { hashes: [] })
+        const { shape, said } = untrimmed(k, body, step, this.findFaces(step.body, step.faces, step.id, { asked: step.facesWhere }), step.edges.length > 0 ? this.findEdges(step.body, step.edges, step.id, {}) : { hashes: [] })
         return { shape, history: new Map(), untrimmed: said }
       }
       case 'refitBody': {
         const prints = new Map(this.topology(body, 1).faces.map((f) => [f.hash, f.fingerprint]))
-        const { warning, ...made } = refitted(k, body, step, this.scanSurface(), prints, (faces) => this.findFaces(step.body, faces, step.id), (shape, faces) => this.withoutFaces(shape, faces))
+        const { warning, ...made } = refitted(k, body, step, this.scanSurface(), prints, (faces) => this.findFaces(step.body, faces, step.id, {}), (shape, faces) => this.withoutFaces(shape, faces))
         try {
           this.mustReadBack(body.name, made.shape, false)
         } catch (e) {

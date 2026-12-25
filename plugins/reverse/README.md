@@ -396,7 +396,8 @@ the Move or takes it out.
    loosely or left; what is parallel, square, on one axis, in one plane or of
    one radius stays so where the scan is off it by no more than the
    tolerance. A freeform face stays, and so does one with too little scan
-   under it; the row names them.
+   under it; the row names them, and the faces the scan has in another shape:
+   stepped, bowed or of another radius.
    **Hole** drills along a cylinder or circle element, or a round face of
    the body, through or to a depth — or into a flat face at its centre, a
    standoff's top, its **Insert** list sizing it for a heat-set insert (CNC

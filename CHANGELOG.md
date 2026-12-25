@@ -21,11 +21,13 @@ the same number as `appVersion`. How a release is cut is in
   than a tolerance, and let go where it is off by more. Each face is told
   with how far it went and turned, how much of it is scanned, and how the
   scan lay and lies off it; a freeform face, and one with too little scan
-  under it, stays and is named. A result that is not a valid closed solid is
+  under it, stays and is named, and so is one the scan has in another shape:
+  stepped, bowed or of another radius. A body that lies elsewhere than the
+  scan, or is in inches, is told. A result that is not a valid closed solid is
   refused with the face that broke it. **Untrim** takes a face as a surface
   of its own, a sheet beside the body: the whole of it, or with a hole closed
   or a side carried on. Both are made again after a change above them. A
-  project with one does not open in an earlier version. For an agent:
+  project with one does not open right in an earlier version. For an agent:
   `{ kind: "refitBody", body, hold, holds }` and `result.refit`;
   `{ kind: "untrim", body, faces, edges, by }` and `result.untrimmed`.
 
