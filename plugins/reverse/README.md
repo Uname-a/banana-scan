@@ -1084,9 +1084,35 @@ points than the one without tangency is put back as that (`takenBack`).
 Where the kernel sews no solid — two corners on one spot, at a slit of no
 width — the command lays the net out again in 1.4 and 0.7 times as many.
 
+Held against real scans, every one closed, valid and closed again when read
+back from STEP; the share of the scan within 0.1 mm of the body, how far the
+body stands off the scan at worst, and the whole time:
+
+| Scan | Triangles | Patches | Within 0.1 mm | Body off at worst | Time |
+| --- | --- | --- | --- | --- | --- |
+| flange | 171,032 | 463 | 99.5 % | 0.27 mm | 75 s |
+| plate | 135,084 | 422 | 99.4 % | 0.48 mm | 90 s |
+| bracket | 122,274 | 449 | 99.7 % | 0.31 mm | 90 s |
+| link | 61,330 | 384 | 99.6 % | 0.38 mm | 73 s |
+| block | 113,479 | 403 | 99.2 % | 0.90 mm | 84 s |
+| wedge | 105,925 | 343 | 99.5 % | 0.37 mm | 65 s |
+| corner | 137,124 | 420 | 99.9 % | 0.65 mm | 77 s |
+| bolt | 109,064 | 764 | 98.9 % | 0.86 mm | 149 s |
+| housing, 900 asked | 298,148 | 959 | 98.4 % | 0.79 mm | 193 s |
+| fridge bracket | 288,582 | 680 | 98.8 % | 0.86 mm | 141 s |
+| screw (organic) | 89,018 | 376 | 99.9 % | 0.20 mm | 71 s |
+| fulcrum (organic) | 3,662 | 389 | 94.1 % | 1.19 mm | 52 s |
+| a face scanned whole (organic) | 199,730 | 600 | 95.7 % | 0.71 mm | 164 s |
+| moulded cap, two skins | 1,365,427 | 1,399 | 94.8 % | 2.95 mm | 619 s |
+| spur gear | 500,000 | 1,730 | 91.0 % | 3.50 mm | 501 s |
+
+The cap in mode organic, 400 patches, holds 81 %. Two of them, the gear and
+the cap, take over five minutes.
+
 Not there yet: a loft through curves on the mesh (Loft lofts between
 sketches today), Auto layout on an open scan, and a whole real mechanical
-part. On the sample fridge bracket (288,582 triangles) the creases left one
+part laid out by its creases, in dozens of patches where the even net takes
+hundreds. On the sample fridge bracket (288,582 triangles) the creases left one
 region of 95 % of it; laid out from its 21 faces, 20 cells in 36 s hold
 72.1 % of its triangles and the build makes all of them in 52 s: 22 patches,
 0.031 mm RMS at the median, 0.92 mm at worst — a cell at the flange's
