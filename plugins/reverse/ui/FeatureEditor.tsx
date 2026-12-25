@@ -18,7 +18,7 @@ import { NameField } from '../../../src/ui/RefSelect'
 import { COINCIDENCE_MM, type Relation, relationsFor, relationWords, TILT_TOLERANCE_DEG } from '../core/autoConstrain'
 import { findRegions } from '../core/regions'
 import { WRAP_REGION_MAX_STRETCH_PCT } from '../core/wrapRegion'
-import { type AxisRef, type ChamferMode, constrainRefs, type ExtendWay, type FillHold, type SketchFeature, type SplitKeep, type SurfaceShape, type ThickenSide, type TrimTool } from '../core/features'
+import { type AxisRef, type ChamferMode, constrainRefs, type CurveFeature, type ExtendWay, type FillHold, type SketchFeature, type SplitKeep, type SurfaceShape, type ThickenSide, type TrimTool } from '../core/features'
 import { INSERT_SIZES, insertHole, insertSize } from '../core/inserts'
 import { copiesOf, notRepeated } from '../core/patternFeatures'
 import { snapFitKind } from '../core/snapFace'
@@ -35,6 +35,7 @@ import { AnalysisRow, BuildSays, ClearPicks, Num, OpFields, PreviewLine, StepFil
 import { fileSize } from './featureReading'
 import { lenBare, lenShort } from './reLength'
 import { PlaneSelect } from './PlaneSelect'
+import { CurveFields } from './CurveFields'
 import { SweepFields } from './SweepFields'
 import { isTrimElement } from '../state/reDrafts'
 import { NetworkFields } from './NetworkEditor'
@@ -84,7 +85,7 @@ export function FeatureEditor() {
   const describeEdge = describeEdgeIn(len.units)
   const set = (patch: Partial<FeatureDraft>) => re.getState().setFeatureDraft(patch)
   const ready = featureDraftReady(d)
-  const title: Record<FeatureDraftKind, string> = { network: 'Patch network', import: 'Import STEP', moveBody: 'Move body', offsetBody: 'Offset body', draft: 'Draft', moveFace: 'Move face', deleteFace: 'Delete face', shell: 'Shell', fillet: 'Fillet', chamfer: 'Chamfer', hole: 'Hole', thread: 'Thread', extract: 'Extract', gear: 'Gear', cutPlane: 'Cut by plane', mirror: 'Mirror', boolean: 'Combine bodies', sheet: 'Sheet', split: 'Split', loft: 'Loft', sweep: 'Sweep', wrap: 'Wrap onto surface', thicken: 'Thicken', extend: 'Extend sheet', fill: 'Fill opening', pattern: 'Pattern', surface: 'Fit surface', trim: 'Trim' }
+  const title: Record<FeatureDraftKind, string> = { network: 'Patch network', import: 'Import STEP', moveBody: 'Move body', offsetBody: 'Offset body', draft: 'Draft', moveFace: 'Move face', deleteFace: 'Delete face', shell: 'Shell', fillet: 'Fillet', chamfer: 'Chamfer', hole: 'Hole', thread: 'Thread', extract: 'Extract', gear: 'Gear', cutPlane: 'Cut by plane', mirror: 'Mirror', boolean: 'Combine bodies', sheet: 'Sheet', split: 'Split', curve: 'Curve', loft: 'Loft', sweep: 'Sweep', wrap: 'Wrap onto surface', thicken: 'Thicken', extend: 'Extend sheet', fill: 'Fill opening', pattern: 'Pattern', surface: 'Fit surface', trim: 'Trim' }
   const sketches = features.filter((f): f is SketchFeature => f.kind === 'sketch')
   const testKind = d.kind === 'cutPlane' ? 'cut-plane' : d.kind === 'moveFace' ? 'move-face' : d.kind === 'deleteFace' ? 'delete-face' : d.kind === 'offsetBody' ? 'offset-body' : d.kind === 'moveBody' ? 'move-body' : d.kind
   const bodySelect = (value: number | null, onChange: (id: number | null) => void, label = 'Body', testId = `${testKind}-body`) => (
@@ -814,15 +815,17 @@ export function FeatureEditor() {
       // and never what lies between — that is a solid's wall.
       const ofSheet = bodies.find((b) => b.id === d.body)?.surface === true
       const piece = ofSheet ? 'piece' : 'fragment'
+      // A curve on a sheet cuts it along itself.
+      const lines = ofSheet ? features.filter((f) => f.kind === 'curve' && f.id !== d.featureId) : []
       fields = (
         <>
           {bodySelect(d.body, (body) => set({ body, tools: d.tools.filter((t) => t !== body), ...(bodies.find((b) => b.id === body)?.surface && d.keep === 'between' ? { keep: 'scan' as SplitKeep } : {}) }))}
           <div className="field">
             <span>Cut with</span>
             <span className="picked" data-test="split-tools">
-              {sheets.length === 0
+              {sheets.length + lines.length === 0
                 ? 'Make a sheet first'
-                : sheets.map((b) => (
+                : [...sheets, ...lines].map((b) => (
                     <label key={b.id} className="checkrow">
                       <input type="checkbox" data-test="split-tool" checked={d.tools.includes(b.id)} onChange={(e) => set({ tools: e.target.checked ? [...d.tools, b.id] : d.tools.filter((t) => t !== b.id) })} />
                       <span>{b.name}</span>
@@ -1001,10 +1004,13 @@ export function FeatureEditor() {
       )
       break
     }
+    case 'curve':
+      fields = <CurveFields source={d.source} smooth={d.smooth === true} sketches={sketches} curves={features.filter((f): f is CurveFeature => f.kind === 'curve' && f.id !== d.featureId)} curve={preview.status === 'ok' ? preview.curve : undefined} onChange={(source) => set({ source })} onSmooth={(smooth) => set({ smooth })} />
+      break
     case 'sweep':
       fields = (
         <>
-          <SweepFields profile={d.profile} path={d.path} route={d.route} sketches={sketches} onChange={set} />
+          <SweepFields profile={d.profile} path={d.path} route={d.route} sketches={sketches} curves={features.filter((f) => f.kind === 'curve' && f.id !== d.featureId)} onChange={set} />
           {d.route && <Num label="Bend radius" testId="sweep-bend-radius" slot="route.bendRadius" value={d.route.bendRadius} nominal="radius" onCommit={(v) => d.route && set({ route: { ...d.route, bendRadius: Math.abs(v) } })} hint="On the centreline, for every bend without a radius of its own. A bend that does not fit its straights is refused, saying the most it takes." />}
           <OpFields op={d.op} canCut={bodies.some((b) => !b.surface)} testPrefix="sweep" onOp={(op) => set({ op })} />
         </>
@@ -1042,12 +1048,36 @@ export function FeatureEditor() {
           )}
           <label className="field">
             <span>Kind</span>
-            <select data-test="pattern-mode" value={d.mode} onChange={(e) => set({ mode: e.target.value as 'circular' | 'linear', step: e.target.value === 'circular' ? 360 : len.fromDisplay(len.step(10)) })}>
+            <select data-test="pattern-mode" value={d.mode} onChange={(e) => set({ mode: e.target.value as 'circular' | 'linear' | 'curve', step: e.target.value === 'circular' ? 360 : e.target.value === 'curve' ? 0 : len.fromDisplay(len.step(10)), ...(e.target.value === 'curve' && d.path === undefined ? { path: [...features].reverse().find((f) => f.kind === 'curve')?.id } : {}) })}>
               <option value="circular">Circular, about an axis</option>
               <option value="linear">Linear, along a direction</option>
+              <option value="curve" disabled={!features.some((f) => f.kind === 'curve' || f.kind === 'sketch')}>
+                Along a curve
+              </option>
             </select>
           </label>
-          <label className="field">
+          {d.mode === 'curve' && (
+            <>
+              <label className="field">
+                <span>Along</span>
+                <select data-test="pattern-path" value={d.path ?? ''} onChange={(e) => set({ path: e.target.value === '' ? undefined : Number(e.target.value) })}>
+                  <option value="">Select…</option>
+                  {features
+                    .filter((f) => (f.kind === 'curve' || f.kind === 'sketch') && f.id !== d.featureId)
+                    .map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="checkrow">
+                <input type="checkbox" data-test="pattern-turn" checked={d.turn === true} onChange={(e) => set({ turn: e.target.checked })} />
+                <span>Turn the copies with it</span>
+              </label>
+            </>
+          )}
+          {d.mode !== 'curve' && <label className="field">
             <span>{d.mode === 'circular' ? 'About' : 'Along'}</span>
             <RefPicker
               value={chosen || null}
@@ -1057,12 +1087,12 @@ export function FeatureEditor() {
               onChange={(key) => set({ axis: options.find((o) => o.key === key)?.ref ?? null })}
               onHover={(key) => hintAxis(key, options, chosen)}
             />
-          </label>
+          </label>}
           <Num label="Count" unit="" testId="pattern-count" slot="count" value={d.count} onCommit={(v) => set({ count: Math.max(2, Math.round(Math.abs(v))) })} hint="Copies in all, the body itself counted" />
           {d.mode === 'circular' ? (
             <Num label="Over" unit="°" testId="pattern-step" slot="step" value={d.step} nominal="angle" onCommit={(v) => set({ step: Math.abs(v) })} hint="The angle from the first copy to the last: 360° spreads them evenly round" />
           ) : (
-            <Num label="Spacing" testId="pattern-step" slot="step" value={d.step} nominal="length" onCommit={(v) => set({ step: Math.abs(v) })} hint="The distance from one copy to the next" />
+            <Num label="Spacing" testId="pattern-step" slot="step" value={d.step} nominal="length" onCommit={(v) => set({ step: Math.abs(v) })} hint={d.mode === 'curve' ? 'The distance from one copy to the next, along the curve; 0 spreads them evenly to its end' : 'The distance from one copy to the next'} />
           )}
           {d.mode === 'linear' && (
             <>

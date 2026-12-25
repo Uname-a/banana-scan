@@ -18,6 +18,7 @@ import { type Command, CommandError } from '../../../src/plugins/api'
 import { useStore } from '../../../src/state/store'
 import { wrapOffsets } from '../core/features'
 import { pickedProfiles, sweepPath } from '../core/profiles'
+import { runFrom } from '../core/sweepCurve'
 import { curveLength, curveOfCircle, curveOfPieces, curveOfPoints, PATH_PLANES_MAX, type PathCurve, type PathPlane, planesAlong, stationLengths, type StationsAsk } from '../core/pathPlanes'
 import { wrapSurfaceOf } from '../core/resolve'
 import { routePieces, type SweepRoute } from '../core/sweepRoute'
@@ -25,7 +26,8 @@ import { placeFlat, polygonOf, profilesMiddle, wrapDepthProblem, wrapFacts, wrap
 import { layOutRegion, regionDevelopment, type RegionLayout, stretchProblem, stretchUnder, WRAP_REGION_MAX_STRETCH_PCT } from '../core/wrapRegion'
 import { regionOf } from './reSurfaceRegion'
 import { commandHost } from '../../../src/commands/host'
-import { ready, type Ref, regionKeys, regionPickOf, sketchNamed } from './reCommandCore'
+import { curveNamed } from './reFeatureInput'
+import { re, ready, type Ref, regionKeys, regionPickOf, sketchNamed } from './reCommandCore'
 import { featureRef, regionsIn } from './reSchemas'
 
 const r3 = (v: number) => roundTo(v, 3)
@@ -146,6 +148,7 @@ export type PathIn =
   | { route: SweepRoute }
   | { points: Vec3[] }
   | { sketch: Ref; from?: Vec3 }
+  | { curve: Ref; from?: Vec3 }
   | { element: Ref; fromDeg?: number; toDeg?: number }
 
 const pathIn = oneOf(
@@ -153,6 +156,7 @@ const pathIn = oneOf(
     obj({ route: obj({ points: arr(vec3('[x, y, z] mm.'), 'The corners, ends first and last.', { minItems: 2 }), bendRadius: num('mm.', { exclusiveMinimum: 0 }), radii: arr({ description: 'A bend’s own radius, mm, or null.' }) }, ['points', 'bendRadius'], 'A route of straights and tangent bends, as reverse.scan.tube_trace gives it and a sweep takes it.') }, ['route'], 'A route in 3D.'),
     obj({ points: arr(vec3('[x, y, z] mm.'), 'In order along the curve; closed where the last is the first.', { minItems: 2 }) }, ['points'], 'A run of points — a traced centreline’s stations, a section’s outline from section.get { space: "world" }: its tangent read over a reach either side, so scatter does not tip the planes.'),
     obj({ sketch: featureRef('sketch'), from: vec3('Start from the end nearest this point (the end nearest the sketch’s origin by default).') }, ['sketch'], 'A sketch’s one chain of lines, arcs and splines end to end.'),
+    obj({ curve: featureRef('curve'), from: vec3('Start from the end nearest this point — a closed curve, from the place nearest it (as the curve runs by default).') }, ['curve'], 'A Curve feature, as last built: the plane at 0 is what to sketch a sweep’s profile along it on.'),
     obj({ element: elementRefIn, fromDeg: num('A circle: where the arc starts, degrees about its normal from the first direction the answer gives (0 by default).'), toDeg: num('Where it ends (fromDeg + 360 by default: the whole circle).') }, ['element'], 'A measured line (its drawn length), circle (or an arc of it), or a cylinder’s or cone’s axis over its length.'),
   ],
   'The curve the planes stand square to.',
@@ -183,6 +187,15 @@ export async function curveOf(path: PathIn): Promise<{ curve: PathCurve; what: s
     const made = sweepPath(sketch, path.from ?? sketch.frame.origin)
     if (typeof made === 'string') fail(made)
     return { curve: sure(curveOfPieces((made as Exclude<typeof made, string>).pieces)), what: sketch.name }
+  }
+  if ('curve' in path) {
+    await ready()
+    const f = curveNamed(path.curve)
+    const built = re().results[f.id]?.curve
+    if (!built) return fail(`${f.name} is not built${re().results[f.id]?.message ? `: ${re().results[f.id]?.message}` : ' yet.'}`)
+    const run = path.from ? runFrom(built.pieces, path.from) : null
+    if (typeof run === 'string') fail(run)
+    return { curve: sure(curveOfPieces(run && typeof run !== 'string' ? run.pieces : built.pieces)), what: f.name }
   }
   const e = findElement(path.element)
   const f = e.fit
@@ -229,7 +242,7 @@ export const planesAlongPath: Command<{ path: PathIn; stations: StationsAsk; up?
   name: 'along_path',
   title: 'Planes along a path',
   description:
-    'Datum planes square to a curve at stations along it — to cut sections across a bent tube, a rail or a swept rim (section.cut across the plane), sketch a sweep’s profile on (reverse.feature.add { kind: "sketch", plane: { kind: "plane", id } }), or slice it (reverse.section.stack). path: a route in 3D (reverse.scan.tube_trace’s route), a run of points (a traced centreline, a section outline in world from section.get), a sketch’s one chain, or a measured line, circle (an arc of it with fromDeg, toDeg) or axis. stations: every spacing mm from the start (ends: true puts one at the far end too), count spread evenly, or at, lengths along it. Each plane’s normal is the curve’s tangent there, and its sheet (basisU, basisV) is carried along the curve turning as little as it can — sections across a bend keep the same way up; up sets the first sheet’s v (the coordinate axis furthest from the tangent by default). With create (the default) each is made a plane element of 3D Measure, named “<name> 1” on (name: “Station” by default), in one undo step; create: false only reads them. Returns the curve’s length and per plane s (mm along), origin, normal, basisU, basisV, the element made, plane — { kind: "oriented", point, normal } as a sketch or a stack takes it — and construct, for element.construct.',
+    'Datum planes square to a curve at stations along it — to cut sections across a bent tube, a rail or a swept rim (section.cut across the plane), sketch a sweep’s profile on (reverse.feature.add { kind: "sketch", plane: { kind: "plane", id } }), or slice it (reverse.section.stack). path: a route in 3D (reverse.scan.tube_trace’s route), a run of points (a traced centreline, a section outline in world from section.get), a sketch’s one chain, a Curve feature, or a measured line, circle (an arc of it with fromDeg, toDeg) or axis. stations: every spacing mm from the start (ends: true puts one at the far end too), count spread evenly, or at, lengths along it. Each plane’s normal is the curve’s tangent there, and its sheet (basisU, basisV) is carried along the curve turning as little as it can — sections across a bend keep the same way up; up sets the first sheet’s v (the coordinate axis furthest from the tangent by default). With create (the default) each is made a plane element of 3D Measure, named “<name> 1” on (name: “Station” by default), in one undo step; create: false only reads them. Returns the curve’s length and per plane s (mm along), origin, normal, basisU, basisV, the element made, plane — { kind: "oriented", point, normal } as a sketch or a stack takes it — and construct, for element.construct.',
   input: obj(
     {
       path: pathIn,

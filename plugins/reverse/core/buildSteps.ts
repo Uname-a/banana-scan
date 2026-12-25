@@ -8,7 +8,7 @@ import type { SectionFrame } from '../../../src/core/section/frame'
 import type { FitData, Vec3 } from '../../../src/core/types'
 import type { Pose } from '../../../src/core/systems'
 import type { ConstrainMode, ConstrainRef } from './autoConstrain'
-import type { BodyOp, BooleanOp, ChamferMode, RegionPick, EdgeRef, ExtendWay, ExtrudeUntil, FaceProfile, FaceRef, FillHold, NetworkFeature, Primitive, SplitKeep, SurfaceFitParams, SurfaceShape, ThickenSide, TrimPrimitive, VariableEdge } from './features'
+import type { BodyOp, BooleanOp, ChamferMode, CurveOn, CurveSource, RegionPick, EdgeRef, ExtendWay, ExtrudeUntil, FaceProfile, FaceRef, FillHold, NetworkFeature, Primitive, SplitKeep, SurfaceFitParams, SurfaceShape, ThickenSide, TrimPrimitive, VariableEdge } from './features'
 import type { LoopPiece, Profile } from './kernel'
 import type { ShadowSource } from './shadowPieces'
 import type { SweepRoute } from './sweepRoute'
@@ -132,6 +132,9 @@ export type BuildStep =
   | { kind: 'moveBody'; id: number; name: string; bodies: number[]; matrix: number[]; copy: boolean }
   | { kind: 'sheet'; id: number; name: string; sketchId: number; chains: LoopPiece[][]; dir: Vec3; from: number; to: number }
   | { kind: 'split'; id: number; name: string; body: number; tools: number[]; keep: SplitKeep; tolerance: number; overlap: number; within?: number }
+  /** A curve, read off the scan where the scan is (curveBuild.ts): its
+   *  planes found, a dropped sketch's pieces lifted. */
+  | { kind: 'curve'; id: number; name: string; source: Exclude<CurveSource<PlaneGeometry>, { by: 'project' }> | { by: 'project'; sketchId: number; pieces: LoopPiece[]; dir: Vec3; on: CurveOn; way?: 'both' | 'along' | 'against' }; tolerance?: number; smooth?: boolean }
   /** `sketches` are the sketches the profiles were taken from, in order —
    *  taken again from those the build placed anew; `sketchNames` their
    *  names, for a refusal to name them. */
@@ -140,14 +143,16 @@ export type BuildStep =
    *  again from those the build placed anew; `from`, a point of the profile:
    *  the end of the path it starts at is the one nearest it. `route`: what
    *  the path was made from where no sketch gave it. */
-  | { kind: 'sweep'; id: number; name: string; profile: Profile; path: LoopPiece[]; from: Vec3; sketches: number[]; route?: SweepRoute; op: BodyOp; target?: number }
+  /** With `curve` the path is that curve as the build made it, `path` empty
+   *  and `normal` the way the profile's plane faces. */
+  | { kind: 'sweep'; id: number; name: string; profile: Profile; path: LoopPiece[]; from: Vec3; sketches: number[]; route?: SweepRoute; curve?: number; normal?: Vec3; op: BodyOp; target?: number }
   /** A sketch's profiles wrapped onto a cylinder, cone or plane and given
    *  a depth along its normal — see WrapFeature and core/buildWrap.ts.
    *  `sketches`: the one sketch, as a loft's. */
   | ({ kind: 'wrap'; id: number; name: string; sketchId: number; regions: string[]; regionsByPlace?: string[]; regionPick?: RegionPick['given']; maxStretchPct?: number; sketches: number[]; op: BodyOp; target?: number } & WrapGeometry)
   /** A sheet body made a solid — see ThickenFeature. */
   | { kind: 'thicken'; id: number; name: string; sheet: number; thickness: number; side: ThickenSide; op: BodyOp; target?: number }
-  | { kind: 'pattern'; id: number; name: string; body: number; mode: 'circular' | 'linear'; origin: Vec3; dir: Vec3; count: number; step: number; grid?: { dir: Vec3; count: number; step: number }; skip?: number[]; features?: { id: number; name: string; later: number[] }[] }
+  | { kind: 'pattern'; id: number; name: string; body: number; mode: 'circular' | 'linear' | 'curve'; origin: Vec3; dir: Vec3; count: number; step: number; along?: { path: number; what: string; pieces?: LoopPiece[]; turn: boolean }; grid?: { dir: Vec3; count: number; step: number }; skip?: number[]; features?: { id: number; name: string; later: number[] }[] }
   /** The surface is fitted where the scan is — in the kernel worker, which
    *  holds the scan's vertices for the live map — so the step carries the
    *  region and the parameters, not points — and, for a region read facing

@@ -9,6 +9,9 @@
 import type { Vec3 } from '../../../src/core/types'
 import type { EdgeInfo, FaceInfo, FeatureResult, SurfaceReport } from '../core/build'
 import { referencesOf, type Feature } from '../core/features'
+import type { BuiltCurve } from '../core/curveBuild'
+import type { LoopPiece } from '../core/kernelTypes'
+import { curveOfPieces } from '../core/pathPlanes'
 import { describePlaneRef } from '../core/resolve'
 import type { KernelMesh } from '../core/kernel'
 import { exprsForCommand, featureExpressionErrors, fieldsReading, idleParameters, PARAMETER_KINDS, usersOf } from '../core/parameters'
@@ -156,8 +159,33 @@ export function resultOut(r: FeatureResult | undefined) {
     ...(r.offScan?.length ? { offScan: r.offScan } : {}),
     ...(r.sewn ? { sewn: sewnOut(r.sewn) } : {}),
     ...(r.copied ? { copied: { made: r.copied.made, ...(r.copied.skipped.length > 0 ? { skipped: r.copied.skipped } : {}), ...(r.copied.idle.length > 0 ? { idle: r.copied.idle } : {}) } } : {}),
+    ...(r.curve ? { curve: curveOut(r.curve) } : {}),
     ...(r.filled ? { filled: { patches: r.filled.patches, gap: Math.round(r.filled.gap * 1e4) / 1e4, ...(r.filled.angle !== null ? { offTangentDeg: Math.round(r.filled.angle * 1e2) / 1e2 } : {}) } } : {}),
     ...(r.trim ? { trim: { faces: r.trim.faces, kept: r.trim.kept, closed: r.trim.closed, openEdges: r.trim.openEdges.length, nonManifoldEdges: r.trim.nonManifoldEdges.length } } : {}),
+  }
+}
+
+/** A curve as an answer gives it: how long it is and of what, its ends with
+ *  the way it leaves and arrives, and how near what it was read from — and
+ *  the scan — it runs. */
+export function curveOut(c: BuiltCurve): Record<string, unknown> {
+  const r = (x: number, k = 1e4) => Math.round(x * k) / k || 0
+  const v = (p: Vec3, k = 1e4) => p.map((x) => r(x, k))
+  const path = curveOfPieces(c.pieces)
+  if (typeof path === 'string') throw new Error(path)
+  const first = path.spans[0]
+  const last = path.spans[path.spans.length - 1]
+  const count = (kind: LoopPiece['kind']) => c.pieces.filter((p) => p.kind === kind).length
+  const kinds = { lines: count('line'), arcs: count('arc'), circles: count('circle'), splines: count('spline') }
+  return {
+    length: r(c.length),
+    ...(c.closed ? { closed: true } : {}),
+    pieces: Object.fromEntries(Object.entries(kinds).filter(([, n]) => n > 0)),
+    start: { at: v(first.start), way: v(first.at(0).tangent, 1e6) },
+    ...(c.closed ? {} : { end: { at: v(last.end), way: v(last.at(last.length).tangent, 1e6) } }),
+    fit: { rms: r(c.fit.rms), max: r(c.fit.max) },
+    ...(c.off ? { offScan: { rms: r(c.off.rms), max: r(c.off.max), at: v(c.off.at, 1e3) } } : {}),
+    ...(c.size !== undefined ? { tubeSize: r(c.size, 1e3) } : {}),
   }
 }
 

@@ -14,7 +14,7 @@ import { addScaled, cross, dot, normalize } from '../../../src/core/vec'
 import { CommandError } from '../../../src/plugins/api'
 import { useStore } from '../../../src/state/store'
 import { evaluateFor } from '../core/expression'
-import { bodyMaker, type ExtrudeExtent, type Feature, type LoftFeature, type NetworkCurve, type NetworkNode, planeOffset, type PlaneRef, planeTakesOffset, revolveMaxDeg, type SketchFeature, type SketchInset, type TrimTool } from '../core/features'
+import { bodyMaker, type CurveFeature, type CurveSide, type CurveSource, type ExtrudeExtent, type Feature, type LoftFeature, type NetworkCurve, type NetworkNode, planeOffset, type PlaneRef, planeTakesOffset, revolveMaxDeg, type SketchFeature, type SketchInset, type TrimTool } from '../core/features'
 import { SPANS_MAX, SPANS_MIN } from '../core/networkCurve'
 import { DEFAULT_NETWORK_FIT } from '../state/reNetworkDraft'
 import { describePlaneRef, resolveHoleAxis, resolvePlaneFrame } from '../core/resolve'
@@ -283,10 +283,14 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
       for (const k of ['from', 'to']) if (has(k)) out[k] = input[k]
       break
     case 'split':
-      if (has('tools')) out.tools = (input.tools as Ref[]).map((t) => bodyNamed(t).id)
+      if (has('tools')) out.tools = (input.tools as Ref[]).map((t) => (curveIs(t) ?? bodyNamed(t)).id)
       for (const k of ['keep', 'tolerance', 'overlap']) if (has(k)) out[k] = input[k]
       // null takes within off: the whole sheet cuts again.
       if (has('within')) out.within = input.within ?? undefined
+      break
+    case 'curve':
+      if (has('source')) out.source = curveSourceIn(s, input.source as Json)
+      for (const k of ['tolerance', 'smooth']) if (has(k)) out[k] = input[k] || undefined
       break
     case 'loft':
       if (has('sketches')) out.sketches = (input.sketches as Ref[]).map((t) => sketchNamed(t).id)
@@ -295,8 +299,8 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
     case 'sweep':
       if (has('profile')) out.profile = sketchNamed(input.profile as Ref).id
       if (has('path') && has('route')) invalid('A sweep follows path or route, not both.')
-      if (!editing && !has('path') && !has('route')) invalid('A sweep takes path — a sketch’s one chain — or route: points and a bend radius in 3D.')
-      if (has('path')) Object.assign(out, { path: sketchNamed(input.path as Ref).id, route: undefined })
+      if (!editing && !has('path') && !has('route')) invalid('A sweep takes path — a sketch’s one chain, or a curve — or route: points and a bend radius in 3D.')
+      if (has('path')) Object.assign(out, { path: pathNamed(input.path as Ref).id, route: undefined })
       if (has('route')) Object.assign(out, { route: input.route, path: null })
       if (has('op')) out.op = input.op
       break
@@ -342,8 +346,18 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
       if (has('target') && input.target !== null && !has('op')) out.op = 'join'
       break
     case 'pattern':
+      if (!editing && !has('mode') && !has('path')) invalid('Say how the copies stand: mode "circular", "linear" or "curve".')
       if (!editing && !has('body') && !has('features')) invalid('Name the body it copies (body), or the features it repeats (features).')
       if (has('axis')) out.axis = axisOf(input.axis as Json)
+      if (has('path')) {
+        out.path = pathNamed(input.path as Ref).id
+        if (!has('mode')) out.mode = 'curve'
+      }
+      if ((input.mode ?? out.mode ?? (box as { mode?: string }).mode) === 'curve') {
+        if (!editing && !has('path')) invalid('mode: "curve" stands the copies along a path: name a curve or a sketch (path).')
+        if (!editing && !has('step')) out.step = 0
+      } else if (!editing && (!has('axis') || !has('step'))) invalid('A pattern about an axis or along one takes axis and step.')
+      if (has('turn')) out.turn = input.turn
       if (has('axis2')) out.axis2 = input.axis2 === null ? null : axisOf(input.axis2 as Json)
       for (const k of ['mode', 'count', 'step', 'count2', 'step2']) if (has(k)) out[k] = input[k]
       if (has('features')) {
@@ -507,6 +521,48 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
       break
   }
   return out
+}
+
+/** A curve's source as it was handed in, its sketches, bodies and curves by
+ *  id and its planes and faces picked. */
+function curveSourceIn(s: ReverseSession, input: Json): CurveSource {
+  const on = (ref: unknown): 'scan' | number => (ref === undefined || ref === 'scan' ? 'scan' : bodyNamed(ref as Ref).id)
+  switch (input.by) {
+    case 'points':
+      return { ...input, on: input.on === 'middle' || input.on === 'free' ? input.on : on(input.on) } as CurveSource
+    case 'rim':
+      return { ...input, on: on(input.on) } as CurveSource
+    case 'project':
+      return { ...input, sketchId: sketchNamed(input.sketchId as Ref).id, on: on(input.on) } as CurveSource
+    case 'offset':
+      return { ...input, curve: curveNamed(input.curve as Ref).id, on: on(input.on) } as CurveSource
+    case 'meet': {
+      const side = (x: Json): CurveSide => {
+        if ('at' in x) return x as unknown as CurveSide
+        if ('plane' in x) return { plane: planeOf(s, x.plane as Json) }
+        const body = bodyNamed(x.body as Ref)
+        return { body: body.id, ...(x.face !== undefined ? { face: facePicked(s, body, x.face as FacePickIn).fingerprint } : {}) }
+      }
+      const [a, b] = input.sides as Json[]
+      return { ...input, sides: [side(a), side(b)] } as CurveSource
+    }
+    default:
+      return input as unknown as CurveSource
+  }
+}
+
+/** What a sweep follows: a sketch, or a Curve. */
+const pathNamed = (ref: Ref) => (featureNamed(ref).kind === 'curve' ? curveNamed(ref) : sketchNamed(ref))
+
+/** A Curve feature by id or name. */
+/** The curve of that id or name, where there is one: a body is what else
+ *  it may name. */
+const curveIs = (ref: Ref) => re().features.find((f): f is CurveFeature => f.kind === 'curve' && (typeof ref === 'number' ? f.id === ref : f.name.toLowerCase() === String(ref).trim().toLowerCase()))
+
+export function curveNamed(ref: Ref): CurveFeature {
+  const f = featureNamed(ref)
+  if (f.kind !== 'curve') invalid(`${f.name} is a ${f.kind}, not a curve (reverse.feature.add { kind: "curve" }).`)
+  return f as CurveFeature
 }
 
 /** Why a feature's box will not make its feature. */

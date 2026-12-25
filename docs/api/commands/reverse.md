@@ -414,10 +414,10 @@ Add a feature at the end of the list (at the rollback bar), as the panel’s box
 | Field | Type | Req. | Description |
 |---|---|:-:|---|
 | `feature` | object |  | The feature as reverse.feature.list shows one, less its id: kind, an optional name and the kind’s fields (reverse.feature.schema { kind } gives them with an example). The usual: sketch { plane, sketch: { fit?, entities, shapes, constraints } }, extrude { sketchId, extent, op? }, revolve { sketchId, axis, op? }, thread { body, face, size }, fillet { body, edges, radius }, chamfer { body, edges, distance }, shell { body, faces, thickness }, hole { body, axis, radius?, depth? }. |
-| `feature.kind` | "sketch" \| "extrude" \| "revolve" \| "thread" \| "shell" \| "fillet" \| "chamfer" \| "hole" \| "extract" \| "gear" \| "cutPlane" \| "mirror" \| "boolean" \| "sheet" \| "split" \| "loft" \| "sweep" \| "wrap" \| "thicken" \| "pattern" \| "draft" \| "offsetBody" \| "fill" \| "extend" \| "deleteFace" \| "moveFace" \| "moveBody" \| "import" \| "surface" \| "network" \| "trim" | ✓ | What the feature is. |
+| `feature.kind` | "sketch" \| "extrude" \| "revolve" \| "thread" \| "shell" \| "fillet" \| "chamfer" \| "hole" \| "extract" \| "gear" \| "cutPlane" \| "mirror" \| "boolean" \| "sheet" \| "split" \| "loft" \| "curve" \| "sweep" \| "wrap" \| "thicken" \| "pattern" \| "draft" \| "offsetBody" \| "fill" \| "extend" \| "deleteFace" \| "moveFace" \| "moveBody" \| "import" \| "surface" \| "network" \| "trim" | ✓ | What the feature is. |
 | `feature.name` | string |  | The feature’s name (Extrude 2 when left out); unique across sketches and features. |
 | `features` | object[] |  | Several features in place of one, added in order and each built before the next (an item may name what an earlier one made); the first refused stops the rest (stopped; kept names those added). (*at least 1 item*) |
-| `features[].kind` | "sketch" \| "extrude" \| "revolve" \| "thread" \| "shell" \| "fillet" \| "chamfer" \| "hole" \| "extract" \| "gear" \| "cutPlane" \| "mirror" \| "boolean" \| "sheet" \| "split" \| "loft" \| "sweep" \| "wrap" \| "thicken" \| "pattern" \| "draft" \| "offsetBody" \| "fill" \| "extend" \| "deleteFace" \| "moveFace" \| "moveBody" \| "import" \| "surface" \| "network" \| "trim" | ✓ | What the feature is. |
+| `features[].kind` | "sketch" \| "extrude" \| "revolve" \| "thread" \| "shell" \| "fillet" \| "chamfer" \| "hole" \| "extract" \| "gear" \| "cutPlane" \| "mirror" \| "boolean" \| "sheet" \| "split" \| "loft" \| "curve" \| "sweep" \| "wrap" \| "thicken" \| "pattern" \| "draft" \| "offsetBody" \| "fill" \| "extend" \| "deleteFace" \| "moveFace" \| "moveBody" \| "import" \| "surface" \| "network" \| "trim" | ✓ | What the feature is. |
 | `detail` | "none" \| "brief" \| "full" |  | none: id, status, the bar, failed and what was read by number (fitted, picked, rounds, accept, moved); brief (the default): the row, regions, the bodies changed, made and picked; full: the feature as stored, every body, made. |
 | `after` | number \| string |  | A feature, by id or by name. |
 | `limit` | number |  | Seconds the build may spend on a step of the features added — for a round or a chamfer that may not finish: one in play longer is stopped as reverse.build.stop stops it, the feature suppressed (picks and numbers kept) and the part built without it, and this call fails saying so, with the earlier rounds its edges run into. The steps of other features keep the session's limit (300 s); a failed round's diagnosis counts against it. Not in a batch run deferred, whose build comes at its end. (*> 0*) |
@@ -513,7 +513,7 @@ What reverse.feature.add takes for one kind of feature: the JSON Schema of its f
 
 | Field | Type | Req. | Description |
 |---|---|:-:|---|
-| `kind` | "sketch" \| "extrude" \| "revolve" \| "thread" \| "shell" \| "fillet" \| "chamfer" \| "hole" \| "extract" \| "gear" \| "cutPlane" \| "mirror" \| "boolean" \| "sheet" \| "split" \| "loft" \| "sweep" \| "wrap" \| "thicken" \| "pattern" \| "draft" \| "offsetBody" \| "fill" \| "extend" \| "deleteFace" \| "moveFace" \| "moveBody" \| "import" \| "surface" \| "network" \| "trim" |  | The kind of feature. |
+| `kind` | "sketch" \| "extrude" \| "revolve" \| "thread" \| "shell" \| "fillet" \| "chamfer" \| "hole" \| "extract" \| "gear" \| "cutPlane" \| "mirror" \| "boolean" \| "sheet" \| "split" \| "loft" \| "curve" \| "sweep" \| "wrap" \| "thicken" \| "pattern" \| "draft" \| "offsetBody" \| "fill" \| "extend" \| "deleteFace" \| "moveFace" \| "moveBody" \| "import" \| "surface" \| "network" \| "trim" |  | The kind of feature. |
 | `field` | string |  | One field of the kind, or a part of one by a dotted path — "plane", "sketch.constraints", "extent.toPlane" (a branch by its kind). Only with kind. |
 | `def` | "plane" \| "face" \| "edge" \| "where" \| "faceFingerprint" \| "edgeFingerprint" \| "body" \| "feature" \| "sketchRef" \| "point" \| "pieceId" \| "construction" \| "fixed" \| "projected" \| "source" \| "relationId" \| "inferred" \| "place" \| "expr" \| "up" \| "planeOffset" |  | One part the kinds share, as a $ref names it (#/$defs/face is "face") — alone, without kind or field. |
 
@@ -529,7 +529,7 @@ Leave features out of the build, or build them again: every feature of the kinds
 
 | Field | Type | Req. | Description |
 |---|---|:-:|---|
-| `kinds` | ("sketch" \| "extrude" \| "revolve" \| "thread" \| "shell" \| "fillet" \| "chamfer" \| "hole" \| "extract" \| "gear" \| "cutPlane" \| "mirror" \| "boolean" \| "sheet" \| "split" \| "loft" \| "sweep" \| "wrap" \| "thicken" \| "pattern" \| "draft" \| "offsetBody" \| "fill" \| "extend" \| "deleteFace" \| "moveFace" \| "moveBody" \| "import" \| "surface" \| "network" \| "trim")[] |  | Every feature of these kinds. (*at least 1 item*) |
+| `kinds` | ("sketch" \| "extrude" \| "revolve" \| "thread" \| "shell" \| "fillet" \| "chamfer" \| "hole" \| "extract" \| "gear" \| "cutPlane" \| "mirror" \| "boolean" \| "sheet" \| "split" \| "loft" \| "curve" \| "sweep" \| "wrap" \| "thicken" \| "pattern" \| "draft" \| "offsetBody" \| "fill" \| "extend" \| "deleteFace" \| "moveFace" \| "moveBody" \| "import" \| "surface" \| "network" \| "trim")[] |  | Every feature of these kinds. (*at least 1 item*) |
 | `features` | (number \| string)[] |  | These features, by id or name. (*at least 1 item*) |
 | `on` | boolean |  | true (the default) leaves them out of the build; false builds them again. |
 
@@ -921,11 +921,11 @@ Change the fields of one region of the plan (reverse.plan.set) and nothing else 
 **Planes along a path** · change — one undo step  
 MCP tool `reverse_plane_along_path` — adds `wait`, `timings`
 
-Datum planes square to a curve at stations along it — to cut sections across a bent tube, a rail or a swept rim (section.cut across the plane), sketch a sweep’s profile on (reverse.feature.add { kind: "sketch", plane: { kind: "plane", id } }), or slice it (reverse.section.stack). path: a route in 3D (reverse.scan.tube_trace’s route), a run of points (a traced centreline, a section outline in world from section.get), a sketch’s one chain, or a measured line, circle (an arc of it with fromDeg, toDeg) or axis. stations: every spacing mm from the start (ends: true puts one at the far end too), count spread evenly, or at, lengths along it. Each plane’s normal is the curve’s tangent there, and its sheet (basisU, basisV) is carried along the curve turning as little as it can — sections across a bend keep the same way up; up sets the first sheet’s v (the coordinate axis furthest from the tangent by default). With create (the default) each is made a plane element of 3D Measure, named “<name> 1” on (name: “Station” by default), in one undo step; create: false only reads them. Returns the curve’s length and per plane s (mm along), origin, normal, basisU, basisV, the element made, plane — { kind: "oriented", point, normal } as a sketch or a stack takes it — and construct, for element.construct.
+Datum planes square to a curve at stations along it — to cut sections across a bent tube, a rail or a swept rim (section.cut across the plane), sketch a sweep’s profile on (reverse.feature.add { kind: "sketch", plane: { kind: "plane", id } }), or slice it (reverse.section.stack). path: a route in 3D (reverse.scan.tube_trace’s route), a run of points (a traced centreline, a section outline in world from section.get), a sketch’s one chain, a Curve feature, or a measured line, circle (an arc of it with fromDeg, toDeg) or axis. stations: every spacing mm from the start (ends: true puts one at the far end too), count spread evenly, or at, lengths along it. Each plane’s normal is the curve’s tangent there, and its sheet (basisU, basisV) is carried along the curve turning as little as it can — sections across a bend keep the same way up; up sets the first sheet’s v (the coordinate axis furthest from the tangent by default). With create (the default) each is made a plane element of 3D Measure, named “<name> 1” on (name: “Station” by default), in one undo step; create: false only reads them. Returns the curve’s length and per plane s (mm along), origin, normal, basisU, basisV, the element made, plane — { kind: "oriented", point, normal } as a sketch or a stack takes it — and construct, for element.construct.
 
 | Field | Type | Req. | Description |
 |---|---|:-:|---|
-| `path` | { route } \| { points } \| { sketch, from } \| { element, fromDeg, toDeg } | ✓ | The curve the planes stand square to. |
+| `path` | { route } \| { points } \| { sketch, from } \| { curve, from } \| { element, fromDeg, toDeg } | ✓ | The curve the planes stand square to. |
 | `path.route` | object | ✓ | A route of straights and tangent bends, as reverse.scan.tube_trace gives it and a sweep takes it. (form 1: { route }) |
 | `path.route.points` | number[3][] | ✓ | The corners, ends first and last. (*at least 2 items*) |
 | `path.route.bendRadius` | number | ✓ | mm. (*> 0*) |
@@ -933,9 +933,11 @@ Datum planes square to a curve at stations along it — to cut sections across a
 | `path.points` | number[3][] | ✓ | In order along the curve; closed where the last is the first. (form 2: { points }, *at least 2 items*) |
 | `path.sketch` | number \| string | ✓ | A sketch, by id or by name. (form 3: { sketch, from }) |
 | `path.from` | number[3] |  | Start from the end nearest this point (the end nearest the sketch’s origin by default). (form 3: { sketch, from }) |
-| `path.element` | integer \| string | ✓ | (form 4: { element, fromDeg, toDeg }) |
-| `path.fromDeg` | number |  | A circle: where the arc starts, degrees about its normal from the first direction the answer gives (0 by default). (form 4: { element, fromDeg, toDeg }) |
-| `path.toDeg` | number |  | Where it ends (fromDeg + 360 by default: the whole circle). (form 4: { element, fromDeg, toDeg }) |
+| `path.curve` | number \| string | ✓ | A curve, by id or by name. (form 4: { curve, from }) |
+| `path.from` | number[3] |  | Start from the end nearest this point — a closed curve, from the place nearest it (as the curve runs by default). (form 4: { curve, from }) |
+| `path.element` | integer \| string | ✓ | (form 5: { element, fromDeg, toDeg }) |
+| `path.fromDeg` | number |  | A circle: where the arc starts, degrees about its normal from the first direction the answer gives (0 by default). (form 5: { element, fromDeg, toDeg }) |
+| `path.toDeg` | number |  | Where it ends (fromDeg + 360 by default: the whole circle). (form 5: { element, fromDeg, toDeg }) |
 | `stations` | { spacing, ends } \| { count } \| { at } | ✓ | Where along the curve. |
 | `stations.spacing` | number | ✓ | mm along the curve between planes, from its start. (form 1: { spacing, ends }, *> 0*) |
 | `stations.ends` | boolean |  | A plane at the far end too, where the spacing does not land on it. (form 1: { spacing, ends }) |

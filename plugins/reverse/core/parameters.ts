@@ -14,7 +14,7 @@
 
 import { datumTraces } from './datums'
 import { dimOfKind, evaluateFor, references, renameIn, RESERVED_NAMES, validName, type ParameterKind, type Scope } from './expression'
-import { dependentsOf, planeAtOffset, planeOffset, planeTakesOffset, revolveMaxDeg, withPlaneOffset, type Feature, type PlaneRef, type RegionBox, type RegionPick, type SketchFeature, type SketchInset } from './features'
+import { dependentsOf, planeAtOffset, planeOffset, planeTakesOffset, revolveMaxDeg, withPlaneOffset, type Feature, type CurveSource, type PlaneRef, type RegionBox, type RegionPick, type SketchFeature, type SketchInset } from './features'
 import type { SectionFrame } from '../../../src/core/section/frame'
 import { findRegions, matchRegion, regionByPlace, regionsByPick, splitParts, type Region } from './regions'
 import { cloneSketch, isDimension, type Constraint, type Sketch } from './sketch'
@@ -350,11 +350,26 @@ export function slotsOf<T extends Slotted>(x: T, kind: string | undefined = x.ki
     case 'sweep':
       if (!f.route) return []
       return [{ path: 'route.bendRadius', label: 'Bend radius', kind: 'length', get: (y) => ((y as unknown as Fields).route as SweepRoute).bendRadius, set: (y, v) => ({ ...y, route: { ...((y as unknown as Fields).route as SweepRoute), bendRadius: Math.abs(v) } }) }]
+    case 'curve': {
+      const s = f.source as CurveSource
+      const inSource = (key: 'distance' | 'reach' | 'maxLength', label: string, fix = (v: number) => v): Slot<T> => ({
+        path: `source.${key}`,
+        label,
+        kind: 'length',
+        get: (y) => ((y as unknown as Fields).source as Record<string, number>)[key] ?? 0,
+        set: (y, v) => ({ ...y, source: { ...((y as unknown as Fields).source as CurveSource), [key]: fix(v) } }),
+      })
+      const out: Slot<T>[] = []
+      if (s.by === 'offset') out.push(inSource('distance', 'Distance'))
+      if (s.by === 'meet' && s.reach !== undefined) out.push(inSource('reach', 'Reach', positive))
+      if (s.by === 'tube' && s.maxLength !== undefined) out.push(inSource('maxLength', 'Longest', positive))
+      if (f.tolerance !== undefined) out.push(field('tolerance', 'Tolerance', 'length', positive))
+      return out
+    }
     case 'pattern': {
-      const out: Slot<T>[] = [
-        field('count', 'Count', 'integer', (v) => Math.max(2, Math.round(Math.abs(v)))),
-        field('step', f.mode === 'circular' ? 'Over' : 'Spacing', f.mode === 'circular' ? 'angle' : 'length', positive),
-      ]
+      const out: Slot<T>[] = [field('count', 'Count', 'integer', (v) => Math.max(2, Math.round(Math.abs(v))))]
+      // Along a curve with none, the copies spread to its end: no number to drive.
+      if (f.mode !== 'curve' || Number(f.step) > 0) out.push(field('step', f.mode === 'circular' ? 'Over' : 'Spacing', f.mode === 'circular' ? 'angle' : 'length', positive))
       if (f.mode === 'linear' && f.axis2) out.push(field('count2', 'Count 2', 'integer', (v) => Math.max(1, Math.round(Math.abs(v)))), field('step2', 'Spacing 2', 'length', positive))
       return out
     }

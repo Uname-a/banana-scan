@@ -966,6 +966,58 @@ export interface LoftFeature extends FeatureFlags {
   visible: boolean
 }
 
+/** What a curve is laid on: the scan, or a body's surface as it stands
+ *  before it. */
+export type CurveOn = 'scan' | number
+
+/** One of the two faces a curve runs along where they meet: a face of the
+ *  scan round a point, grown while it has not turned `angleDeg` from it; a
+ *  plane; a sheet, or a face of a body. */
+export type CurveSide<P = PlaneRef> = { at: Vec3; angleDeg?: number } | { plane: P } | { body: number; face?: FaceRef }
+
+/** Where a curve comes from. Points are in the part's frame, mm. */
+export type CurveSource<P = PlaneRef> =
+  /** Smoothly through points: each taken to the scan or a body, to the
+   *  `middle` of the tube it lies on or in, or left where it is (`free`).
+   *  `follow`: along the surface, or down the tube, between them too. */
+  | { by: 'points'; points: Vec3[]; on: CurveOn | 'middle' | 'free'; follow?: boolean; closed?: boolean }
+  /** Along the scan's sharp edges: of one point the whole edge it lies on,
+   *  of several the way along them from each to the next. */
+  | { by: 'crease'; points: Vec3[]; angleDeg?: number }
+  /** Round the rim of the face a point lies on — its outermost, or the one
+   *  nearest `near` — or, `open`, the open rim nearest the point. */
+  | { by: 'rim'; at: Vec3; on: CurveOn; angleDeg?: number; open?: boolean; near?: Vec3 }
+  /** Where two faces meet, each carried on past its edge: the sharp edge
+   *  there would be under a round. Kept where it is within `reach` mm of
+   *  both; of several stretches the longest, or the one nearest `near`. */
+  | { by: 'meet'; sides: [CurveSide<P>, CurveSide<P>]; reach?: number; near?: Vec3 }
+  /** A sketch's one chain dropped onto the surface along its plane's normal:
+   *  `both` ways, taking the nearest, `along` it, or `against` it. */
+  | { by: 'project'; sketchId: number; on: CurveOn; way?: 'both' | 'along' | 'against' }
+  /** Down the middle of a bent tube from a point inside it. */
+  | { by: 'tube'; start: Vec3; dir: Vec3; both?: boolean; maxLength?: number }
+  /** Another curve carried `distance` sideways along the surface, to its
+   *  left seen from outside, below zero to its right. */
+  | { by: 'offset'; curve: number; distance: number; on: CurveOn }
+
+/** A curve in 3D: no body, but what others are made along — a sweep's path,
+ *  a loft's guide, a pattern's way, the line a sheet is split along. Read
+ *  off the scan at every build (core/curveBuild.ts). */
+export interface CurveFeature extends FeatureFlags {
+  id: number
+  kind: 'curve'
+  name: string
+  source: CurveSource
+  /** How near what it is read from it is held, mm, where the scan's scatter
+   *  lets it; absent, CURVE_TOLERANCE. */
+  tolerance?: number
+  /** One smooth curve: no corner, and no straight or round stretch read into
+   *  it. */
+  smooth?: boolean
+  exprs?: Record<string, string>
+  visible: boolean
+}
+
 /** A profile swept along a path — a bent bar, a handle, the rim of a shell
  *  that follows a curve: one sketch's largest region carried along another
  *  sketch's one chain of lines and arcs, or along a route of straights and
@@ -978,7 +1030,8 @@ export interface SweepFeature extends FeatureFlags {
   /** The sketch whose largest region is swept. */
   profile: number
   /** The sketch whose one chain the profile follows, from its end nearest
-   *  the profile. Absent where the sweep has a route. */
+   *  the profile — or a Curve, read off the scan (sweepCurve.ts). Absent
+   *  where the sweep has a route. */
   path?: number
   /** The centreline in the part's frame, in place of a path: it moves with
    *  the part as a sketch's frame does, and reads no sketch. */
@@ -1041,14 +1094,22 @@ export interface PatternFeature extends FeatureFlags {
   kind: 'pattern'
   name: string
   body: number
-  mode: 'circular' | 'linear'
+  mode: 'circular' | 'linear' | 'curve'
   /** Circular: the axis turned about. Linear: the direction stepped
-   *  along. */
-  axis: AxisRef
+   *  along. A curve's has none. */
+  axis?: AxisRef
+  /** Curve only: what the copies stand along (patternPath.ts), a Curve or a
+   *  sketch of one chain, by id. */
+  path?: number
+  /** Curve only: each copy turned as the path's way has turned; else only
+   *  moved. */
+  turn?: boolean
   count: number
   /** Circular: the angle from the first copy to the last, degrees — 360
    *  is a full turn, `count` copies round with none on the first (see
-   *  patternPitch). Linear: the spacing, millimetres. Projects saved
+   *  patternPitch). Linear: the spacing, millimetres; along
+   *  a curve that too, measured along it, or 0 for evenly to its end — round
+   *  a closed one, evenly with none on the first. Projects saved
    *  before part version 2 held a circular pitch × count here, and are
    *  turned into the span on load. */
   step: number
@@ -1274,7 +1335,7 @@ export type TrimPrimitive = {
 } | Exclude<Primitive, { kind: 'slab' | 'prism' | 'gear' }>
 
 export type BodyFeature = ShellFeature | FilletFeature | ChamferFeature | HoleFeature | ThreadFeature | CutPlaneFeature | MirrorFeature | BooleanFeature | SplitFeature | PatternFeature | DraftFeature | MoveFaceFeature | DeleteFaceFeature | OffsetBodyFeature | ExtendFeature | FillFeature
-export type Feature = SketchFeature | ExtrudeFeature | RevolveFeature | ExtractFeature | GearFeature | SheetFeature | LoftFeature | SweepFeature | WrapFeature | ThickenFeature | SurfaceFeature | NetworkFeature | TrimFeature | ImportFeature | MoveBodyFeature | BodyFeature
+export type Feature = SketchFeature | CurveFeature | ExtrudeFeature | RevolveFeature | ExtractFeature | GearFeature | SheetFeature | LoftFeature | SweepFeature | WrapFeature | ThickenFeature | SurfaceFeature | NetworkFeature | TrimFeature | ImportFeature | MoveBodyFeature | BodyFeature
 
 /** The solid an extracted element or shadow becomes, resolved to plain
  *  geometry. */
@@ -1359,6 +1420,14 @@ export function referencesOf(f: Feature): number[] {
       }
       return refs
     }
+    case 'curve': {
+      const s = f.source
+      const on = 'on' in s && typeof s.on === 'number' ? [s.on] : []
+      if (s.by === 'project') return [s.sketchId, ...on]
+      if (s.by === 'offset') return [s.curve, ...on]
+      if (s.by === 'meet') return s.sides.flatMap((x) => ('body' in x ? [x.body] : []))
+      return on
+    }
     case 'trim':
       return f.tools.filter((t) => t.kind === 'body').map((t) => t.id)
     case 'split':
@@ -1376,7 +1445,7 @@ export function referencesOf(f: Feature): number[] {
     case 'moveBody':
       return [...f.bodies]
     case 'pattern':
-      return f.features ? [f.body, ...f.features] : [f.body]
+      return [f.body, ...(f.features ?? []), ...(f.path === undefined ? [] : [f.path])]
     default:
       return [f.body]
   }

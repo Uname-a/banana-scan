@@ -47,6 +47,7 @@ import { SketchViewer } from '../ui/SketchViewer'
 import type { FlatScene } from '../../../src/viewer/FlatScene'
 import { useNotes } from '../state/noteStore'
 import { pinNoteOnBody, useNotePins, useNotesOn } from './useNotePins'
+import { useCurveLayer } from './useCurveLayer'
 import { useNetworkLayer } from './useNetworkLayer'
 import { english } from '../../../src/i18n'
 import { readField } from '../ui/reLength'
@@ -118,6 +119,7 @@ export function useReversePlugin(host: PluginHost): PluginRuntime {
   // The notes for an agent pinned on the part, while the connection is on.
   useNotePins(sceneRef)
   useNetworkLayer(sceneRef)
+  useCurveLayer(sceneRef)
   const sketchOpen = useReverse((s) => s.sketchDraft !== null)
   const sketchModelShown = useReverse((s) => s.sketchModelShown)
   const featureCount = useReverse((s) => s.features.length + s.rolledBack.length)

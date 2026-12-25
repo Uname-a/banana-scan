@@ -12,11 +12,11 @@ import { type Pose, posedDir, posedPoint, rigidOfPose, unposedDir } from '../../
 import type { FitData, Vec3 } from '../../../src/core/types'
 import { addScaled, cross, dot, normalize, scale } from '../../../src/core/vec'
 import { type BuildStep, type PlaneGeometry, type ResolveContext, type SketchOnFace, SURFACE_MIN_REGION } from './buildSteps'
-import { type AxisRef, constrainRefs, type EdgeRef, type RegionPick, type ExtrudeUntil, type FaceRef, type Feature, FULL_TURN_DEG, type HoleAxis, wrapOffsets, MIN_SWEEP_RAD, type PatternFeature, type PlaneRef, type Primitive, revolveMaxDeg, type SketchFeature, type SurfaceFeature, toolsOf, type TrimPrimitive } from './features'
+import { type AxisRef, constrainRefs, type CurveFeature, type CurveSide, type EdgeRef, type RegionPick, type ExtrudeUntil, type FaceRef, type Feature, FULL_TURN_DEG, type HoleAxis, wrapOffsets, MIN_SWEEP_RAD, type PatternFeature, type PlaneRef, type Primitive, revolveMaxDeg, type SketchFeature, type SurfaceFeature, toolsOf, type TrimPrimitive } from './features'
 import type { Profile } from './kernel'
 import { moveMatrix } from './move'
 import { shadowPrimitive } from './shadowPieces'
-import { liftPoint, loftProblem, loftProfile, pickedProfiles, routeSweepGeometry, sketchChains, sweepGeometry } from './profiles'
+import { liftPoint, loftProblem, loftProfile, pickedProfiles, profileMiddle, routeSweepGeometry, sketchChains, sweepGeometry, sweepPath } from './profiles'
 import { profilesMiddle, wrapDepthProblem, wrapOfGeometry, type WrapSurface } from './wrap'
 import { copiesOf, notRepeated } from './patternFeatures'
 import type { Region } from './regions'
@@ -112,6 +112,41 @@ export function coordinatePlaneOffers(opts: { centre: Vec3 | null; atZero: boole
  *  and the one through the centre are two offers on one axis. */
 export function worldPlaneKey(axis: WorldAxis, offset: number): string {
   return `world:${axis}:${Math.round(offset * 1000) / 1000}`
+}
+
+/** A curve's source with its planes found and its sketch's chain lifted, or
+ *  what of it is missing. */
+function curveSourceOf(f: CurveFeature, sketches: ReadonlyMap<number, SketchFeature>, ctx: ResolveContext, absent: (id: number, gone: string) => string): Extract<BuildStep, { kind: 'curve' }>['source'] | string {
+  const s = f.source
+  switch (s.by) {
+    case 'points':
+      return s.points.length < (s.closed ? 3 : 2) ? `A curve goes through ${s.closed ? 'three points at least to close' : 'two points at least'}: click them on the scan.` : s
+    case 'crease':
+      return s.points.length === 0 ? 'Click a point on the sharp edge the curve runs along.' : s
+    case 'project': {
+      const sketch = sketches.get(s.sketchId)
+      if (!sketch) return absent(s.sketchId, 'The sketch this curve is dropped from is gone.')
+      const chains = sketchChains(sketch)
+      if (chains.length === 0) return `${sketch.name} has no pieces to drop onto the surface.`
+      if (chains.length > 1) return `${sketch.name} has ${chains.length} chains of pieces: a curve is one of them. Leave one in it, or make the others construction lines.`
+      return { by: 'project', sketchId: s.sketchId, pieces: chains[0], dir: sketch.frame.normal, on: s.on, ...(s.way ? { way: s.way } : {}) }
+    }
+    case 'meet': {
+      const sides: CurveSide<PlaneGeometry>[] = []
+      for (const side of s.sides) {
+        if (!('plane' in side)) {
+          sides.push(side)
+          continue
+        }
+        const plane = resolvePlane(side.plane, ctx)
+        if (!plane) return `The plane this curve lies on is gone (${describePlaneRef(side.plane, { sections: [], elements: [] })}).`
+        sides.push({ plane })
+      }
+      return { ...s, sides: [sides[0], sides[1]] }
+    }
+    default:
+      return s
+  }
 }
 
 function resolvePlane(ref: PlaneRef, ctx: ResolveContext): PlaneGeometry | null {
@@ -270,6 +305,7 @@ export function resolveFeatures(
   regionsOf: (sketch: SketchFeature) => Region[],
 ): BuildStep[] {
   const sketches = new Map<number, SketchFeature>()
+  const curves = new Map<number, CurveFeature>()
   const steps: BuildStep[] = []
   const failed = (f: Feature, message: string) => steps.push({ kind: 'failed', id: f.id, name: f.name, message })
   // The sketch map fills in the list's order: a sketch a feature names is
@@ -280,7 +316,7 @@ export function resolveFeatures(
     const s = features[at]
     if (!s || s.kind !== 'sketch') return gone
     const named = `Sketch ${id} (${s.name})`
-    const what = f.kind === 'extrude' || f.kind === 'revolve' || f.kind === 'loft' || f.kind === 'sweep' || f.kind === 'sheet' || f.kind === 'wrap' ? f.kind : 'feature'
+    const what = f.kind === 'extrude' || f.kind === 'revolve' || f.kind === 'loft' || f.kind === 'sweep' || f.kind === 'sheet' || f.kind === 'wrap' || f.kind === 'curve' ? f.kind : 'feature'
     if (s.suppressed) return `${named} is suppressed — build it again (reverse.feature.update { set: { suppressed: false } }), or take it out of this ${what}.`
     if (at > features.indexOf(f)) return `${named} stands after this ${what} — a feature takes only the sketches above it. Move it above: add the ${what} again below the sketch, or roll back to before the ${what} (reverse.feature.rollback { after }) and make the sketch there.`
     return gone
@@ -488,6 +524,13 @@ export function resolveFeatures(
       }
       continue
     }
+    if (f.kind === 'curve') {
+      const source = curveSourceOf(f, sketches, ctx, (id, gone) => absent(f, id, gone))
+      curves.set(f.id, f)
+      if (typeof source === 'string') failed(f, source)
+      else steps.push({ kind: 'curve', id: f.id, name: f.name, source, ...(f.tolerance !== undefined ? { tolerance: f.tolerance } : {}), ...(f.smooth ? { smooth: true } : {}) })
+      continue
+    }
     if (f.kind === 'network') {
       if (f.curves.length === 0 && !f.region?.laid) failed(f, 'Place a patch: click its corners on the scan.')
       else steps.push({ kind: 'network', id: f.id, name: f.name, nodes: f.nodes, curves: f.curves, cells: f.cells, spans: f.spans, fit: f.fit, ...(f.region ? { region: f.region } : {}) })
@@ -538,8 +581,15 @@ export function resolveFeatures(
         else steps.push({ kind: 'sweep', id: f.id, name: f.name, ...swept, sketches: [f.profile], route: f.route, op: f.op, target: f.target })
         continue
       }
+      const along = f.path === undefined ? undefined : curves.get(f.path)
+      if (along) {
+        const profile = !profileSketch ? absent(f, f.profile, 'The sketch of the profile is gone.') : loftProfile(profileSketch, regionsOf(profileSketch), 'the sweep')
+        if (typeof profile === 'string') failed(f, profile)
+        else steps.push({ kind: 'sweep', id: f.id, name: f.name, profile, path: [], from: profileMiddle(profile), normal: profileSketch!.frame.normal, sketches: [f.profile], curve: along.id, op: f.op, target: f.target })
+        continue
+      }
       const pathSketch = f.path === undefined ? undefined : sketches.get(f.path)
-      const swept = f.profile === f.path ? 'The profile and the path are one sketch — draw them in two.' : !profileSketch ? absent(f, f.profile, 'The sketch of the profile is gone.') : !pathSketch ? absent(f, f.path ?? f.profile, 'The sketch of the path is gone.') : sweepGeometry(profileSketch, regionsOf(profileSketch), pathSketch)
+      const swept = f.profile === f.path ? 'The profile and the path are one sketch — draw them in two.' : !profileSketch ? absent(f, f.profile, 'The sketch of the profile is gone.') : !pathSketch ? absent(f, f.path ?? f.profile, 'The path is gone.') : sweepGeometry(profileSketch, regionsOf(profileSketch), pathSketch)
       if (typeof swept === 'string') failed(f, swept)
       else steps.push({ kind: 'sweep', id: f.id, name: f.name, ...swept, sketches: [f.profile, f.path!], op: f.op, target: f.target })
       continue
@@ -575,8 +625,20 @@ export function resolveFeatures(
       else steps.push({ kind: 'thicken', id: f.id, name: f.name, sheet: f.sheet, thickness: f.thickness, side: f.side, op: f.op, target: f.target })
       continue
     }
+    if (f.kind === 'pattern' && f.mode === 'curve') {
+      const repeated = repeatedFeatures(f, features)
+      const curve = f.path === undefined ? undefined : curves.get(f.path)
+      const pathSketch = f.path === undefined || curve ? undefined : sketches.get(f.path)
+      const chain = pathSketch ? sweepPath(pathSketch, pathSketch.frame.origin) : null
+      if (!curve && !pathSketch) failed(f, f.path === undefined ? 'The pattern needs a curve or a sketch for its copies to stand along.' : absent(f, f.path, 'The path this pattern runs along is gone.'))
+      else if (typeof chain === 'string') failed(f, chain)
+      else if (!(f.count >= 2)) failed(f, 'A pattern needs a count of two or more.')
+      else if (repeated.wrong) failed(f, repeated.wrong)
+      else steps.push({ kind: 'pattern', id: f.id, name: f.name, body: f.body, ...(repeated.features ? { features: repeated.features } : {}), ...(f.skip?.length ? { skip: [...f.skip] } : {}), mode: 'curve', origin: [0, 0, 0], dir: [0, 0, 1], count: f.count, step: Math.max(0, f.step), along: { path: f.path!, what: (curve ?? pathSketch)!.name, ...(chain ? { pieces: chain.pieces } : {}), turn: f.turn === true } })
+      continue
+    }
     if (f.kind === 'pattern') {
-      const axis = resolveAxis(f.axis, undefined, ctx)
+      const axis = f.axis ? resolveAxis(f.axis, undefined, ctx) : null
       const grid = patternGrid(f)
       const axis2 = grid ? resolveAxis(f.axis2!, undefined, ctx) : null
       const repeated = repeatedFeatures(f, features)

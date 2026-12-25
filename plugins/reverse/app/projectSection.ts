@@ -146,6 +146,27 @@ export function validateFeatureJson(e: Record<string, unknown>): void {
     for (const p of array(route.points, 'sweep.route.points')) vector(p, 3, 'sweep.route.points')
     fields(route, 'bendRadius', 'number', 'sweep.route')
   }
+  if (e.kind === 'curve') {
+    const s = object(e.source, 'curve.source')
+    const known = ['points', 'crease', 'rim', 'meet', 'project', 'tube', 'offset']
+    if (!known.includes(s.by as string)) invalid('curve.source.by')
+    if (s.by === 'points' || s.by === 'crease') for (const p of array(s.points, 'curve.source.points')) vector(p, 3, 'curve.source.points')
+    if (s.by === 'rim') vector(s.at, 3, 'curve.source.at')
+    if (s.by === 'tube') for (const k of ['start', 'dir']) vector(s[k], 3, `curve.source.${k}`)
+    if (s.by === 'project') fields(s, 'sketchId', 'number', 'curve.source')
+    if (s.by === 'offset') fields(s, 'curve distance', 'number', 'curve.source')
+    if (s.by === 'meet') {
+      const sides = array(s.sides, 'curve.source.sides')
+      if (sides.length !== 2) invalid('curve.source.sides')
+      for (const item of sides) {
+        const x = object(item, 'curve.source.side')
+        if (x.at !== undefined) vector(x.at, 3, 'curve.source.side.at')
+        else if (x.plane !== undefined) posed(object(x.plane, 'curve.source.side.plane'), 'curve.source.side.plane.pose')
+        else fields(x, 'body', 'number', 'curve.source.side')
+      }
+    }
+    if (s.near !== undefined) vector(s.near, 3, 'curve.source.near')
+  }
   if (e.kind === 'split' && typeof e.keep === 'object') for (const p of array(object(e.keep, 'split.keep').at, 'split.keep.at')) vector(p, 3, 'split.keep.at')
   if (e.kind === 'import') {
     const file = object(e.file, 'import.file')

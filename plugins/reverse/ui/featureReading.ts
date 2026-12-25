@@ -52,6 +52,7 @@ export const FEATURE_ICONS: Record<Feature['kind'], KeyIconName> = {
   fillet: 'fillet',
   chamfer: 'chamfer',
   hole: 'hole',
+  curve: 'spline',
   // A thread is a screw of a profile about an axis — Revolve's picture, as
   // a coil's is; the key that starts one has a picture of its own.
   thread: 'revolve',
@@ -145,6 +146,27 @@ export function bodyFeatureReading(f: Exclude<Feature, { kind: 'sketch' | 'extru
       return { text: `Surface · ${len(Math.abs(f.to - f.from))}`, title: `${names(f.sketchId)}'s pieces extruded as a surface from ${len(f.from)} to ${len(f.to)} along its normal — a cutter, not exported on its own` }
     case 'split':
       return { text: `by ${f.tools.map(names).join(', ')} · ${f.keep === 'scan' ? 'on the scan' : typeof f.keep === 'object' ? 'by points' : f.keep}`, title: `${names(f.body)} split by ${f.tools.map(names).join(', ')}, the fragments ${f.keep === 'scan' ? `lying on the scan within ${len(f.tolerance)} over ${Math.round(f.overlap * 100)} % of their faces` : f.keep === 'between' ? 'lying between the sheets' : typeof f.keep === 'object' ? `named by ${f.keep.at.length} point${f.keep.at.length === 1 ? '' : 's'} on them` : `the ${f.keep}`} kept` }
+    case 'curve': {
+      const s = f.source
+      const on = (at: string | number) => (typeof at === 'number' ? names(at) : 'the scan')
+      const side = (x: (typeof s & { by: 'meet' })['sides'][number]) => ('at' in x ? 'a face of the scan' : 'plane' in x ? 'a plane' : names(x.body))
+      switch (s.by) {
+        case 'points':
+          return { text: `${s.points.length} points${s.on === 'middle' ? ' · middle' : ''}${s.closed ? ' · closed' : ''}`, title: `A smooth curve through ${s.points.length} points ${s.on === 'middle' ? 'down the middle of a tube' : s.on === 'free' ? 'in space' : `on ${on(s.on)}`}` }
+        case 'crease':
+          return { text: 'Edge of the scan', title: 'A sharp edge of the scan, followed' }
+        case 'rim':
+          return { text: 'Rim', title: s.open ? 'The open rim of the scan' : `The rim of a face of ${on(s.on)}` }
+        case 'meet':
+          return { text: 'Where two faces meet', title: `Where ${side(s.sides[0])} and ${side(s.sides[1])} meet, each carried on past its edge` }
+        case 'project':
+          return { text: `${names(s.sketchId)} on ${on(s.on)}`, title: `${names(s.sketchId)} dropped onto ${on(s.on)}` }
+        case 'tube':
+          return { text: 'Middle of a tube', title: 'Down the middle of a bent tube of the scan' }
+        case 'offset':
+          return { text: `${names(s.curve)} · ${len(s.distance)}`, title: `${names(s.curve)} carried ${len(s.distance)} sideways along ${on(s.on)}` }
+      }
+    }
     case 'loft':
       return { text: `${f.op === 'new' ? 'New body' : f.op === 'join' ? 'Join' : 'Cut'} · ${f.sketches.length} sketches${f.ruled ? '' : ', smooth'}`, title: `A ${f.ruled ? 'ruled' : 'smooth'} loft through ${f.sketches.map(names).join(', ')}` }
     case 'sweep':
@@ -175,8 +197,9 @@ export function bodyFeatureReading(f: Exclude<Feature, { kind: 'sketch' | 'extru
         const n = copiesOf(f)
         const out = f.skip?.length ? `, without ${f.skip.join(', ')}` : ''
         const what = f.features ? `${f.features.length} feature${f.features.length === 1 ? '' : 's'}` : 'the body'
-        return { text: `${n - (f.skip?.length ?? 0)} of ${n}${f.features ? ` · ${what}` : ''}`, title: `${f.features ? `${what} of ${names(f.body)}` : names(f.body)} ${f.mode === 'circular' ? 'turned about' : 'stepped along'} the axis, ${n} in all${out}` }
+        return { text: `${n - (f.skip?.length ?? 0)} of ${n}${f.features ? ` · ${what}` : ''}`, title: `${f.features ? `${what} of ${names(f.body)}` : names(f.body)} ${f.mode === 'circular' ? 'turned about the axis' : f.mode === 'curve' ? `along ${names(f.path!)}` : 'stepped along the axis'}, ${n} in all${out}` }
       }
+      if (f.mode === 'curve') return { text: `${f.count} × ${f.step > 0 ? `every ${len(f.step)}` : 'evenly'}`, title: `${names(f.body)} along ${names(f.path!)}, ${f.count} in all, ${f.step > 0 ? `${len(f.step)} apart along it` : 'evenly to its end'}${f.turn ? ', each turned with it' : ''}` }
       return f.mode === 'linear' && f.axis2 && (f.count2 ?? 1) > 1
         ? { text: `${f.count} × ${f.count2} · ${len(f.step)} × ${len(f.step2 ?? 0)}`, title: `${names(f.body)} in a grid: ${f.count} along its first direction every ${len(f.step)}, ${f.count2} rows every ${len(f.step2 ?? 0)}` }
         : { text: `${f.count} × ${f.mode === 'circular' ? `over ${Math.round(f.step * 100) / 100}°` : `every ${len(f.step)}`}`, title: `${names(f.body)} ${f.mode === 'circular' ? 'turned about' : 'stepped along'} its axis, ${f.count} in all` }

@@ -15,7 +15,7 @@
 // tests. Owns the kernel handles: a build's shapes are released once no
 // kept build holds them.
 
-import type { NominalSurface } from '../../../src/core/deviation/surface'
+import { NominalSurface } from '../../../src/core/deviation/surface'
 import { emptyHit } from '../../../src/core/deviation/surface'
 import type { Vec3 } from '../../../src/core/types'
 import { addScaled, cross, dot, len, normalize, scale, sub } from '../../../src/core/vec'
@@ -45,6 +45,15 @@ import { regionWrapSolid, wrapSolid } from './buildWrap'
 import { profilesMiddle, wrapOfGeometry, type WrapSurface } from './wrap'
 import { layOutRegion, regionDevelopment, type RegionLayout, stretchProblem, stretchUnder, WRAP_REGION_MAX_STRETCH_PCT, WRAP_REGION_WARN_STRETCH_PCT } from './wrapRegion'
 import { buriedReach, extrudeUpTo, fuseAll, outlineOf, reachAlong, taperedPrism, taperLimitOf, taperRefusal, trimByPlanes } from './buildExtrude'
+import { curveOfPieces } from './pathPlanes'
+import { curveRibbon } from './curveCutter'
+import { sweptSkin } from './sweepSkin'
+import { profileOnCurve, runFrom } from './sweepCurve'
+import { buildCurve, type BuiltCurve, type CurveHost, planeFace } from './curveBuild'
+import type { CurveGround } from './curveScan'
+import { type CreaseSuggestion, suggestCreases } from './networkCreases'
+import { triangleAdjacency } from '../../../src/core/geometry/triangleAdjacency'
+import { filterDegenerateTriangles, weldTriangleSoup } from '../../../src/core/geometry/weld'
 import { NOTHING, noteRead, ReadMap, readsStand, ReadSet, replay, type StateName, type StepReads } from './buildReads'
 import { objectsOf, readPart, type PartExport, type Tokens, writePart } from './buildTransfer'
 import { diagnoseDraft, diagnoseOffset, diagnoseRound, diagnoseShell, faceMiddle, NO_AREA_MM2, roundDiagnosisBudget, shellDiagnosisBudget, withoutCallName } from './diagnose'
@@ -53,7 +62,7 @@ import type { Thickened } from './kernelThicken'
 import type { BodyProbe, CutPiece } from './kernelProbe'
 import { angledAsk, referenceFaces, type SidedChamfer } from './chamferSides'
 import { sameSurface } from './kernelMath'
-import type { RawFace } from './kernelTypes'
+import type { Profile, RawFace } from './kernelTypes'
 import { sharedSolid } from './overlapMesh'
 import { volumeRefusal, type GuardAsk } from './booleanGuard'
 import { mmWords, sewReport, type SewReport } from './kernelSew'
@@ -62,6 +71,8 @@ import { type PieceSaid, planeWords, sideOfBox, SPLIT_TIE, splitWords, takesAllW
 import { FUZZY_COARSE_MM, FUZZY_MM, isTrap, KernelError, KernelTrap } from './kernelOps'
 import { edgesAsked, type RoundsAround, type TrapEdges } from './trapEdges'
 import { copyMarkOf, copyMotions, markCopy, traceCopies } from './patternCopies'
+import type { Rigid } from '../../../src/core/deviation/rigid'
+import { motionsAlong } from './patternPath'
 import { type Change, changeOf, matrixOf, repeatChanges } from './patternFeatures'
 import type { ManifoldToplevel } from 'manifold-3d'
 import { HAIR_MM, JOINING, stepsOfJoin, type StepBetween } from './stepsBetween'
@@ -334,14 +345,25 @@ export class Builder {
   /** The scan prepared for paths along it, for a patch network: made the
    *  first time a network is built on this scan. */
   private paths: ScanPaths | null = null
+  private scanOwn: NominalSurface | null = null
+  /** For curves (curveBuild.ts): the curves made so far, the triangles
+   *  across the scan's edges, its sharp edges by the angle asked, and the
+   *  bodies' surfaces curves were laid on. */
+  private curves = new Map<number, BuiltCurve>()
+  private scanAcross: Int32Array | null = null
+  private creasesFound = new Map<number, CreaseSuggestion>()
+  private bodyGrounds = new WeakMap<Body, CurveGround>()
   /** The regions of the scan networks are drawn on, by what names each. */
   private regions = new Map<string, { paths: ScanPaths; mesh: RegionMesh; readings: Map<string, NetworkReading> }>()
 
   setScan(surface: NominalSurface | null, positions: Float32Array | null = null, triangles: Uint32Array | null = null): void {
     this.scan = surface
+    this.scanOwn = null
     this.scanPositions = positions
     this.scanTriangles = triangles
     this.paths = null
+    this.scanAcross = null
+    this.creasesFound.clear()
     this.regions.clear()
     // A split and a trim test against the scan: built against another one,
     // the same steps may not come out the same. The build standing stays —
@@ -674,11 +696,115 @@ export class Builder {
     return { tools, made }
   }
 
+  /** The scan prepared for paths along it. */
+  private scanPaths(what: string): ScanPaths {
+    const surface = this.scanSurface()
+    if (!surface || !this.scanPositions) throw new Error(`The scan is not here ${what}.`)
+    this.paths ??= new ScanPaths(this.scanPositions, surface.index)
+    return this.paths
+  }
+
+  /** The scan's surface, for curves — with no viewport to hand its mesh
+   *  over, made of the triangles that came for a wrap's region. */
+  private scanSurface(): NominalSurface | null {
+    if (this.scan) return this.scan
+    if (!this.scanOwn && this.scanPositions && this.scanTriangles) this.scanOwn = surfaceOfMeshes([{ positions: this.scanPositions, normals: new Float32Array(0), indices: this.scanTriangles }])
+    return this.scanOwn
+  }
+
+  /** What curveBuild.ts asks of the builder to make a curve. */
+  private curveHost(): CurveHost {
+    const k = this.kernel
+    const missing = 'The body this curve lies on is gone, or failed to build.'
+    return {
+      kernel: k,
+      ground: (on) => {
+        if (on === 'scan') return { paths: this.scanPaths('to lay a curve on'), surface: this.scanSurface()!, name: 'The scan', exact: false }
+        const body = this.bodyById(on)
+        if (!body) throw new Error(missing)
+        let had = this.bodyGrounds.get(body)
+        if (!had) {
+          const mesh = k.mesh(body.shape, Math.min(0.01, meshDeflection(this.diagonal(body))), 0.05, { copy: true })
+          // The mesh has each face's points its own: made one along the
+          // edges, for a way over it to go on from face to face.
+          const soup = new Float32Array(mesh.indices.length * 3)
+          for (let i = 0; i < mesh.indices.length; i++) for (let c = 0; c < 3; c++) soup[i * 3 + c] = Math.round(mesh.positions[mesh.indices[i] * 3 + c] * 1e4) / 1e4
+          const welded = weldTriangleSoup(soup)
+          const whole = { positions: welded.positions, indices: filterDegenerateTriangles(welded.indices) }
+          had = { paths: new ScanPaths(whole.positions, whole.indices), surface: new NominalSurface(whole.positions, whole.indices), name: body.name, exact: true }
+          this.bodyGrounds.set(body, had)
+        }
+        return had
+      },
+      across: (g) => (g.exact ? triangleAdjacency(g.paths.positions, g.paths.indices).across : (this.scanAcross ??= triangleAdjacency(g.paths.positions, g.paths.indices).across)),
+      creases: (angleDeg = 0) => {
+        let had = this.creasesFound.get(angleDeg)
+        if (!had) this.creasesFound.set(angleDeg, (had = suggestCreases(this.scanPaths('to find a sharp edge on'), angleDeg > 0 ? { strongDeg: angleDeg, weakDeg: angleDeg / 2 } : {})))
+        return had
+      },
+      curve: (id) => this.curves.get(id),
+      side: (id, ref, stepId, over) => this.curveSide(id, ref, stepId, over, missing),
+    }
+  }
+
+  /** One of two faces a curve runs along where they meet — see CurveHost. */
+  private curveSide(id: number, ref: FaceFingerprint | undefined, stepId: number, over: ArrayLike<number>, missing: string): ReturnType<CurveHost['side']> {
+    const k = this.kernel
+    const body = this.bodyById(id)
+    if (!body) throw new Error(missing)
+    const box = { min: [Infinity, Infinity, Infinity] as Vec3, max: [-Infinity, -Infinity, -Infinity] as Vec3 }
+    for (let i = 0; i < over.length; i++) {
+      box.min[i % 3] = Math.min(box.min[i % 3], over[i])
+      box.max[i % 3] = Math.max(box.max[i % 3], over[i])
+    }
+    const reach = over.length > 0 ? len(sub(box.max, box.min)) + 1 : 0
+    const middle: Vec3 = [(box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2, (box.min[2] + box.max[2]) / 2]
+    const faces = k.faces(body.shape)
+    let own = body.shape
+    let face = faces.length === 1 ? faces[0] : undefined
+    const made: Shape[] = []
+    if (ref) {
+      const found = this.findFaces(id, [ref], stepId)
+      if ('lost' in found) throw new Error(`The face of ${body.name} this curve runs along is gone (was: ${found.lost}).`)
+      face = faces.find((f) => f.hash === found.hashes[0])
+      if (faces.length > 1) made.push((own = k.faceCopy(body.shape, found.hashes[0])))
+    } else if (!body.surface) throw new Error(`${body.name} is a solid: say which face of it the curve runs along.`)
+    const name = ref ? `the ${face?.kind ?? ''} face of ${body.name}`.replace('  ', ' ') : body.name
+    if (reach === 0) return { shape: own, own, name, made }
+    const fitted = ref ? undefined : this.fittedFor(id, body, 'reach')
+    let shape = own
+    if (!ref && body.fit) shape = k.surfaceOfPoles(netOf(body.fit, reachOver(body.fit, over, 1) ?? undefined))
+    else if (fitted?.kind === 'plane') shape = planeFace(k, fitted.origin, cross(fitted.basisU, fitted.basisV), middle, reach)
+    else if (fitted?.kind === 'cylinder') shape = cylinderSolid(k, addScaled(fitted.origin, fitted.axis, dot(sub(middle, fitted.origin), fitted.axis)), fitted.axis, fitted.radius, -reach, reach)
+    else if (face?.kind === 'plane') shape = planeFace(k, face.centroid, face.dir, middle, reach)
+    else if (face?.kind === 'cylinder' && face.center && face.radius) shape = cylinderSolid(k, addScaled(face.center, face.dir, dot(sub(middle, face.center), face.dir)), face.dir, face.radius, -reach, reach)
+    else {
+      // Any other sheet, past its own open edges as it bends there.
+      const open = k.oddEdges(own).edges.filter((e) => e.kind === 'free').map((e) => e.hash)
+      try {
+        if (open.length > 0) shape = k.extendTracked(own, open, 0.1 * reach, 'curved', SHEET_SEW_MM).shape
+      } catch (e) {
+        if (isTrap(e) || k.trapped !== null) throw e
+      }
+    }
+    if (shape !== own) made.push(shape)
+    return { shape, own, name, made }
+  }
+
+  /** A curve, its sketch as the build placed it. */
+  private curveOf(step: Extract<BuildStep, { kind: 'curve' }>): BuiltCurve {
+    const s = step.source
+    const placed = s.by === 'project' ? this.placed.get(s.sketchId) : undefined
+    if (s.by !== 'project' || !placed?.changed) return buildCurve(step, this.curveHost())
+    const chains = sketchChains(placed)
+    if (chains.length !== 1) throw new Error('The sketch this curve is dropped from has no one chain any more.')
+    return buildCurve({ ...step, source: { ...s, pieces: chains[0], dir: placed.frame.normal } }, this.curveHost())
+  }
+
   /** A patch network read off the scan and fitted — see network.ts — or,
    *  where no cell could be filled, why, with what the cells came to. */
   private networkReading(step: Extract<BuildStep, { kind: 'network' }>): NetworkReading | { message: string; report: NetworkReport } {
-    if (!this.scan || !this.scanPositions) throw new Error('The scan is not here to draw a patch network on.')
-    if (!this.paths) this.paths = new ScanPaths(this.scanPositions, this.scan.index)
+    const paths = this.scanPaths('to draw a patch network on')
     // The bodies it rests on, as they stand before it: an edge by its
     // fingerprint as its points; a face's normals by the kernel.
     const topologyOf = (id: number) => {
@@ -715,7 +841,7 @@ export class Builder {
         on.readings.set(key, had)
       }
       reading = had
-    } else reading = readNetwork(on?.paths ?? this.paths, step, bodies)
+    } else reading = readNetwork(on?.paths ?? paths, step, bodies)
     if (!reading.fit) {
       const refused = reading.outcomes.find((o) => 'refused' in o)
       const message =
@@ -992,6 +1118,7 @@ export class Builder {
       fitted: new Map(this.fitted),
       placed: new Map(this.placed),
       looks: new Map(this.looks),
+      curves: new Map(this.curves),
     }
   }
 
@@ -1011,11 +1138,12 @@ export class Builder {
     this.fitted = new ReadMap(note('fitted'), state?.fitted)
     this.placed = new ReadMap(note('placed'), state?.placed)
     this.looks = new ReadMap(note('looks'), state?.looks)
+    this.curves = new ReadMap(note('curves'), state?.curves)
   }
 
   /** The builder's state as it stands, map by map. */
   private state(): Record<StateName, Map<unknown, unknown> | Set<unknown>> {
-    return { bodies: this.bodies, aliases: this.aliases, issued: this.issued, pieces: this.pieces, stages: this.stages, fitted: this.fitted, placed: this.placed, looks: this.looks }
+    return { bodies: this.bodies, aliases: this.aliases, issued: this.issued, pieces: this.pieces, stages: this.stages, fitted: this.fitted, placed: this.placed, looks: this.looks, curves: this.curves }
   }
 
   /**
@@ -2207,9 +2335,34 @@ export class Builder {
   }
 
   /** A sweep's solid, from its sketches as the build placed them. */
-  private sweepOf(step: Extract<BuildStep, { kind: 'sweep' }>): Shape {
-    const placed = this.sweepPlaced(step)
-    return this.kernel.sweep(placed.profile, placed.path)
+  private sweepOf(step: Extract<BuildStep, { kind: 'sweep' }>, say?: (note: string) => void): Shape {
+    if (step.curve === undefined) {
+      const placed = this.sweepPlaced(step)
+      return this.kernel.sweep(placed.profile, placed.path)
+    }
+    const placed = this.sweepAlongCurve(step, step.curve, say)
+    // Straights and round bends are the kernel's own; anything freer is
+    // laid by numbers (sweepSkin.ts).
+    if (placed.path.every((p) => p.kind === 'line' || p.kind === 'arc')) return this.kernel.sweep(placed.profile, placed.path)
+    const path = curveOfPieces(placed.path)
+    if (typeof path === 'string') throw new Error(path)
+    return sweptSkin(this.kernel, { path, sections: [{ profile: placed.profile, at: 0, name: 'The profile' }], what: this.curves.get(step.curve)!.name })
+  }
+
+  /** A sweep's profile set onto the Curve it follows, as this build made it. */
+  private sweepAlongCurve(step: Extract<BuildStep, { kind: 'sweep' }>, id: number, say?: (note: string) => void): { profile: Profile; path: LoopPiece[] } {
+    const curve = this.curves.get(id)
+    if (!curve) throw new Error('The curve this sweep follows failed to build.')
+    const [profileId] = step.sketches
+    const at = this.placed.get(profileId)
+    const profile = at?.changed ? loftProfile(at, this.placedRegions(profileId), 'the sweep') : step.profile
+    if (typeof profile === 'string') throw new Error(profile)
+    const run = runFrom(curve.pieces, profileMiddle(profile))
+    if (typeof run === 'string') throw new Error(run)
+    const set = profileOnCurve('The profile sketch', curve.name, profile, at?.changed ? at.frame.normal : step.normal!, run)
+    if (typeof set === 'string') throw new Error(set)
+    if (set.note) say?.(set.note)
+    return { profile: set.profile, path: run.pieces }
   }
 
   /**
@@ -2247,6 +2400,7 @@ export class Builder {
     if (step.kind === 'import') return this.importPreview(step)
     if (step.kind === 'moveBody') return this.movePreview(step)
     if (step.kind === 'network') return this.networkPreview(step)
+    if (step.kind === 'curve') return { mesh: { positions: new Float32Array(0), normals: new Float32Array(0), indices: new Uint32Array(0) }, volume: 0, closed: false, curve: this.curveOf(step) }
     const began = performance.now()
     const solid =
       step.kind === 'extrude' || step.kind === 'revolve'
@@ -2691,13 +2845,13 @@ export class Builder {
       case 'pattern': {
         if (step.features) return this.repeatOf(step, body)
         const left = new Set(step.skip)
-        const motions = left.size > 0 ? copyMotions(step) : []
+        const motions = left.size > 0 || step.along ? this.patternMotions(step, () => k.centroid(body.shape)) : []
         if (motions.length > 0) {
           const at = motions.map((m, instance) => ({ m, instance })).filter((x) => x.instance > 0 && !left.has(x.instance))
           const shape = k.patternAt(body.shape, at.map((x) => matrixOf(x.m)))
           return { shape, ...traceCopies(k.faces(body.shape), k.faces(shape), motions, diagonalOf(k, shape), left), copied: { made: at.map((x) => x.instance), skipped: [...left].filter((i) => i < motions.length).sort((a, b) => a - b), idle: [] } }
         }
-        const row = k.pattern(body.shape, step.mode, step.origin, step.dir, step.count, step.step)
+        const row = k.pattern(body.shape, step.mode === 'circular' ? 'circular' : 'linear', step.origin, step.dir, step.count, step.step)
         let shape = row
         // A grid: the row, repeated along the second direction.
         if (step.grid) {
@@ -2714,6 +2868,8 @@ export class Builder {
       }
       case 'split': {
         if (body.surface) return this.splitSheet(step, body)
+        const line = step.tools.map((id) => this.curves.get(id)).find((c) => c !== undefined)
+        if (line) throw new Error(`${line.name} is a curve, a line on a surface: it cuts a sheet along it, and a solid only with a sheet through it.`)
         const tools = step.tools.map((id) => this.bodyById(id)?.shape).filter((s): s is Shape => s !== undefined)
         if (tools.length !== step.tools.length) throw new Error('A sheet this split cuts with is gone, or failed to build.')
         const between = step.keep === 'between'
@@ -3331,14 +3487,28 @@ export class Builder {
     const k = this.kernel
     if (step.keep === 'between') throw new Error(`${body.name} is a sheet: keep "between" takes the wall between two skins out of a solid. A sheet split keeps its pieces on the scan, the largest or the smallest.`)
     if (step.within !== undefined) throw new Error(`${body.name} is a sheet: within keeps a solid's cut to the sheets' regions. Trim the sheet by sheets or solids as they are, or fit it over less.`)
-    const tools = step.tools.map((id) => this.bodyById(id)?.shape).filter((s): s is Shape => s !== undefined)
-    if (tools.length !== step.tools.length) throw new Error('A sheet or body this split cuts with is gone, or failed to build.')
+    const size = this.diagonal(body)
+    // A curve on the sheet cuts it by a ribbon along it (curveCutter.ts).
+    const ribbons: Shape[] = []
+    const tools = step.tools
+      .map((id) => {
+        const curve = this.curves.get(id)
+        if (!curve) return this.bodyById(id)?.shape
+        const ribbon = curveRibbon(k, curve, this.curveHost().ground(this.resolve(step.body)), size)
+        ribbons.push(ribbon)
+        return ribbon
+      })
+      .filter((s): s is Shape => s !== undefined)
+    if (tools.length !== step.tools.length) {
+      k.release(...ribbons)
+      throw new Error('A sheet, a curve or a body this split cuts with is gone, or failed to build.')
+    }
     let pieces: Shape[] = []
     let reaching: { tools: Shape[]; made: Shape[] } | null = null
     let kept: Shape[]
     try {
       pieces = k.sheetPieces(body.shape, tools, SHEET_SEW_MM)
-      if (pieces.length < 2) {
+      if (pieces.length < 2 && ribbons.length === 0) {
         reaching = this.reachingTools(step.tools, body.shape)
         if (reaching) {
           for (const p of pieces.splice(0)) k.release(p)
@@ -3353,6 +3523,7 @@ export class Builder {
       throw e
     } finally {
       if (reaching) k.release(...reaching.made)
+      k.release(...ribbons)
     }
     if (kept.length === 0) {
       for (const p of pieces) k.release(p)
@@ -3464,6 +3635,17 @@ export class Builder {
     }
   }
 
+  /** Where a pattern's copies go: about its axis, along its way, or along a
+   *  path from where the original, its middle asked for, lies nearest it. */
+  private patternMotions(step: Extract<BodyStep, { kind: 'pattern' }>, middle: () => Vec3): Rigid[] {
+    if (!step.along) return copyMotions(step)
+    const pieces = step.along.pieces ?? this.curves.get(step.along.path)?.pieces
+    if (!pieces) throw new Error(`${step.along.what} failed to build, so nothing stands along it.`)
+    const made = motionsAlong({ what: step.along.what, pieces, turn: step.along.turn }, step.count, step.step, middle())
+    if (typeof made === 'string') throw new Error(made)
+    return made.motions
+  }
+
   /** Features repeated on the body they work on: what each changed, read off
    *  the body as it stood before it and as the next step on it found it,
    *  put where every copy goes (patternFeatures.ts). */
@@ -3472,8 +3654,6 @@ export class Builder {
     const id = this.resolve(step.body)
     if (body.surface) throw new Error(`${body.name} is a sheet: the features of a solid are repeated on it, a sheet is patterned whole.`)
     const left = new Set(step.skip)
-    const motions = copyMotions(step)
-    const at = motions.map((m, instance) => ({ m, instance })).filter((x) => x.instance > 0 && !left.has(x.instance))
     const changes: Change[] = []
     try {
       for (const f of step.features!) {
@@ -3486,6 +3666,13 @@ export class Builder {
         if (!after) throw new Error(`The body as ${f.name} left it is not kept, so what it changed cannot be repeated.`)
         changes.push(changeOf(k, f.name, before.shape, after.shape))
       }
+      const motions = this.patternMotions(step, () => {
+        // The middle of all the features took and put on.
+        const pieces = changes.flatMap((c) => [...c.lost, ...c.gained]).map((s) => ({ v: Math.abs(k.volume(s)), c: k.centroid(s) }))
+        const v = pieces.reduce((s, x) => s + x.v, 0)
+        return pieces.reduce((m, x) => addScaled(m, x.c, x.v / v), [0, 0, 0] as Vec3)
+      })
+      const at = motions.map((m, instance) => ({ m, instance })).filter((x) => x.instance > 0 && !left.has(x.instance))
       const made = repeatChanges(k, body.shape, changes, at)
       try {
         if (made.idle.length === at.length) throw new Error(`No copy lands on ${body.name}: look at the axis, the count and the spacing.`)
@@ -4197,6 +4384,12 @@ export class Builder {
         results.push({ id: step.id, status: 'ok', ...(taken.length > 0 ? { took: taken.length } : {}), trim: report })
         return
       }
+      if (step.kind === 'curve') {
+        const curve = this.curveOf(step)
+        this.curves.set(step.id, curve)
+        results.push({ id: step.id, status: 'ok', curve, ...(curve.note ? { note: curve.note } : {}) })
+        return
+      }
       if (step.kind === 'network') {
         const made = this.networkOf(step)
         if ('message' in made) {
@@ -4234,13 +4427,16 @@ export class Builder {
       }
       if (step.kind === 'extrude' || step.kind === 'revolve' || step.kind === 'extract' || step.kind === 'loft' || step.kind === 'sweep' || step.kind === 'wrap') {
         if ((step.kind === 'extrude' && !step.faceProfile) || step.kind === 'revolve') this.notePicksLost(step, sketchOf)
-        const solid = step.kind === 'extract' ? primitiveSolid(this.kernel, step.primitive) : step.kind === 'loft' ? this.loftOf(step) : step.kind === 'sweep' ? this.sweepOf(step) : step.kind === 'wrap' ? this.wrapOf(step) : this.solidOf(step, sketchOf(step.sketchId))
+        let note = ''
+        const solid = step.kind === 'extract' ? primitiveSolid(this.kernel, step.primitive) : step.kind === 'loft' ? this.loftOf(step) : step.kind === 'sweep' ? this.sweepOf(step, (said) => (note = said)) : step.kind === 'wrap' ? this.wrapOf(step) : this.solidOf(step, sketchOf(step.sketchId))
         if (!k.isClosedSolid(solid)) {
           k.release(solid)
           fail(step.id, 'The result is not a closed solid.')
           return
         }
         this.place(step, solid, fail, results)
+        const made = results[results.length - 1]
+        if (note && made?.id === step.id && made.status === 'ok') made.note = made.note ? `${note} ${made.note}` : note
         return
       }
       // A STEP file's parts: a body for every solid, in the file's order,

@@ -635,6 +635,17 @@ export class ReKernel {
     })
   }
 
+  /** A face over a B-spline surface given by its poles, `poles[i][j]` the
+   *  i-th along u and the j-th along v, each direction of its own degree,
+   *  its knots with how often each stands (skin.ts). */
+  nurbsFace(s: { degreeU: number; degreeV: number; poles: Vec3[][]; knotsU: number[]; knotsV: number[]; multsU: number[]; multsV: number[] }): Shape {
+    return run('Making the surface', () => {
+      const face = this.occt.nurbsSurface({ degreeU: s.degreeU, degreeV: s.degreeV, poles: s.poles.map((row) => row.map(xyz)), knotsU: s.knotsU, knotsV: s.knotsV, multiplicitiesU: s.multsU, multiplicitiesV: s.multsV })
+      if (this.occt.isNull(face)) throw new KernelError('the surface could not be made of its poles.')
+      return face as Shape
+    })
+  }
+
   /** A profile swept along a path of pieces end to end: the outer loop and
    *  each hole swept as wires, the section held square to the path and
    *  turned as little as it can, the holes cut out — as a coil's are. */

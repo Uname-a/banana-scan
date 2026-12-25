@@ -18,13 +18,13 @@ export function SweepIcon({ size = 24 }: { size?: number }) {
   )
 }
 
-export function SweepFields({ profile, path, route, sketches, onChange }: { profile: number | null; path: number | null; route?: SweepRoute; sketches: readonly SketchFeature[]; onChange: (patch: { profile?: number | null; path?: number | null }) => void }) {
-  const select = (label: string, value: number | null, testId: string, set: (id: number | null) => void) => (
+export function SweepFields({ profile, path, route, sketches, curves, onChange }: { profile: number | null; path: number | null; route?: SweepRoute; sketches: readonly SketchFeature[]; curves: readonly { id: number; name: string }[]; onChange: (patch: { profile?: number | null; path?: number | null }) => void }) {
+  const select = (label: string, value: number | null, testId: string, set: (id: number | null) => void, of: readonly { id: number; name: string }[] = sketches) => (
     <label className="field">
       <span>{label}</span>
       <select data-test={testId} value={value ?? ''} onChange={(e) => set(e.target.value === '' ? null : Number(e.target.value))}>
         <option value="">Select…</option>
-        {sketches.map((s) => (
+        {of.map((s) => (
           <option key={s.id} value={s.id}>
             {s.name}
           </option>
@@ -49,9 +49,9 @@ export function SweepFields({ profile, path, route, sketches, onChange }: { prof
   return (
     <>
       {select('Profile', profile, 'sweep-profile', (id) => onChange({ profile: id }))}
-      {select('Path', path, 'sweep-path', (id) => onChange({ path: id }))}
+      {select('Path', path, 'sweep-path', (id) => onChange({ path: id }), [...sketches, ...curves])}
       <div className="toolrow">
-        <button data-test="sweep-swap" disabled={profile === null && path === null} title="The profile's sketch for the path's, and the path's for the profile's" onClick={() => onChange({ profile: path, path: profile })}>
+        <button data-test="sweep-swap" disabled={(profile === null && path === null) || curves.some((c) => c.id === path)} title="The profile's sketch for the path's, and the path's for the profile's" onClick={() => onChange({ profile: path, path: profile })}>
           Swap profile and path
         </button>
       </div>
@@ -59,7 +59,8 @@ export function SweepFields({ profile, path, route, sketches, onChange }: { prof
         The profile sketch's largest region is carried along the path sketch's one chain of lines and arcs, from the end nearest the profile.
         <InfoDot title="A sweep">
           <p>The section is held square to the path and turns as little as it can along it. Sketch the profile on a plane square to the path where it starts — one more than a degree off square is refused, saying by how much.</p>
-          <p>The path is lines and arcs end to end — one chain, no branch; a closed path is drawn as arcs, a circle having no end to start from. Holes in the profile are swept with it.</p>
+          <p>A Curve read off the scan is a path too, however it bends: a profile sketched near its start is turned square to it there and set on it.</p>
+          <p>A sketched path is lines and arcs end to end — one chain, no branch; a closed path is drawn as arcs, a circle having no end to start from. Holes in the profile are swept with it.</p>
         </InfoDot>
       </p>
     </>

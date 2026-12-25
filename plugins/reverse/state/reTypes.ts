@@ -12,9 +12,10 @@ import type { Pose } from '../../../src/core/systems'
 import type { ConstrainMode } from '../core/autoConstrain'
 import type { BodyFolder } from '../core/bodyFolders'
 import type { Diagnosis, EdgeInfo, FaceInfo, SurfaceReport, TrimReport } from '../core/build'
+import type { BuiltCurve } from '../core/curveBuild'
 import type { NetworkReport } from '../core/networkBody'
 import type { DimPick } from '../core/draw'
-import type { AxisRef, BodyOp, BooleanOp, ChamferMode, ExtendWay, ExtrudeExtent, FaceProfile, Feature, FillHold, HoleAxis, MirrorPlane, NetworkFeature, PlaneRef, RegionBox, RegionPick, SplitKeep, StepFileRef, SurfaceFitParams, SurfaceShape, ThickenSide, TrimTool } from '../core/features'
+import type { AxisRef, BodyOp, BooleanOp, ChamferMode, CurveSource, ExtendWay, ExtrudeExtent, FaceProfile, Feature, FillHold, HoleAxis, MirrorPlane, NetworkFeature, PlaneRef, RegionBox, RegionPick, SplitKeep, StepFileRef, SurfaceFitParams, SurfaceShape, ThickenSide, TrimTool } from '../core/features'
 import type { ExprMap, Parameter } from '../core/parameters'
 import type { Region } from '../core/regions'
 import type { PlacedSegment } from '../core/segment'
@@ -191,7 +192,7 @@ export interface MapReport {
 export type PreviewInfo =
   | { status: 'idle' }
   | { status: 'building' }
-  | { status: 'ok'; volume: number; closed: boolean; surface?: SurfaceReport; trim?: TrimReport; network?: NetworkReport; sheetFaces?: number; failure?: Diagnosis }
+  | { status: 'ok'; volume: number; closed: boolean; surface?: SurfaceReport; trim?: TrimReport; network?: NetworkReport; curve?: BuiltCurve; sheetFaces?: number; failure?: Diagnosis }
   /** `where`: the edges or face outlines a round, a chamfer or a shell
    *  failed on, drawn red on the part — see Builder.diagnose. */
   | { status: 'failed'; message: string; where?: Float32Array[] }
@@ -413,6 +414,8 @@ export type FeatureDraft = { exprs?: ExprMap; pose?: Pose } & (
   | { kind: 'sheet'; featureId?: number; name?: string; sketchId: number | null; from: number; to: number }
   | { kind: 'split'; featureId?: number; name?: string; body: number | null; tools: number[]; keep: SplitKeep; tolerance: number; overlap: number; within?: number }
   | { kind: 'loft'; featureId?: number; name?: string; sketches: number[]; ruled: boolean; op: BodyOp }
+  /** A place not clicked yet is NaN (state/reDrafts.ts curveReady). */
+  | { kind: 'curve'; featureId?: number; name?: string; source: CurveSource; tolerance?: number; smooth?: boolean; exprs?: Record<string, string> }
   | { kind: 'sweep'; featureId?: number; name?: string; profile: number | null; path: number | null; route?: SweepRoute; exprs?: Record<string, string>; op: BodyOp }
   /** A sketch wrapped onto a measured surface (WrapFeature): the sketch
    *  and its regions, the cylinder, cone or plane element, the depth, and
@@ -423,7 +426,7 @@ export type FeatureDraft = { exprs?: ExprMap; pose?: Pose } & (
   | { kind: 'thicken'; featureId?: number; name?: string; sheet: number | null; thickness: number; side: ThickenSide; op: BodyOp }
   /** `axis2`, `count2`, `step2`: a linear pattern's second direction —
    *  a grid — none while `axis2` is null. */
-  | { kind: 'pattern'; featureId?: number; name?: string; body: number | null; mode: 'circular' | 'linear'; axis: AxisRef | null; count: number; step: number; axis2: AxisRef | null; count2: number; step2: number; features?: number[]; skip?: number[] }
+  | { kind: 'pattern'; featureId?: number; name?: string; body: number | null; mode: 'circular' | 'linear' | 'curve'; axis: AxisRef | null; path?: number; turn?: boolean; count: number; step: number; axis2: AxisRef | null; count2: number; step2: number; features?: number[]; skip?: number[] }
   /** A draft: the first flat face clicked (or a plane chosen) is the neutral
    *  plane, the faces clicked after it are the ones leaned. `groups`: more
    *  faces at angles of their own, as the commands set them — the panel

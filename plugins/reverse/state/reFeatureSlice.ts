@@ -124,6 +124,9 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
         case 'split':
           draft = { kind, body, tools: [], keep: 'scan', tolerance: DEFAULT_SPLIT_TOLERANCE_MM, overlap: DEFAULT_SPLIT_OVERLAP }
           break
+        case 'curve':
+          draft = { kind, source: { by: 'points', points: [], on: 'scan' } }
+          break
         case 'loft':
           draft = { kind, sketches: [], ruled: true, op: 'join' }
           break
@@ -132,6 +135,12 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
           // the other the path — the box swaps them if that guessed wrong.
           const [a, b] = s.features.filter((f): f is SketchFeature => f.kind === 'sketch').slice(-2)
           const closes = (f: SketchFeature | undefined) => f !== undefined && findRegions(f.sketch).length > 0
+          // With one sketch, or a curve drawn since the last, the curve is it.
+          const curve = [...s.features].reverse().find((f) => f.kind === 'curve')
+          if (curve && (!b || curve.id > b.id)) {
+            draft = { kind, profile: (closes(b) || !closes(a) ? (b ?? a) : a)?.id ?? null, path: curve.id, op: 'join' }
+            break
+          }
           const [profile, path] = closes(b) && !closes(a) ? [b, a] : [a, b]
           draft = { kind, profile: profile?.id ?? null, path: path?.id ?? null, op: 'join' }
           break
@@ -276,6 +285,9 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
         case 'loft':
           draft = { kind: 'loft', ...head, sketches: [...f.sketches], ruled: f.ruled, op: f.op }
           break
+        case 'curve':
+          draft = { kind: 'curve', ...head, source: structuredClone(f.source), ...(f.tolerance !== undefined ? { tolerance: f.tolerance } : {}), ...(f.smooth ? { smooth: true } : {}) }
+          break
         case 'sweep':
           draft = { kind: 'sweep', ...head, profile: f.profile, path: f.path ?? null, ...(f.route ? { route: f.route } : {}), op: f.op }
           break
@@ -286,7 +298,7 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
           draft = { kind: 'wrap', ...head, sketchId: f.sketchId, regions: [...f.regions], ...(f.regionPick ? { regionPick: f.regionPick } : {}), surface: f.region ? null : f.surface, ...(f.region ? { region: f.region } : {}), ...(f.maxStretchPct !== undefined ? { maxStretchPct: f.maxStretchPct } : {}), depth: f.depth, flip: Boolean(f.flip), op: f.op, ...(f.exprs ? { exprs: f.exprs } : {}) }
           break
         case 'pattern':
-          draft = { kind: 'pattern', ...head, body: f.body, mode: f.mode, axis: f.axis, count: f.count, step: f.step, axis2: f.axis2 ?? null, count2: f.count2 ?? 2, step2: f.step2 ?? 10, ...(f.features ? { features: [...f.features] } : {}), ...(f.skip ? { skip: [...f.skip] } : {}) }
+          draft = { kind: 'pattern', ...head, body: f.body, mode: f.mode, axis: f.axis ?? null, ...(f.path !== undefined ? { path: f.path } : {}), ...(f.turn ? { turn: true } : {}), count: f.count, step: f.step, axis2: f.axis2 ?? null, count2: f.count2 ?? 2, step2: f.step2 ?? 10, ...(f.features ? { features: [...f.features] } : {}), ...(f.skip ? { skip: [...f.skip] } : {}) }
           break
         case 'draft':
           draft = { kind: 'draft', ...head, body: f.body, neutral: f.neutral, faces: f.faces.map((fp) => ({ hash: -1, fingerprint: fp })), angleDeg: f.angleDeg, ...(f.groups?.length ? { groups: f.groups.map((g) => ({ faces: g.faces.map((fp) => ({ hash: -1, fingerprint: fp })), angleDeg: g.angleDeg })) } : {}) }

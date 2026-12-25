@@ -10,6 +10,20 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **Curves in 3D, read off the scan** (Reverse engineer, 2026-12-24). A new
+  feature, **Curve**: smoothly through points clicked on the scan, or down
+  the middle of the tube they lie on; along a sharp edge; round a face's rim;
+  the sharp edge two faces would meet in under a round; a sketch dropped onto
+  the surface; a tube's middle; or beside another curve along the surface. It
+  is read again at every build, says how far off the scan it runs, and its
+  points are dragged along the scan. A **Sweep** follows it — a freely bent
+  one by a skin of the app's own, held to the path within a micron, where the
+  kernel's strayed by up to a millimetre — a **Pattern** stands its copies
+  along it, turned with it or not, and a sheet is **Split** along it. A
+  project with one does not open in an earlier version. For an agent:
+  `{ kind: "curve", source }`, `path` on a sweep, a pattern
+  (`mode: "curve"`) and `reverse.plane.along_path`, and `result.curve`.
+
 - **An alignment that takes the model along** (3D Measure, Reverse engineer,
   2026-12-24). A part modelled on its scan can be aligned anew without a
   feature made again: asked to carry the model, any alignment moves every

@@ -166,8 +166,10 @@ export function hideSection(id: number): void {
 }
 
 /** The sketches a feature is made from. */
-export function sketchesUsedBy(f: { kind: string; sketchId?: number | null; sketches?: readonly number[]; profile?: number | null; path?: number | null }): number[] {
+export function sketchesUsedBy(f: { kind: string; sketchId?: number | null; sketches?: readonly number[]; profile?: number | null; path?: number | null; source?: { by: string; sketchId?: number } }): number[] {
+  if (f.kind === 'curve') return f.source?.by === 'project' && f.source.sketchId !== undefined ? [f.source.sketchId] : []
   if (f.kind === 'loft') return [...(f.sketches ?? [])]
+  if (f.kind === 'pattern') return typeof f.path === 'number' ? [f.path] : []
   if (f.kind === 'sweep') return [f.profile, f.path].filter((id): id is number => id !== null && id !== undefined)
   if (f.kind === 'extrude' || f.kind === 'revolve' || f.kind === 'sheet' || f.kind === 'wrap') return f.sketchId != null ? [f.sketchId] : []
   return []
@@ -247,6 +249,7 @@ export const KIND_LABELS: Record<Feature['kind'] | 'coil', string> = {
   boolean: 'Combine',
   sheet: 'Sheet',
   split: 'Split',
+  curve: 'Curve',
   loft: 'Loft',
   sweep: 'Sweep',
   wrap: 'Wrap',

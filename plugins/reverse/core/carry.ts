@@ -12,7 +12,7 @@ import type { Rigid } from '../../../src/core/deviation/rigid'
 import { transformFrame } from '../../../src/core/section/frame'
 import { applied, movedPose, turned, type Pose } from '../../../src/core/systems'
 import type { Vec3 } from '../../../src/core/types'
-import type { AxisRef, Feature, MirrorPlane, NetworkFeature, PlaneRef } from './features'
+import type { AxisRef, CurveSide, CurveSource, Feature, MirrorPlane, NetworkFeature, PlaneRef } from './features'
 import { movedFingerprints } from './topo'
 import type { StoredPick, StoredWhere } from './where'
 
@@ -46,6 +46,25 @@ export const movedNetwork = <T extends Pick<NetworkFeature, 'nodes' | 'curves' |
   ...(n.region ? { region: { ...n.region, seed: applied(by, n.region.seed), planes: n.region.planes.map((q) => ({ origin: applied(by, q.origin), normal: turned(by, q.normal) })) } } : {}),
 })
 
+/** A curve's points are on the scan, and go with it; so do the planes. */
+function movedCurve(s: CurveSource, by: Rigid, carried: boolean): CurveSource {
+  switch (s.by) {
+    case 'points':
+    case 'crease':
+      return { ...s, points: s.points.map((p) => applied(by, p)) }
+    case 'rim':
+      return { ...s, at: applied(by, s.at), ...(s.near ? { near: applied(by, s.near) } : {}) }
+    case 'tube':
+      return { ...s, start: applied(by, s.start), dir: turned(by, s.dir) }
+    case 'meet': {
+      const side = (x: CurveSide): CurveSide => ('at' in x ? { ...x, at: applied(by, x.at) } : 'plane' in x ? { plane: movedPlane(x.plane, by, carried) } : x)
+      return { ...s, sides: [side(s.sides[0]), side(s.sides[1])], ...(s.near ? { near: applied(by, s.near) } : {}) }
+    }
+    default:
+      return s
+  }
+}
+
 /** A kept query as the part moves: its points and directions moved, its box
  *  posed. */
 export function movedWhere(w: StoredWhere, by: Rigid): StoredWhere {
@@ -76,12 +95,14 @@ function framed(f: Feature, by: Rigid, carried: boolean): Feature {
       return { ...f, plane: movedPlane(f.plane, by, carried) }
     case 'mirror':
       return { ...f, plane: movedPlane(f.plane, by, carried) }
+    case 'curve':
+      return { ...f, source: movedCurve(f.source, by, carried) }
     case 'sweep':
       return f.route ? { ...f, route: { ...f.route, points: f.route.points.map((p) => applied(by, p)) } } : f
     case 'revolve':
       return { ...f, axis: movedAxis(f.axis, by, carried) }
     case 'pattern':
-      return { ...f, axis: movedAxis(f.axis, by, carried), ...(f.axis2 ? { axis2: movedAxis(f.axis2, by, carried) } : {}) }
+      return { ...f, ...(f.axis ? { axis: movedAxis(f.axis, by, carried) } : {}), ...(f.axis2 ? { axis2: movedAxis(f.axis2, by, carried) } : {}) }
     case 'draft':
       return carried || !('frame' in f.neutral) ? { ...f, neutral: movedPlane(f.neutral, by, carried) } : f
     case 'extrude': {

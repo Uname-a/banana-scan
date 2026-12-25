@@ -449,9 +449,14 @@ the Move or takes it out.
    largest region along another sketch's chain of lines and arcs — a bent
    bar, a handle, a rim that follows a curve — its section square to the
    path, the profile sketched on a plane square to the path where it
-   starts; **Pattern** copies a body
-   about an axis or along a direction, and along a second direction for a
-   grid — a sheet too, the one feature a sheet takes: one window's outline
+   starts; **Curve** reads a line in 3D off the scan — through points
+   clicked on it, along a sharp edge, round a face's rim, where two faces
+   would meet under a round, down a tube's middle, a sketch dropped onto the
+   surface, or beside another curve — for a sweep to follow, a pattern, or a
+   sheet to be split along, and says how far off the scan it runs; its
+   points are dragged along the scan while its box is open; **Pattern** copies a body
+   about an axis or along a direction, along a second direction for a
+   grid, or along a curve — a sheet too, the one feature a sheet takes: one window's outline
    patterned four times round a wheel is one sheet of four cutters to split
    with. **Offset body** grows a body all round by a distance, or shrinks
    it — kept beside it as a body of its own, a keep-out round a bought-in

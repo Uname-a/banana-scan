@@ -781,6 +781,7 @@ export function useReverseWorkspace({
         const first = featureDraft.bodies[0]
         return first === undefined ? bodyColor(nextFeatureId) : (bodies.find((b) => b.id === first)?.color ?? bodyColor(first))
       }
+      if (featureDraft.kind === 'curve') return bodyColor(featureDraft.featureId ?? nextFeatureId)
       return bodyColor(featureDraft.body ?? nextFeatureId)
     }
     return !draft ? '#ffffff' : draft.op === 'cut' ? CUT_COLOR : bodyColor(draft.featureId ?? nextFeatureId)
@@ -947,7 +948,7 @@ export function useReverseWorkspace({
             if (m) reScene()?.setBodyPreviewStretch(m)
           }
           if (!latest) return
-          useReverse.getState().setPreview({ status: 'ok', volume: answer.volume, closed: answer.closed, ...(answer.surface ? { surface: answer.surface } : {}), ...(answer.trim ? { trim: answer.trim } : {}), ...(answer.network ? { network: answer.network } : {}), ...(answer.sheetFaces !== undefined ? { sheetFaces: answer.sheetFaces } : {}), ...(answer.failure ? { failure: answer.failure } : {}) })
+          useReverse.getState().setPreview({ status: 'ok', volume: answer.volume, closed: answer.closed, ...(answer.surface ? { surface: answer.surface } : {}), ...(answer.trim ? { trim: answer.trim } : {}), ...(answer.network ? { network: answer.network } : {}), ...(answer.curve ? { curve: answer.curve } : {}), ...(answer.sheetFaces !== undefined ? { sheetFaces: answer.sheetFaces } : {}), ...(answer.failure ? { failure: answer.failure } : {}) })
           setGhostTick((t) => t + 1)
         })
         .catch((e) => {

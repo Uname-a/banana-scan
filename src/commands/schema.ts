@@ -127,6 +127,14 @@ function asBoolean(schema: JsonSchema, value: unknown): unknown {
   return validate(schema, flag).length === 0 ? flag : value
 }
 
+/** Whether a value gives the one word a branch goes by — a required field
+ *  that takes a single string. */
+function saysItIs(branch: JsonSchema, value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false
+  const words = Object.entries(branch.properties ?? {}).filter(([key, s]) => s.enum?.length === 1 && typeof s.enum[0] === 'string' && branch.required?.includes(key))
+  return words.length > 0 && words.every(([key, s]) => (value as Record<string, unknown>)[key] === s.enum![0])
+}
+
 /**
  * Every way `value` breaks `schema`, as one line each, starting with the path
  * to the offending part — `at.point: expected 3 items`. Empty when it fits.
@@ -148,6 +156,9 @@ export function validate(schema: JsonSchema, value: unknown, path = 'input', wit
     // given where an index or a query goes is refused as a query, not as
     // a number it never was.
     const fitting = results.filter((_, i) => takesTypeOf(schema.oneOf![i], value))
+    // One the value names by its own word (by: "meet") is the one meant.
+    const said = results.filter((_, i) => saysItIs(schema.oneOf![i], value))
+    if (said.length === 1) return said[0]
     const closest = (fitting.length ? fitting : results).reduce((a, b) => (b.length < a.length ? b : a))
     return results.length === 1 ? closest : [`${path}: expected one of ${schema.oneOf.map(nameOf).join(', ')}`, ...closest]
   }

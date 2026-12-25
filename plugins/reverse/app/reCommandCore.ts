@@ -393,7 +393,7 @@ const OWN_BODY = ['sheet', 'surface', 'network', 'trim', 'import']
  * feature is built, or no batch holds its build — and for a sketch.
  */
 function heldBodyOf(f: Feature): BodyInfo | null {
-  if (f.kind === 'sketch' || !notBuiltYet(f)) return null
+  if (f.kind === 'sketch' || f.kind === 'curve' || !notBuiltYet(f)) return null
   const op = (f as { op?: string }).op
   const target = (f as { target?: number }).target
   let id: number | null = null

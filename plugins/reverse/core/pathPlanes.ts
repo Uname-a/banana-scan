@@ -166,7 +166,7 @@ export function curveOfPieces(pieces: readonly LoopPiece[]): PathCurve | string 
     }
     out.push(span)
   }
-  const closed = (out.length > 1 && len(sub(out[out.length - 1].end, out[0].start)) <= JOIN_MM) || pieces.every((p) => p.kind === 'circle')
+  const closed = ((out.length > 1 || pieces[0].kind === 'spline') && len(sub(out[out.length - 1].end, out[0].start)) <= JOIN_MM) || pieces.every((p) => p.kind === 'circle')
   return { spans: out, closed, smooth: false }
 }
 
