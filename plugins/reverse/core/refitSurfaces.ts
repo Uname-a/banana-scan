@@ -15,6 +15,7 @@
 import { orthoBasis, solveLinear, symmetricEigenN } from '../../../src/core/fit/linalg'
 import type { Vec3 } from '../../../src/core/types'
 import { addScaled, cross, dot, len, normalize, scale, sub } from '../../../src/core/vec'
+import type { Giving } from './refitCorners'
 
 /** A face's surface: `dir` a plane's normal out of the material, a round
  *  one's axis — a cone's the way it opens. `r` is a cone's at `at`. */
@@ -113,6 +114,55 @@ export interface Fitted {
   sigma: number
   /** The share of the points that are its own. */
   share: number
+  /** How far the points of a patch of it lie off it together, mm: what of
+   *  the scatter is no scatter — a warp, a step, a scan smoothed. */
+  drift: number
+  /** The points' weights, summed. */
+  weight: number
+}
+
+/** How far the points of one patch of a surface lie off it together, over
+ *  all its patches, mm: nothing where the points scatter each its own way,
+ *  and the whole of it where the surface is of another shape. The hundredth
+ *  furthest off are strays. */
+export function driftOf(s: Surf, points: ArrayLike<number>, counts: (i: number) => boolean = () => true): number {
+  const count = Math.floor(points.length / 3)
+  const axis: Vec3 = s.kind === 'sphere' ? [0, 0, 1] : s.dir
+  const [u, v] = orthoBasis(axis)
+  const all: { a: number; b: number; off: number }[] = []
+  for (let i = 0; i < count; i++) {
+    if (!counts(i)) continue
+    const p: Vec3 = [points[3 * i], points[3 * i + 1], points[3 * i + 2]]
+    const w = sub(p, s.at)
+    const [x, y] = [dot(w, u), dot(w, v)]
+    all.push(s.kind === 'plane' ? { a: x, b: y, off: offSurface(s, p) } : { a: Math.atan2(y, x), b: dot(w, axis), off: offSurface(s, p) })
+  }
+  if (all.length < LEAST_POINTS) return 0
+  const furthest = all.map((x) => Math.abs(x.off)).sort((x, y) => x - y)[Math.ceil(0.99 * all.length) - 1]
+  const own = all.filter((x) => Math.abs(x.off) <= furthest)
+  const box = (key: 'a' | 'b') => own.reduce(([lo, hi], x) => [Math.min(lo, x[key]), Math.max(hi, x[key])], [Infinity, -Infinity])
+  const [[a0, a1], [b0, b1]] = [box('a'), box('b')]
+  const PATCHES = 6
+  const patches = new Map<number, { n: number; sum: number; sq: number }>()
+  const cell = (x: number, lo: number, hi: number) => (hi > lo ? Math.min(PATCHES - 1, Math.floor((PATCHES * (x - lo)) / (hi - lo))) : 0)
+  for (const x of own) {
+    const key = cell(x.a, a0, a1) * PATCHES + cell(x.b, b0, b1)
+    const p = patches.get(key) ?? { n: 0, sum: 0, sq: 0 }
+    p.n++
+    p.sum += x.off
+    p.sq += x.off * x.off
+    patches.set(key, p)
+  }
+  // The patches' own middles, less what their scatter alone would make them.
+  let middles = 0
+  let within = 0
+  for (const p of patches.values()) {
+    middles += (p.sum * p.sum) / p.n
+    within += p.sq - (p.sum * p.sum) / p.n
+  }
+  const free = own.length - patches.size
+  const scatter = free > 0 ? within / free : 0
+  return Math.sqrt(Math.max(0, middles - patches.size * scatter) / own.length)
 }
 
 /** Fits a surface to points from where it stands, moving only what is free.
@@ -206,7 +256,7 @@ export function fitSurf(start: Surf, points: ArrayLike<number>, free: Free, only
     if (!early && d.every((x) => Math.abs(x) < 1e-10)) break
   }
   const per = 1 / (sigma * sigma)
-  return { surf: s, info: info.map((x) => x * per), sigma, share }
+  return { surf: s, info: info.map((x) => x * per), sigma, share, drift: driftOf(s, points, (i) => weight[i] > 0), weight: weight.reduce((a, b) => a + b, 0) }
 }
 
 /** The information some of a surface's numbers have, the others free to
@@ -246,11 +296,14 @@ function worstError(info: Float64Array, k: number): number {
 }
 
 /** How sure a fit is: of its direction, degrees; its place and its radius,
- *  mm. 0 for what is held or it has not. */
+ *  mm. 0 for what is held or it has not. The more points the surer, but for
+ *  a direction no surer than how the patches of the face lie together: a low
+ *  wall whose scan bows by a hundredth leans by degrees, however many points
+ *  say so. */
 export function sureness(fit: Fitted, free: Free): { deg: number; place: number; r: number } {
   const lay = LAYOUT[fit.surf.kind]
   return {
-    deg: free.dir && lay.dir.length > 0 ? DEG * worstError(shareOf(fit, lay.dir, free), 2) : 0,
+    deg: free.dir && lay.dir.length > 0 ? DEG * worstError(shareOf(fit, lay.dir, free), 2) * Math.max(1, (fit.drift * Math.sqrt(fit.weight)) / (2 * fit.sigma)) : 0,
     place: free.place ? worstError(shareOf(fit, lay.place, free), lay.place.length) : 0,
     r: free.r && lay.r.length > 0 ? worstError(shareOf(fit, lay.r, free), 1) : 0,
   }
@@ -283,9 +336,10 @@ export interface Relation {
 export interface Tolerance { mm: number; deg: number }
 
 /** Two directions of the body as it came nearer than this are parallel, or
- *  square; two places or radii are one. */
+ *  square; two places or radii are one: bodies modelled on a scan, and STEP
+ *  files, have walls a micron or three out of one plane that no one meant. */
 const MEANT_DEG = 0.005
-const MEANT_MM = 5e-4
+const MEANT_MM = 5e-3
 
 export const angleTo = (a: Vec3, b: Vec3): number => DEG * Math.atan2(len(cross(a, b)), Math.abs(dot(a, b)))
 
@@ -313,7 +367,7 @@ function gather<T extends { held: boolean; sure: number }>(all: readonly T[], ne
  * settle it. Relations are asked in order — directions, then places, then
  * radii — each number held as it is settled and the rest fitted again.
  */
-export function refitSurfaces(faces: readonly RefitFace[], tol: Tolerance): { surfs: (Surf | null)[]; relations: Relation[] } {
+export function refitSurfaces(faces: readonly RefitFace[], tol: Tolerance): { surfs: (Surf | null)[]; relations: Relation[]; giving: Map<number, Giving> } {
   const free = faces.map((f) => f.free)
   const fits = faces.map((f, i) => (free[i] ? fitSurf(f.cad, f.points, free[i]!) : null))
   const now = faces.map((f, i): Surf | null => (free[i] ? (fits[i]?.surf ?? null) : f.cad))
@@ -548,7 +602,19 @@ export function refitSurfaces(faces: readonly RefitFace[], tol: Tolerance): { su
       if (n > 0) relations.push({ kind: 'same radius', of: g.map((x) => x.i), to: groups[0].map((x) => x.i), kept: false, off: Math.abs(settled[n] - settled[0]) })
     })
   }
-  return { surfs: now, relations }
+  // What a plane may still give for the corners it runs into: its lean
+  // where no relation holds it, its place with those it shares a plane with.
+  const giving = new Map<number, Giving>()
+  const bound = new Set(relations.flatMap((r) => (r.kept && (r.kind === 'parallel' || r.kind === 'square') ? [...r.of, ...(r.to ?? [])] : [])))
+  const flush = relations.filter((r) => r.kept && r.kind === 'same plane')
+  faces.forEach((f, i) => {
+    const fit = fits[i]
+    if (!fit || !f.free?.place || !isPlane(i)) return
+    const beside = flush.find((r) => r.of.includes(i))?.of.filter((k) => k !== i)
+    if (beside?.some((k) => !faces[k].free?.place)) return
+    giving.set(i, { info: fit.info, lean: f.free.dir && !bound.has(i), sure: sureness(fit, { dir: false, place: true, r: false, half: false }).place, ...(beside ? { with: beside } : {}) })
+  })
+  return { surfs: now, relations, giving }
 }
 
 /** How far a surface was moved, over the points of its face: the most a

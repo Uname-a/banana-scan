@@ -30,12 +30,20 @@ const SMOOTH_COS = Math.cos((1 * Math.PI) / 180)
 /** A round goes less than this far about its axis: the end of a slot, half
  *  a turn between two walls, is a face of its own. */
 const ROUND_TURN = (170 * Math.PI) / 180
+/** An edge shorter than this is a flaw of the body, not one of its edges, and
+ *  its two ends are one corner: a wall a micron out of the plane of the next,
+ *  as many a STEP file has. mm. */
+const MICRO_MM = 5e-3
+/** The turns the seams of faces that go the whole way round are tried at. */
+const SEAM_TURNS = [0, 0.61, 1.93]
 /** What the new faces are sewn within, mm: the first that closes them. */
 const SEW_MM = [1e-5, 1e-4, 1e-3]
 
 /** A refit no solid came of: the faces it broke at, by their hashes on the
  *  body given. */
 export class RefitBroke extends KernelError {
+  /** Whether other seams may mend it (refaced). */
+  seams = false
   constructor(message: string, readonly faces: readonly number[]) {
     super(message)
   }
@@ -165,6 +173,8 @@ interface Joint { edge: number; a: number; b: number; smooth: boolean; mid: Vec3
 export interface Read {
   faces: Map<number, number>
   joints: Joint[]
+  /** The places three faces or more meet in. */
+  corners: { at: Vec3; faces: number[] }[]
   release: () => void
 }
 
@@ -174,7 +184,13 @@ export function readSolid(occt: OcctLike, kernel: ReKernel, solid: Shape): Read 
   for (const f of occt.getSubShapes(solid, 'face')) faces.set(occt.hashCode(f, HASH_BOUND), f)
   for (const e of occt.getSubShapes(solid, 'edge')) edges.set(occt.hashCode(e, HASH_BOUND), e)
   const joints: Joint[] = []
+  const ends: { at: Vec3; faces: Set<number> }[] = []
   for (const e of kernel.edges(solid, 0.05)) {
+    for (const p of e.ends) {
+      let end = ends.find((x) => len(sub(x.at, p)) < 1e-5)
+      if (!end) ends.push((end = { at: p, faces: new Set() }))
+      for (const h of e.faceHashes) end.faces.add(h)
+    }
     const [a, b] = [...new Set(e.faceHashes)]
     const edge = edges.get(e.hash)
     // A seam, a pole.
@@ -186,7 +202,18 @@ export function readSolid(occt: OcctLike, kernel: ReKernel, solid: Shape): Read 
     })
     joints.push({ edge, a, b, smooth, mid: vec(occt.curvePointAtParam(edge, (first + last) / 2)) })
   }
-  return { faces, joints, release: () => [...faces.values(), ...edges.values()].forEach((h) => occt.release(h)) }
+  // The ends of an edge too short to be one are the same corner.
+  const at = ends.map((_, i) => i)
+  const root = (i: number): number => (at[i] === i ? i : root(at[i]))
+  ends.forEach((x, i) => ends.slice(0, i).forEach((y, j) => {
+    if (len(sub(x.at, y.at)) < MICRO_MM) at[root(i)] = root(j)
+  }))
+  const corners = ends.flatMap((x, i) => {
+    if (at[i] !== i) return []
+    const faces = new Set(ends.flatMap((y, j) => (root(j) === i ? [...y.faces] : [])))
+    return faces.size > 2 ? [{ at: x.at, faces: [...faces] }] : []
+  })
+  return { faces, joints, corners, release: () => [...faces.values(), ...edges.values()].forEach((h) => occt.release(h)) }
 }
 
 /** A face told where to stand: `null` for the surface it is on. */
@@ -199,6 +226,10 @@ interface Line {
   /** Which side of the line a point lies on, as the surface beyond it tells
    *  a point's side; null where it is told by the face as it stood. */
   side: { was: (p: Vec3) => number; now: (p: Vec3) => number } | null
+  /** Where they met, and touch: a point beside it lies on the same side of
+   *  the surface beyond whichever side of the line it is on, and only the
+   *  face as it stood tells. */
+  stood?: boolean
 }
 
 /** The faces a smooth joint between two surfaces can be kept over when one
@@ -215,8 +246,28 @@ export function holdsTangent(a: Surf | null, b: Surf | null): boolean {
  * neighbours all stay too is taken over as it is.
  */
 export function refaced(occt: OcctLike, kernel: ReKernel, solid: Shape, moves: Moves, most: number): Tracked {
+  let first: RefitBroke | null = null
+  // Where two round faces cross at their seams, a hair apart once either
+  // leans, the line between them has an end too short to close: tried again
+  // with the seams turned off one another.
+  for (const seamTurn of SEAM_TURNS) {
+    try {
+      return refacedOnce(occt, kernel, solid, moves, most, seamTurn)
+    } catch (e) {
+      if (!(e instanceof RefitBroke)) throw e
+      first ??= e
+      if (!e.seams) break
+    }
+  }
+  throw first!
+}
+
+function refacedOnce(occt: OcctLike, kernel: ReKernel, solid: Shape, moves: Moves, most: number, seamTurn: number): Tracked {
   const read = readSolid(occt, kernel, solid)
   const held: number[] = []
+  // Round faces cut anew, and freeform ones, which are too slow to try twice.
+  let seams = 0
+  let slow = false
   const keep = <T extends number>(h: T): T => {
     held.push(h)
     return h
@@ -251,9 +302,13 @@ export function refaced(occt: OcctLike, kernel: ReKernel, solid: Shape, moves: M
         const whole = uMax - uMin > 2 * Math.PI - 1e-6
         // The seam where the face has its own, or well off a face that goes
         // less than the whole way round.
-        const seam = surf.kind === 'plane' ? undefined : surf.kind === 'sphere' ? scale(insidePoints(occt, face, 60).reduce<Vec3>((m, x) => add(m, sub(x.p, surf.at)), [0, 0, 0]), -1) : whole ? sub(at(0), about) : scale(sub(at(0.5), about), -1)
+        const seam = surf.kind === 'plane' ? undefined : surf.kind === 'sphere' ? scale(insidePoints(occt, face, 60).reduce<Vec3>((m, x) => add(m, sub(x.p, surf.at)), [0, 0, 0]), -1) : whole ? seamAt(sub(at(0), about), surf.dir, seamTurn) : scale(sub(at(0.5), about), -1)
+        if (whole && surf.kind !== 'plane') seams++
         sheet = keep(sheetOfSurf(occt, kernel, surf, middle, reach, seam && len(seam) > 1e-9 ? seam : undefined))
-      } else sheet = keep(carriedOn(occt, kernel, face, Math.max(0.2, 1.5 * most)))
+      } else {
+        slow = true
+        sheet = keep(carriedOn(occt, kernel, face, Math.max(0.2, 1.5 * most)))
+      }
       sheets.set(h, sheet)
       return sheet
     }
@@ -267,7 +322,19 @@ export function refaced(occt: OcctLike, kernel: ReKernel, solid: Shape, moves: M
       const had = lines.get(key)
       if (had) return had
       let line: Line
-      if (oldEdge) line = { edges: [j.edge], side: null }
+      if (oldEdge) {
+        // One it runs into that moved away may stand past its end: carried
+        // on straight as far as anything went.
+        const { first, last } = occt.curveParameters(j.edge)
+        const on = [first, last].flatMap((t, i) => {
+          const p = vec(occt.curvePointAtParam(j.edge, t))
+          const met = read.corners.find((c) => len(sub(c.at, p)) < MICRO_MM)
+          const way = normalize(vec(occt.curveTangent(j.edge, t)))
+          if (!met?.faces.some((h) => moved(h)) || !way) return []
+          return [keep(occt.makeLineEdge(xyz(p), xyz(addScaled(p, way, (i === 0 ? -1 : 1) * (0.2 + 2 * most)))))]
+        })
+        line = { edges: [j.edge, ...on], side: null, stood: true }
+      }
       else if (j.smooth) {
         const [sa, sb] = [now(j.a), now(j.b)]
         const [plane, tube] = sa?.kind === 'plane' ? [sa, sb] : [sb, sa]
@@ -294,7 +361,8 @@ export function refaced(occt: OcctLike, kernel: ReKernel, solid: Shape, moves: M
         } finally {
           occt.release(made)
         }
-        if (line.edges.length === 0) throw new RefitBroke('two faces that met do not meet any more.', [j.a, j.b])
+        // Two of one plane now, over an edge too short to be one.
+        if (line.edges.length === 0 && occt.curveLength(j.edge) >= MICRO_MM) throw new RefitBroke('two faces that met do not meet any more.', [j.a, j.b])
       }
       lines.set(key, line)
       return line
@@ -312,7 +380,18 @@ export function refaced(occt: OcctLike, kernel: ReKernel, solid: Shape, moves: M
       const laid = [...new Set(own.flatMap((j) => lineFor(j).edges))]
       const sheet = sheetFor(h)
       if (laid.length === 0) {
-        // Nothing beside it: a ball's skin.
+        // Nothing beside it: a ball's skin, which no sewing makes a solid.
+        const ball = read.faces.size === 1 ? now(h) : null
+        if (ball?.kind === 'sphere') {
+          const [a, b]: [Vec3, Vec3] = [addScaled(ball.at, [0, 0, 1], -ball.r), addScaled(ball.at, [0, 0, 1], ball.r)]
+          const half = kernel.face({ outer: [{ kind: 'arc', a, m: addScaled(ball.at, [1, 0, 0], ball.r), b }, { kind: 'line', a: b, b: a }], holes: [] })
+          try {
+            const shape = kernel.revolve(half, ball.at, [0, 0, 1], 2 * Math.PI)
+            return { shape, history: new Map([[h, kernel.faceHashes(shape)]]) }
+          } finally {
+            kernel.release(half)
+          }
+        }
         cut.set(h, [sheet])
         continue
       }
@@ -322,22 +401,13 @@ export function refaced(occt: OcctLike, kernel: ReKernel, solid: Shape, moves: M
       const split = occt.split(sheet, cutters)
       const pieces = occt.getSubShapes(split, 'face').map(keep)
       occt.release(split)
-      const rim = own.flatMap((j) => rimOf(occt, face, j, lineFor(j), was.get(across(j, h)) ?? null, now(across(j, h))))
-      const step = Math.max(0, ...rim.map((r) => r.step))
+      const rims = own.map((j) => rimOf(occt, face, j, lineFor(j), was.get(across(j, h)) ?? null, now(across(j, h))))
+      const within = 3 * most + 1e-6 + Math.max(0, ...rims.map((r) => r.bow))
+      const lies = besideRims(occt, face, rims, within)
       const mine = pieces.filter((piece) => {
         const at = insidePoints(occt, piece, 60)
         let inside = 0
-        for (const { p } of at) {
-          let near = rim[0]
-          let best = Infinity
-          for (const r of rim) {
-            const d = len(sub(r.p, p))
-            if (d < best) [best, near] = [d, r]
-          }
-          // Beside an edge that moved, which side of the surface beyond it;
-          // away from any, whether the face was there.
-          if (near.inside && best <= 3 * most + step ? near.inside(p) : overFace(occt, face, p)) inside++
-        }
+        for (const { p } of at) if (lies(p)) inside++
         return at.length > 0 && inside * 2 > at.length
       })
       if (mine.length === 0) throw new RefitBroke('nothing is left of a face between its neighbours where they stand now.', [h])
@@ -353,11 +423,17 @@ export function refaced(occt: OcctLike, kernel: ReKernel, solid: Shape, moves: M
     }
     if (made === null) throw broken(occt, kernel, cut)
     return { shape: made, history: wentInto(occt, kernel, cut, solid, made) }
+  } catch (e) {
+    if (e instanceof RefitBroke) e.seams = seams > 1 && !slow
+    throw e
   } finally {
     for (const h of held) occt.release(h)
     read.release()
   }
 }
+
+/** A way out from an axis turned about it. */
+const seamAt = (out: Vec3, axis: Vec3, by: number): Vec3 => (by === 0 ? out : add(scale(out, Math.cos(by)), scale(cross(axis, out), Math.sin(by))))
 
 /** Pieces of one surface that lie side by side as one face, or as few as
  *  they come to. */
@@ -402,14 +478,64 @@ function carriedOn(occt: OcctLike, kernel: ReKernel, face: number, by: number): 
   return own
 }
 
-/** An edge of a face as it stood, in places, each with how to tell whether
- *  a point near it lies on the face's side of what is beyond it now. */
-function rimOf(occt: OcctLike, face: number, j: Joint, line: Line, was: Surf | null, now: Surf | null): { p: Vec3; step: number; inside: ((p: Vec3) => boolean) | null }[] {
+/** An edge of a face as it stood: places along it, how far it bows off the
+ *  straight between them, and whether a point lies on the face's side of
+ *  what is beyond it — as that stands now, and as it stood. */
+interface Rim {
+  places: Vec3[]
+  bow: number
+  inside: ((p: Vec3) => boolean) | null
+  stood: ((p: Vec3) => boolean) | null
+}
+
+/** Whether a point of a face's surface lies in the face as it stands now:
+ *  within `within` of an edge by the side of what is beyond that, and away
+ *  from any by whether the face was there. Near a corner the edges that meet
+ *  in it are asked together: a point just past the end of the one is on its
+ *  right side still, and outside the other. */
+function besideRims(occt: OcctLike, face: number, rims: readonly Rim[], within: number): (p: Vec3) => boolean {
+  const last = (r: Rim) => r.places[r.places.length - 1]
+  /** Whether the face turns inwards at a corner, so that the right side of
+   *  one of its edges is enough. */
+  const inward = new Map<string, boolean>()
+  const turnsIn = (at: Vec3, own: readonly Rim[]): boolean => {
+    const key = at.map((x) => x.toFixed(4)).join(' ')
+    const had = inward.get(key)
+    if (had !== undefined) return had
+    const [u, v] = orthoBasis(normalOn(occt, face, at))
+    const by = Math.min(0.05, ...own.map((r) => r.places.slice(1).reduce((n, x, i) => n + len(sub(x, r.places[i])), 0)).filter((x) => x > MICRO_MM).map((x) => 0.05 * x))
+    let odd = 0
+    for (let i = 0; i < 24; i++) {
+      const a = ((i + 0.5) / 24) * 2 * Math.PI
+      const q = vec(occt.projectPointOnFace(face, xyz(addScaled(addScaled(at, u, by * Math.cos(a)), v, by * Math.sin(a)))))
+      if (len(sub(q, at)) > 0.5 * by && overFace(occt, face, q) && !own.every((r) => !r.stood || r.stood(q))) odd++
+    }
+    inward.set(key, odd > 2)
+    return odd > 2
+  }
+  return (p) => {
+    let near: Rim | null = null
+    let best = Infinity
+    for (const r of rims) {
+      const d = Math.min(...r.places.slice(1).map((x, i) => offStretch(p, r.places[i], x)))
+      if (d < best) [best, near] = [d, r]
+    }
+    if (!near || !(best <= within)) return overFace(occt, face, p)
+    const at = len(sub(near.places[0], p)) < len(sub(last(near), p)) ? near.places[0] : last(near)
+    const past = len(sub(at, p))
+    const own = past <= within ? rims.filter((r) => r === near || Math.min(len(sub(r.places[0], at)), len(sub(last(r), at))) < MICRO_MM) : [near]
+    const said = own.flatMap((r) => (r.inside ? [r.inside(p)] : r === near && best < past - 1e-6 ? [overFace(occt, face, p)] : []))
+    if (said.length === 0) return overFace(occt, face, p)
+    return said.every((x) => x === said[0]) ? said[0] : turnsIn(at, own)
+  }
+}
+
+function rimOf(occt: OcctLike, face: number, j: Joint, line: Line, was: Surf | null, now: Surf | null): Rim {
   const { first, last } = occt.curveParameters(j.edge)
   const COUNT = 48
   const places = Array.from({ length: COUNT + 1 }, (_, i) => vec(occt.curvePointAtParam(j.edge, first + (i / COUNT) * (last - first))))
-  const step = Math.max(...places.slice(1).map((p, i) => len(sub(p, places[i]))))
-  const read = line.side ?? (was && now ? { was: (p: Vec3) => offSurface(was, p), now: (p: Vec3) => offSurface(now, p) } : null)
+  const bow = Math.max(...places.slice(1).map((p, i) => offStretch(vec(occt.curvePointAtParam(j.edge, first + ((i + 0.5) / COUNT) * (last - first))), places[i], p)))
+  const read = line.stood ? null : line.side ?? (was && now ? { was: (p: Vec3) => offSurface(was, p), now: (p: Vec3) => offSurface(now, p) } : null)
   let sign = 0
   if (read) {
     // Which side the face lies on: a step off the edge into it.
@@ -432,7 +558,8 @@ function rimOf(occt: OcctLike, face: number, j: Joint, line: Line, was: Surf | n
     }
   }
   const inside = sign === 0 ? null : (p: Vec3) => sign * read!.now(p) > 0
-  return places.map((p) => ({ p, step, inside }))
+  const stood = sign === 0 ? null : (p: Vec3) => sign * read!.was(p) > 0
+  return { places, bow, inside, stood }
 }
 
 /** Which face each came to: the one of the solid a point inside it lies on. */
@@ -576,6 +703,24 @@ export function roundsOf(occt: OcctLike, read: Read): Round[] {
     }
   }
   return rounds
+}
+
+/** Rounds that run on from one another, together. */
+export function togetherOf(rounds: readonly Round[], read: Read): Round[][] {
+  const left = new Set(rounds)
+  const out: Round[][] = []
+  while (left.size > 0) {
+    const group = [left.values().next().value!]
+    left.delete(group[0])
+    for (let i = 0; i < group.length; i++)
+      for (const r of left)
+        if (read.joints.some((j) => (j.a === r.hash && j.b === group[i].hash) || (j.b === r.hash && j.a === group[i].hash))) {
+          group.push(r)
+          left.delete(r)
+        }
+    out.push(group)
+  }
+  return out
 }
 
 /** What a round is called where it does not go back. */

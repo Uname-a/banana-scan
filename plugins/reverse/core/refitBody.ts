@@ -14,12 +14,13 @@ import { emptyHit, type NominalSurface } from '../../../src/core/deviation/surfa
 import type { Vec3 } from '../../../src/core/types'
 import { add, addScaled, cross, dot, len, normalize, scale, sub } from '../../../src/core/vec'
 import type { ReKernel } from './kernel'
-import { holdsTangent, insidePoints, offStretch, type Read, readSolid, refaced, RefitBroke, type Round, roundedAgain, roundsOf, surfOf } from './kernelRefit'
+import { holdsTangent, insidePoints, offStretch, overFace, type Read, readSolid, refaced, RefitBroke, type Round, roundedAgain, roundsOf, surfOf, togetherOf } from './kernelRefit'
 import { composeHistory, faceKindOf, parseHistory, vec, xyz } from './kernelMath'
 import { HASH_BOUND, isTrap } from './kernelOps'
 import type { FaceHistory, Shape, Tracked } from './kernelTypes'
 import type { OcctLike } from './occtTypes'
-import { directionOf, fitOf, fitSurf, type Free, LEAST_POINTS, offSurface, type RefitFace, refitSurfaces, type Relation, shiftOf, sureness, type Surf, type Tolerance, toldFrom } from './refitSurfaces'
+import { meetInCorners } from './refitCorners'
+import { angleTo, directionOf, driftOf, fitOf, fitSurf, type Free, LEAST_POINTS, offSurface, type RefitFace, refitSurfaces, type Relation, shiftOf, sureness, type Surf, type Tolerance, toldFrom } from './refitSurfaces'
 import type { FaceKind } from './topo'
 
 export type RefitHold = 'tight' | 'loose' | 'left'
@@ -47,6 +48,21 @@ const SURE_MM = 0.05
 const OWN_SHARE = 0.5
 /** A face the fit would turn further than this ran away. */
 const MOST_TURN_DEG = 10
+/** The walls a round end runs between may lean towards one another along it
+ *  by this and be taken for a taper across it, degrees. */
+const TAPER_ALONG_DEG = 0.5
+/** A relation holds in the body made where it is off by less than this, mm
+ *  or degrees: the kernel's own rounding. */
+const HOLDS = 1e-4
+/** What scan a face with too little of it has further off is looked for this
+ *  many times as far. */
+const FURTHER = 5
+/** A wall that comes out thinner or thicker by more than this share of it,
+ *  with one side of it alone scanned, is told. */
+const WALL_SHARE = 0.1
+/** The scan of a face bows by this at least before it is called of another
+ *  shape, however tight the tolerance, mm. */
+const LEAST_UNLIKE_MM = 0.02
 
 export interface RefitAsk {
   /** By the hash of a face of the body: how it is held; the rest by `rest`. */
@@ -92,12 +108,18 @@ export interface RefitFaceReport {
   /** How far the scan lies off it, before and after, mm. */
   before?: { rms: number; max: number }
   after?: { rms: number; max: number }
+  /** The scan is of another shape than the face as it stands now — bowed,
+   *  stepped, of another radius —, by more than the tolerance. */
+  unlike?: boolean
 }
 
 export interface RefitReport {
   faces: RefitFaceReport[]
   /** The relations it came with, by the faces' places in `faces`. */
-  relations: { kind: Relation['kind'] | 'smooth'; of: number[]; to?: number[]; kept: boolean; off: number }[]
+  relations: { kind: Relation['kind'] | 'smooth' | 'corner'; of: number[]; to?: number[]; kept: boolean; off: number }[]
+  /** How much of the whole skin has scan within `reach` mm of it, percent. */
+  coverPct: number
+  reach: number
 }
 
 export interface RefitMade extends Tracked {
@@ -150,6 +172,34 @@ function under(occt: OcctLike, face: number, rims: readonly Vec3[][], scan: Nomi
 
 const offsOf = (s: Surf, xyz: ArrayLike<number>): number[] => Array.from({ length: xyz.length / 3 }, (_, i) => offSurface(s, [xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]]))
 
+/** How far a relation is off between surfaces as they stand, the worst of
+ *  its pairs: degrees, or mm for a place or a radius. */
+function offRelation(r: RefitReport['relations'][number], surfs: readonly (Surf | null)[]): number {
+  const own = (i: number) => surfs[i]
+  if (r.kind === 'corner') return 0
+  const pairs = r.to ? r.of.flatMap((a) => r.to!.map((b) => [a, b])) : r.of.slice(1).map((b) => [r.of[0], b])
+  let most = 0
+  for (const [i, k] of pairs) {
+    const [a, b] = [own(i), own(k)]
+    if (!a || !b) continue
+    const [da, db] = [directionOf(a), directionOf(b)]
+    const turn = da && db ? angleTo(da, db) : 0
+    // An axis lies along the planes it is square to the normals of.
+    const along = (a.kind === 'plane') === (b.kind === 'plane')
+    const across = da ? len(addScaled(sub(a.at, b.at), da, -dot(sub(a.at, b.at), da))) : 0
+    const by: Record<typeof r.kind, () => number> = {
+      parallel: () => (along ? turn : 90 - turn),
+      square: () => (along ? 90 - turn : turn),
+      'same axis': () => Math.max(across, turn),
+      'same plane': () => Math.max(Math.abs(offSurface(b, a.at)), turn),
+      'same radius': () => Math.abs((a as { r: number }).r - (b as { r: number }).r),
+      smooth: () => Math.max(Math.abs(Math.abs(offSurface(b, a.at)) - (a as { r: number }).r), 90 - turn),
+    }
+    most = Math.max(most, by[r.kind]())
+  }
+  return most
+}
+
 /** How far points lie off a face's surface as the kernel has it, no more
  *  than a few hundred of them asked. */
 function offsOfFace(occt: OcctLike, face: number, points: ArrayLike<number>): number[] {
@@ -163,9 +213,25 @@ function offsOfFace(occt: OcctLike, face: number, points: ArrayLike<number>): nu
   return out
 }
 
+/** How far off a face the scan lies that is too far off to be its own, mm:
+ *  the middle of what faces as it does over half of it or more. */
+function furtherOff(occt: OcctLike, face: number, scan: NominalSurface, reach: number): number | null {
+  const places = insidePoints(occt, face, 60)
+  const hit = emptyHit()
+  const offs: number[] = []
+  for (const { p, n } of places) {
+    if (!scan.closestFacing(p[0], p[1], p[2], n[0], n[1], n[2], FACING_COS, hit, FURTHER * reach)) continue
+    const d: Vec3 = [hit.px - p[0], hit.py - p[1], hit.pz - p[2]]
+    const along = dot(d, n)
+    if (Math.abs(along) > 0.9 * reach && len(addScaled(d, n, -along)) < 0.3 * Math.abs(along)) offs.push(Math.abs(along))
+  }
+  return offs.length * 2 >= places.length && offs.length > 0 ? offs.sort((a, b) => a - b)[offs.length >> 1] : null
+}
+
 /** A cylinder held to the planes it runs on from: its axis along them all,
- *  and as far from each as its radius. */
-function besidePlanes(tube: Extract<Surf, { kind: 'cylinder' }>, was: Extract<Surf, { kind: 'cylinder' }>, planes: readonly { was: Surf; now: Surf }[], points: ArrayLike<number>, free: Free | null): Surf {
+ *  and as far from each as its radius. Null between two that lean towards
+ *  one another along it, where no cylinder runs on from both. */
+function besidePlanes(tube: Extract<Surf, { kind: 'cylinder' }>, was: Extract<Surf, { kind: 'cylinder' }>, planes: readonly { was: Surf; now: Surf }[], points: ArrayLike<number>, free: Free | null): Surf | null {
   const at = planes.map(({ was: w, now }) => {
     const p = now as Extract<Surf, { kind: 'plane' }>
     return { n: p.dir, d: dot(p.at, p.dir), side: Math.sign(offSurface(w, was.at)) || 1 }
@@ -178,11 +244,38 @@ function besidePlanes(tube: Extract<Surf, { kind: 'cylinder' }>, was: Extract<Su
   let c = tube.at
   const facing = at.find((x) => x !== a && Math.abs(dot(x.n, a.n)) >= 0.999)
   const to = (x: { n: Vec3; d: number; side: number }) => (c = addScaled(c, x.n, x.d + x.side * r - dot(c, x.n)))
+  const slides = Boolean(free?.place) && points.length >= LEAST_POINTS * 3
   if (facing) {
-    // Between two that face one another: half the gap.
-    const e = dot(facing.n, a.n) < 0 ? -facing.d : facing.d
-    r = Math.abs(a.d - e) / 2
-    to(a)
+    // Between two that face one another: as far from the one as from the
+    // other, on the plane midway — which, where they taper, is of another
+    // width at every place along them.
+    const seam = cross(a.n, facing.n)
+    if (len(seam) > 1e-7) {
+      const along = normalize(seam)!
+      if (angleTo(along, tube.dir) > TAPER_ALONG_DEG) return null
+      dir = dot(along, tube.dir) < 0 ? scale(along, -1) : along
+    }
+    const q = addScaled(scale(a.n, a.side), facing.n, -facing.side)
+    const e = a.side * a.d - facing.side * facing.d
+    const across = normalize(cross(dir, q))!
+    const settle = () => {
+      c = addScaled(c, q, (e - dot(c, q)) / dot(q, q))
+      r = a.side * (dot(c, a.n) - a.d)
+    }
+    settle()
+    if (!(r > 0)) return null
+    // The one way left to it, along the planes and across its axis.
+    for (let round = 0; slides && !other && round < 20; round++) {
+      const fit = fitSurf({ kind: 'cylinder', at: c, dir, r }, points, { dir: false, place: true, r: false, half: false }, across)
+      if (!fit) break
+      const next = toldFrom(fit.surf, c).at
+      const step = len(sub(next, c))
+      if (len(sub(next, tube.at)) > 5 + len(sub(c, tube.at))) break
+      c = next
+      settle()
+      if (step < 1e-9) break
+    }
+    return { kind: 'cylinder', at: c, dir, r }
   } else if (other) {
     // In a corner: as far from both.
     for (let i = 0; i < 200; i++) {
@@ -191,19 +284,25 @@ function besidePlanes(tube: Extract<Surf, { kind: 'cylinder' }>, was: Extract<Su
     }
   } else to(a)
   const held: Surf = { kind: 'cylinder', at: c, dir, r }
-  if (other || points.length < LEAST_POINTS * 3) return held
+  if (other || !slides) return held
   // The one way left to it, along the planes and across its axis.
   const across = normalize(cross(dir, a.n))!
-  const fit = free ? fitSurf(held, points, { dir: false, place: true, r: false, half: false }, across) : null
+  const fit = fitSurf(held, points, { dir: false, place: true, r: false, half: false }, across)
   return fit && len(sub(toldFrom(fit.surf, c).at, c)) < 5 ? { ...held, at: toldFrom(fit.surf, c).at } : held
 }
 
 const why = {
   scan: (pct: number) => `too little scan under it (${Math.round(pct)} %)`,
+  // units-ok: build message, also the agent's answer
+  further: (off: number, reach: number) => `; what faces as it does lies ${off.toFixed(1)} mm off, past the ${reach.toFixed(1)} mm it is looked for within`,
+  // units-ok: build message, also the agent's answer
+  wall: (was: number, is: number) => `; the wall from it to the scanned face behind it goes from ${was.toFixed(2)} to ${is.toFixed(2)} mm`,
   other: 'what the scan has there is no such face',
   ran: 'the scan under it does not settle where it lies',
   freeform: 'a freeform face is left where it is',
+  torus: 'a torus is left where it is',
   smooth: 'it runs on smoothly from a face that stays',
+  joined: 'it runs on smoothly into a face beside it, and the two are moved together only where one is flat and the other a cylinder along it',
   left: 'left, as asked',
 }
 
@@ -226,25 +325,36 @@ export function refitBody(occt: OcctLike, kernel: ReKernel, solid: Shape, ask: R
       if (sides.size > 1) for (const h of sides) rims.set(h, [...(rims.get(h) ?? []), line])
     }
     const lies = new Map([...whole.faces].map(([h, f]) => [h, under(occt, f, rims.get(h) ?? [], ask.scan, reach)]))
-    const rounds = roundsOf(occt, whole)
-    const isRound = new Set(rounds.map((r) => r.hash))
+    let rounds = roundsOf(occt, whole)
 
     // ---- the rounds off, the faces of one surface one ----
     let base = solid
     let first: FaceHistory = new Map()
+    // The rounds that stay on the body as it is refitted, at their radius.
+    let plain: readonly Round[] = []
     if (rounds.length > 0) {
-      let healed: Tracked
-      try {
-        healed = ask.without(solid, [...isRound])
-      } catch (e) {
-        if (isTrap(e) || kernel.trapped !== null) throw e
-        const at = rounds.filter((r) => r.kind !== 'corner').sort((a, b) => b.radius - a.radius)[0] ?? rounds[0]
-        throw new RefitBroke(`the ${rounds.length} rounds of the body are healed over first, and are not: the faces they run between do not run on to meet. The largest is ${ask.named(at.hash)}.`, rounds.map((r) => r.hash))
+      const heal = (list: readonly Round[]): boolean => {
+        try {
+          const healed = ask.without(base, list.flatMap((r) => first.get(r.hash) ?? [r.hash]))
+          made.push(healed.shape)
+          base = healed.shape
+          first = composeHistory(first, healed.history)
+          return true
+        } catch (e) {
+          if (isTrap(e) || kernel.trapped !== null) throw e
+          return false
+        }
       }
-      made.push(healed.shape)
-      base = healed.shape
-      first = healed.history
+      // All in one go; or those that run on from one another by themselves,
+      // and the ones the faces do not close over — the bend of a step, whose
+      // two flats never meet — kept as the cylinders they are.
+      if (!heal(rounds)) {
+        const kept = togetherOf(rounds, whole).filter((group, _, all) => all.length === 1 || !heal(group)).flat()
+        plain = kept
+        rounds = rounds.filter((r) => !kept.includes(r))
+      }
     }
+    const isRound = new Set(rounds.map((r) => r.hash))
     const merged = occt.unifySameDomainWithHistory(base, kernel.faceHashes(base), HASH_BOUND)
     if (kernel.isClosedSolid(merged.result as Shape)) {
       made.push(merged.result as Shape)
@@ -256,7 +366,7 @@ export function refitBody(occt: OcctLike, kernel: ReKernel, solid: Shape, ask: R
     // ---- each face with what the scan has under it ----
     const sources = new Map<number, number[]>([...read.faces.keys()].map((h) => [h, []]))
     for (const h of whole.faces.keys()) if (!isRound.has(h)) for (const to of first.get(h) ?? [h]) sources.get(to)?.push(h)
-    interface Side { hash: number; from: number[]; face: number; surf: Surf | null; hollow: boolean; hold: RefitHold; free: Free | null; xyz: Float64Array; coverPct: number; says?: string; middle: Vec3 }
+    interface Side { hash: number; from: number[]; face: number; surf: Surf | null; hollow: boolean; hold: RefitHold; free: Free | null; xyz: Float64Array; coverPct: number; says?: string; middle: Vec3; blind?: boolean }
     const sides: Side[] = [...read.faces].map(([hash, face]) => {
       const from = sources.get(hash)!
       const parts = from.map((h) => lies.get(h)!)
@@ -270,29 +380,27 @@ export function refitBody(occt: OcctLike, kernel: ReKernel, solid: Shape, ask: R
       const middle = scale(inner.reduce<Vec3>((m, x) => add(m, x.p), [0, 0, 0]), 1 / Math.max(1, inner.length))
       const side: Side = { hash, from, face, surf: of?.surf ?? null, hollow: of?.hollow ?? false, hold, free: null, xyz, coverPct, middle }
       if (hold === 'left') side.says = why.left
-      else if (!of) side.says = why.freeform
-      else if (coverPct < ask.coverPct || xyz.length < 3 * LEAST_POINTS) side.says = why.scan(coverPct)
+      else if (!of) side.says = faceKindOf(occt.surfaceType(face)) === 'torus' ? why.torus : why.freeform
+      else if (coverPct < ask.coverPct || xyz.length < 3 * LEAST_POINTS) {
+        const off = coverPct < ask.coverPct ? furtherOff(occt, face, ask.scan, reach) : null
+        side.says = why.scan(coverPct) + (off !== null ? why.further(off, reach) : '')
+        side.blind = true
+      }
       else side.free = freed(side.surf!, xyz, hold, side)
       return side
     })
     const byHash = new Map(sides.map((s, i) => [s.hash, i]))
-    // A face that runs on smoothly from one that cannot follow it stays.
-    const stay = () => {
-      for (let more = true; more; ) {
-        more = false
-        for (const j of read!.joints) {
-          if (!j.smooth) continue
-          const [a, b] = [sides[byHash.get(j.a)!], sides[byHash.get(j.b)!]]
-          if ((!a.free && !b.free) || holdsTangent(a.surf, b.surf)) continue
-          for (const s of [a, b]) if (s.free) {
-            s.free = null
-            s.says = why.smooth
-          }
-          more = true
-        }
-      }
+    // Two faces that run on smoothly from one another, in a way no two moved
+    // surfaces are held to, stay; and so does a plane a cylinder among them
+    // runs on from, which would draw it along.
+    const stuck = new Map<Side, string>()
+    const joined = read.joints.filter((j) => j.smooth).map((j) => [sides[byHash.get(j.a)!], sides[byHash.get(j.b)!]])
+    for (const pair of joined) if (!holdsTangent(pair[0].surf, pair[1].surf)) for (const s of pair) stuck.set(s, pair.every((x) => x.free) ? why.joined : why.smooth)
+    for (const [a, b] of joined) for (const [flat, tube] of [[a, b], [b, a]]) if (holdsTangent(flat.surf, tube.surf) && flat.surf!.kind === 'plane' && stuck.has(tube) && !stuck.has(flat)) stuck.set(flat, why.smooth)
+    for (const [s, says] of stuck) if (s.free) {
+      s.free = null
+      s.says = says
     }
-    stay()
     if (!sides.some((s) => s.free)) throw new RefitBroke(`No face of the body is moved: ${[...new Set(sides.map((s) => s.says!))].join('; ')}.`, [])
 
     // ---- the surfaces ----
@@ -310,26 +418,59 @@ export function refitBody(occt: OcctLike, kernel: ReKernel, solid: Shape, ask: R
       })
       if (lost.length === 0) {
         const at = ofFit.map((s) => sides.indexOf(s))
-        fitted = { surfs: sides.map((s) => (s.surf ? fitted.surfs[ofFit.indexOf(s)] : null)), relations: fitted.relations.map((r) => ({ ...r, of: r.of.map((i) => at[i]), ...(r.to ? { to: r.to.map((i) => at[i]) } : {}) })) }
+        fitted = { surfs: sides.map((s) => (s.surf ? fitted.surfs[ofFit.indexOf(s)] : null)), relations: fitted.relations.map((r) => ({ ...r, of: r.of.map((i) => at[i]), ...(r.to ? { to: r.to.map((i) => at[i]) } : {}) })), giving: new Map([...fitted.giving].map(([i, g]) => [at[i], { ...g, ...(g.with ? { with: g.with.map((k) => at[k]) } : {}) }])) }
         break
       }
       for (const s of lost) {
         s.free = null
         s.says = why.ran
       }
-      stay()
       if (!sides.some((s) => s.free)) throw new RefitBroke('No face of the body is moved: the scan under its faces does not settle where they lie.', [])
     }
     const now = fitted.surfs
     const relations: RefitReport['relations'] = [...fitted.relations]
-    // The round ends of slots, and every cylinder a plane runs on into.
+    // The planes each cylinder runs on into: the round ends of slots.
+    const flats = sides.map((s) => (s.surf?.kind !== 'cylinder' ? [] : [...new Set(read!.joints.filter((j) => j.smooth && (j.a === s.hash || j.b === s.hash)).map((j) => byHash.get(j.a === s.hash ? j.b : j.a)!))].filter((k) => sides[k].surf?.kind === 'plane')))
+    // Where four faces or more met in a corner, they meet in one again.
+    const corners = meetInCorners(now, read.corners.map((c) => ({ at: c.at, of: c.faces.map((h) => byHash.get(h)!).filter((i) => flats[i].length === 0) })), fitted.giving, ask.tolerance)
+    relations.push(...corners.map(({ of, kept, off }) => ({ kind: 'corner' as const, of, kept, off })))
+    // Those of one cylinder beside the same planes — a round a notch parts —
+    // are held together: a hair apart, the planes would be cut in slivers.
+    const oneWith = sides.map((s, i) => {
+      const own = s.surf
+      if (own?.kind !== 'cylinder' || flats[i].length === 0) return i
+      return sides.findIndex((o, k) => o.surf?.kind === 'cylinder' && Math.abs(o.surf.r - own.r) < 1e-6 && angleTo(o.surf.dir, own.dir) < 1e-5 && len(sub(toldFrom(o.surf, own.at).at, own.at)) < 1e-5 && flats[k].length === flats[i].length && flats[i].every((f) => flats[k].includes(f)))
+    })
+    const solved = new Map<number, Surf | null>()
     sides.forEach((s, i) => {
-      if (s.surf?.kind !== 'cylinder') return
-      const flat = [...new Set(read!.joints.filter((j) => j.smooth && (j.a === s.hash || j.b === s.hash)).map((j) => byHash.get(j.a === s.hash ? j.b : j.a)!))].filter((k) => sides[k].surf?.kind === 'plane')
-      if (flat.length === 0 || (!s.free && flat.every((k) => !sides[k].free))) return
-      now[i] = besidePlanes(now[i] as Extract<Surf, { kind: 'cylinder' }>, s.surf, flat.map((k) => ({ was: sides[k].surf!, now: now[k]! })), s.xyz, s.free)
+      const flat = flats[i]
+      if (s.surf?.kind !== 'cylinder' || flat.length === 0 || (!s.free && flat.every((k) => !sides[k].free))) return
+      const first = oneWith[i]
+      if (!solved.has(first)) {
+        const all = sides.filter((o, k) => oneWith[k] === first && o.free)
+        const lead = all[0] ?? s
+        const points = Float64Array.from(all.flatMap((o) => [...o.xyz]))
+        const to = now[sides.indexOf(lead)] as Extract<Surf, { kind: 'cylinder' }>
+        const asRound = plain.some((r) => s.from.includes(r.hash))
+        solved.set(first, besidePlanes(asRound ? { ...to, r: s.surf.r } : to, s.surf, flat.map((k) => ({ was: sides[k].surf!, now: now[k]! })), points, lead.free))
+      }
+      const held = solved.get(first)!
+      if (!held) throw new RefitBroke(`Moved onto the scan the two flats ${ask.named(s.from[0])} runs on from lean towards one another along it, and no cylinder runs on from both: hold them loosely, or give relations a wider angle.`, [s.hash])
+      now[i] = held
       if (!s.free) s.says = `${s.says}; it goes with the faces it runs on from`
       relations.push({ kind: 'smooth', of: [i], to: flat, kept: true, off: 0 })
+      // What was found on one axis with it goes there too: the hole in the
+      // round end of a link.
+      for (const r of fitted.relations) {
+        if (r.kind !== 'same axis' || !r.kept || !r.of.includes(i)) continue
+        for (const k of r.of) {
+          const [own, side] = [now[k]!, sides[k]]
+          if (held.kind !== 'cylinder' || k === i || flats[k].length > 0 || !side.free || (own.kind !== 'cylinder' && own.kind !== 'cone') || angleTo(own.dir, held.dir) > 1e-7) continue
+          const to = toldFrom(held, own.at).at
+          if (len(sub(to, own.at)) > Math.max(ask.tolerance.mm, r.off)) continue
+          now[k] = fitSurf({ ...own, at: to }, side.xyz, { ...side.free, dir: false, place: false })?.surf ?? own
+        }
+      }
     })
     // The furthest any face goes, its corners' lean with it.
     const moves = new Map<number, Surf | null>()
@@ -355,7 +496,10 @@ export function refitBody(occt: OcctLike, kernel: ReKernel, solid: Shape, ask: R
         if (isTrap(e) || kernel.trapped !== null) throw e
         if (!(e instanceof RefitBroke)) throw e
         const who = nameOf(e.faces)
-        throw new RefitBroke(`Moved onto the scan ${e.message}${who.length > 0 ? ` It breaks at ${who.join('; ')}.` : ''} Leave ${who.length === 1 ? 'that face' : 'one of them'} where it is, or hold it loosely.`, e.faces)
+        const apart = corners.filter((c) => !c.kept).sort((a, b) => b.off - a.off)[0]
+        // units-ok: build message, also the agent's answer
+        const corner = apart ? ` The ${apart.of.length} faces that met in the corner at (${apart.at.map((x) => x.toFixed(1)).join(', ')}) pass one another there by ${apart.off.toFixed(2)} mm.` : ''
+        throw new RefitBroke(`Moved onto the scan ${e.message}${corner}${who.length > 0 ? ` It breaks at ${who.join('; ')}.` : ''} Leave ${who.length === 1 ? 'that face' : 'one of them'} where it is, or hold it loosely.`, e.faces)
       }
       made.push(standing.shape)
     }
@@ -386,12 +530,40 @@ export function refitBody(occt: OcctLike, kernel: ReKernel, solid: Shape, ask: R
         const inner = f === undefined ? [] : insidePoints(occt, f, 30)
         return inner[inner.length >> 1]?.p ?? [0, 0, 0]
       }
+      const stands = sides.map((s) => (last.history.get(s.hash) ?? [s.hash]).find((h) => handles.has(h)) ?? -1)
+      // The walls a face with no scan of its own is one side of, the other
+      // side moved.
+      sides.forEach((s) => {
+        if (!s.blind || s.surf?.kind !== 'plane') return
+        const flat = s.surf
+        let wall: [number, number] | null = null
+        sides.forEach((o, k) => {
+          const to = now[k]
+          if (!moves.has(o.hash) || o.surf?.kind !== 'plane' || to?.kind !== 'plane' || dot(o.surf.dir, flat.dir) > -0.9999) return
+          const thick = -offSurface(flat, o.middle)
+          if (!(thick > 1e-6) || (wall && thick >= wall[0]) || (!overFace(occt, s.face, o.middle) && !overFace(occt, o.face, s.middle))) return
+          wall = [thick, thick + offSurface(to, toldFrom(o.surf, o.middle).at) * -1]
+        })
+        if (wall && Math.abs(wall[1] - wall[0]) > WALL_SHARE * wall[0]) s.says += why.wall(wall[0], wall[1])
+      })
+      // What the relations come to in the body as it stands: a radius taken
+      // from a slot's two walls, or a face the kernel made its own way, may
+      // have undone one.
+      const standing = stands.map((h, i) => (handles.has(h) ? surfOf(occt, handles.get(h)!)?.surf : null) ?? now[i] ?? sides[i].surf)
+      for (const r of relations) {
+        if (!r.kept) continue
+        const off = offRelation(r, standing)
+        if (off > HOLDS) Object.assign(r, { kept: false, off })
+      }
+      // Of what is not the shape its face is, the scan lies off it together.
+      const unlike = (surf: Surf, xyz: Float64Array) => driftOf(surf, xyz) > Math.max(ask.tolerance.mm, LEAST_UNLIKE_MM)
       const faces: RefitFaceReport[] = sides.map((s, i) => {
-        const hash = (last.history.get(s.hash) ?? [s.hash]).find((h) => handles.has(h)) ?? -1
+        const hash = stands[i]
         const to = now[i] ?? s.surf
         const moved = moves.has(s.hash)
         const d = s.surf && to ? shiftOf(s.surf, to, s.middle) : { mm: 0, deg: 0 }
         const some = s.xyz.length > 0 && s.surf && to
+        const face = handles.get(hash)
         return {
           hash,
           from: s.from,
@@ -406,15 +578,22 @@ export function refitBody(occt: OcctLike, kernel: ReKernel, solid: Shape, ask: R
           ...(s.surf?.kind === 'cone' && to?.kind === 'cone' ? { half: [(s.surf.half * 180) / Math.PI, (to.half * 180) / Math.PI] as [number, number] } : {}),
           coverPct: s.coverPct,
           points: s.xyz.length / 3,
-          ...(some ? { before: fitOf(offsOf(s.surf!, s.xyz)), after: fitOf(offsOf(to!, s.xyz)) } : {}),
+          ...(some ? { before: fitOf(offsOf(s.surf!, s.xyz)), after: fitOf(offsOf(to!, s.xyz)), ...(unlike(to!, s.xyz) ? { unlike: true } : {}) } : {}),
+          // One that stays with no numbers of its own: as the kernel has it.
+          ...(!s.surf && s.xyz.length > 0 && face !== undefined ? stayedOff(face, s.xyz) : {}),
         }
       })
       for (const r of rounds) {
         const u = lies.get(r.hash)!
-        const hash = (last.faces?.get(r.hash) ?? []).find((h) => handles.has(h)) ?? -1
+        // A round may stand as several faces, by a seam or a notch in it.
+        const own = (last.faces?.get(r.hash) ?? []).filter((h) => handles.has(h))
+        const hash = own[0] ?? -1
         const face = handles.get(hash)
         const [a, b] = [r.at, face === undefined ? r.at : vec(occt.projectPointOnFace(face, xyz(r.at)))]
-        const lying = face === undefined ? [] : under(occt, face, [], ask.scan, reach).xyz
+        const read = own.map((h) => ({ face: handles.get(h)!, xyz: under(occt, handles.get(h)!, [], ask.scan, reach).xyz })).filter((x) => x.xyz.length > 0)
+        const lying = Float64Array.from(read.flatMap((x) => [...x.xyz]))
+        const after = read.length > 0 ? fitOf(read.flatMap((x) => [...offsOfFace(occt, x.face, x.xyz)])) : null
+        const tube = face === undefined ? null : surfOf(occt, face)?.surf
         faces.push({
           hash,
           from: [r.hash],
@@ -430,11 +609,14 @@ export function refitBody(occt: OcctLike, kernel: ReKernel, solid: Shape, ask: R
           // A round is too narrow for one set of points to be its own both
           // times: where it stood and where it stands are each read there.
           ...(u.xyz.length > 0 ? { before: fitOf(offsOfFace(occt, whole.faces.get(r.hash)!, u.xyz)) } : {}),
-          ...(lying.length > 0 ? { after: fitOf(offsOfFace(occt, face!, lying)) } : {}),
+          ...(after ? { after } : {}),
+          ...(after && r.kind !== 'corner' && (tube ? unlike(tube, lying) : after.rms > 2 * Math.max(ask.tolerance.mm, LEAST_UNLIKE_MM)) ? { unlike: true } : {}),
         })
       }
       made.splice(made.indexOf(last.shape), 1)
-      return { shape: last.shape, history, report: { faces, relations } }
+      const areas = [...whole.faces].map(([h, f]) => ({ h, area: occt.getSurfaceArea(f) }))
+      const coverPct = areas.reduce((n, a) => n + a.area * lies.get(a.h)!.coverPct, 0) / (areas.reduce((n, a) => n + a.area, 0) || 1)
+      return { shape: last.shape, history, report: { faces, relations, coverPct, reach } }
     } finally {
       for (const f of handles.values()) occt.release(f)
     }
@@ -442,6 +624,11 @@ export function refitBody(occt: OcctLike, kernel: ReKernel, solid: Shape, ask: R
     whole?.release()
     read?.release()
     kernel.release(...made)
+  }
+
+  function stayedOff(face: number, points: Float64Array): Pick<RefitFaceReport, 'before' | 'after' | 'unlike'> {
+    const off = fitOf(offsOfFace(occt, face, points))
+    return { before: off, after: off, ...(off.rms > 2 * Math.max(ask.tolerance.mm, LEAST_UNLIKE_MM) ? { unlike: true } : {}) }
   }
 
   /** What of a face the scan gives, by how it is held and by what the
@@ -472,7 +659,7 @@ export function refitBody(occt: OcctLike, kernel: ReKernel, solid: Shape, ask: R
         side.says = why.other
         return null
       }
-      if (kept.length > 0) side.says = `the scan under it is too small a piece to tell its ${kept.join(' and ')}, which it keeps`
+      if (kept.length > 0) side.says = `the scan under it does not settle its ${kept.join(' and ')}, which it keeps`
       return free
     }
   }
