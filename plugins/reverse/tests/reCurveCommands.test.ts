@@ -10,12 +10,14 @@ import type { Vec3 } from '../../../src/core/types'
 import { refused, run, soupOf, startHeadless, stlBytes, type Headless } from '../../../tests/commandKit'
 import { applyReversePart, collectReversePart, validateReversePart } from '../app/projectSection'
 import { createReverseSession, installReverseSession, type ReverseSession } from '../app/reSession'
+import { sampledPath } from '../core/curveBuild'
 import type { LoopPiece } from '../core/kernelTypes'
+import { curveLength } from '../core/pathPlanes'
 import { ReClient } from '../core/reClient'
 import { routePieces } from '../core/sweepRoute'
 import plugin from '../plugin'
 import { useReverse } from '../state/reStore'
-import { barOf, barScan, type Mesh, offPath, pathOf, pathOff, roundedTop } from './curveScans'
+import { barOf, barScan, cupOf, type Mesh, offPath, pathOf, pathOff, roundedRim, roundedTop } from './curveScans'
 import { localKernel } from './reLocal'
 import { resetReverse } from './reReset'
 
@@ -215,6 +217,30 @@ describe('curves on a block', () => {
     expect(area).toBeCloseTo(Math.abs(under), 0)
   })
 
+  it('spreads an old pattern to its end when it is told to follow it, and asks for a step when it leaves it', async () => {
+    await block()
+    await onTop('Way', [[10, 10, H], [50, 10, H]])
+    await add({ kind: 'sketch', name: 'Pin', plane: { kind: 'world', axis: 'z', offset: H }, sketch: { shapes: [{ kind: 'rectangle', from: [9, 9], to: [11, 11] }] } })
+    await add({ kind: 'extrude', name: 'Tab', sketchId: 'Pin', extent: { kind: 'distance', from: 0, to: 3 }, op: 'new' })
+    await run('reverse.parameter.add', { name: 'whole', expression: '360', kind: 'angle' })
+    await add({ kind: 'pattern', name: 'Row', body: 'Tab', mode: 'circular', axis: { kind: 'world', axis: 'z' }, count: 3, step: 360, exprs: { step: 'whole' } })
+    const row = async () => run<A>('reverse.feature.list', { feature: 'Row' })
+    const set = async (to: Record<string, unknown>) => (await run<A>('reverse.feature.update', { feature: 'Row', set: to })).result as A
+    const r = await set({ mode: 'curve', path: 'Way' })
+    expect(r.status, r.message).toBe('ok')
+    expect((await row()).step).toBe(0)
+    expect((await row()).exprs?.step).toBeUndefined()
+    // One given stays, by a number or an expression.
+    await set({ step: 12 })
+    await set({ count: 2 })
+    expect((await row()).step).toBe(12)
+    await run('reverse.parameter.add', { name: 'gap', expression: '14' })
+    await set({ mode: 'curve', exprs: { step: 'gap' } })
+    expect(await row()).toMatchObject({ step: 14, exprs: { step: 'gap' } })
+    const refusal = await run('reverse.feature.update', { feature: 'Row', set: { mode: 'linear', axis: { kind: 'world', axis: 'x' } } }).then(() => '', (e: Error) => e.message)
+    expect(refusal).toMatch(/step: the copies stood along a curve — give their spacing along the axis, mm/)
+  })
+
   it('repeats features along itself, and refuses a copy that would stand off the part', async () => {
     await add({ kind: 'sketch', name: 'Rect', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { shapes: [{ kind: 'rectangle', from: [0, 0], to: [L, W] }] } })
     await add({ kind: 'extrude', name: 'Block', sketchId: 'Rect', extent: { kind: 'distance', from: 0, to: H }, op: 'new' })
@@ -248,5 +274,195 @@ describe('curves on a block', () => {
     expect(r.parted.pieces).toHaveLength(2)
     expect(r.parted.pieces[0].area + r.parted.pieces[1].area).toBeCloseTo(L * W, 3)
     expect(r.parted.length).toBeCloseTo(pathOf(piecesOf('Cut')).spans.reduce((n, x) => n + x.length, 0), 1)
+  })
+})
+
+describe('the rim of a face with rounded corners', () => {
+  const [L, W, H] = [60, 40, 20]
+  const radii: [number, number, number, number] = [2, 4, 8, 15]
+  const rim = roundedRim(L, W, radii, (u, v) => [u, v, H])
+  const block = async () => {
+    await add({ kind: 'sketch', name: 'Rect', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { shapes: [{ kind: 'rectangle', from: [0, 0], to: [L, W] }] } })
+    await add({ kind: 'extrude', name: 'Block', sketchId: 'Rect', extent: { kind: 'distance', from: 0, to: H }, op: 'new' })
+    for (const [i, [x, y]] of [[0, 0], [L, 0], [L, W], [0, W]].entries()) await add({ kind: 'fillet', body: 'Block', edges: [{ near: { at: [x, y, H / 2], radius: 1 } }], radius: radii[i] })
+  }
+  const round = (p: LoopPiece) => (p.kind === 'arc' ? pathOf([p]).spans[0].length / (Math.PI / 2) : 0)
+
+  it('is the body’s own lines and arcs, one smooth curve says how far off, and one beside it keeps them', async () => {
+    await block()
+    const r = await add({ kind: 'curve', name: 'Rim', source: { by: 'rim', at: [30, 20, H], on: 'Block' } })
+    expect(r.curve).toMatchObject({ closed: true, pieces: { lines: 4, arcs: 4 } })
+    const own = pathOff(piecesOf('Rim'), offPath(rim))
+    expect(own.max).toBeLessThan(1e-4)
+    expect(pathOff(rim, offPath(piecesOf('Rim'))).max).toBeLessThan(1e-4)
+    expect(piecesOf('Rim').map(round).filter((x) => x > 0).sort((a, b) => a - b).map((x, i) => Math.abs(x - radii[i])).every((d) => d < 1e-3)).toBe(true)
+    expect(r.curve.fit.max).toBeLessThan(1e-3)
+
+    // One spline cannot be the four rounds: how far off it is, it says.
+    const s = await add({ kind: 'curve', name: 'Smooth', smooth: true, source: { by: 'rim', at: [30, 20, H], on: 'Block' } })
+    expect(s.curve.pieces).toEqual({ splines: 1 })
+    const off = Math.max(pathOff(piecesOf('Smooth'), offPath(rim)).max, pathOff(rim, offPath(piecesOf('Smooth'))).max)
+    expect(off).toBeLessThan(0.1)
+    expect(s.curve.fit.max).toBeGreaterThan(0.95 * off)
+
+    // Beside it on the face, and round over its edge down the sides.
+    for (const [d, by] of [[1, (u: number, v: number): Vec3 => [u + 1, v + 1, H]], [-1, null]] as const) {
+      const o = await add({ kind: 'curve', name: `Beside ${d}`, source: { by: 'offset', curve: 'Rim', distance: d, on: 'Block' } })
+      expect(o.curve).toMatchObject({ closed: true, pieces: { lines: 4, arcs: 4 } })
+      const ideal = by ? roundedRim(L - 2, W - 2, [1, 3, 7, 14], by) : roundedRim(L, W, radii, (u, v) => [u, v, H - 1])
+      expect(pathOff(piecesOf(`Beside ${d}`), offPath(ideal)).max).toBeLessThan(0.01)
+    }
+
+    // Swept, a bead of 2 by 2 half in the block has the rim's length.
+    await add({ kind: 'sketch', name: 'Bead', plane: { kind: 'world', axis: 'x', offset: 30 }, sketch: { shapes: [{ kind: 'rectangle', from: [-1, H - 1], to: [1, H + 1] }] } })
+    await add({ kind: 'sweep', name: 'Beading', profile: 'Bead', path: 'Rim', op: 'new' })
+    const length = 2 * (L + W) - 29 * (2 - Math.PI / 2)
+    const bead = (await run<A>('reverse.body.check', { body: 'Beading' })).bodies.find((b: A) => Math.abs(b.volume - 4 * length) < 5)
+    expect(bead).toMatchObject({ closed: true })
+    expect(bead.volume).toBeCloseTo(4 * length, 1)
+  })
+
+  it('is found on a CAD file’s few large triangles, to what they are', async () => {
+    const outline = Array.from({ length: 4 }, (_, i) => i).flatMap((i) => {
+      const p = pathOf([rim[2 * i]]).spans[0]
+      return Array.from({ length: 13 }, (_, k): [number, number] => [p.at((p.length * k) / 12).point[0], p.at((p.length * k) / 12).point[1]])
+    })
+    await open(barOf(outline, [L / 2, W / 2], 10, { each: 10 }), 'few triangles')
+    const r = await add({ kind: 'curve', name: 'Rim', source: { by: 'rim', at: [10, L / 2, W / 2], on: 'scan' } })
+    const drawn = offPath(outline.map((p, i): LoopPiece => ({ kind: 'line', a: [10, ...p], b: [10, ...outline[(i + 1) % outline.length]] })))
+    const off = pathOff(piecesOf('Rim'), drawn).max
+    expect(off).toBeLessThan(0.1)
+    expect(r.curve.fit.max).toBeGreaterThan(0.9 * off)
+  })
+})
+
+describe('a curve on few points, wide apart', () => {
+  const [L, W] = [60, 40]
+  const rim = roundedRim(L, W, [2, 4, 8, 15], (u, v) => [u, v, 0])
+  const flat = (facets: number): [number, number][] =>
+    Array.from({ length: 4 }, (_, i) => pathOf([rim[2 * i]]).spans[0]).flatMap((s) => Array.from({ length: facets + 1 }, (_, k): [number, number] => [s.at((s.length * k) / facets).point[0], s.at((s.length * k) / facets).point[1]]))
+  const chained = (points: Vec3[], closed = false): LoopPiece[] => points.slice(0, closed ? undefined : -1).map((a, i) => ({ kind: 'line', a, b: points[(i + 1) % points.length] }))
+  /** Off what it stands for by no more than it says — drawn in chords, the
+   *  chords or the rounds they were laid on, whichever is nearer. */
+  const honest = async (what: string, source: Record<string, unknown>, ideal: LoopPiece[] | LoopPiece[][], most: number, more: Record<string, unknown> = {}, read = 0.005) => {
+    const r = await tried({ kind: 'curve', name: what, source, ...more })
+    expect(r.status, `${what}: ${r.message}`).toBe('ok')
+    const offs = (Array.isArray(ideal[0]) ? (ideal as LoopPiece[][]) : [ideal as LoopPiece[]]).map(offPath)
+    const off = pathOff(piecesOf(what), (p) => Math.min(...offs.map((o) => o(p)))).max
+    expect(off, what).toBeLessThan(most)
+    expect(off, what).toBeLessThan(1.1 * r.curve.fit.max + read)
+  }
+
+  it('runs no further off than it says: a crease, a dropped sketch, two faces’ edge, a tube', async () => {
+    for (const facets of [6, 24]) {
+      await open(barOf(flat(facets), [L / 2, W / 2], 10, { each: 10 }), `plate ${facets}`)
+      const inner = roundedRim(L - 6, W - 6, [1, 2, 5, 12], (u, v) => [30, u + 3, v + 3])
+      if (facets === 6) {
+        // Its sketch on x: u is y, v is z.
+        const entities = inner.map((p, i) => {
+          if (p.kind === 'line') return { id: i + 1, kind: 'line', a: [p.a[1], p.a[2]], b: [p.b[1], p.b[2]], fixed: true }
+          const [cx, cy, r, from] = [[4, 4, 1, 180], [55, 5, 2, 270], [52, 32, 5, 0], [15, 25, 12, 90]][i / 2]
+          return { id: i + 1, kind: 'arc', c: [cx, cy], r, start: (from * Math.PI) / 180, sweep: Math.PI / 2, fixed: true }
+        })
+        await add({ kind: 'sketch', name: 'Drawn', plane: { kind: 'world', axis: 'x', offset: 30 }, sketch: { entities } })
+      }
+      await honest(`Dropped ${facets}`, { by: 'project', sketchId: 'Drawn', on: 'scan' }, inner.map((p) => JSON.parse(JSON.stringify(p), (_, v) => (Array.isArray(v) && v[0] === 30 ? [10, v[1], v[2]] : v))), 0.1)
+      await honest(`Edge ${facets}`, { by: 'meet', sides: [{ at: [10, L / 2, W / 2] }, { at: [5, L / 2, 0] }] }, [{ kind: 'line', a: [10, 0, 0], b: [10, L, 0] }], 0.01)
+      // As long as the wall and the rounds' first few degrees.
+      expect(pathOff([{ kind: 'line', a: [10, 2, 0], b: [10, 56, 0] }], offPath(piecesOf(`Edge ${facets}`))).max).toBeLessThan(0.01)
+    }
+    // Creases are read off a mesh as fine as a scan's; off few large
+    // triangles none is, and it says so.
+    expect((await tried({ kind: 'curve', name: 'None', source: { by: 'crease', points: [[10, L / 2, 0]] } })).message).toMatch(/no crease here/)
+    await run('reverse.feature.remove', { feature: 'None' })
+    const fine = pathOf(rim).spans.flatMap((s, i) => {
+      const n = i % 2 === 0 ? 8 : Math.ceil(s.length)
+      return Array.from({ length: n }, (_, k): [number, number] => [s.at((s.length * k) / n).point[0], s.at((s.length * k) / n).point[1]])
+    })
+    await open(cupOf(fine, [L / 2, W / 2], 10), 'fine plate')
+    const top = roundedRim(L, W, [2, 4, 8, 15], (u, v) => [10, u, v])
+    const drawn = chained(fine.map(([y, z]): Vec3 => [10, y, z]), true)
+    await honest('Crease', { by: 'crease', points: [[10, L / 2, 0]] }, [drawn, top], 0.1)
+    await honest('Smooth crease', { by: 'crease', points: [[10, L / 2, 0]] }, [drawn, top], 0.1, { smooth: true })
+    const route = routePieces({ points: [[0, 0, 0], [0, 0, 60], [80, 0, 60]], bendRadius: 15 }, [0, 0, 0])
+    if (typeof route === 'string') throw new Error(route)
+    await open(barScan(route.pieces, 5, { each: 6, around: 24 }), 'tube')
+    // The bar is drawn in chords of 6, which cut across its bend; a section
+    // through one of its kinks has its middle up to 0.05 off the bar's own.
+    const total = curveLength(pathOf(route.pieces))
+    const n = Math.ceil(total / 6)
+    const bars = chained(sampledPath(pathOf(route.pieces), n).points)
+    const tube = { by: 'tube', start: [0, 0, 20], dir: [0, 0, 1], both: true }
+    await honest('Tube', tube, [route.pieces, bars], 0.3, {}, 0.05)
+    await honest('Smooth tube', tube, [route.pieces, bars], 0.3, { smooth: true }, 0.05)
+  })
+})
+
+describe('a curve beside one with corners', () => {
+  const plate = async () => {
+    await add({ kind: 'sketch', name: 'Rect', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { shapes: [{ kind: 'rectangle', from: [-50, -50], to: [90, 90] }] } })
+    await add({ kind: 'extrude', name: 'Plate', sketchId: 'Rect', extent: { kind: 'distance', from: 0, to: 10 }, op: 'new' })
+  }
+  const drawn = async (name: string, points: number[][], closed: boolean) => {
+    const entities = points.slice(0, closed ? undefined : -1).map((a, i) => ({ id: i + 1, kind: 'line', a, b: points[(i + 1) % points.length], fixed: true }))
+    await add({ kind: 'sketch', name: `${name} drawn`, plane: { kind: 'world', axis: 'z', offset: 30 }, sketch: { entities } })
+    await add({ kind: 'curve', name, source: { by: 'project', sketchId: `${name} drawn`, on: 'Plate' } })
+  }
+  const beside = (curve: string, distance: number) => tried({ kind: 'curve', name: `${curve} ${distance}`, source: { by: 'offset', curve, distance, on: 'Plate' } })
+  const chain = (points: number[][]): LoopPiece[] => points.slice(0, -1).map((a, i) => ({ kind: 'line', a: [a[0], a[1], 10], b: [points[i + 1][0], points[i + 1][1], 10] }))
+
+  it('keeps each corner a corner, inside and out, and rounds one too sharp to', async () => {
+    await plate()
+    await drawn('Square', [[0, 0], [40, 0], [40, 40], [0, 40]], true)
+    for (const d of [-10, 10]) {
+      const r = await beside('Square', d)
+      expect(r.status, r.message).toBe('ok')
+      expect(r.curve).toMatchObject({ closed: true, pieces: { lines: 4 } })
+      const [a, b] = [d, 40 - d]
+      const ideal = chain([[a, a], [b, a], [b, b], [a, b], [a, a]])
+      expect(pathOff(piecesOf(`Square ${d}`), offPath(ideal)).max).toBeLessThan(0.01)
+      expect(pathOff(ideal, offPath(piecesOf(`Square ${d}`))).max).toBeLessThan(0.01)
+    }
+    const much = await beside('Square', 25)
+    expect(much.status).toBe('failed')
+    expect(much.message).toMatch(/^Offset 25 mm nothing is left of the side between .* the corners at its two ends take more than its length/)
+    await drawn('Ell', [[0, 0], [30, 0], [30, 20]], false)
+    for (const [d, points] of [[-5, [[0, -5], [35, -5], [35, 20]]], [5, [[0, 5], [25, 5], [25, 20]]]] as const) {
+      await beside('Ell', d)
+      const ideal = chain(points.map((p) => [...p]))
+      expect(pathOff(piecesOf(`Ell ${d}`), offPath(ideal)).max).toBeLessThan(0.01)
+      expect(pathOff(ideal, offPath(piecesOf(`Ell ${d}`))).max).toBeLessThan(0.01)
+    }
+    // A point of 7.6°: 3 mm outside, the two sides meet 45 mm on.
+    await drawn('Point', [[0, 0], [30, 0], [0, 4]], false)
+    const sharp = await beside('Point', -3)
+    expect(sharp.curve).toMatchObject({ pieces: { lines: 2, arcs: 1 } })
+    expect(pathOf([piecesOf('Point -3')[1]]).spans[0].at(1).point.map((x, i) => x - [30, 0, 10][i]).reduce((s, x) => s + x * x, 0) ** 0.5).toBeCloseTo(3, 2)
+  })
+
+  it('goes on over an edge of the body as a string laid on it does, and says where the surface ends', async () => {
+    await plate()
+    await drawn('Line', [[0, -46], [40, -46]], false)
+    const r = await beside('Line', -9)
+    expect(r.status, r.message).toBe('ok')
+    // Four to the edge and five down the side.
+    expect(pathOff(piecesOf('Line -9'), offPath([{ kind: 'line', a: [0, -50, 5], b: [40, -50, 5] }])).max).toBeLessThan(0.01)
+    await open(barOf(roundedTop(40, 20, 3), [20, 10], 60, { noise: 0.01 }), 'block')
+    await add({ kind: 'sketch', name: 'Over', plane: { kind: 'world', axis: 'x', offset: 0 }, sketch: { entities: [{ id: 1, kind: 'line', a: [100, 0], b: [100, 30], fixed: true }] } })
+    await add({ kind: 'sheet', name: 'Skin', sketchId: 'Over', from: 0, to: 30 })
+    await add({ kind: 'curve', name: 'Up', source: { by: 'points', points: [[15, 100, 5], [15, 100, 25]], on: 'Skin' } })
+    const past = await tried({ kind: 'curve', name: 'Past', source: { by: 'offset', curve: 'Up', distance: 20, on: 'Skin' } })
+    expect(past.status).toBe('failed')
+    expect(past.message).toMatch(/^The surface ends 15(\.\d+)? mm from the curve at/)
+  })
+
+  it('cuts a face along a curve of many bends as it runs', async () => {
+    await plate()
+    const points = Array.from({ length: 57 }, (_, i) => [-50 + 2.5 * i, 20 + (i % 2 === 0 ? 1.5 : -1.5), 10])
+    await add({ kind: 'curve', name: 'Wavy', source: { by: 'points', points, on: 'Plate' } })
+    const total = pathOf(piecesOf('Wavy')).spans.reduce((n, x) => n + x.length, 0)
+    const r = await add({ kind: 'splitFace', name: 'Parted', body: 'Plate', faces: [{ near: { at: [20, 20, 10], radius: 1 } }], sheet: 'Wavy' })
+    expect(r.parted.pieces).toHaveLength(2)
+    expect(r.parted.length).toBeCloseTo(total, 0)
   })
 })

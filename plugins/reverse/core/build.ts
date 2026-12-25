@@ -58,6 +58,7 @@ import { loftedSkin, type LoftEnd } from './loftSkin'
 import { sweptSkin } from './sweepSkin'
 import { profileOnCurve, runFrom } from './sweepCurve'
 import { buildCurve, type BuiltCurve, type CurveHost, planeFace } from './curveBuild'
+import type { BodyEdge } from './curveEdges'
 import type { CurveGround } from './curveScan'
 import { type CreaseSuggestion, suggestCreases } from './networkCreases'
 import { triangleAdjacency } from '../../../src/core/geometry/triangleAdjacency'
@@ -741,7 +742,8 @@ export class Builder {
           for (let i = 0; i < mesh.indices.length; i++) for (let c = 0; c < 3; c++) soup[i * 3 + c] = Math.round(mesh.positions[mesh.indices[i] * 3 + c] * 1e4) / 1e4
           const welded = weldTriangleSoup(soup)
           const whole = { positions: welded.positions, indices: filterDegenerateTriangles(welded.indices) }
-          had = { paths: new ScanPaths(whole.positions, whole.indices), surface: new NominalSurface(whole.positions, whole.indices), name: body.name, exact: true }
+          const edges = () => this.topology(body, meshDeflection(this.diagonal(body))).edges.map((e): BodyEdge => ({ kind: e.fingerprint.kind, mid: e.fingerprint.mid, ends: e.ends, ways: e.endTangents, radius: e.fingerprint.radius, path: e.path }))
+          had = { paths: new ScanPaths(whole.positions, whole.indices), surface: new NominalSurface(whole.positions, whole.indices), name: body.name, exact: true, edges }
           this.bodyGrounds.set(body, had)
         }
         return had
@@ -781,21 +783,27 @@ export class Builder {
     } else if (!body.surface) throw new Error(`${body.name} is a solid: say which face of it the curve runs along.`)
     const name = ref ? `the ${face?.kind ?? ''} face of ${body.name}`.replace('  ', ' ') : body.name
     if (reach === 0) return { shape: own, own, name, made }
-    const fitted = ref ? undefined : this.fittedFor(id, body, 'reach')
     let shape = own
-    if (!ref && body.fit) shape = k.surfaceOfPoles(netOf(body.fit, reachOver(body.fit, over, 1) ?? undefined))
-    else if (fitted?.kind === 'plane') shape = planeFace(k, fitted.origin, cross(fitted.basisU, fitted.basisV), middle, reach)
-    else if (fitted?.kind === 'cylinder') shape = cylinderSolid(k, addScaled(fitted.origin, fitted.axis, dot(sub(middle, fitted.origin), fitted.axis)), fitted.axis, fitted.radius, -reach, reach)
-    else if (face?.kind === 'plane') shape = planeFace(k, face.centroid, face.dir, middle, reach)
-    else if (face?.kind === 'cylinder' && face.center && face.radius) shape = cylinderSolid(k, addScaled(face.center, face.dir, dot(sub(middle, face.center), face.dir)), face.dir, face.radius, -reach, reach)
-    else {
-      // Any other sheet, past its own open edges as it bends there.
-      const open = k.oddEdges(own).edges.filter((e) => e.kind === 'free').map((e) => e.hash)
-      try {
-        if (open.length > 0) shape = k.extendTracked(own, open, 0.1 * reach, 'curved', SHEET_SEW_MM).shape
-      } catch (e) {
-        if (isTrap(e) || k.trapped !== null) throw e
+    try {
+      const fitted = ref ? undefined : this.fittedFor(id, body, 'reach')
+      if (!ref && body.fit) shape = k.surfaceOfPoles(netOf(body.fit, reachOver(body.fit, over, 1) ?? undefined))
+      else if (fitted?.kind === 'plane') shape = planeFace(k, fitted.origin, cross(fitted.basisU, fitted.basisV), middle, reach)
+      else if (fitted?.kind === 'cylinder') shape = cylinderSolid(k, addScaled(fitted.origin, fitted.axis, dot(sub(middle, fitted.origin), fitted.axis)), fitted.axis, fitted.radius, -reach, reach)
+      else if (face?.kind === 'plane') shape = planeFace(k, face.centroid, face.dir, middle, reach)
+      else if (face?.kind === 'cylinder' && face.center && face.radius) shape = cylinderSolid(k, addScaled(face.center, face.dir, dot(sub(middle, face.center), face.dir)), face.dir, face.radius, -reach, reach)
+      else {
+        // Any other sheet, past its own open edges as it bends there.
+        const open = k.oddEdges(own).edges.filter((e) => e.kind === 'free').map((e) => e.hash)
+        try {
+          if (open.length > 0) shape = k.extendTracked(own, open, 0.1 * reach, 'curved', SHEET_SEW_MM).shape
+        } catch (e) {
+          if (isTrap(e) || k.trapped !== null) throw e
+        }
       }
+    } catch (e) {
+      // Nobody has them yet: the caller is handed none.
+      k.release(...made)
+      throw e
     }
     if (shape !== own) made.push(shape)
     return { shape, own, name, made }
