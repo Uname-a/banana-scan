@@ -11,7 +11,7 @@
 import * as THREE from 'three'
 import { INTERSECTED, NOT_INTERSECTED, type MeshBVH } from 'three-mesh-bvh'
 import { buildSolidIndex } from '../thickness/thickness'
-import { nearestFaceIn, type NearestFace } from './nearestFace'
+import { facingFaceIn, nearestFaceIn, type FacingFace, type NearestFace } from './nearestFace'
 
 /** Where on a triangle the closest point landed. Which normal is the correct
  *  one to sign a distance with depends on this: a point that projects into the
@@ -147,6 +147,8 @@ export class NominalSurface {
 
   private bvh: MeshBVH
   private nearest: NearestFace | null
+  /** closestFacing's own, likewise. */
+  private facing: FacingFace | null
   private faceNormal: Float32Array
   /** 1 for a face of no area, left out of the pseudonormals. */
   private degenerate: Uint8Array
@@ -193,6 +195,7 @@ export class NominalSurface {
     this.degenerate = new Uint8Array(this.triangleCount)
     this.vertexNormal = new Float32Array(this.vertexCount * 3)
     this.buildFaceAndVertexNormals()
+    this.facing = facingFaceIn(this.bvh, positions, this.faceNormal)
     const edges = this.buildEdgeTable()
     this.edgeOffsets = edges.offsets
     this.edgeOther = edges.other
@@ -425,6 +428,12 @@ export class NominalSurface {
     out: ClosestHit,
     maxDistance = Infinity,
   ): boolean {
+    if (this.facing) {
+      const face = this.facing(x, y, z, nx, ny, nz, minDot, maxDistance)
+      if (face < 0) return false
+      this.fillHit(x, y, z, face, out)
+      return true
+    }
     const point = this.probe.set(x, y, z)
     const near = this.facingNear
     const fn = this.faceNormal

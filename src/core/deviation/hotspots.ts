@@ -264,6 +264,17 @@ function cellsOf(points: Float32Array, sel: ArrayLike<number>, cell: number, kin
   }
 }
 
+/** Half of the cells about one, so that each pair comes up once, the nearest
+ *  first; two cells off is as far as the grain reaches. */
+const CELLS_ABOUT = (() => {
+  const out: Vec3[] = []
+  for (let dx = 0; dx <= 2; dx++)
+    for (let dy = dx === 0 ? 0 : -2; dy <= 2; dy++) for (let dz = dx === 0 && dy === 0 ? 1 : -2; dz <= 2; dz++) out.push([dx, dy, dz])
+  return out.sort((a, b) => Math.hypot(...a) - Math.hypot(...b))
+})()
+/** More pairs than this between two cells, and their boxes are asked first. */
+const BOX_PAIRS = 24
+
 /** The patch of each selected entry, numbered by first entry: entries on the
  *  same side of the surface and of one group, joined within the grain.
  *
@@ -292,7 +303,33 @@ function joined(points: Float32Array, values: Float32Array, sel: Uint32Array, gr
   const { starts, members } = cells
   const { find, union } = makeUnionFind(cells.count)
   const g2 = grain * grain
+  const boxA = new Float64Array(6), boxB = new Float64Array(6)
+  /** The box about a cell's own entries. */
+  const boxOf = (c: number, box: Float64Array): void => {
+    box[0] = box[1] = box[2] = Infinity
+    box[3] = box[4] = box[5] = -Infinity
+    for (let i = starts[c]; i < starts[c + 1]; i++) {
+      const p = sel[members[i]] * 3
+      for (let k = 0; k < 3; k++) {
+        const x = points[p + k]
+        if (x < box[k]) box[k] = x
+        if (x > box[k + 3]) box[k + 3] = x
+      }
+    }
+  }
   const touch = (a: number, b: number): boolean => {
+    // Two full cells are a look at a hundred pairs: their boxes tell first
+    // whether any of them can be near enough.
+    if ((starts[a + 1] - starts[a]) * (starts[b + 1] - starts[b]) > BOX_PAIRS) {
+      boxOf(a, boxA)
+      boxOf(b, boxB)
+      let gap = 0
+      for (let k = 0; k < 3; k++) {
+        const d = Math.max(0, boxA[k] - boxB[k + 3], boxB[k] - boxA[k + 3])
+        gap += d * d
+      }
+      if (gap > g2 * 1.000001) return false
+    }
     for (let i = starts[a]; i < starts[a + 1]; i++) {
       const p = sel[members[i]] * 3
       for (let j = starts[b]; j < starts[b + 1]; j++) {
@@ -303,16 +340,14 @@ function joined(points: Float32Array, values: Float32Array, sel: Uint32Array, gr
     }
     return false
   }
-  for (let c = 0; c < cells.count; c++) {
-    const cx = cells.x[c], cy = cells.y[c], cz = cells.z[c], kind = cells.kinds[c]
-    // Half of the cells about it, each pair once; two cells off is as far
-    // as the grain reaches.
-    for (let dx = 0; dx <= 2; dx++)
-      for (let dy = dx === 0 ? 0 : -2; dy <= 2; dy++)
-        for (let dz = dx === 0 && dy === 0 ? 1 : -2; dz <= 2; dz++) {
-          const other = cells.at(cx + dx, cy + dy, cz + dz, kind)
-          if (other >= 0 && find(c) !== find(other) && touch(c, other)) union(c, other)
-        }
+  // The cells side by side first, over the whole part, then those farther
+  // off: by then nearly every pair is of one patch already, and it is the
+  // far pairs that take the longest look to say no.
+  for (const [dx, dy, dz] of CELLS_ABOUT) {
+    for (let c = 0; c < cells.count; c++) {
+      const other = cells.at(cells.x[c] + dx, cells.y[c] + dy, cells.z[c] + dz, cells.kinds[c])
+      if (other >= 0 && find(c) !== find(other) && touch(c, other)) union(c, other)
+    }
   }
   const patchOf = new Int32Array(m)
   const named = new Int32Array(cells.count).fill(-1)
