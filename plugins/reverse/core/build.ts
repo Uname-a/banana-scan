@@ -61,6 +61,7 @@ import { type PieceSaid, planeWords, sideOfBox, SPLIT_TIE, splitWords, takesAllW
 import { FUZZY_COARSE_MM, FUZZY_MM, isTrap, KernelError, KernelTrap } from './kernelOps'
 import { edgesAsked, type RoundsAround, type TrapEdges } from './trapEdges'
 import { copyMarkOf, copyMotions, markCopy, traceCopies } from './patternCopies'
+import { type Change, changeOf, matrixOf, repeatChanges } from './patternFeatures'
 import type { ManifoldToplevel } from 'manifold-3d'
 import { HAIR_MM, JOINING, stepsOfJoin, type StepBetween } from './stepsBetween'
 import { cutElsewhereWords, cutsElsewhere } from './cutElsewhere'
@@ -2460,7 +2461,7 @@ export class Builder {
     }
   }
 
-  private applyToBody(step: BodyStep): Tracked & { consumed?: number[]; edges?: EdgeBrief[]; copies?: Map<number, number>; patches?: Map<number, number>; fit?: SurfaceFitResult; offScan?: OffScanReport[]; sewn?: SewReport; filled?: FeatureResult['filled'] } {
+  private applyToBody(step: BodyStep): Tracked & { consumed?: number[]; edges?: EdgeBrief[]; copies?: Map<number, number>; patches?: Map<number, number>; fit?: SurfaceFitResult; offScan?: OffScanReport[]; sewn?: SewReport; filled?: FeatureResult['filled']; copied?: FeatureResult['copied'] } {
     const k = this.kernel
     const body = this.bodyFor(step)
     switch (step.kind) {
@@ -2686,6 +2687,14 @@ export class Builder {
         return { shape: made.shape, ...this.sheetHistory([body], made.shape), history: made.history, edges }
       }
       case 'pattern': {
+        if (step.features) return this.repeatOf(step, body)
+        const left = new Set(step.skip)
+        const motions = left.size > 0 ? copyMotions(step) : []
+        if (motions.length > 0) {
+          const at = motions.map((m, instance) => ({ m, instance })).filter((x) => x.instance > 0 && !left.has(x.instance))
+          const shape = k.patternAt(body.shape, at.map((x) => matrixOf(x.m)))
+          return { shape, ...traceCopies(k.faces(body.shape), k.faces(shape), motions, diagonalOf(k, shape), left), copied: { made: at.map((x) => x.instance), skipped: [...left].filter((i) => i < motions.length).sort((a, b) => a - b), idle: [] } }
+        }
         const row = k.pattern(body.shape, step.mode, step.origin, step.dir, step.count, step.step)
         let shape = row
         // A grid: the row, repeated along the second direction.
@@ -3450,6 +3459,49 @@ export class Builder {
     } catch (e) {
       k.release(shape)
       throw e
+    }
+  }
+
+  /** Features repeated on the body they work on: what each changed, read off
+   *  the body as it stood before it and as the next step on it found it,
+   *  put where every copy goes (patternFeatures.ts). */
+  private repeatOf(step: Extract<BodyStep, { kind: 'pattern' }>, body: Body) {
+    const k = this.kernel
+    const id = this.resolve(step.body)
+    if (body.surface) throw new Error(`${body.name} is a sheet: the features of a solid are repeated on it, a sheet is patterned whole.`)
+    const left = new Set(step.skip)
+    const motions = copyMotions(step)
+    const at = motions.map((m, instance) => ({ m, instance })).filter((x) => x.instance > 0 && !left.has(x.instance))
+    const changes: Change[] = []
+    try {
+      for (const f of step.features!) {
+        const staged = this.stages.get(f.id)
+        const key = staged?.has(id) ? id : [...(staged?.keys() ?? [])].find((b) => this.resolve(b) === id)
+        const before = key === undefined ? undefined : staged!.get(key)
+        if (!before || before.surface) throw new Error(`${f.name} did not change ${body.name}, so it is not one of the features to repeat on it — or it failed to build.`)
+        const next = f.later.map((s) => this.stages.get(s)?.get(key!)).find((b) => b !== undefined)
+        const after = next ?? (key === id ? body : undefined)
+        if (!after) throw new Error(`The body as ${f.name} left it is not kept, so what it changed cannot be repeated.`)
+        changes.push(changeOf(k, f.name, before.shape, after.shape))
+      }
+      const made = repeatChanges(k, body.shape, changes, at)
+      try {
+        if (made.idle.length === at.length) throw new Error(`No copy lands on ${body.name}: look at the axis, the count and the spacing.`)
+        if (made.idle.length > 0) this.stepWarnings.push(`Cop${made.idle.length === 1 ? 'y' : 'ies'} ${made.idle.join(', ')} land${made.idle.length === 1 ? 's' : ''} off ${body.name} and take${made.idle.length === 1 ? 's' : ''} nothing from it — skip: [${made.idle.join(', ')}] leaves ${made.idle.length === 1 ? 'it' : 'them'} out.`)
+        this.mustReadBack(body.name, made.shape, false)
+        // A copy's faces are its original's, marked with its number.
+        const from = new Set(step.features!.map((f) => f.id))
+        const own = k.faces(body.shape).filter((f) => from.has(bodyMaker(body.origins.get(f.hash) ?? -1)))
+        const traced = traceCopies(own, k.faces(made.shape), motions, diagonalOf(k, made.shape), left)
+        const history = new Map(made.history)
+        for (const [h, to] of traced.history) history.set(h, [...new Set([...(history.get(h) ?? (k.faceHashes(made.shape).includes(h) ? [h] : [])), ...to])])
+        return { shape: made.shape, history, copies: traced.copies, copied: { made: at.map((x) => x.instance), skipped: [...left].filter((i) => i < motions.length).sort((a, b) => a - b), idle: made.idle } }
+      } catch (e) {
+        if (made.shape !== body.shape) k.release(made.shape)
+        throw e
+      }
+    } finally {
+      for (const c of changes) k.release(...c.lost, ...c.gained)
     }
   }
 
@@ -4397,7 +4449,7 @@ export class Builder {
       // Carried on past the patch it was fitted as: it cuts as it is.
       if (trimmed && (step.kind === 'extend' || step.kind === 'fill' || step.kind === 'offsetBody')) trimmed.reshaped = 'joined'
       if (split) this.saySplit(step.kind === 'cutPlane' ? `The cut ${planeWords(step.plane.origin, step.plane.normal)}` : 'The combine', body.name, settled, step.id)
-      results.push({ id: step.id, status: 'ok', ...(result.note ? { note: result.note } : {}), ...(result.edges ? { edges: result.edges } : {}), ...(step.kind === 'boolean' ? { took: tools.length } : {}), ...(result.offScan ? { offScan: result.offScan } : {}), ...(result.sewn ? { sewn: result.sewn } : {}), ...(result.filled ? { filled: result.filled } : {}) })
+      results.push({ id: step.id, status: 'ok', ...(result.note ? { note: result.note } : {}), ...(result.edges ? { edges: result.edges } : {}), ...(step.kind === 'boolean' ? { took: tools.length } : {}), ...(result.offScan ? { offScan: result.offScan } : {}), ...(result.sewn ? { sewn: result.sewn } : {}), ...(result.filled ? { filled: result.filled } : {}), ...(result.copied ? { copied: result.copied } : {}) })
     } catch (e) {
       // A trap is no failure of the step's own: the kernel is broken, and
       // the build stops for it to be started again — whatever was thrown

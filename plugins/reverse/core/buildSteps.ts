@@ -146,7 +146,7 @@ export type BuildStep =
   | ({ kind: 'wrap'; id: number; name: string; sketchId: number; regions: string[]; regionsByPlace?: string[]; regionPick?: RegionPick['given']; maxStretchPct?: number; sketches: number[]; op: BodyOp; target?: number } & WrapGeometry)
   /** A sheet body made a solid — see ThickenFeature. */
   | { kind: 'thicken'; id: number; name: string; sheet: number; thickness: number; side: ThickenSide; op: BodyOp; target?: number }
-  | { kind: 'pattern'; id: number; name: string; body: number; mode: 'circular' | 'linear'; origin: Vec3; dir: Vec3; count: number; step: number; grid?: { dir: Vec3; count: number; step: number } }
+  | { kind: 'pattern'; id: number; name: string; body: number; mode: 'circular' | 'linear'; origin: Vec3; dir: Vec3; count: number; step: number; grid?: { dir: Vec3; count: number; step: number }; skip?: number[]; features?: { id: number; name: string; later: number[] }[] }
   /** The surface is fitted where the scan is — in the kernel worker, which
    *  holds the scan's vertices for the live map — so the step carries the
    *  region and the parameters, not points — and, for a region read facing

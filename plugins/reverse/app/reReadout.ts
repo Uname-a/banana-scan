@@ -155,6 +155,7 @@ export function resultOut(r: FeatureResult | undefined) {
     ...(r.strays?.length ? { strays: r.strays } : {}),
     ...(r.offScan?.length ? { offScan: r.offScan } : {}),
     ...(r.sewn ? { sewn: sewnOut(r.sewn) } : {}),
+    ...(r.copied ? { copied: { made: r.copied.made, ...(r.copied.skipped.length > 0 ? { skipped: r.copied.skipped } : {}), ...(r.copied.idle.length > 0 ? { idle: r.copied.idle } : {}) } } : {}),
     ...(r.filled ? { filled: { patches: r.filled.patches, gap: Math.round(r.filled.gap * 1e4) / 1e4, ...(r.filled.angle !== null ? { offTangentDeg: Math.round(r.filled.angle * 1e2) / 1e2 } : {}) } } : {}),
     ...(r.trim ? { trim: { faces: r.trim.faces, kept: r.trim.kept, closed: r.trim.closed, openEdges: r.trim.openEdges.length, nonManifoldEdges: r.trim.nonManifoldEdges.length } } : {}),
   }

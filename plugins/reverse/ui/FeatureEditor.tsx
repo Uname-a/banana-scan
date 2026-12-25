@@ -20,6 +20,7 @@ import { findRegions } from '../core/regions'
 import { WRAP_REGION_MAX_STRETCH_PCT } from '../core/wrapRegion'
 import { type AxisRef, type ChamferMode, constrainRefs, type ExtendWay, type FillHold, type SketchFeature, type SplitKeep, type SurfaceShape, type ThickenSide, type TrimTool } from '../core/features'
 import { INSERT_SIZES, insertHole, insertSize } from '../core/inserts'
+import { copiesOf, notRepeated } from '../core/patternFeatures'
 import { snapFitKind } from '../core/snapFace'
 import { symmetryPlaneRef } from '../core/symmetryPlane'
 import { chamferRadius, faceAgainstThread, maxThreadOffset, minorDiameter, sizeForFace, sizeOf, THREAD_STANDARDS, threadDepth, threadDesignation, threadName, threadProblem, threadSizes, threadsPerInch, type ThreadStandard } from '../core/thread'
@@ -60,6 +61,9 @@ function FeatureEditorHeading({ title, kind, editing, testKind }: { title: strin
  *  component for the eight kinds, since each is a body, a pick or a
  *  reference, and a number — with the ghost, the map and the grips the
  *  extrude has. */
+/** The most copies the pattern's box offers one by one to leave out. */
+const SKIP_SHOWN = 48
+
 export function FeatureEditor() {
   const d = useFeatureDraftInputs()
   const bodies = useReverse((s) => s.bodies)
@@ -1007,6 +1011,8 @@ export function FeatureEditor() {
       )
       break
     case 'pattern': {
+      const repeatable = features.filter((f) => f.id !== d.featureId && !f.suppressed && notRepeated(f) === null && ('body' in f ? f.body === d.body : !('target' in f) || f.target === undefined || f.target === d.body))
+      const copies = copiesOf({ mode: d.mode, count: d.count, count2: d.count2, axis2: d.axis2 })
       const options = [
         ...elements.filter((e) => e.fit && (e.fit.kind === 'line' || e.fit.kind === 'cylinder' || e.fit.kind === 'cone' || e.fit.kind === 'circle')).map((e) => ({ key: `element:${e.id}`, label: e.name, ref: { kind: 'element', id: e.id } as AxisRef })),
         ...WORLD_AXES.map((axis) => ({ key: `world:${axis}`, label: `${axis.toUpperCase()} axis`, ref: { kind: 'world', axis } as AxisRef })),
@@ -1015,6 +1021,25 @@ export function FeatureEditor() {
       fields = (
         <>
           {bodySelect(d.body, (body) => set({ body }))}
+          <label className="field">
+            <span>Copies</span>
+            <select data-test="pattern-what" value={d.features ? 'features' : 'body'} onChange={(e) => set({ features: e.target.value === 'features' ? [] : undefined })}>
+              <option value="body">The whole body</option>
+              <option value="features" disabled={repeatable.length === 0}>
+                Features on it
+              </option>
+            </select>
+          </label>
+          {d.features && (
+            <div className="checklist" data-test="pattern-features">
+              {repeatable.map((f) => (
+                <label key={f.id} className="checkrow">
+                  <input type="checkbox" data-test={`pattern-feature-${f.id}`} checked={d.features!.includes(f.id)} onChange={(e) => set({ features: e.target.checked ? [...d.features!, f.id] : d.features!.filter((x) => x !== f.id) })} />
+                  <span>{f.name}</span>
+                </label>
+              ))}
+            </div>
+          )}
           <label className="field">
             <span>Kind</span>
             <select data-test="pattern-mode" value={d.mode} onChange={(e) => set({ mode: e.target.value as 'circular' | 'linear', step: e.target.value === 'circular' ? 360 : len.fromDisplay(len.step(10)) })}>
@@ -1062,6 +1087,21 @@ export function FeatureEditor() {
                 </>
               )}
             </>
+          )}
+          {copies > 2 && copies <= SKIP_SHOWN && (
+            <div className="field">
+              <span>Left out</span>
+              <span className="toolrow" data-test="pattern-skip">
+                {Array.from({ length: copies - 1 }, (_, i) => i + 1).map((k) => {
+                  const out = d.skip?.includes(k) ?? false
+                  return (
+                    <button key={k} className="chip nominal" data-test={`pattern-skip-${k}`} aria-pressed={out} title={`Copy ${k}, counted from the original${out ? ': left out — click to make it' : ': click to leave it out'}`} onClick={() => set({ skip: out ? d.skip!.filter((x) => x !== k) : [...(d.skip ?? []), k].sort((a, b) => a - b) })}>
+                      {out ? `× ${k}` : k}
+                    </button>
+                  )
+                })}
+              </span>
+            </div>
           )}
         </>
       )

@@ -20,6 +20,15 @@ the same number as `appVersion`. How a release is cut is in
   `solid` on a `boolean` of `op: "join"`, and `sewn` in the result — what
   was joined, the widest gap closed and every edge still open.
 
+- **A pattern of features, and copies left out** (Reverse engineer,
+  2026-12-24). A Pattern repeats features on the body they work on — a hole
+  with its chamfer, a boss with the round at its foot — and not only whole
+  bodies: change the first and every copy follows. Any copy can be left out,
+  of either kind. A copy that lands off the part is said; one that would stand
+  apart from it is refused. A project with either does not open right in an
+  earlier version. For an agent: `features` and `skip` on a `pattern`, and
+  `copied` in its result.
+
 - **Fill: an opening closed with no scan under it** (Reverse engineer,
   2026-12-24). Pick the open edges round an opening of a sheet and one patch
   closes it: flat where the ring is flat, else a smooth face that ends on the

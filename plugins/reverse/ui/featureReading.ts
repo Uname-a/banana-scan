@@ -6,6 +6,7 @@
 
 import { unitWord, type DisplayUnits } from '../../../src/core/units'
 import { type ExtrudeExtent, type Feature, toolsOf } from '../core/features'
+import { copiesOf } from '../core/patternFeatures'
 import { describePlaneRef } from '../core/resolve'
 import { threadName } from '../core/thread'
 import { describeEdgeIn, describeFaceIn } from '../core/topo'
@@ -170,6 +171,12 @@ export function bodyFeatureReading(f: Exclude<Feature, { kind: 'sketch' | 'extru
     case 'deleteFace':
       return { text: `${f.faces.length} face${f.faces.length === 1 ? '' : 's'}`, title: `${f.faces.length} face${f.faces.length === 1 ? '' : 's'} taken off ${names(f.body)}, the faces round them run on over the gap: ${f.faces.map(faceText).join('; ')}` }
     case 'pattern':
+      if (f.features || f.skip?.length) {
+        const n = copiesOf(f)
+        const out = f.skip?.length ? `, without ${f.skip.join(', ')}` : ''
+        const what = f.features ? `${f.features.length} feature${f.features.length === 1 ? '' : 's'}` : 'the body'
+        return { text: `${n - (f.skip?.length ?? 0)} of ${n}${f.features ? ` · ${what}` : ''}`, title: `${f.features ? `${what} of ${names(f.body)}` : names(f.body)} ${f.mode === 'circular' ? 'turned about' : 'stepped along'} the axis, ${n} in all${out}` }
+      }
       return f.mode === 'linear' && f.axis2 && (f.count2 ?? 1) > 1
         ? { text: `${f.count} × ${f.count2} · ${len(f.step)} × ${len(f.step2 ?? 0)}`, title: `${names(f.body)} in a grid: ${f.count} along its first direction every ${len(f.step)}, ${f.count2} rows every ${len(f.step2 ?? 0)}` }
         : { text: `${f.count} × ${f.mode === 'circular' ? `over ${Math.round(f.step * 100) / 100}°` : `every ${len(f.step)}`}`, title: `${names(f.body)} ${f.mode === 'circular' ? 'turned about' : 'stepped along'} its axis, ${f.count} in all` }

@@ -107,6 +107,9 @@ export interface FeatureResult {
    *  piece of it (familyOf) — a pattern's original and its copies. A trim's
    *  sheets that went into its solid. */
   took?: number
+  /** A pattern's that leaves copies out or repeats features: the copies
+   *  made, by number, and those that took nothing from the body. */
+  copied?: { made: number[]; skipped: number[]; idle: number[] }
   /** A fill's: how many patches, the widest one stands off an edge it
    *  meets, mm, and the most one leans off the sheet along an edge it is
    *  held tangent to, degrees — null where none is. */

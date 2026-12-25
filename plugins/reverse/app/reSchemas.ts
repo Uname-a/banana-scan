@@ -957,10 +957,12 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
       axis2: nullable(axisIn, 'Linear only: a second direction the row is repeated along — a grid; null for none.'),
       count2: int('Rows along axis2, the first counted.', { minimum: 1 }),
       step2: num('The spacing along axis2, mm.', { exclusiveMinimum: 0 }),
+      features: nullable(arr(featureRef(), '', { minItems: 1 }), 'Features repeated on the body they work on, by id or name, in place of the whole body copied: a hole with its chamfer, a boss with the round at its foot — what each took from the body and put on it, at every copy. body can be left out. null: the whole body again.'),
+      skip: nullable(arr(int('', { minimum: 1 }), ''), 'Copies left out, by number: 0 is the original, then 1, 2, … along axis; row j of a grid goes on from j × count. null: none.'),
       exprs: exprsIn('count, step, count2, step2'),
     },
-    ['kind', 'body', 'mode', 'axis', 'count', 'step'],
-    'Copies of a body about an axis or along it — or, linear with a second direction, in a grid. Copies apart from one another are bodies of their own.',
+    ['kind', 'mode', 'axis', 'count', 'step'],
+    'Copies of a body, or of features on it, about an axis or along it — or, linear with a second direction, in a grid. Copies apart from one another are bodies of their own.',
   ),
   draft: obj(
     {

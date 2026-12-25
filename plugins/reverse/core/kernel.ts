@@ -733,6 +733,26 @@ export class ReKernel {
     })
   }
 
+  /** The shape and a copy of it at each matrix (row-major 3 × 4), made one
+   *  as `pattern` makes them. */
+  patternAt(shape: Shape, matrices: readonly (readonly number[])[]): Shape {
+    return run('Patterning', () => {
+      const o = this.occt
+      const copies = [o.copy(shape), ...matrices.map((m) => o.transform(shape, [...m]))]
+      try {
+        const solids = copies.flatMap((c) => (o.getShapeType(c) === 'solid' ? [o.copy(c)] : o.getSubShapes(c, 'solid')))
+        if (solids.length === 0) return o.makeCompound(copies) as Shape
+        try {
+          return this.fuseSolids(solids)
+        } finally {
+          for (const s of solids) o.release(s)
+        }
+      } finally {
+        for (const c of copies) o.release(c)
+      }
+    })
+  }
+
   /** Solids fused into one shape, as asSolid hands it back. In one
    *  operation, which finds where each meets the others once: fused one
    *  after another, every step went over the whole of what was fused

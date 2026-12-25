@@ -15,6 +15,7 @@ import { moveMatrix } from './move'
 import { shadowPrimitive } from './shadowPieces'
 import { liftPoint, loftProblem, loftProfile, pickedProfiles, routeSweepGeometry, sketchChains, sweepGeometry } from './profiles'
 import { profilesMiddle, wrapDepthProblem, wrapOfGeometry, type WrapSurface } from './wrap'
+import { copiesOf, notRepeated } from './patternFeatures'
 import type { Region } from './regions'
 import { threadProblem } from './thread'
 import { gearProblem, type GearSpec } from '../../../src/core/geometry/gear'
@@ -206,6 +207,30 @@ function byPlaceOf(f: { regions: string[]; regionsByPlace?: string[]; regionPick
 /** Whether a pattern is a grid: linear, repeated along a second direction. */
 function patternGrid(f: Pick<PatternFeature, 'mode' | 'axis2' | 'count2'>): boolean {
   return f.mode === 'linear' && f.axis2 !== undefined && (f.count2 ?? 1) >= 2
+}
+
+/** The features a pattern repeats, in the order they stand, each with the
+ *  features after it up to the pattern — one of them holds the body as it
+ *  stood after it — or why it cannot. */
+function repeatedFeatures(f: PatternFeature, list: readonly Feature[]): { features?: { id: number; name: string; later: number[] }[]; wrong?: string } {
+  if (f.skip?.length && !(copiesOf(f) - new Set(f.skip.filter((k) => k >= 1 && k < copiesOf(f))).size >= 2)) return { wrong: 'Every copy of this pattern is left out.' }
+  if (!f.features) return {}
+  if (f.features.length === 0) return { wrong: 'Name the features to repeat.' }
+  const end = list.indexOf(f)
+  const out: { id: number; name: string; later: number[] }[] = []
+  for (let i = 0; i < end; i++) {
+    const x = list[i]
+    if (!f.features.includes(x.id)) continue
+    if (x.suppressed) return { wrong: `${x.name} is suppressed, so there is nothing of it to repeat.` }
+    const why = notRepeated(x)
+    if (why) return { wrong: why }
+    const between = list.slice(i + 1, end)
+    const carried = between.find((m) => m.kind === 'moveBody' && !m.copy && !m.suppressed)
+    if (carried) return { wrong: `${carried.name} moved a body after ${x.name}: put the pattern before it, so that it repeats ${x.name} where it stands.` }
+    out.push({ id: x.id, name: x.name, later: between.map((m) => m.id) })
+  }
+  if (out.length < new Set(f.features).size) return { wrong: 'A feature this pattern repeats is gone, or stands after it.' }
+  return { features: out }
 }
 
 /**
@@ -531,12 +556,14 @@ export function resolveFeatures(
       const axis = resolveAxis(f.axis, undefined, ctx)
       const grid = patternGrid(f)
       const axis2 = grid ? resolveAxis(f.axis2!, undefined, ctx) : null
+      const repeated = repeatedFeatures(f, features)
       if (!axis || (grid && !axis2)) failed(f, 'The axis this pattern runs about is gone.')
       else if (!(f.count >= 2)) failed(f, 'A pattern needs a count of two or more.')
       else if (!(f.step > 0)) failed(f, f.mode === 'circular' ? 'The pattern needs an angle.' : 'The pattern needs a spacing.')
       else if (grid && !((f.step2 ?? 0) > 0)) failed(f, 'The second direction needs a spacing.')
       else if (grid && Math.abs(dot(axis.dir, axis2!.dir)) > 1 - 1e-9) failed(f, 'The two directions of the grid run the same way.')
-      else steps.push({ kind: 'pattern', id: f.id, name: f.name, body: f.body, mode: f.mode, origin: axis.origin, dir: axis.dir, count: f.count, step: f.step, ...(grid ? { grid: { dir: axis2!.dir, count: f.count2!, step: f.step2! } } : {}) })
+      else if (repeated.wrong) failed(f, repeated.wrong)
+      else steps.push({ kind: 'pattern', id: f.id, name: f.name, body: f.body, ...(repeated.features ? { features: repeated.features } : {}), ...(f.skip?.length ? { skip: [...f.skip] } : {}), mode: f.mode, origin: axis.origin, dir: axis.dir, count: f.count, step: f.step, ...(grid ? { grid: { dir: axis2!.dir, count: f.count2!, step: f.step2! } } : {}) })
       continue
     }
     // An extrude pulled from a face of a body has no sketch: the builder

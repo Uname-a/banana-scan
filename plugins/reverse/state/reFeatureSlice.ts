@@ -286,7 +286,7 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
           draft = { kind: 'wrap', ...head, sketchId: f.sketchId, regions: [...f.regions], ...(f.regionPick ? { regionPick: f.regionPick } : {}), surface: f.region ? null : f.surface, ...(f.region ? { region: f.region } : {}), ...(f.maxStretchPct !== undefined ? { maxStretchPct: f.maxStretchPct } : {}), depth: f.depth, flip: Boolean(f.flip), op: f.op, ...(f.exprs ? { exprs: f.exprs } : {}) }
           break
         case 'pattern':
-          draft = { kind: 'pattern', ...head, body: f.body, mode: f.mode, axis: f.axis, count: f.count, step: f.step, axis2: f.axis2 ?? null, count2: f.count2 ?? 2, step2: f.step2 ?? 10 }
+          draft = { kind: 'pattern', ...head, body: f.body, mode: f.mode, axis: f.axis, count: f.count, step: f.step, axis2: f.axis2 ?? null, count2: f.count2 ?? 2, step2: f.step2 ?? 10, ...(f.features ? { features: [...f.features] } : {}), ...(f.skip ? { skip: [...f.skip] } : {}) }
           break
         case 'draft':
           draft = { kind: 'draft', ...head, body: f.body, neutral: f.neutral, faces: f.faces.map((fp) => ({ hash: -1, fingerprint: fp })), angleDeg: f.angleDeg, ...(f.groups?.length ? { groups: f.groups.map((g) => ({ faces: g.faces.map((fp) => ({ hash: -1, fingerprint: fp })), angleDeg: g.angleDeg })) } : {}) }

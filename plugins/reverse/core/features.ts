@@ -1043,6 +1043,13 @@ export interface PatternFeature extends FeatureFlags {
   axis2?: AxisRef
   count2?: number
   step2?: number
+  /** Features of the body repeated on it, by id, in place of the whole
+   *  body copied: what each took from it and put on it, moved. */
+  features?: number[]
+  /** Copies left out, by number: 0 is the original and is not left out;
+   *  along the first direction 1, 2, …, and a grid's next row goes on from
+   *  `count`. */
+  skip?: number[]
   /** The expressions driving the numbers above, by the field as the box
    *  shows it — see parameters.ts; the numbers hold what they last came
    *  to. Absent when every number was typed as one. */
@@ -1351,6 +1358,8 @@ export function referencesOf(f: Feature): number[] {
       return []
     case 'moveBody':
       return [...f.bodies]
+    case 'pattern':
+      return f.features ? [f.body, ...f.features] : [f.body]
     default:
       return [f.body]
   }

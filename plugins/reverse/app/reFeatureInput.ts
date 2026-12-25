@@ -21,6 +21,7 @@ import { describePlaneRef, resolveHoleAxis, resolvePlaneFrame } from '../core/re
 import { cloneSketch, emptySketch, type SketchEntity } from '../core/sketch'
 import { INSERT_SIZES, insertHole, insertSize } from '../core/inserts'
 import { applySlots, type ExprMap, exprsFollowingEdges, exprsFromCommand, slotAt, slotsOf, unlinkSlot } from '../core/parameters'
+import { copiesOf, notRepeated } from '../core/patternFeatures'
 import { shadowSketch } from '../core/shadowPieces'
 import { DEFAULT_SURFACE_FIT, NET_MAX } from '../core/surfaceFit'
 import { timeKept } from '../core/timeLimit'
@@ -341,9 +342,27 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
       if (has('target') && input.target !== null && !has('op')) out.op = 'join'
       break
     case 'pattern':
+      if (!editing && !has('body') && !has('features')) invalid('Name the body it copies (body), or the features it repeats (features).')
       if (has('axis')) out.axis = axisOf(input.axis as Json)
       if (has('axis2')) out.axis2 = input.axis2 === null ? null : axisOf(input.axis2 as Json)
       for (const k of ['mode', 'count', 'step', 'count2', 'step2']) if (has(k)) out[k] = input[k]
+      if (has('features')) {
+        const named = input.features === null ? [] : (input.features as Ref[]).map((r) => featureNamed(r))
+        for (const f of named) {
+          const why = notRepeated(f)
+          if (why) invalid(`features: ${why}`)
+        }
+        out.features = named.length > 0 ? [...new Set(named.map((f) => f.id))] : undefined
+        if (named.length > 0 && !has('body')) out.body = bodyWorkedOn(named).id
+      }
+      if (has('skip')) {
+        const n = copiesOf({ ...(box as object), ...out } as Parameters<typeof copiesOf>[0])
+        const skip = [...new Set((input.skip as number[] | null) ?? [])].sort((a, b) => a - b)
+        const past = skip.filter((k) => k >= n)
+        if (past.length > 0) invalid(`skip: there is no copy ${past.join(', ')} — the pattern makes ${n}, 0 the original and 1 to ${n - 1} its copies${n > ((out.count ?? (box as { count?: number }).count ?? 0) as number) ? ', a grid’s rows one after the other' : ''}.`)
+        if (skip.length >= n - 1) invalid('skip: that leaves every copy out.')
+        out.skip = skip.length > 0 ? skip : undefined
+      }
       break
     case 'draft':
       if (has('neutral')) out.neutral = mirrorPlaneOf(s, input.neutral as Json, bodyOf())
@@ -636,6 +655,21 @@ function setDraftExpr(path: string, expr: string | null): void {
     else delete exprs[path]
     return { sketchDraft: { ...d, exprs: Object.keys(exprs).length > 0 ? exprs : undefined } }
   })
+}
+
+/** The body several features all work on, for a pattern that repeats them:
+ *  the one each names, or the only solid there is. */
+function bodyWorkedOn(features: readonly Feature[]): BodyInfo {
+  const solids = re().bodies.filter((b) => !b.surface)
+  const ids = features.map((f): number => {
+    const on = 'body' in f && typeof f.body === 'number' ? f.body : 'target' in f && typeof f.target === 'number' ? f.target : null
+    if (on !== null) return bodyNamed(on).id
+    if (solids.length === 1) return solids[0].id
+    return invalid(`${f.name} names no body, and there are ${solids.length}: give body, the one it is repeated on.`)
+  })
+  const other = ids.findIndex((id) => id !== ids[0])
+  if (other > 0) invalid(`${features[0].name} and ${features[other].name} work on two bodies; a pattern repeats features on one.`)
+  return bodyNamed(ids[0])
 }
 
 /** The kinds whose picks are kept as their queries too, by the field the
