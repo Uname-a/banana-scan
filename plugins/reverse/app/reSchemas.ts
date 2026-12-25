@@ -1185,7 +1185,7 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
           along: vec3('The way the net’s u lines run, any length, laid flat on the fit’s plane: along a wall, a crease or the part’s own axis, so that the surface’s lines flow with the shape. Left out: the region’s longest way.'),
           sides: arr(
             obj({ edge: enumOf(['u0', 'u1', 'v0', 'v1'], 'The edge of the net: the low and high end along u, and along v (give along to know them).'), body: bodyRef, face: facePick, mode: enumOf(['contact', 'tangent'], 'contact: the edge lies on the face; tangent: the surface runs into it tangent as well.') }, ['edge', 'body', 'face', 'mode']),
-            'Edges held to the faces beside them, of bodies before it: the surface ends on the face there, with no expandPct past it, however the scan lies. result.surface.sides gives the most each came out off the face (gap, mm) and turned from it (angle, degrees).',
+            'Edges held to the faces beside them, of bodies before it: the surface ends on the face there, with no expandPct past it, however the scan lies. result.surface.sides gives the most each came out off the face (gap, mm) and turned from it (angle, degrees) where the face is beside it, and beyondPct, the share of the edge past the face’s end. Warned past 0.05 mm and, tangent, 3°; refused past 0.5 mm, with over half the edge past the face, and where two held edges meet and their faces do not. Without along and normal the directions the region has are kept with the feature (fit.along, fit.normal), so that the edges stay the same ones.',
             { maxItems: 4 },
           ),
         },

@@ -132,7 +132,7 @@ function carriedOver(f: Feature, by: Rigid): Feature {
     case 'surface':
       return {
         ...g,
-        ...(g.fit.normal ? { fit: { ...g.fit, normal: turned(by, g.fit.normal) } } : {}),
+        ...(g.fit.normal || g.fit.along ? { fit: { ...g.fit, ...(g.fit.normal ? { normal: turned(by, g.fit.normal) } : {}), ...(g.fit.along ? { along: turned(by, g.fit.along) } : {}) } } : {}),
         ...(g.regionBox ? { regionBox: reposed(g.regionBox, by, true) } : {}),
       }
     default:

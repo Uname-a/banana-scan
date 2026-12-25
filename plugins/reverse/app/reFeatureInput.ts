@@ -10,6 +10,7 @@ import { WRAP_KINDS } from '../core/wrap'
 import { findSection } from '../../../src/commands/core/section'
 import type { SectionFrame } from '../../../src/core/section/frame'
 import type { Vec3 } from '../../../src/core/types'
+import { principalFrame } from '../../../src/core/deviation/prealign'
 import { addScaled, cross, dot, normalize } from '../../../src/core/vec'
 import { CommandError } from '../../../src/plugins/api'
 import { useStore } from '../../../src/state/store'
@@ -23,7 +24,7 @@ import { INSERT_SIZES, insertHole, insertSize } from '../core/inserts'
 import { applySlots, type ExprMap, exprsFollowingEdges, exprsFromCommand, slotAt, slotsOf, unlinkSlot } from '../core/parameters'
 import { copiesOf, notRepeated } from '../core/patternFeatures'
 import { shadowSketch } from '../core/shadowPieces'
-import { DEFAULT_SURFACE_FIT, NET_MAX } from '../core/surfaceFit'
+import { DEFAULT_SURFACE_FIT, heightFrame, NET_MAX } from '../core/surfaceFit'
 import { timeKept } from '../core/timeLimit'
 import { isOpenEdge } from '../core/where'
 import { sizeOf, threadFaceReading, threadProblem, threadSizes, type ThreadStandard } from '../core/thread'
@@ -551,6 +552,9 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
         out.fit = {
           ...DEFAULT_SURFACE_FIT,
           ...(input.fit as Json),
+          // The edges are named by the directions the fit runs in: kept with
+          // them, for the region's own turn over with the scan.
+          ...(sides?.length && !(normal && along) ? directionsOf(s, (out.region ?? (box.kind === 'surface' ? box.region : undefined)) as Uint32Array | undefined, normal, along) : {}),
           ...(sides ? { sides: sides.map((x) => {
             const body = bodyNamed(x.body)
             return { edge: x.edge, body: body.id, face: facePicked(s, body, x.face).fingerprint, mode: x.mode }
@@ -604,6 +608,17 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
 
 /** A curve's source as it was handed in, its sketches, bodies and curves by
  *  id and its planes and faces picked. */
+/** The directions a surface fitted through a region runs in where they are
+ *  not given: what fitSurface would take for them. */
+function directionsOf(s: ReverseSession, region: Uint32Array | undefined, normal?: number[], along?: number[]): { normal: Vec3; along: Vec3 } {
+  const scan = s.sceneRef.current?.scanPositions()
+  if (!scan || !region?.length) return invalid('fit.sides: give fit.normal and fit.along too — the edges are named by them, and the scan is not here to read them off.')
+  const xyz = new Float32Array(region.length * 3)
+  region.forEach((v, i) => xyz.set(scan.subarray(v * 3, v * 3 + 3), i * 3))
+  const [u, , n] = heightFrame(principalFrame(xyz).axes, normal as Vec3 | undefined, along as Vec3 | undefined)
+  return { normal: n, along: u }
+}
+
 function curveSourceIn(s: ReverseSession, input: Json): CurveSource {
   const on = (ref: unknown): 'scan' | number => (ref === undefined || ref === 'scan' ? 'scan' : bodyNamed(ref as Ref).id)
   switch (input.by) {

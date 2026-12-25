@@ -36,7 +36,7 @@ import { findRegions, lostPicks, matchRegions, type Region, regionsByPick, sameP
 import { solveSketch } from './solver'
 import { carriedHeight, DEFAULT_SURFACE_FIT, fitSurfaceReported, GRID_AREA_SLACK, gridArea, gridOf, meshTriangles, netOf, reachOver, StraysRefusal, type SurfaceFitResult } from './surfaceFit'
 import { fieldAt, type NearScan, offPastRegion, PAST_REGION_MM, pastRegion, regionOutline } from './surfaceRegion'
-import { heldSides, type HeldFace, holdOn } from './surfaceSides'
+import { heldSides, type HeldFace, holdOn, sidesSaid } from './surfaceSides'
 import { constrainCylinder, constrainPlane, cylinderPatch, planePatch, type ConstrainRef } from './autoConstrain'
 import { surfaceOfMeshes } from './liveMap'
 import { describeEdge, describeFace, edgeDistance, faceDistance, matchEdge, matchFace, matchTolerance, type MatchTolerance, splitEdges, tangentChain, type EdgeFingerprint, type FaceFingerprint } from './topo'
@@ -725,7 +725,7 @@ export class Builder {
       const i = t && matchFace(face, t.topology.faces.map((f) => f.fingerprint), t.tol)
       if (!t || i === null) throw new Error(`The face edge ${edge} is held to is not on ${t ? t.body.name : 'any body before it'} any more: name another (fit.sides), or leave the edge free.`)
       const { hash } = t.topology.faces[i]
-      return { edge, mode, closest: (points) => this.kernel.onFace(t.body.shape, hash, points) }
+      return { edge, mode, closest: (points) => this.kernel.onFace(t.body.shape, hash, points), off: (points) => this.kernel.offFace(t.body.shape, hash, points) }
     })
   }
 
@@ -930,10 +930,13 @@ export class Builder {
     }
     if (step.shape === 'plane' || step.shape === 'cylinder') return this.primitiveSurface(step, xyz)
     const held = this.heldFaces(step.fit.sides ?? [])
-    const { fit, worst, dropped, strays } = fitSurfaceReported(xyz, step.fit, step.facing, held.length > 0 ? (free, reach) => holdOn(free, held, reach) : undefined)
+    let own: { u: [number, number]; v: [number, number] } | undefined
+    const { fit, worst, dropped, strays } = fitSurfaceReported(xyz, step.fit, step.facing, held.length > 0 ? (free, reach) => holdOn(free, held, (own = reach)) : undefined)
+    const sides = heldSides(fit, held, own)
+    this.stepWarnings.push(...sidesSaid(sides))
     const face = this.faceThrough(fit)
     const past = this.pastRegionOf(fit)
-    return { face, report: { rms: fit.rms, max: fit.max, net: fit.net, points: region.length, worst, ...(step.fit.robust ? { dropped } : {}), ...(strays ? { strays } : {}), ...(past ? { pastRegion: past } : {}), ...(held.length > 0 ? { sides: heldSides(fit, held) } : {}) }, fit }
+    return { face, report: { rms: fit.rms, max: fit.max, net: fit.net, points: region.length, worst, ...(step.fit.robust ? { dropped } : {}), ...(strays ? { strays } : {}), ...(past ? { pastRegion: past } : {}), ...(held.length > 0 ? { sides } : {}) }, fit }
   }
 
   /** The scan's nearest point to a point within `reach`, or null — for
