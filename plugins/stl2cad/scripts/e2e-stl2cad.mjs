@@ -2,7 +2,9 @@
 // End-to-end test for STL to CAD: a threaded rod made in the CAD kernel and
 // written as an STL is opened, its faces found — the thread's flanks among
 // them — one is selected by a click, triangles are taken out and given back,
-// undone and redone, and the solid is built and written as STEP.
+// undone and redone, the solid is built and written as STEP and held against
+// the mesh, the part is aligned with its faces, and they come back with the
+// project — or are said not to fit, on a mesh changed under them.
 //
 // Prereqs: dev server running (npm run dev), Chrome installed.
 //   node plugins/stl2cad/scripts/e2e-stl2cad.mjs
@@ -152,5 +154,81 @@ const step = await run('stl2cad.export_step')
 check(step.ok && /B_SPLINE_SURFACE/.test(step.result.text) && /CYLINDRICAL_SURFACE/.test(step.result.text), `the STEP file has them as spline surfaces ${step.error ?? ''}`)
 const back = k.importStep(step.result.text)
 check(k.isValid(back) && Math.abs(k.getVolume(back) / volume - 1) < 1e-4, `and reads back as the same solid (${k.getVolume(back).toFixed(3)} mm³)`)
+
+// An alignment moves the faces with the mesh, and undoing it moves them back.
+const held = () =>
+  page.evaluate(async () => {
+    const { useStlCad } = await import('/plugins/stl2cad/state/stlCadStore.ts')
+    const { surfaceDistance } = await import('/plugins/stl2cad/core/surfaces.ts')
+    const { found } = useStlCad.getState()
+    const mesh = window.__bananascan.scene().scanMesh()
+    if (!found) return null
+    let off = 0
+    for (let i = 0; i < mesh.indices.length; i++) {
+      const v = 3 * mesh.indices[i], f = found.faceOf[Math.floor(i / 3)]
+      off = Math.max(off, surfaceDistance(found.faces[f].surface, mesh.positions[v], mesh.positions[v + 1], mesh.positions[v + 2]))
+    }
+    return { off, faces: found.faces.length, edits: found.edits, of: found.of === mesh.indices, first: mesh.positions[0] }
+  })
+const as = await held()
+const aligned = await run('align.datum', { primary: { points: [[4, 0, 0], [-2, 3, 0], [-2, -3, 0]] }, primaryAxis: 'x+' })
+await run('workspace.set', { workspace: 'stl2cad' })
+await idle()
+const turned = await held()
+check(aligned.ok && turned?.off < 1e-3 && turned.of && turned.first !== as.first, `aligned, the faces lie on the mesh where it now is (${JSON.stringify(turned)}) ${aligned.error ?? ''}`)
+check(/moved, its faces with it/.test((await text('[data-test=stl2cad-edit-note]')) ?? '') && (await page.$('[data-test=stl2cad-solid]')) === null, 'the solid, left where the mesh was, goes, and the panel says so')
+await shot('stl2cad-aligned.png')
+await run('history.undo')
+await idle()
+const undone = await held()
+check(undone?.off < 1e-3 && undone.of && undone.faces === as.faces, `and undone, where it was (${JSON.stringify(undone)})`)
+
+// The faces in a project, opened again.
+faces = (await run('stl2cad.faces')).result
+const project = (change) =>
+  page.evaluate(async (change) => {
+    const { runCommand } = await import('/src/commands/registry.ts')
+    const { unpackProject, packProject } = await import('/src/core/project/archive.ts')
+    const saved = await runCommand('project.save', {})
+    let bytes = saved.file.bytes
+    const { manifest, members } = unpackProject(bytes)
+    if (change) {
+      const files = [...members].map(([name, bytes]) => ({ name, bytes: bytes.slice() }))
+      if (change === 'mesh') {
+        // One corner of one triangle in the STL, moved a twentieth of a millimetre — and every other at its place.
+        const stl = files.find((f) => f.name === manifest.scan.member).bytes
+        const view = new DataView(stl.buffer)
+        const at = [0, 4, 8].map((o) => view.getFloat32(84 + 12 + o, true))
+        for (let v = 0; v < (stl.length - 84) / 50; v++) for (let c = 0; c < 3; c++) {
+          const p = 84 + 50 * v + 12 + 12 * c
+          if (at.every((x, i) => view.getFloat32(p + 4 * i, true) === x)) view.setFloat32(p, at[0] + 0.05, true)
+        }
+      } else delete manifest.stl2cad
+      bytes = packProject(manifest, files.filter((f) => change === 'mesh' || !f.name.startsWith('stl2cad')))
+    }
+    await runCommand('project.load', { bytes, name: 'rod.bananascan', discard: true })
+    return { kept: manifest.stl2cad ? Object.keys(manifest.stl2cad) : null, members: [...members.keys()] }
+  }, change ?? null).catch((e) => ({ error: String(e) }))
+const kept = await project()
+await run('workspace.set', { workspace: 'stl2cad' })
+await idle()
+const again = (await run('stl2cad.faces')).result
+check(JSON.stringify(again?.faces) === JSON.stringify(faces.faces), `a project opened again has the faces it was saved with (${JSON.stringify(kept)})`)
+check((await held())?.edits > 0 && (await page.$('[data-test=stl2cad-found]')) !== null, 'the edits by hand among them, in the panel')
+await shot('stl2cad-reopened.png')
+await click(page, '[data-test=stl2cad-build]')
+await idle()
+check((await run('session.state')).result.plugins.stl2cad.solid?.valid === true, 'and builds the solid again')
+
+const changed = await project('mesh')
+await run('workspace.set', { workspace: 'stl2cad' })
+await idle()
+const says = (await text('[data-test=stl2cad-error]')) ?? ''
+check(!changed.error && (await held()) === null && /no longer fit its mesh/.test(says), `on a mesh changed under them they are not shown, and it says so (${says} ${changed.error ?? ''})`)
+await shot('stl2cad-no-longer-fit.png')
+const older = await project('older')
+await run('workspace.set', { workspace: 'stl2cad' })
+await idle()
+check(!older.error && (await held()) === null && (await text('[data-test=stl2cad-error]')) === null, `a project saved before the faces were kept opens as it did ${older.error ?? ''}`)
 
 await finish(browser, consoleErrors)

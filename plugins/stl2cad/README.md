@@ -48,6 +48,12 @@ on that edge. The **STL to CAD** workspace reads the model back from them.
   click on one turns the view to it and marks it, a click on the map reads it
   there. The distances, the figures, the colours and the scale are the
   Deviation workspace's.
+- **Kept with the project.** The faces, found and changed by hand, and the two
+  settings go into the project's file and come back when it is opened. They are
+  held to the mesh first: on one that is another now — its triangles, a face's
+  area or a vertex's distance from its surface not what they were — they are
+  not shown, and the panel says so. An alignment moves the faces with the
+  mesh; the solid stands where the mesh was, and is built again.
 - **Show.** The faces found, the solid, the deviation, or the mesh as loaded.
 
 ### How
@@ -97,8 +103,8 @@ repository) does more, which this does not have yet: freeform faces built as
 B-splines or kept as triangles, and closing holes.
 <!-- rebrand:on -->
 
-Of its own: the faces, found or edited, are not saved in a project — save the
-STEP file; a thread's run-out, where its groove fades out, is found as
+Of its own: the solid is not saved in a project, only the faces it is built
+from — build it again, or save the STEP file; a thread's run-out, where its groove fades out, is found as
 whatever its small facets lie on; and a thread whose flanks are curved is
 freeform.
 

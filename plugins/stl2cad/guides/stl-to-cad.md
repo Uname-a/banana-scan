@@ -70,6 +70,11 @@ Each edit is one step of the undo history. What it works on is said by
   `stl2cad.absorb_loose` gives all such triangles to the faces beside them.
   No solid is built while a triangle is on none (`loose` over 0).
 
+The faces are saved with the project and moved with an alignment. Opened on a
+mesh that has changed they are left out, and `error` in the workspace's part
+of `session.state` says so: find them again. The solid is not saved: build it
+again.
+
 An edit renumbers the faces: read `stl2cad.faces` before naming one again.
 
 ## How the solid is built

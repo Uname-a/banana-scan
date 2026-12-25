@@ -199,4 +199,12 @@ export default {
   'stl2cad.error.noFaces': 'Find the faces first.',
   'stl2cad.error.noSolid': 'Build the solid first.',
   'stl2cad.error.solidGone': 'The solid is gone — build it again.',
+
+  // ---- Kept with the project ------------------------------------------------------------------------
+  'stl2cad.moved': 'The part was moved, its faces with it. Build the solid again where it is now.',
+  'stl2cad.project.noLongerFit': {
+    one: 'The {n} face saved in this project no longer fits its mesh, which is not the one it was found on. It is not shown: find the faces again.',
+    other: 'The {n} faces saved in this project no longer fit its mesh, which is not the one they were found on. They are not shown: find the faces again.',
+  },
+  'stl2cad.project.scaleHolds': { one: '{n} change by hand to the faces in STL to CAD', other: '{n} changes by hand to the faces in STL to CAD' },
 } as const

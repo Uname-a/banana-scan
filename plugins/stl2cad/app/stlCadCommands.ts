@@ -64,7 +64,7 @@ export function describeStlCad(): unknown {
   for (const k of SURFACE_KINDS) counts[k] = 0
   for (const f of st.found?.faces ?? []) counts[f.surface.kind]++
   return {
-    faces: st.found ? { count: st.found.faces.length, byKind: counts, loose: looseCount(st.found), tolerance: r6(st.found.tolerance), smoothDeg: st.found.smoothDeg } : null,
+    faces: st.found ? { count: st.found.faces.length, byKind: counts, loose: looseCount(st.found), tolerance: r6(st.found.tolerance), smoothDeg: st.found.smoothDeg, editsByHand: st.found.edits } : null,
     selected: st.selected.length,
     solid: st.solid ? solidOut() : null,
     deviation: deviationOut(),

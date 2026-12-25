@@ -159,7 +159,7 @@ export async function editFaces(scene: SceneManager | null, edit: FaceEdit): Pro
       useStlCad.getState().setError(FAULTS[answer.fault])
       return null
     }
-    const found: FoundFaces = { ...before, faceOf: answer.faceOf, faces: answer.faces }
+    const found: FoundFaces = { ...before, faceOf: answer.faceOf, faces: answer.faces, edits: before.edits + 1 }
     stlCadClient().nowHolds(found)
     // A face made stays selected, to be looked at; what was given away or
     // taken out does not.

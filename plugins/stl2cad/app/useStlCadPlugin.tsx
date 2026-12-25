@@ -17,7 +17,7 @@ import { usePrefs } from '../../../src/state/prefsStore'
 import { compare, goTo } from './compare'
 import { useT } from '../useT'
 import { clickTriangle, editFaces, growSelection } from './faceEdit'
-import { buildSolid, findFaces, meshGone, saveStep } from './stlCadActions'
+import { buildSolid, findFaces, meshPutInPlace, saveStep } from './stlCadActions'
 
 export function useStlCadPlugin(host: PluginHost): PluginRuntime {
   const open = useShell((s) => s.workspace) === STL_CAD_WORKSPACE
@@ -54,12 +54,9 @@ export function useStlCadPlugin(host: PluginHost): PluginRuntime {
     }
   }, [scene])
 
-  // Another mesh in place of the one the faces were found on: they go.
-  useEffect(() => {
-    const now = host.sceneRef.current?.scanMesh()
-    const f = useStlCad.getState().found
-    if (f && (!now || now.indices !== f.of)) meshGone()
-  }, [triangles, fileName, found, host.sceneRef])
+  // Another mesh in place of the one the faces were found on: they go, unless
+  // it is the same one read again.
+  useEffect(() => meshPutInPlace(host.sceneRef.current), [triangles, fileName, found, host.sceneRef])
 
   // Escape leaves the choice of a face to add to.
   useEffect(() => {

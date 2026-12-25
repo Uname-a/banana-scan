@@ -56,7 +56,7 @@ beforeEach(() => {
   useShell.getState().setWorkspace('stl2cad')
   clearHistory()
   stops = [configureHistory({}), registerHistory(stlCadHistory), installHistory()]
-  st().setFound({ faceOf: finding.faceOf, faces: summaries(finding), tolerance: finding.tolerance, smoothDeg: finding.smoothDeg, seconds: 0, of: indices })
+  st().setFound({ faceOf: finding.faceOf, faces: summaries(finding), tolerance: finding.tolerance, smoothDeg: finding.smoothDeg, seconds: 0, edits: 0, of: indices })
 })
 afterEach(() => stops.reverse().forEach((stop) => stop()))
 

@@ -199,4 +199,12 @@ export default {
   'stl2cad.error.noFaces': 'Finden Sie zuerst die Flächen.',
   'stl2cad.error.noSolid': 'Bauen Sie zuerst den Volumenkörper.',
   'stl2cad.error.solidGone': 'Der Volumenkörper ist weg – bauen Sie ihn neu.',
+
+  // ---- Mit dem Projekt aufbewahrt ---------------------------------------------------------------------
+  'stl2cad.moved': 'Das Teil wurde bewegt, seine Flächen mit ihm. Bauen Sie den Volumenkörper dort neu, wo es jetzt liegt.',
+  'stl2cad.project.noLongerFit': {
+    one: 'Die {n} Fläche, die in diesem Projekt gespeichert ist, passt nicht mehr zu seinem Netz: Es ist nicht das, auf dem sie gefunden wurde. Sie wird nicht gezeigt; finden Sie die Flächen neu.',
+    other: 'Die {n} Flächen, die in diesem Projekt gespeichert sind, passen nicht mehr zu seinem Netz: Es ist nicht das, auf dem sie gefunden wurden. Sie werden nicht gezeigt; finden Sie die Flächen neu.',
+  },
+  'stl2cad.project.scaleHolds': { one: '{n} Änderung der Flächen von Hand in STL zu CAD', other: '{n} Änderungen der Flächen von Hand in STL zu CAD' },
 } as const

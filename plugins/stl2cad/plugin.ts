@@ -7,6 +7,11 @@
 
 import { registerBusy, registerCommands, registerMapReport, registerStateSection, type BananaScanPlugin } from '../../src/plugins/api'
 import { registerHistory } from '../../src/state/historyStore'
+import { registerProjectSection } from '../../src/app/projectSections'
+import { onScan } from '../../src/app/scanEvents'
+import { sceneOf } from '../../src/commands/host'
+import { stlCadSection } from './app/projectSection'
+import { meshGone, meshMoved, meshPutInPlace } from './app/stlCadActions'
 import { stlCadHistory } from './app/stlCadHistory'
 import { useStlCadPlugin } from './app/useStlCadPlugin'
 import { describeStlCad, stlCadCommands, stlCadMapReport } from './app/stlCadCommands'
@@ -40,6 +45,9 @@ const plugin: BananaScanPlugin = {
     registerStlCadGuides()
     registerBusy('stl2cad', stlCadBusy, [useStlCad])
     registerHistory(stlCadHistory)
+    registerProjectSection(stlCadSection)
+    // Inside the step that does it, so that undoing it brings the faces back.
+    onScan({ loaded: meshGone, moved: (by) => meshMoved(sceneOf(), by), swapped: () => meshPutInPlace(sceneOf()) })
   },
 }
 

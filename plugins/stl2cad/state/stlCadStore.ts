@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // What the STL to CAD workspace knows: the faces found on the mesh, the solid
 // built from them, what is selected of the faces, and how the part is shown.
-// The faces are in the undo history (app/stlCadHistory.ts); the solid is not —
-// one click builds it again. None of it is saved in a project: the STEP file
-// is what the workspace makes.
+// The faces are in the undo history (app/stlCadHistory.ts) and in a project's
+// file (app/projectSection.ts); the solid is in neither — one click builds it
+// again.
 
 import { create } from 'zustand'
 import type { Words } from '../../../src/i18n'
@@ -27,6 +27,8 @@ export interface FoundFaces {
   tolerance: number
   smoothDeg: number
   seconds: number
+  /** How many times they were changed by hand since. */
+  edits: number
   /** The mesh the faces were found on, by its index array: a mesh put in its
    *  place leaves them standing for another. */
   of: Uint32Array

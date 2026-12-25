@@ -10,6 +10,14 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **STL to CAD: the faces kept with the project** (2026-12-25, beta). The
+  faces found and changed by hand are saved in the project and come back with
+  it, and one saved before opens as it did. On a mesh that is no longer the one
+  they were found on they are not shown, and the tab says so. An alignment now
+  moves the faces with the mesh — they stayed behind, and a solid built after
+  one stood where the mesh had been — and undoing an edit of the mesh brings
+  them back.
+
 - **STL to CAD: how far mesh and solid lie apart** (2026-12-25, beta). The
   deviation between the mesh and the solid built from it, painted on either of
   them in the Deviation workspace's colours and scale, with the share within a

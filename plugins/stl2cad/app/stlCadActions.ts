@@ -9,6 +9,8 @@ import { saveBuilt, textBytes, type BuiltFile } from '../../../src/app/exports'
 import type { SceneManager } from '../../../src/viewer/SceneManager'
 import { useStore } from '../../../src/state/store'
 import { stlCadClient } from '../worker/stlCadClient'
+import type { Rigid } from '../../../src/core/deviation/rigid'
+import { facesFit, movedSurface } from '../core/keptFaces'
 import { useStlCad, type FoundFaces } from '../state/stlCadStore'
 import { msg } from '../words'
 
@@ -26,7 +28,7 @@ export async function findFaces(scene: SceneManager | null): Promise<FoundFaces 
   let found: FoundFaces | null = null
   try {
     const answer = await stlCadClient().find(mesh.positions, mesh.indices, { smoothDeg: st.smoothDeg, tolerance: st.tolerance ?? undefined })
-    found = { faceOf: answer.faceOf, faces: answer.faces, tolerance: answer.tolerance, smoothDeg: answer.smoothDeg, seconds: answer.seconds, of: mesh.indices }
+    found = { faceOf: answer.faceOf, faces: answer.faces, tolerance: answer.tolerance, smoothDeg: answer.smoothDeg, seconds: answer.seconds, edits: 0, of: mesh.indices }
     stlCadClient().nowHolds(found)
   } catch (e) {
     useStlCad.getState().setError(wordsOf(e))
@@ -99,6 +101,31 @@ export async function stepFile(): Promise<BuiltFile | null> {
 export async function saveStep(): Promise<void> {
   const file = await stepFile()
   if (file) saveBuilt(file)
+}
+
+/** The mesh read again, or another put in its place: the faces stay where
+ *  they are this one's too — an undo across an edit of the mesh brings back
+ *  the mesh they were found on as a fresh read of it — and go where not. */
+export function meshPutInPlace(scene: SceneManager | null): void {
+  const { found } = useStlCad.getState()
+  const mesh = scene?.scanMesh()
+  if (!found || mesh?.indices === found.of) return
+  if (mesh && facesFit(found, mesh.positions, mesh.indices)) useStlCad.setState({ found: { ...found, of: mesh.indices }, solid: null })
+  else meshGone()
+}
+
+/** The mesh was moved, in an alignment: its faces move with it. The solid
+ *  stands where the mesh was, and goes. */
+export function meshMoved(scene: SceneManager | null, by: Rigid): void {
+  const { found, solid, show } = useStlCad.getState()
+  if (!found) return
+  const faces = found.faces.map((f) => ({ ...f, surface: movedSurface(f.surface, by) }))
+  useStlCad.setState({
+    found: { ...found, faces, of: scene?.scanMesh()?.indices ?? found.of },
+    solid: null,
+    note: solid ? msg('stl2cad.moved') : null,
+    show: show === 'mesh' ? show : 'faces',
+  })
 }
 
 /** The mesh went: what was found on it goes too. */
