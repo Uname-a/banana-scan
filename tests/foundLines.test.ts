@@ -12,7 +12,7 @@ import type { CylinderFit, LineFit, PlaneFit, Vec3 } from '../src/core/types'
 import { addScaled, cross, dot, len, sub } from '../src/core/vec'
 import { english } from '../src/i18n'
 import { transformSource } from '../src/state/elementModel'
-import { installHistory } from '../src/state/historyStore'
+import { historyAsync, installHistory } from '../src/state/historyStore'
 import { useStore } from '../src/state/store'
 import { refused, run, startHeadless, stlBytes, type Headless } from './commandKit'
 import { sheets, soup, straight, pulledSheet, turnedSheet, type Sheet } from './regionKit'
@@ -418,6 +418,40 @@ describe('an answer that comes late', () => {
     await run('history.undo')
     onAxis(element(m.axis), FIRST)
     late.free()
+  })
+
+  it('finds the scan edited: the line is on the edited part, and back on the old one with an undo', async () => {
+    const m = await made()
+    const marked = await construct('line', 'line-turned-axis', { vertices: pieces[1] })
+    onAxis(marked, SECOND)
+    const { swapScan, remeasureScan } = headless.session.swap
+    // The part again, vertex for vertex, 5 mm along: an edit no pose tells of.
+    const moved = soup(part).map((v, i) => (i % 3 === 0 ? v + 5 : v))
+    const along = (axis: typeof FIRST) => ({ ...axis, at: [axis.at[0] + 5, axis.at[1], axis.at[2]] as Vec3 })
+    const late = held()
+    await refit(m.post, 1)
+    await late.asked(1)
+    const edit = historyAsync('Edited', async () => {
+      await swapScan({ name: 'part.stl', file: new Blob([stlBytes(moved) as BlobPart]), units: 'mm' }, null)
+      await remeasureScan(true)
+    })
+    await late.asked(2)
+    late.free()
+    await edit
+    await headless.session.measure.linesSettled()
+    onAxis(element(m.axis), along(SECOND))
+    onAxis(element(marked.id), along(SECOND))
+    beside(m.beside, SECOND)
+    await run('history.undo')
+    onAxis(element(m.axis), SECOND)
+    onAxis(element(marked.id), SECOND)
+    await run('history.undo')
+    onAxis(element(m.axis), FIRST)
+    await run('history.redo')
+    onAxis(element(m.axis), SECOND)
+    await run('history.redo')
+    onAxis(element(m.axis), along(SECOND))
+    onAxis(element(marked.id), along(SECOND))
   })
 
   it('finds the line, or its surface, gone, or another scan open', async () => {
