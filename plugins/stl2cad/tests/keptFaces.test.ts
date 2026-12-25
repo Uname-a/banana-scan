@@ -8,7 +8,7 @@ import type { CollectContext, RestoreContext } from '../../../src/app/projectSec
 import type { ProjectManifest } from '../../../src/core/project/manifest'
 import type { Vec3 } from '../../../src/core/types'
 import type { SceneManager } from '../../../src/viewer/SceneManager'
-import { DEFAULT_SMOOTH_DEG, findFaces } from '../core/faces'
+import { DEFAULT_SMOOTH_DEG, findFaces, MOST_TRIANGLES } from '../core/faces'
 import { facesFit, movedSurface } from '../core/keptFaces'
 import { closeOpenings } from '../core/openings'
 import { SURFACE_KINDS } from '../core/surfaces'
@@ -22,15 +22,15 @@ vi.mock('../../../src/commands/host', async (real) => ({ ...(await real<object>(
 vi.mock('../worker/stlCadClient', () => ({ stlCadClient: () => ({ forget: () => Promise.resolve() }) }))
 
 const { stlCadSection } = await import('../app/projectSection')
-const { meshMoved, meshPutInPlace } = await import('../app/stlCadActions')
+const { findFaces: findFacesOf, meshMoved, meshPutInPlace } = await import('../app/stlCadActions')
 const { withPatches, workMesh } = await import('../app/workMesh')
 const { useStlCad } = await import('../state/stlCadStore')
 const st = () => useStlCad.getState()
 
 const copy = (m: Mesh): Mesh => ({ positions: m.positions.slice(), indices: m.indices.slice() })
 
-/** Three bodies side by side, with every kind of surface:
- *  a rounded box, a filleted boss with a cone on it, and a threaded rod. */
+/** Bodies side by side, with every kind of surface: a rounded box, a boss with
+ *  a fillet, a cone, a threaded rod, and a block under a waved face. */
 let part: Mesh
 let found: FoundFaces
 beforeAll(async () => {
@@ -41,7 +41,11 @@ beforeAll(async () => {
     const c = (k as unknown as { getLinearCenterOfMass(s: number): { x: number; y: number; z: number } }).getLinearCenterOfMass(e)
     return Math.abs(c.z) < 1e-6 && Math.hypot(c.x, c.y) < 1e-6
   })
+  const poles = [0, 1, 2, 3].map((i) => [0, 1, 2, 3].map((j) => ({ x: -9 + 6 * i, y: -9 + 6 * j, z: 5 + 2 * Math.sin(2 * i) * Math.cos(j) })))
+  const wave = k.nurbsSurface({ degreeU: 3, degreeV: 3, poles, knotsU: [0, 1], knotsV: [0, 1], multiplicitiesU: [4, 4], multiplicitiesV: [4, 4] })
+  const waved = k.getSubShapes(k.split(k.makeBoxFromCorners({ x: -6, y: -6, z: 0 }, { x: 6, y: 6, z: 12 }), [wave]), 'solid').sort((a, b) => k.getCenterOfMass(a).z - k.getCenterOfMass(b).z)[0]
   const bodies = [
+    k.translate(waved, 0, 100, 0),
     k.fillet(box, k.getSubShapes(box, 'edge'), 3),
     k.translate(k.fillet(plate, foot, 2), 60, 0, 0),
     k.translate(k.makeCone(10, 4, 12), 0, 60, 0),
@@ -118,6 +122,13 @@ describe('the faces in a project', () => {
     await openedIn({ value: undefined, members: new Map() })
     expect(st()).toMatchObject({ found: null, error: null, smoothDeg: DEFAULT_SMOOTH_DEG, tolerance: null })
     expect(saved().value).toBeUndefined()
+  })
+
+  it('are not looked for on a mesh too large, and the page says so at once', async () => {
+    onScreen = { positions: part.positions, indices: new Uint32Array(3 * MOST_TRIANGLES + 3) }
+    expect(await findFacesOf(scene)).toBeNull()
+    expect(st().error).toMatchObject({ key: 'stl2cad.error.large', params: { n: MOST_TRIANGLES + 1, most: MOST_TRIANGLES } })
+    expect(st().running).toBeNull()
   })
 
   it('refuse a damaged file before anything is replaced', () => {

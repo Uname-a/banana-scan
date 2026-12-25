@@ -50,28 +50,33 @@ export const SURFACE_KINDS: readonly SurfaceKind[] = ['plane', 'cylinder', 'cone
 /** The distance from a point to the surface, unsigned. Infinity for freeform,
  *  which no point is on by formula. */
 export function surfaceDistance(s: Surface, x: number, y: number, z: number): number {
+  return Math.abs(signedDistance(s, x, y, z))
+}
+
+/** The same with its sign: positive on the side surfaceNormal() points to. */
+export function signedDistance(s: Surface, x: number, y: number, z: number): number {
   switch (s.kind) {
     case 'plane': {
       const p = s.plane
-      return Math.abs(p.nx * x + p.ny * y + p.nz * z - p.d)
+      return p.nx * x + p.ny * y + p.nz * z - p.d
     }
     case 'cylinder': {
       const c = s.cylinder
       const dx = x - c.px, dy = y - c.py, dz = z - c.pz
       const t = dx * c.ax + dy * c.ay + dz * c.az
       const rx = dx - t * c.ax, ry = dy - t * c.ay, rz = dz - t * c.az
-      return Math.abs(Math.sqrt(rx * rx + ry * ry + rz * rz) - c.r)
+      return Math.sqrt(rx * rx + ry * ry + rz * rz) - c.r
     }
     case 'cone':
-      return Math.abs(coneDistance(s.cone, x, y, z))
+      return coneDistance(s.cone, x, y, z)
     case 'sphere': {
       const c = s.sphere
-      return Math.abs(Math.hypot(x - c.cx, y - c.cy, z - c.cz) - c.r)
+      return Math.hypot(x - c.cx, y - c.cy, z - c.cz) - c.r
     }
     case 'torus':
-      return Math.abs(torusResidual(s.torus, x, y, z))
+      return torusResidual(s.torus, x, y, z)
     case 'helix':
-      return Math.abs(helicoidDistance(s.helix, x, y, z))
+      return helicoidDistance(s.helix, x, y, z)
     case 'freeform':
       return Infinity
   }
@@ -208,9 +213,14 @@ export function fitAxial(
   vertices: ArrayLike<number>,
   tol = 0,
 ): Surface | null {
-  const about = scatterAxes(positions, normals, triangles, vertices)
+  const about = scatterAxes(positions, indices, normals, triangles, vertices)
   if (!about) return null
   const { g } = about
+  // The direction the normals are nearest square to is a cylinder's axis, and
+  // stays it on a few strips of a wide round, where the normals' scatter
+  // about their mean is next to nothing two ways.
+  const square = cylinderOnAxis(positions, vertices, about.square, g[0], g[1], g[2])
+  if (square && maxDistance(square, positions, vertices) <= tol) return square
   const { axis, lean } = about.axes[0]
   // A cylinder is tried wherever the lean is small, and kept when it holds
   // the vertices: a cone of a hair's angle fits a cylinder's few vertices
@@ -233,12 +243,12 @@ export function fitAxialAs(
   triangles: ArrayLike<number>,
   vertices: ArrayLike<number>,
 ): Surface | null {
-  const about = scatterAxes(positions, normals, triangles, vertices)
+  const about = scatterAxes(positions, indices, normals, triangles, vertices)
   if (!about) return null
   const { g } = about
   let best: Surface | null = null, off = Infinity
   // On a narrow strip the two least scatters are near each other.
-  for (const { axis } of about.axes) {
+  for (const axis of [...about.axes.map((a) => a.axis), about.square]) {
     const s = kind === 'cylinder' ? cylinderOnAxis(positions, vertices, axis, g[0], g[1], g[2]) : coneOnAxis(positions, indices, normals, triangles, vertices, axis, g)
     const d = s ? maxDistance(s, positions, vertices) : Infinity
     if (d < off) {
@@ -250,35 +260,48 @@ export function fitAxialAs(
 }
 
 /** The two directions a patch's normals scatter least along, with how far
- *  they lean along each, and the middle of its vertices; null for a patch
- *  too small or flat. */
+ *  they lean along each, the direction they are nearest square to, and the
+ *  middle of its vertices; null for a patch too small or flat. Each normal
+ *  counts by its triangle's area: a sliver's says little. */
 function scatterAxes(
   positions: Float32Array,
+  indices: Uint32Array,
   normals: Float64Array,
   triangles: ArrayLike<number>,
   vertices: ArrayLike<number>,
-): { axes: { axis: Vec3; lean: number }[]; g: Vec3 } | null {
+): { axes: { axis: Vec3; lean: number }[]; square: Vec3; g: Vec3 } | null {
   const n = triangles.length
   if (n < 3 || vertices.length < 6) return null
   // The normals' scatter about their mean: for a cylinder the normals lie in
   // the plane square to the axis, for a cone on a circle round it — either
   // way the axis is the direction they scatter least along.
-  let mx = 0, my = 0, mz = 0
+  let mx = 0, my = 0, mz = 0, all = 0
+  const weight = new Float64Array(n)
   for (let i = 0; i < n; i++) {
     const t = 3 * triangles[i]
-    mx += normals[t]; my += normals[t + 1]; mz += normals[t + 2]
+    const [a, b, c] = [3 * indices[t], 3 * indices[t + 1], 3 * indices[t + 2]]
+    const ux = positions[b] - positions[a], uy = positions[b + 1] - positions[a + 1], uz = positions[b + 2] - positions[a + 2]
+    const vx = positions[c] - positions[a], vy = positions[c + 1] - positions[a + 1], vz = positions[c + 2] - positions[a + 2]
+    const w = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx)
+    weight[i] = w
+    all += w
+    mx += w * normals[t]; my += w * normals[t + 1]; mz += w * normals[t + 2]
   }
-  mx /= n; my /= n; mz /= n
-  const m = new Float64Array(9)
+  if (!(all > 0)) return null
+  mx /= all; my /= all; mz /= all
+  const m = new Float64Array(9), q = new Float64Array(9)
   for (let i = 0; i < n; i++) {
-    const t = 3 * triangles[i]
-    const x = normals[t] - mx, y = normals[t + 1] - my, z = normals[t + 2] - mz
-    m[0] += x * x; m[1] += x * y; m[2] += x * z; m[4] += y * y; m[5] += y * z; m[8] += z * z
+    const t = 3 * triangles[i], w = weight[i] / all
+    const nx = normals[t], ny = normals[t + 1], nz = normals[t + 2]
+    const x = nx - mx, y = ny - my, z = nz - mz
+    m[0] += w * x * x; m[1] += w * x * y; m[2] += w * x * z; m[4] += w * y * y; m[5] += w * y * z; m[8] += w * z * z
+    q[0] += w * nx * nx; q[1] += w * nx * ny; q[2] += w * nx * nz; q[4] += w * ny * ny; q[5] += w * ny * nz; q[8] += w * nz * nz
   }
+  q[3] = q[1]; q[6] = q[2]; q[7] = q[5]
   m[3] = m[1]; m[6] = m[2]; m[7] = m[5]
   const eig = symmetricEigen3(m)
   // Normals all one way are a plane's, not a round's.
-  if (!(eig.values[1] > 1e-10)) return null
+  if (!(eig.values[1] > 1e-12)) return null
   // How far the normals lean along the axis: none for a cylinder.
   const axes = [eig.vectors[0], eig.vectors[1]].map(([x, y, z]) => ({ axis: [x, y, z] as Vec3, lean: mx * x + my * y + mz * z }))
   let gx = 0, gy = 0, gz = 0
@@ -287,7 +310,7 @@ function scatterAxes(
     gx += positions[v]; gy += positions[v + 1]; gz += positions[v + 2]
   }
   gx /= vertices.length; gy /= vertices.length; gz /= vertices.length
-  return { axes, g: [gx, gy, gz] }
+  return { axes, square: symmetricEigen3(q).vectors[0] as Vec3, g: [gx, gy, gz] }
 }
 
 /** The cone about an axis through the vertices: each triangle runs between

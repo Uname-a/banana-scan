@@ -12,6 +12,8 @@ export default {
   'stl2cad.busy.close': 'Die Öffnungen werden angesehen…',
   'stl2cad.busy.compare': 'Netz und Körper werden verglichen…',
   'stl2cad.busy.edit': 'Die Flächen werden geändert…',
+  'stl2cad.stop': 'Anhalten',
+  'stl2cad.stopped': 'Angehalten. Die Flächen sind, wie sie waren; ein zuvor gebauter Volumenkörper muss neu gebaut werden.',
   'stl2cad.progress.find': 'Die Flächen werden gesucht',
   'stl2cad.progress.kernel': 'Der CAD-Kern wird geladen',
   'stl2cad.progress.sew': { one: '{n} Fläche wird vernäht', other: '{n} Flächen werden vernäht' },
@@ -41,7 +43,7 @@ export default {
   'stl2cad.faces.info.find':
     '<b>Flächen finden</b> teilt das Netz in die Flächen des CAD-Teils, aus dem es kam, und nennt die Form jeder einzelnen: Ebene, Zylinder, Kegel, Kugel, Torus oder Flanke eines Gewindes, oder Freiform, wo keine davon jeden Punkt trifft. Jede Art hat ihre Farbe, die Grenzen zwischen den Flächen sind schwarz. Ein Klick auf eine Fläche zeigt, worauf sie liegt.',
   'stl2cad.faces.info.settings':
-    '<b>Glatt bis</b> ist die schärfste Kante, die noch als Übergang zwischen zwei Facetten einer Rundung gilt; eine gröber geschnittene Rundung ergibt ebene Flächen. <b>Toleranz</b> ist, wie weit ein Punkt neben der Form seiner Fläche liegen darf; 0 nimmt ein Fünfzigtausendstel der Größe des Teils.',
+    '<b>Glatt bis</b> ist die schärfste Kante, die noch als Übergang zwischen zwei Facetten einer Rundung gilt; eine gröber geschnittene Rundung ergibt ebene Flächen. <b>Toleranz</b> ist, wie weit ein Punkt neben der Form seiner Fläche liegen darf; 0 misst es am Netz, dessen Ecken nur so genau sind wie die Zahlen seiner Datei.',
   'stl2cad.faces.smooth': 'Glatt bis',
   'stl2cad.faces.tolerance': 'Toleranz',
   'stl2cad.faces.find': 'Flächen finden',
@@ -151,10 +153,26 @@ export default {
     other: 'Die Flächen ließen sich mit den Freiformflächen als {n} Dreiecke nicht zu einem geschlossenen Körper vernähen. Am ehesten liegt es an einer kleinen Fläche an ihrem Rand, der eine falsche Form zugeschrieben wurde: Machen Sie auch sie zur Freiform.',
   },
   'stl2cad.solid.freeform': 'Freiform',
+  'stl2cad.solid.asMesh': 'Wie das Netz',
+  'stl2cad.solid.resisted': 'Nicht genau',
+  'stl2cad.solid.resisted.faces': {
+    one: 'Fläche {ids} ließ sich auf ihrer Form nicht ausschneiden und ist unter diesen Dreiecken.',
+    other: 'Die Flächen {ids} ließen sich auf ihren Formen nicht ausschneiden und sind unter diesen Dreiecken.',
+  },
   'stl2cad.solid.kept': { one: 'behalten als das {n} Dreieck des Netzes, nicht genau', other: 'behalten als die {n} Dreiecke des Netzes, nicht genau' },
   'stl2cad.solid.why.loose': { one: '{n} Dreieck liegt auf keiner Fläche: Legen Sie es zuerst auf eine.', other: '{n} Dreiecke liegen auf keiner Fläche: Legen Sie sie zuerst auf eine.' },
+  'stl2cad.solid.why.edges': {
+    one: 'Die Flächen ließen sich nicht zu einem geschlossenen Volumenkörper vernähen: An {n} Kante des Netzes, wo es in sich selbst läuft, treffen sich mehr als zwei Dreiecke. Reparieren Sie es zuerst in den Netz-Werkzeugen.',
+    other: 'Die Flächen ließen sich nicht zu einem geschlossenen Volumenkörper vernähen: An {n} Kanten des Netzes, wo es in sich selbst läuft, treffen sich mehr als zwei Dreiecke. Reparieren Sie es zuerst in den Netz-Werkzeugen.',
+  },
+  'stl2cad.solid.why.overlap': {
+    one: 'Das Netz läuft durch sich selbst: {n} Hülle, zum Teil in sich selbst. Vereinigen Sie es zuerst in den Netz-Werkzeugen.',
+    other: 'Das Netz läuft durch sich selbst: Von seinen {n} Hüllen liegt eine zum Teil in einer anderen, oder ganz und gleich gerichtet. Vereinigen Sie sie zuerst in den Netz-Werkzeugen.',
+  },
+  'stl2cad.solid.why.sheet': 'Ein Teil des Netzes ist ein Blatt ohne Inneres. Geben Sie ihm zuerst in den Netz-Werkzeugen eine Dicke oder entfernen Sie es.',
   'stl2cad.solid.why.none': 'Es wurden keine Flächen gefunden.',
   'stl2cad.solid.why.sew': 'Die Flächen ließen sich nicht zu einem geschlossenen Volumenkörper vernähen.',
+  'stl2cad.solid.why.invalid': 'Was die Flächen aus dem Raum schneiden, ist kein gültiger Volumenkörper: Flächen davon schneiden einander.',
   'stl2cad.solid.why.many': 'Die Formen zerschneiden den Raum um das Teil in {cells} Stücke, mehr als die erlaubten {most}.',
   'stl2cad.solid.why.outside': 'Kein Stück des zerschnittenen Raums liegt im Netz: Ist es geschlossen, mit den Außenseiten nach außen?',
   'stl2cad.solid.why.volume': 'Der zusammengesetzte Volumenkörper hat {percent} % des Volumens des Netzes: Die Formen der Flächen haben das Teil nicht herausgeschnitten. Eine kleinere Toleranz findet genauere Flächen.',
@@ -225,6 +243,11 @@ export default {
 
   // ---- Was schiefging -------------------------------------------------------------------------------------
   'stl2cad.error.noMesh': 'Öffnen Sie zuerst ein STL.',
+  'stl2cad.error.large': {
+    one: 'Das Netz hat {n} Dreieck, mehr als die {most}, auf denen nach Flächen gesucht wird. Exportieren Sie es gröber aus dem CAD; ein Scan wird unter 3D-Messen gemessen und unter Reverse engineer modelliert.',
+    other: 'Das Netz hat {n} Dreiecke, mehr als die {most}, auf denen nach Flächen gesucht wird. Exportieren Sie es gröber aus dem CAD; ein Scan wird unter 3D-Messen gemessen und unter Reverse engineer modelliert.',
+  },
+  'stl2cad.error.broken': 'Ecken des Netzes liegen nirgends: Ihre Koordinaten sind keine Zahlen. Exportieren Sie es neu.',
   'stl2cad.error.noFaces': 'Finden Sie zuerst die Flächen.',
   'stl2cad.error.noSolid': 'Bauen Sie zuerst den Volumenkörper.',
   'stl2cad.error.solidGone': 'Der Volumenkörper ist weg – bauen Sie ihn neu.',

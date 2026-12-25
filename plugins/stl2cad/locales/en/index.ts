@@ -12,6 +12,8 @@ export default {
   'stl2cad.busy.close': 'Looking at the openings…',
   'stl2cad.busy.compare': 'Comparing the mesh with the solid…',
   'stl2cad.busy.edit': 'Changing the faces…',
+  'stl2cad.stop': 'Stop',
+  'stl2cad.stopped': 'Stopped. The faces are as they were; a solid built before has to be built again.',
   'stl2cad.progress.find': 'Finding the faces',
   'stl2cad.progress.kernel': 'Loading the CAD kernel',
   'stl2cad.progress.sew': { one: 'Sewing {n} face', other: 'Sewing {n} faces together' },
@@ -41,7 +43,7 @@ export default {
   'stl2cad.faces.info.find':
     '<b>Find faces</b> splits the mesh into the faces of the CAD part it came from, and names the surface each lies on: plane, cylinder, cone, sphere, torus or the flank of a thread, or freeform where none of them holds every vertex. Each kind is drawn in its own colour, with the borders between faces in black. Click a face to see what it lies on.',
   'stl2cad.faces.info.settings':
-    '<b>Smooth up to</b> is the sharpest edge still read as one facet of a round running into the next; a round cut more coarsely comes out as flat faces. <b>Tolerance</b> is how far a vertex may lie off its face’s surface; 0 takes a fifty-thousandth of the part’s size.',
+    '<b>Smooth up to</b> is the sharpest edge still read as one facet of a round running into the next; a round cut more coarsely comes out as flat faces. <b>Tolerance</b> is how far a vertex may lie off its face’s surface; 0 measures it from the mesh, whose corners are only as exact as its file’s numbers.',
   'stl2cad.faces.smooth': 'Smooth up to',
   'stl2cad.faces.tolerance': 'Tolerance',
   'stl2cad.faces.find': 'Find faces',
@@ -151,10 +153,26 @@ export default {
     other: 'The faces would not sew together into a closed solid with the freeform ones kept as {n} triangles. A small face at their border, read on a surface it is not on, is the likeliest reason: make it freeform too.',
   },
   'stl2cad.solid.freeform': 'Freeform',
+  'stl2cad.solid.asMesh': 'As the mesh',
+  'stl2cad.solid.resisted': 'Not exact',
+  'stl2cad.solid.resisted.faces': {
+    one: 'Face {ids} could not be cut out on its surface and is among these triangles.',
+    other: 'Faces {ids} could not be cut out on their surfaces and are among these triangles.',
+  },
   'stl2cad.solid.kept': { one: 'kept as the mesh’s {n} triangle, not exact', other: 'kept as the mesh’s {n} triangles, not exact' },
   'stl2cad.solid.why.loose': { one: '{n} triangle is on no face: put it on one first.', other: '{n} triangles are on no face: put them on one first.' },
+  'stl2cad.solid.why.edges': {
+    one: 'The faces would not sew together into a closed solid: more than two triangles meet at {n} edge of the mesh, where it runs into itself. Mend it in Mesh Tools first.',
+    other: 'The faces would not sew together into a closed solid: more than two triangles meet at {n} edges of the mesh, where it runs into itself. Mend it in Mesh Tools first.',
+  },
+  'stl2cad.solid.why.overlap': {
+    one: 'The mesh runs through itself: {n} shell of it, partly inside itself. Join it in Mesh Tools first.',
+    other: 'The mesh runs through itself: of its {n} shells, one lies partly inside another, or wholly and facing the same way. Join them in Mesh Tools first.',
+  },
+  'stl2cad.solid.why.sheet': 'Part of the mesh is a sheet with nothing inside it. Give it a thickness, or take it away, in Mesh Tools first.',
   'stl2cad.solid.why.none': 'No faces have been found.',
   'stl2cad.solid.why.sew': 'The faces would not sew together into a closed solid.',
+  'stl2cad.solid.why.invalid': 'What the surfaces cut out of the space is no valid solid: faces of it cross each other.',
   'stl2cad.solid.why.many': 'The surfaces cut the space round the part into {cells} pieces, more than the {most} allowed.',
   'stl2cad.solid.why.outside': 'No piece of the cut space lies inside the mesh: is it closed and wound outward?',
   'stl2cad.solid.why.volume': 'The solid put together holds {percent} % of the mesh’s volume: the faces’ surfaces did not cut the part out. A smaller tolerance finds truer faces.',
@@ -225,6 +243,11 @@ export default {
 
   // ---- What went wrong ----------------------------------------------------------------------------
   'stl2cad.error.noMesh': 'Open an STL first.',
+  'stl2cad.error.large': {
+    one: 'The mesh has {n} triangle, more than the {most} its faces are looked for on. Export it from CAD more coarsely; a scan is measured in 3D Measure and modelled in Reverse engineer.',
+    other: 'The mesh has {n} triangles, more than the {most} its faces are looked for on. Export it from CAD more coarsely; a scan is measured in 3D Measure and modelled in Reverse engineer.',
+  },
+  'stl2cad.error.broken': 'Corners of the mesh lie at no place: their coordinates are not numbers. Export it again.',
   'stl2cad.error.noFaces': 'Find the faces first.',
   'stl2cad.error.noSolid': 'Build the solid first.',
   'stl2cad.error.solidGone': 'The solid is gone — build it again.',
