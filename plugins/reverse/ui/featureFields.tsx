@@ -10,6 +10,7 @@ import { useStore } from '../../../src/state/store'
 import { InfoDot } from '../../../src/ui/InfoDot'
 import { NumberField } from '../../../src/ui/NumberField'
 import { relationWords } from '../core/autoConstrain'
+import { bodyWords } from '../core/bodyCheck'
 import type { FeatureResult, TrimReport } from '../core/buildTypes'
 import type { ParameterKind } from '../core/expression'
 import type { SketchFeature, StepFileRef } from '../core/features'
@@ -203,6 +204,14 @@ export function PreviewLine({ preview, testPrefix }: { preview: PreviewInfo; tes
   )
 }
 
+/** A build's warning without what a network's box says itself, of the
+ *  network as it is set up now (NetworkEditor's networkWarnings). */
+export function besidesCheck(r: Pick<FeatureResult, 'network'>, warning: string | undefined): string {
+  let out = warning ?? ''
+  if (r.network?.check) for (const w of bodyWords(r.network.check, r.network.patches.length)) out = out.replace(w, '')
+  return out.replace(/ {2,}/g, ' ').trim()
+}
+
 /** A feature's last result, held from when its box opened. */
 function useHeldResult(featureId: number | undefined): FeatureResult | undefined {
   const live = useReverse((s) => (featureId !== undefined ? s.results[featureId] : undefined))
@@ -255,7 +264,7 @@ export function BuildSays({ featureId }: { featureId: number | undefined }) {
         ⚠ {r.message ?? 'Failed to build.'}
       </p>
     )
-  const own = steps ? r.ownWarning : r.warning
+  const own = besidesCheck(r, steps ? r.ownWarning : r.warning)
   if (!own && !steps) return null
   return (
     <div className="says" data-test="feature-says">

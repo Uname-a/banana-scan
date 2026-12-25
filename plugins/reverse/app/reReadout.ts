@@ -140,6 +140,7 @@ function surfaceOut(s: SurfaceReport) {
     ...(s.worst?.length ? { worst: s.worst.map((w) => ({ at: w.at.map((x) => Math.round(x * 1e3) / 1e3), off: r4(w.off) })) } : {}),
     ...(s.strays?.length ? { strays: s.strays } : {}),
     ...(s.pastRegion ? { pastRegion: s.pastRegion } : {}),
+    ...(s.sides ? { sides: s.sides.map((x) => ({ edge: x.edge, mode: x.mode, gap: r4(x.gap), angle: Math.round(x.angle * 100) / 100, ...(x.beyond ? { beyondPct: Math.round(x.beyond * 1000) / 10 } : {}) })) } : {}),
   }
 }
 

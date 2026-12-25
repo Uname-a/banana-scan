@@ -10,6 +10,7 @@
 import type { Vec3 } from '../../../src/core/types'
 import type { EdgeRef, FaceRef, NetworkCell, NetworkCurve, NetworkFeature, NetworkFitParams, NetworkNode } from '../core/features'
 import type { NetworkReport } from '../core/networkBody'
+import type { NetworkRegion } from '../core/regionMesh'
 import type { NetworkData, NetworkDraft, NetworkStart, PlacedCorner, SuggestedCrease } from './reTypes'
 
 /** The fit a new network opens with. Its smoothness is a tenth of Fit
@@ -60,7 +61,8 @@ const dataOf = (d: NetworkData): NetworkData => ({ nodes: d.nodes, curves: d.cur
 function edited<D extends NetworkDraft>(d: D, next: Partial<NetworkData>, extra: Partial<NetworkDraft> = {}): D {
   // Drawn on, a network laid out by itself is one drawn from here on.
   const drawn = d.region?.laid && (next.nodes || next.curves || next.cells) && !('region' in next)
-  const region = drawn ? { region: { seed: d.region!.seed, planes: d.region!.planes, sink: d.region!.sink } } : {}
+  // Over the whole scan, there is no region left to draw in.
+  const region = drawn && 'even' in d.region!.laid! ? { region: undefined } : drawn ? { region: { seed: d.region!.seed, planes: d.region!.planes, sink: d.region!.sink } } : {}
   return { ...d, ...next, ...region, ...extra, history: [...d.history.slice(-(HISTORY - 1)), dataOf(d)], future: [] }
 }
 
@@ -73,13 +75,13 @@ function oneStep<D extends NetworkDraft>(before: D, after: D): D {
 export function undoNetwork<D extends NetworkDraft>(d: D): D {
   const last = d.history[d.history.length - 1]
   if (!last) return d
-  return { ...d, ...last, placing: null, history: d.history.slice(0, -1), future: [...d.future, dataOf(d)] }
+  return { ...d, region: undefined, ...last, placing: null, history: d.history.slice(0, -1), future: [...d.future, dataOf(d)] }
 }
 
 export function redoNetwork<D extends NetworkDraft>(d: D): D {
   const next = d.future[d.future.length - 1]
   if (!next) return d
-  return { ...d, ...next, placing: null, history: [...d.history, dataOf(d)], future: d.future.slice(0, -1) }
+  return { ...d, region: undefined, ...next, placing: null, history: [...d.history, dataOf(d)], future: d.future.slice(0, -1) }
 }
 
 /** A curve made from one point to another through grips: an end at a
@@ -499,8 +501,11 @@ export function removePatch<D extends NetworkDraft>(d: D, index: number, own: re
 
 /** The patch a report names deleted (removePatch): the cell it is of — a
  *  split cell's patches go together — with those of the curves round it
- *  that are the draft's and no other patch of the report runs along. */
+ *  that are the draft's and no other patch of the report runs along. One
+ *  of a network laid out by itself stays: its patches are no part of the
+ *  draft, which would be left with nothing. */
 export function removeReportedPatch<D extends NetworkDraft>(d: D, report: Pick<NetworkReport, 'patches' | 'cells'>, patch: number): D {
+  if (d.region?.laid) return d
   const cell = report.cells.findIndex((c) => 'patches' in c && c.patches.includes(patch))
   const outcome = report.cells[cell]
   if (!outcome || !('patches' in outcome)) return d
@@ -516,6 +521,12 @@ export function removeReportedPatch<D extends NetworkDraft>(d: D, report: Pick<N
 export function withLayout<D extends NetworkDraft>(d: D, layout: Pick<NetworkData, 'nodes' | 'curves' | 'cells'> & { nextId: number }): D {
   const fresh = cloneData({ ...layout, spans: {}, fit: d.fit })
   return edited(d, { nodes: fresh.nodes, curves: fresh.curves, cells: fresh.cells, spans: {} }, { nextId: Math.max(d.nextId, layout.nextId), picked: null, placing: null, suggested: null })
+}
+
+/** A network laid out evenly over the whole scan (evenPiece.ts) in place of
+ *  what is drawn, the fit kept. One step of the undo. */
+export function withEven<D extends NetworkDraft>(d: D, region: NetworkRegion): D {
+  return edited(d, { nodes: [], curves: [], cells: [], spans: {}, region }, { picked: null, placing: null, suggested: null })
 }
 
 /** The network's fit changed. */

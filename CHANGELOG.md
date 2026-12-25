@@ -10,6 +10,75 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **A project with the newer features is refused by earlier versions**, which
+  say that a later one saved it (2026-12-25). They would have opened it with a
+  curve, a rib, a refitted body, a filled opening or a wall of its own left out,
+  and built another part. A project with none of them opens there as before.
+
+- **Auto layout that closes the whole part** (Reverse engineer, 2026-12-24). A
+  patch network laid out by itself left out what the scan’s sharp edges gave
+  it no way to lay out, and came out open. **Mechanical** now lays an even
+  net of four-sided patches over the whole scan there, its sharp edges kept,
+  bores open and what the scanner did not see closed flat; **Organic** lays
+  that net with no edges, for a shape without any. **Patches** says about how
+  many. A face scanned alone is laid out as before. For an agent: `mode`,
+  `patches` and `fallback` of `reverse.network.auto`, which answers for such
+  a net `closed`, `valid` and `follows`, how the body lies on the scan. A
+  project that holds one does not open in an earlier version.
+
+- **Auto layout’s net folds over in fewer places, and says where it does**
+  (Reverse engineer, 2026-12-25). A patch reached for the walls of a groove or
+  a step narrower than itself, which no patch faces, and folded over on the
+  way, two sheets of the body one on the other, in a body the kernel called
+  valid. Those walls are given to no patch now. Where one still folds, in thin
+  and sharp places, `folded` of `reverse.network.auto` and a warning say how
+  many patches, how much of the area and where, apart from a sharp edge that no
+  curve goes along, where two patches rightly meet at some 90°.
+
+- **Auto layout says when the body is not the whole part** (Reverse engineer,
+  2026-12-25). A thin pin or a blind hole the net went past was dropped with
+  nothing said. The net is laid out again finer there now, and every closed
+  network is read against the scan both ways when it is built: where a piece
+  of the scan is missing, or over 1 % of the body closes over what the scan
+  does not show, its line reads “closed, but not the part as scanned”, with
+  what is wrong and where in its box, on its row and in an agent’s answer
+  (`complete: false`, `warnings`, `follows.missed`). The limits go by the
+  part’s size. A network that stands is given up only for a better one: where
+  the net tried in its place fails or runs out of time, it is put back.
+
+- **A sheet’s triangles, for an agent** (Reverse engineer, 2026-12-24).
+  `surfaces: true` of `reverse.export.stl` takes the surface bodies too —
+  sheets, fitted surfaces, open networks — so that another program can draw
+  them.
+
+- **A round tube goes on past its ends** (Reverse engineer, 2026-12-24). A
+  sheet closed on itself had its seam taken for an open edge, so **Extend**
+  by all its open edges was refused.
+
+- **A fitted surface held to the faces beside it** (Reverse engineer, for an
+  agent, 2026-12-24). `fit.sides` of a `surface` holds an edge of its net on
+  a face of a body made before it, or tangent to it: a skin that runs into a
+  wall’s round without a step or a fold. The answer says how near each came,
+  `result.surface.sides`: the gap and the angle — and how much of the edge
+  runs past the face’s own end. An edge that cannot be held, or two that
+  meet on faces that do not, are refused. A project that holds one, or a
+  direction given with `fit.along`, does not open in an earlier version.
+
+- **The way a fitted surface’s lines run** (Reverse engineer, for an agent,
+  2026-12-24). `fit.along` of a `surface` lays the net’s u lines along a
+  direction — a wall, a crease, the part’s own axis — in place of the
+  region’s longest way.
+
+- **A cylinder, a cone and a sphere of numbers you type** (3D Measure and
+  Reverse engineer, 2026-12-24). Beside **Fit to scan**, each can be made **By
+  size and place**: the diameter, the length, the way the axis runs and the
+  middle, and for a cone half its angle. It stands wherever a fitted one does
+  — a hole's axis and size, the plane through an axis that a bore's section is
+  drawn on, a solid, a distance, a datum — so a bore that reads Ø 6.603 can be modelled as the Ø 6.6 it was meant to
+  be. For an agent: `cylinder-coords`, `cone-coords` and `sphere-coords` of
+  `element.construct`. A project that holds one does not open in an earlier
+  version.
+
 - **Large scans wait less** (2026-12-25). For scans of millions of triangles:
   - **Saving a project** packs the scan once. It is kept packed while it
     stays the same, and taken over from the file of a project just opened, so

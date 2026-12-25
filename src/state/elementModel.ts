@@ -586,14 +586,21 @@ export function transformSource(source: ElementSource, m: Rigid): ElementSource 
     if (moved.kind !== 'line') return source
     return { ...source, params: [...moved.dir, ...moved.center, ...rest] }
   }
-  if (source.method === 'circle-coords') {
-    const [d, nx, ny, nz, cx, cy, cz] = source.params
+  if (source.method === 'sphere-coords') {
+    const [d, cx, cy, cz] = source.params
+    const moved = transformFit({ kind: 'point', center: [cx, cy, cz], sigma: 0, usedPoints: 0, regionSize: 0 }, m)
+    return { ...source, params: [d, ...moved.center] }
+  }
+  // Sizes, then a direction, then the centre.
+  const sizes = ({ 'circle-coords': 1, 'cylinder-coords': 2, 'cone-coords': 3 } as Record<string, number | undefined>)[source.method]
+  if (sizes !== undefined) {
+    const [nx, ny, nz, cx, cy, cz] = source.params.slice(sizes)
     const moved = transformFit(
       { kind: 'line', center: [cx, cy, cz], dir: [nx, ny, nz], length: 0, sigma: 0, usedPoints: 0, regionSize: 0 },
       m,
     )
     if (moved.kind !== 'line') return source
-    return { ...source, params: [d, ...moved.dir, ...moved.center] }
+    return { ...source, params: [...source.params.slice(0, sizes), ...moved.dir, ...moved.center] }
   }
   if (source.method === 'slot-coords') {
     const [length, width, depth, ax, ay, az, ux, uy, uz, cx, cy, cz] = source.params
@@ -608,7 +615,7 @@ export function transformSource(source: ElementSource, m: Rigid): ElementSource 
 
 /** The constructions that hold coordinates of their own rather than
  *  sources: what an unlinked construction becomes. */
-export const COORDINATE_METHODS: ReadonlySet<string> = new Set(['point-coords', 'line-coords', 'plane-coords', 'circle-coords', 'slot-coords'])
+export const COORDINATE_METHODS: ReadonlySet<string> = new Set(['point-coords', 'line-coords', 'plane-coords', 'circle-coords', 'sphere-coords', 'cylinder-coords', 'cone-coords', 'slot-coords'])
 
 /**
  * A constructed element's recipe frozen where it stands: the coordinates of

@@ -1758,6 +1758,36 @@ export class ReKernel {
     )
   }
 
+  /** The points of a face's surface nearest `points`, by the face's hash, and
+   *  its unit normals there. */
+  onFace(shape: Shape, faceHash: number, points: readonly Vec3[]): { at: Vec3; normal: Vec3 }[] {
+    return run('Reading the face', () =>
+      withSubShapes(this.occt, shape, 'face', [faceHash], ([f]) =>
+        points.map((p) => {
+          const { u, v } = this.occt.uvFromPoint(f, xyz(p))
+          return { at: vec(this.occt.pointOnSurface(f, u, v)), normal: normalize(vec(this.occt.surfaceNormal(f, u, v))) ?? ([0, 0, 1] as Vec3) }
+        }),
+      ),
+    )
+  }
+
+  /** How far each point lies off a face as it is trimmed, by its hash:
+   *  onFace's points are on its surface, which goes on past its edges. */
+  offFace(shape: Shape, faceHash: number, points: readonly Vec3[]): number[] {
+    return run('Reading the face', () =>
+      withSubShapes(this.occt, shape, 'face', [faceHash], ([f]) =>
+        points.map((p) => {
+          const v = this.occt.makeVertex(p[0], p[1], p[2])
+          try {
+            return this.occt.distanceBetween(v, f)
+          } finally {
+            this.occt.release(v)
+          }
+        }),
+      ),
+    )
+  }
+
   /** The faces of a shape a point lies within `within` mm of, by hash: one
    *  for a point on a face, both for one on the line between two. */
   facesAt(shape: Shape, at: Vec3, within: number): number[] {

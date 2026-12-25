@@ -29,7 +29,7 @@
 import { principalFrame } from '../../../src/core/deviation/prealign'
 import { choleskySolve, solveLinear, symmetricEigen3 } from '../../../src/core/fit/linalg'
 import type { Vec3 } from '../../../src/core/types'
-import type { SurfaceFitParams } from './features'
+import type { SurfaceEdge, SurfaceFitParams } from './features'
 
 /** The smallest and largest net per side; Auto chooses within them. */
 export const NET_MIN = 3
@@ -162,13 +162,31 @@ export function autoNet(extentU: number, extentV: number, scatter: number): { u:
   return { u: per(extentU), v: per(extentV) }
 }
 
+/** `along` has to lie this share of its length in the plane at the least: 1°. */
+const ALONG_LEAST = 0.0175
+
+/** What holds a fit's edges to the faces beside it (surfaceSides.ts): the
+ *  plane it is fitted over and its range there, the edges where the faces
+ *  are, and the height — and slope, tangent — each has along its edge. */
+export interface SurfaceHold {
+  origin: Vec3
+  axes: [Vec3, Vec3, Vec3]
+  uRange: [number, number]
+  vRange: [number, number]
+  rows: { edge: SurfaceEdge; at: number; height: number; slope?: number }[]
+}
+/** A held edge's row, against the points of the region together. */
+const HOLD_WEIGHT = 1e4
+
 /** The plane a surface is fitted over: the region's principal frame, or —
  *  given a height direction — that direction as its normal, the in-plane
- *  axes the principal ones laid square to it. */
-export function heightFrame(axes: readonly Vec3[], normal?: Vec3): [Vec3, Vec3, Vec3] {
+ *  axes the principal ones laid square to it, or u the way `along` runs
+ *  when it is laid square to the normal. */
+export function heightFrame(axes: readonly Vec3[], normal?: Vec3, along?: Vec3): [Vec3, Vec3, Vec3] {
   const len = normal ? Math.hypot(normal[0], normal[1], normal[2]) : 0
-  if (!normal || !(len > 1e-12)) return [axes[0], axes[1], axes[2]]
-  const n: Vec3 = [normal[0] / len, normal[1] / len, normal[2] / len]
+  const own = !normal || !(len > 1e-12)
+  if (own && !along) return [axes[0], axes[1], axes[2]]
+  const n: Vec3 = own ? [...axes[2]] : [normal[0] / len, normal[1] / len, normal[2] / len]
   const square = (a: Vec3): Vec3 => {
     const d = a[0] * n[0] + a[1] * n[1] + a[2] * n[2]
     return [a[0] - d * n[0], a[1] - d * n[1], a[2] - d * n[2]]
@@ -176,6 +194,11 @@ export function heightFrame(axes: readonly Vec3[], normal?: Vec3): [Vec3, Vec3, 
   // The longer principal axis, unless it runs nearly along the normal.
   let u = square(axes[0])
   if (Math.hypot(...u) < 0.3) u = square(axes[1])
+  if (along) {
+    const l = Math.hypot(...along)
+    u = square(along)
+    if (!(Math.hypot(...u) > ALONG_LEAST * l)) throw new Error('The way the surface’s lines are to run (fit.along) is its height direction: give one that lies in the region.')
+  }
   const lu = Math.hypot(...u)
   u = [u[0] / lu, u[1] / lu, u[2] / lu]
   const v: Vec3 = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]]
@@ -186,12 +209,13 @@ export function heightFrame(axes: readonly Vec3[], normal?: Vec3): [Vec3, Vec3, 
  *  own noise in millimetres, for Auto's net; the plane residual's spread is
  *  used when it is null. `pull` is the pull toward the plane the cells
  *  with no points near start from (PULL; 0 fits without it). */
-export function fitSurface(xyz: Float32Array | Float64Array, params: SurfaceFitParams, scatter: number | null = null, pull = PULL): SurfaceFitResult {
+export function fitSurface(xyz: Float32Array | Float64Array, params: SurfaceFitParams, scatter: number | null = null, pull = PULL, hold?: SurfaceHold): SurfaceFitResult {
+  if (hold) xyz = withinHold(xyz, hold)
   const n = Math.floor(xyz.length / 3)
   if (n < 4) throw new Error('Too few points to fit a surface through.')
   const frame = principalFrame(xyz)
-  const [au, av, an] = heightFrame(frame.axes, params.normal)
-  const c = frame.centroid
+  const [au, av, an] = hold ? hold.axes : heightFrame(frame.axes, params.normal, params.along)
+  const c = hold ? hold.origin : frame.centroid
   const p = Math.max(1, Math.min(5, Math.round(params.degree)))
 
   // Every point over the plane.
@@ -214,15 +238,15 @@ export function fitSurface(xyz: Float32Array | Float64Array, params: SurfaceFitP
   // The margin: the surface reaches past the region by a share of its
   // extent, half on each side.
   const margin = Math.max(0, params.expandPct) / 200
-  const uRange: [number, number] = [uMin - extentU * margin, uMax + extentU * margin]
-  const vRange: [number, number] = [vMin - extentV * margin, vMax + extentV * margin]
+  const uRange: [number, number] = hold ? hold.uRange : [uMin - extentU * margin, uMax + extentU * margin]
+  const vRange: [number, number] = hold ? hold.vRange : [vMin - extentV * margin, vMax + extentV * margin]
 
   // Auto's net wants the scan's noise, which the plane residual's spread
   // is not on a curved patch — there it is the sag. With no scatter given,
   // a pilot fit on a coarse net reads the noise off its own residual:
   // what a coarse smooth surface cannot follow is noise, or detail Auto
   // then gives the net enough spans to follow.
-  const noise = scatter ?? (params.net ? Math.sqrt(frame.spread[2]) : fitSurface(xyz, { ...params, net: { u: PILOT_NET, v: PILOT_NET } }, 0, 0).rms)
+  const noise = scatter ?? (params.net ? Math.sqrt(frame.spread[2]) : fitSurface(xyz, { ...params, net: { u: PILOT_NET, v: PILOT_NET } }, 0, 0, hold).rms)
   const net = params.net ? { u: clampNet(params.net.u, p), v: clampNet(params.net.v, p) } : autoNet(extentU, extentV, noise)
   const nu = Math.max(net.u, p + 1)
   const nv = Math.max(net.v, p + 1)
@@ -258,6 +282,38 @@ export function fitSurface(xyz: Float32Array | Float64Array, params: SurfaceFitP
       atb[ca] += va * h[i]
       const rowA = ca * m
       for (let b = 0; b < k; b++) ata[rowA + cols[b]] += va * vals[b]
+    }
+  }
+
+  // The held edges: each row weighs as much as all the points together, many
+  // times over; a slope is taken over a span, to be of a height's size.
+  for (const row of hold?.rows ?? []) {
+    const alongV = row.edge === 'u0' || row.edge === 'u1'
+    const low = row.edge === 'u0' || row.edge === 'v0'
+    const [knots, count, end] = alongV ? [knotsV, nv, knotsU] : [knotsU, nu, knotsV]
+    const most = alongV ? nu : nv
+    const span = findSpan(knots, count, p, row.at)
+    basisFunctions(knots, span, p, row.at, bv)
+    const cell = (alongV ? extentU : extentV) / Math.max(1, most - p)
+    // The clamped net's slope at its end is its first two rows' difference
+    // over a third of the first span (a p-th, of degree p).
+    const first = low ? end[p + 1] - end[1] : end[most + p - 1] - end[most - 1]
+    const poles = (inward: number, w: number) => Array.from({ length: p + 1 }, (_, b): [number, number] => {
+      const i = low ? inward : most - 1 - inward
+      const j = span - p + b
+      return [alongV ? i * nv + j : j * nv + i, w * bv[b]]
+    })
+    const add = (terms: [number, number][], value: number) => {
+      const w = HOLD_WEIGHT * n
+      for (const [a, x] of terms) {
+        atb[a] += w * x * value
+        for (const [b, y] of terms) ata[a * m + b] += w * x * y
+      }
+    }
+    add(poles(0, 1), row.height)
+    if (row.slope !== undefined) {
+      const by = ((low ? 1 : -1) * p * cell) / first
+      add([...poles(1, by), ...poles(0, -by)], row.slope * cell)
     }
   }
 
@@ -387,6 +443,32 @@ export function fitSurface(xyz: Float32Array | Float64Array, params: SurfaceFitP
   }
 }
 
+/** The least and the most of (u, v) pairs. */
+function extentOf(uv: Float32Array): { u: [number, number]; v: [number, number] } {
+  const u: [number, number] = [Infinity, -Infinity]
+  const v: [number, number] = [Infinity, -Infinity]
+  for (let i = 0; i < uv.length; i += 2) {
+    u[0] = Math.min(u[0], uv[i])
+    u[1] = Math.max(u[1], uv[i])
+    v[0] = Math.min(v[0], uv[i + 1])
+    v[1] = Math.max(v[1], uv[i + 1])
+  }
+  return { u, v }
+}
+
+/** The points over a held fit's range: those past a held edge are the
+ *  face's beside it. */
+function withinHold(xyz: Float32Array | Float64Array, { origin, axes, uRange, vRange }: SurfaceHold): Float64Array {
+  const kept: number[] = []
+  for (let i = 0; i + 2 < xyz.length; i += 3) {
+    const d: Vec3 = [xyz[i] - origin[0], xyz[i + 1] - origin[1], xyz[i + 2] - origin[2]]
+    const u = d[0] * axes[0][0] + d[1] * axes[0][1] + d[2] * axes[0][2]
+    const v = d[0] * axes[1][0] + d[1] * axes[1][1] + d[2] * axes[1][2]
+    if (u >= uRange[0] && u <= uRange[1] && v >= vRange[0] && v <= vRange[1]) kept.push(xyz[i], xyz[i + 1], xyz[i + 2])
+  }
+  return Float64Array.from(kept)
+}
+
 /** How many of a fit's worst points its report names. */
 const WORST_POINTS = 5
 /** A robust fit leaves out the points further off than this many robust
@@ -457,12 +539,14 @@ export class StraysRefusal extends Error {
  * caught in the region does not pull the surface off the skin. A fit that
  * runs away, and a robust fit, name the strays (strayGroups) — a fit that
  * runs away is refused with them (StraysRefusal). `facing` is the way the
- * region was read facing, where it was.
+ * region was read facing, where it was; `holdOn` says what holds its edges,
+ * from the fit free of them (surfaceSides.ts).
  */
 export function fitSurfaceReported(
   xyz: Float32Array | Float64Array,
   params: SurfaceFitParams,
   facing?: RegionFacing,
+  holdOn?: (free: SurfaceFitResult, reach: { u: [number, number]; v: [number, number] }) => SurfaceHold,
 ): { fit: SurfaceFitResult; worst: { at: [number, number, number]; off: number }[]; dropped: number; strays?: Stray[] } {
   let points = xyz
   let fit = fitSurface(points, params)
@@ -490,6 +574,14 @@ export function fitSurfaceReported(
   if (away) {
     const strays = strayGroups(fit, xyz, robustAt)
     throw new StraysRefusal(`${away}${straysWords(strays)}`, strays)
+  }
+  // Its edges held once it is known where it lies free of them.
+  if (holdOn) {
+    const hold = holdOn(fit, extentOf(footprintOf(fit, points)))
+    points = withinHold(points, hold)
+    fit = fitSurface(points, params, null, PULL, hold)
+    const off = runAway(fit, points, params.expandPct, params.normal, facing)
+    if (off) throw new Error(off)
   }
   const r = surfaceResiduals(fit, points)
   const order = Array.from(r.keys()).sort((a, b) => Math.abs(r[b]) - Math.abs(r[a])).slice(0, WORST_POINTS)

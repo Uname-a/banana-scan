@@ -23,6 +23,9 @@ import { type NetworkBodies, traceNetwork } from '../core/network'
 import type { NetworkReport } from '../core/networkBody'
 import { readCells } from '../core/networkCells'
 import { type AutoLayout, autoLayout, type AutoOptions } from '../core/networkAuto'
+import { isWholePart, offScan } from '../core/bodyCheck'
+import { type EvenPiece, evenPiece, isWhole } from '../core/evenPiece'
+import type { EvenlyLaid } from '../core/regionMesh'
 import { G2_SHARE } from '../core/networkFit'
 import { suggestCreases } from '../core/networkCreases'
 import { TimeUp, withinTime } from '../core/timeLimit'
@@ -32,6 +35,7 @@ import { addCurve, addSeeds, cloneData, emptyNetworkDraft, insertGrip, moveGrip,
 import type { NetworkDraft } from '../state/reTypes'
 import { networkStatus } from '../ui/NetworkEditor'
 import { barOut, bodiesChanged, bodyRows, failures } from './reCommandAnswers'
+import { evenDraft, followsOut, layoutOf } from './reEvenNetwork'
 import { bodyNamed, change, edgePicked, type EdgePickIn, facePicked, type FacePickIn, facePickIn, featureNamed, type Json, re, ready, type Ref, session, toleranceFor, topologyFor, withLimit } from './reCommandCore'
 import { limitNow, requireFreeName } from './reFeatureCommands'
 import { featureBrief, resultOut } from './reReadout'
@@ -631,7 +635,7 @@ export const networkEdit: Command<EditIn> = {
     if ([set, move, remove, grips, add, unfill, fill, fit, name].every((x) => x === undefined)) invalid('Nothing to change — give set, move, remove, grips, add, unfill, fill, fit or name.')
     requireFreeName(name, f.id)
     // A freeform body's layout is made from the scan at every build.
-    if (f.region?.laid && [set, move, remove, grips, add, unfill, fill].some((x) => x !== undefined)) invalid(`${f.name} is a freeform body over a region of the scan, laid out by itself: its curves are not drawn. Change its fit or name, or make it again (reverse.freeform.body).`)
+    if (f.region?.laid && [set, move, remove, grips, add, unfill, fill].some((x) => x !== undefined)) invalid(`${f.name} is laid out by itself over the scan: its curves are not drawn. Change its fit or name, or make it again (${'even' in f.region.laid ? 'reverse.network.auto' : 'reverse.freeform.body'}).`)
     // Every id and index named, checked against the network as read.
     const curveIds = new Set(f.curves.map((c) => c.id))
     const nodeIds = new Set(f.nodes.map((n) => n.id))
@@ -729,7 +733,7 @@ export const networkRead: Command<{ feature: Ref; detail?: 'brief' | 'full' }> =
   name: 'read',
   title: 'Read a patch network',
   description:
-    'A Patch network as its box reads it after the last build: status (ok, failed with why, not built, suppressed), line (the box’s status line), counts, closed (a solid), worstAngle (degrees, across a tangent curve) and worstGap (mm, between the kernel’s faces along a shared curve); patches (index, cell, rms and max off the scan, misfit — what it misses the scan by beyond the scan’s noise —, the worst points, net, points, dropped, the curves of its sides and its corners’ nodes); cells (each seed with its sides and patches, or why it was refused and where); unfilled (closed regions no seed fills, a point inside each); curves (id, from, to, via, crease, along, side, strip, and where two patches share it gap and angle, or fold on a crease); nodes; strips (spans, auto, curves); corners (where three, five or six patches meet, or four whose tangency could not be held, with their angle); openEnds; lost (curves with no path along the scan). detail "brief": status, line, counts, closed, worst, the patches’ rms, max, misfit and net, the cells refused and unfilled. Ids and indices are what reverse.network.edit names. Changes nothing.',
+    'A Patch network as its box reads it after the last build: status (ok, failed with why, not built, suppressed), line (the box’s status line), counts, closed (a solid), complete (false: the closed body lacks a piece of the scan, or closes over what it does not show) and warnings, with follows and folded as reverse.network.auto answers them; worstAngle (degrees, across a tangent curve) and worstGap (mm, between the kernel’s faces along a shared curve); patches (index, cell, rms and max off the scan, misfit — what it misses the scan by beyond the scan’s noise —, the worst points, net, points, dropped, the curves of its sides and its corners’ nodes); cells (each seed with its sides and patches, or why it was refused and where); unfilled (closed regions no seed fills, a point inside each); curves (id, from, to, via, crease, along, side, strip, and where two patches share it gap and angle, or fold on a crease); nodes; strips (spans, auto, curves); corners (where three, five or six patches meet, or four whose tangency could not be held, with their angle); openEnds; lost (curves with no path along the scan). detail "brief": status, line, counts, closed, worst, the patches’ rms, max, misfit and net, the cells refused and unfilled. Ids and indices are what reverse.network.edit names. Changes nothing.',
   input: obj({ feature: featureRef('patch network'), detail: enumOf(['brief', 'full'], 'full (the default): everything; brief: the reading in short.') }, ['feature']),
   readOnly: true,
   run: async ({ feature, detail = 'full' }) => {
@@ -740,6 +744,7 @@ export const networkRead: Command<{ feature: Ref; detail?: 'brief' | 'full' }> =
     const row = featureBrief(f, rolledBack)
     const report = rolledBack ? undefined : reportOf(f.id)
     const r = re().results[f.id]
+    const beside = followsOut(report?.check, report?.patches.length ?? 0, f.region?.laid !== undefined && 'even' in f.region.laid)
     const head = {
       feature: { id: f.id, name: f.name },
       status: row.status,
@@ -747,7 +752,8 @@ export const networkRead: Command<{ feature: Ref; detail?: 'brief' | 'full' }> =
       ...(r?.note ? { note: r.note } : {}),
       line: lineOf(f, report),
       counts: { nodes: f.nodes.length, curves: f.curves.length, cells: f.cells.length, patches: report?.patches.length ?? 0, unfilled: report?.unfilled.length ?? 0, refused: report ? refusedOut(report).length : 0 },
-      ...(report ? { closed: report.closed, worstAngle: r4(report.worstAngle), worstGap: sig3(report.worstGap) } : {}),
+      ...(report ? { closed: report.closed, ...(report.closed && beside.complete !== undefined ? { complete: beside.complete } : {}), worstAngle: r4(report.worstAngle), worstGap: sig3(report.worstGap) } : {}),
+      ...(beside.warnings.length > 0 ? { warnings: beside.warnings } : {}),
     }
     // The network's own nodes, curves and cells always; what the build
     // read of them — patches, gaps, angles, strips — where it read them.
@@ -767,6 +773,8 @@ export const networkRead: Command<{ feature: Ref; detail?: 'brief' | 'full' }> =
     const outcome = (i: number) => report?.cells[i]
     return {
       ...head,
+      ...(beside.follows ? { follows: beside.follows } : {}),
+      ...(beside.folded ? { folded: beside.folded } : {}),
       ...(report ? { patches: report.patches.map((p, i) => ({ ...patchRow(p, i, true), cell: cellOfPatch.get(i) ?? null })) } : {}),
       cells: f.cells.map((cell, i) => {
         const c = outcome(i)
@@ -833,6 +841,9 @@ export const networkSuggestCreases: Command<{ box?: { min: Vec3; max: Vec3 }; st
 interface AutoIn {
   name?: string
   limit?: number
+  mode?: 'mechanical' | 'organic'
+  patches?: number
+  fallback?: boolean
   creases?: boolean
   strongDeg?: number
   weakDeg?: number
@@ -921,26 +932,171 @@ function continuityOut(f: NetworkFeature | undefined, report: NetworkReport | un
   }
 }
 
-/** The layout within `limit` seconds — the engine's own limit on a step
- *  where none is given — and what is left of them for the build when it is
- *  asked, none without a limit; refused past it, with nothing changed: a
- *  layout is worked out whole, before the feature is made. */
-function layoutWithin(s: ReverseSession, limit: number | undefined, opts: AutoOptions): { layout: AutoLayout; left: () => number | undefined } {
+/** A network made by itself, as built. */
+interface Made {
+  id: number
+  draft: NetworkDraft
+  /** An even net's: the piece of the scan it is over. */
+  over: EvenPiece | null
+  report: NetworkReport | undefined
+  closed: boolean
+  valid: boolean
+  /** What making it took, s. */
+  secs: number
+}
+
+/** A draft made a network, one undo step. `left`: the seconds its build
+ *  has, where a limit is set. */
+async function madeOf(s: ReverseSession, draft: NetworkDraft, over: EvenPiece | null, name: string | undefined, left: number | undefined): Promise<Made> {
+  const began = performance.now()
+  const there = new Set(re().features.map((x) => x.id))
+  const id = await withLimit(left, (x) => !there.has(x), () => commitNetwork(s, draft, { ...(name !== undefined ? { name } : {}) }), { whole: true })
+  const report = reportOf(id)
+  const check = report?.closed && s.meshes.has(id) ? await s.checkBody(id, 0.01).catch(() => null) : null
+  return { id, draft, over, report, closed: Boolean(report?.closed && check?.closed), valid: check?.valid ?? false, secs: (performance.now() - began) / 1000 }
+}
+
+/** Whether one network is the part better than another: closed before open,
+ *  the whole part before one that lacks a piece, one
+ *  with no patch folded over before one with some, then by the furthest the
+ *  body and the scan lie apart. */
+function betterThan(a: Made, b: Made): boolean {
+  const rank = ({ closed, report }: Made) => {
+    const c = report?.check
+    return [closed ? 0 : 1, c && isWholePart(c) ? 0 : 1, c && c.folded.patches.length > 0 ? 1 : 0, c ? Math.max(c.max, c.back.max) : Infinity]
+  }
+  const [x, y] = [rank(a), rank(b)]
+  const i = x.findIndex((v, k) => v !== y[k])
+  return i >= 0 && x[i] < y[i]
+}
+
+/** A limited build is given this much over what the first took, to put it
+ *  back in where the second fails. */
+const PUT_BACK = 1.25
+
+/** Another network tried in the place of one that stands, the better of the
+ *  two left standing, one undo step. The first is given up for the second
+ *  only while that builds: where it fails, is stopped or is out of time, or
+ *  comes out worse, the first is put back as it was. `why`: why it stands. */
+async function tryInstead(s: ReverseSession, had: Made, draft: NetworkDraft, over: EvenPiece, name: string | undefined, time: LayoutTime): Promise<{ made: Made; why: string | null }> {
+  const rest = time.spent() ? 0 : time.left()
+  const secs = rest === undefined ? undefined : rest - PUT_BACK * had.secs
+  if (secs !== undefined && !(secs > 0)) return { made: had, why: 'no time was left to make another in its place' }
+  const features = new Set(re().features.map((x) => x.id))
+  features.delete(had.id)
+  /** Back to the part without either, the one step taken back — and with a
+   *  build stopped, its suppressing. */
+  const without = () => change(() => {
+    for (let i = 0; i < 4 && re().features.some((x) => !features.has(x.id)); i++) re().undoFeatures()
+  })
+  await without()
+  let why: string
+  try {
+    const made = await madeOf(s, draft, over, name, secs)
+    if (betterThan(made, had)) return { made, why: null }
+    why = made.closed ? 'the other came out no nearer the scan' : 'the other did not sew closed'
+  } catch (e) {
+    if (!(e instanceof CommandError)) throw e
+    why = `the other failed: ${e.message}`
+  }
+  await without()
+  return { made: await madeOf(s, had.draft, had.over, name, undefined), why }
+}
+
+/** The shares of its count a net that did not close is laid out in again. */
+const COUNTS_AGAIN = [1.4, 0.7]
+
+/** An even network made (reEvenNetwork.ts), laid out in another count of
+ *  patches where it does not close, and its answer. `had`: the network it
+ *  is tried in the place of. */
+async function evenMade(s: ReverseSession, p: EvenPiece, input: AutoIn, time: LayoutTime, before: ReturnType<typeof bodyRows>, instead: string | null, had?: Made): Promise<{ made: Made; answer: Json }> {
+  let made: Made
+  if (had) {
+    const tried = await tryInstead(s, had, evenDraft(p, input.fit), p, input.name, time)
+    made = tried.made
+    if (tried.why) return { made, answer: { kept: `${instead}; it stands, for an even net was tried in its place and ${tried.why}` } }
+  } else made = await madeOf(s, evenDraft(p, input.fit), p, input.name, time.left())
+  const first = made.report?.patches.length
+  const { laid } = p.region as { laid: EvenlyLaid }
+  let again: string | null = null
+  // Two corners put on one spot, at a slit of no width, and the kernel sews
+  // no solid: cut into another count of patches they fall elsewhere.
+  if (first && s.meshes.has(made.id)) for (const share of made.closed ? [] : COUNTS_AGAIN) {
+    if (time.spent()) break
+    const q = evenPiece(scanPaths(s), { ...laid, patches: Math.round(first * share) })
+    if (typeof q === 'string') continue
+    const tried = await tryInstead(s, made, evenDraft(q, input.fit), q, input.name, time)
+    made = tried.made
+    if (!tried.why) again = `the net of ${first} patches did not sew closed`
+    if (made.closed) break
+  }
+  const { id, report } = made
+  const answer = changedAnswer(s, id, {}, input.detail === 'none' ? 'none' : 'brief', before)
+  if (!report || !s.meshes.has(id)) return { made, answer: { ...answer, closed: false } }
+  const out = followsOut(report.check, report.patches.length, true)
+  const continuity = continuityOut(re().features.find((x) => x.id === id) as NetworkFeature | undefined, report)
+  // Hundreds of curves each its own row, and the corners the creases meet
+  // at read as if they were smooth: the worst angle says it.
+  delete continuity?.boundaries
+  delete continuity?.corners
+  const warnings = [...(made.closed ? [] : ['The kernel did not sew the body closed: try another count of patches, or repair the scan (mesh tools) first.']), ...out.warnings]
+  // The rows of hundreds of patches are read with reverse.network.read.
+  const { patches: _rows, ...rest } = answer as Json & { patches?: unknown }
+  const { patchesAsked: _asked, ...layout } = layoutOf(made.over!) as Json & { patchesAsked?: unknown }
+  return {
+    made,
+    answer: {
+      ...rest,
+      closed: made.closed,
+      valid: made.valid,
+      complete: made.closed && out.complete === true,
+      layout: { ...layout, ...(laid.patches !== undefined ? { patchesAsked: laid.patches } : {}), ...(instead ? { instead } : {}), ...(again ? { again } : {}), patches: report.patches.length },
+      ...(out.follows ? { follows: out.follows } : {}),
+      ...(out.folded ? { folded: out.folded } : {}),
+      deviation: deviationOut(report),
+      continuity,
+      ...(warnings.length > 0 ? { warnings } : {}),
+    },
+  }
+}
+
+/** A layout's time: its `limit` seconds — the engine's own limit on a step
+ *  where none is given — what is left of them for the build when it is asked,
+ *  none without a limit, and whether nothing is; past them the call is
+ *  refused, with nothing changed: a layout is worked out whole, before the
+ *  feature is made. */
+interface LayoutTime { ms: number; rest: () => number; left: () => number | undefined; spent: () => boolean; over: () => CommandError }
+
+function layoutTime(s: ReverseSession, limit: number | undefined): LayoutTime {
   const began = performance.now()
   // The scan's own preparing counted: a large one's search tree is seconds.
   const scan = scanPaths(s)
   const ms = limit !== undefined ? limit * 1000 : BUILD_LIMIT_MS
   const over = () => new CommandError('timeout', `The network was still being laid out after ${ms / 1000} s${limit === undefined ? ', the engine’s own limit,' : ''} and the layout was stopped, before any patch was fitted; nothing was changed. The scan has ${scan.triangleCount} triangles: reduce it, lay out one region (reverse.freeform.body, or curves given to reverse.network.create)${limit === undefined ? '' : ', or give it longer (limit)'}.`)
+  const rest = () => ms - (performance.now() - began)
   const left = () => {
     if (limit === undefined) return undefined
-    const rest = limit - (performance.now() - began) / 1000
-    if (!(rest > 0)) throw over()
-    return rest
+    const secs = rest() / 1000
+    if (!(secs > 0)) throw over()
+    return secs
   }
+  return { ms, rest, left, spent: () => limit !== undefined && !(rest() > 0), over }
+}
+
+/** The share of the time the layout by the creases may take where an even
+ *  net can stand in for it, which needs the rest. */
+const CREASES_SHARE = 0.5
+
+/** The layout by the creases within its time — null where that is up and a
+ *  net can stand in. */
+function layoutWithin(s: ReverseSession, time: LayoutTime, opts: AutoOptions, standIn: boolean): AutoLayout | null {
+  const scan = scanPaths(s)
   try {
-    return { layout: withinTime(ms - (performance.now() - began), () => autoLayout(scan, opts)), left }
+    return withinTime(standIn ? CREASES_SHARE * time.rest() : time.rest(), () => autoLayout(scan, opts))
   } catch (e) {
-    throw e instanceof TimeUp ? over() : e
+    if (!(e instanceof TimeUp)) throw e
+    if (standIn) return null
+    throw time.over()
   }
 }
 
@@ -948,9 +1104,12 @@ export const networkAuto: Command<AutoIn> = {
   name: 'auto',
   title: 'Lay out a patch network by itself',
   description:
-    'Make a Patch network laid out by itself over the whole scan, one undo step: the scan’s creases (reverse.network.suggest_creases) as crease curves, and the regions they leave cut into cells of three to six sides by tangent curves that follow the part — a smooth loop (a rim with rounded corners, a circle) given four corners spread round it, a ring between two loops (a side wall between sharp rims) cut across from one loop’s corners to the other’s, down the middles of its rounds; a cell of more than six corners cut in two; a closed scan with no crease laid out as a box round its principal axes, its corners and curves on its corner and edge blends. A region of three loops or more is cut from its nearest loop to its longest by two curves along the principal lines; one the scan’s own rim bounds (an open scan), or that cannot be cut, is left out and said why. The patches are fitted together and sewn as reverse.network.create’s: tangent (G1) across every curve not a crease, near tangent where three, five or six meet; their curvature is held alike across them too with fit.continuity g2 (Class A, as near as the scan lets). Before the regions are read, the crease graph is closed: creases turning under 30° and short loose chips let go, crossings snapped into nodes, near ends joined, and every loose end carried on along the scan’s principal-curvature lines to the next curve; regions no loop of curves closes round are untangled by letting go of their shortest curve; a second curve along one trace, and every curve the same region lies both sides of (a bridge from one tangle of curves to another, a loop round nothing), are let go; a cell the build would refuse, split from its centre and mapped as the build does, is left out and said why. Where the creases leave most of the part one region (its edges rounds, its creases islands in it), the part is laid out from its faces instead: where the scan bends less than twice its bumps is a face, every other point goes to the nearest face along the scan, and the lines where faces meet, down the middles of the rounds, become its curves (creases where Suggest creases found one); a smaller region no rule lays out gets its rounds’ middles the same way. Answers as reverse.network.create, and layout (creases, closing, bridges: curves let go that separated nothing, crossings: those the cuts made, snapped, rounds: whether the part was laid out from its faces and the faces and curves found, cuts, cells, patches, each region as found with what was done, left, buildRefused), deviation (the patches’ RMS over all, worst RMS, worst point and its patch, mm) and continuity (held; tangent: worst angle across a tangent curve, deg; corners: worst where patches meet with no crease; creases; curvature: how many curves not creases are G2 within 5 %, the worst jump 1/mm and share; boundaries: each curve’s angle, jump, share and g2). A closed network is a solid. reverse.network.read reads it whole, reverse.network.edit changes it.',
+    'Make a Patch network laid out by itself over the whole scan, one undo step: the scan’s creases (reverse.network.suggest_creases) as crease curves, and the regions they leave cut into cells of three to six sides by tangent curves that follow the part — a smooth loop (a rim with rounded corners, a circle) given four corners spread round it, a ring between two loops (a side wall between sharp rims) cut across from one loop’s corners to the other’s, down the middles of its rounds; a cell of more than six corners cut in two; a closed scan with no crease laid out as a box round its principal axes, its corners and curves on its corner and edge blends. A region of three loops or more is cut from its nearest loop to its longest by two curves along the principal lines; one the scan’s own rim bounds (an open scan), or that cannot be cut, is left out and said why. The patches are fitted together and sewn as reverse.network.create’s: tangent (G1) across every curve not a crease, near tangent where three, five or six meet; their curvature is held alike across them too with fit.continuity g2 (Class A, as near as the scan lets). Before the regions are read, the crease graph is closed: creases turning under 30° and short loose chips let go, crossings snapped into nodes, near ends joined, and every loose end carried on along the scan’s principal-curvature lines to the next curve; regions no loop of curves closes round are untangled by letting go of their shortest curve; a second curve along one trace, and every curve the same region lies both sides of (a bridge from one tangle of curves to another, a loop round nothing), are let go; a cell the build would refuse, split from its centre and mapped as the build does, is left out and said why. Where the creases leave most of the part one region (its edges rounds, its creases islands in it), the part is laid out from its faces instead: where the scan bends less than twice its bumps is a face, every other point goes to the nearest face along the scan, and the lines where faces meet, down the middles of the rounds, become its curves (creases where Suggest creases found one); a smaller region no rule lays out gets its rounds’ middles the same way. Where a region would still be left out, or the network does not close, of a scan of a whole part (no more than 40 % of the closed surface missing), an even net takes its place (fallback): four-sided patches over the whole scan closed over its holes, their sides along its sharp edges, so every part closes; mode: organic makes that net with no creases, patches says about how many. The feature then keeps how it was laid out, not curves, and answers layout (even, instead: why, patches, handles, holesFilled), closed, valid, follows (the scan against the body, evenly by area: rms, p95, max, the per cent within 0.05, 0.1 and 0.25 mm, half the limit, the limit — 0.5 % of the part’s diagonal, 0.5 mm at most, no less than the scan’s spacing — and fit.tolerance; missed: the pieces of the scan past the limit, their pct of the area and the worst; bodyToScan: the body against the scan), complete (false where a piece of the scan is further off than twice the limit — a pin, a blind hole the patches went past — or over 1 % of the body closes over what the scan does not show: closed and valid, and not the part; warnings say what), folded (where the body lies folded over, two sheets one on the other, which valid does not see: patches, their pct of the area and the worst places; sides, those a patch is turned over along in a narrow strip; and elsewhere, the worst angle between patches apart from these, beside scan, how far the scan itself turns there: some 90° at a sharp edge no curve goes along) and deviation and continuity as below. Otherwise answers as reverse.network.create, and layout (creases, closing, bridges: curves let go that separated nothing, crossings: those the cuts made, snapped, rounds: whether the part was laid out from its faces and the faces and curves found, cuts, cells, patches, each region as found with what was done, left, buildRefused), deviation (the patches’ RMS over all, worst RMS, worst point and its patch, mm) and continuity (held; tangent: worst angle across a tangent curve, deg; corners: worst where patches meet with no crease; creases; curvature: how many curves not creases are G2 within 5 %, the worst jump 1/mm and share; boundaries: each curve’s angle, jump, share and g2). A closed network is a solid; it answers complete, follows and warnings too. A network that stands is given up for another only by one that comes out better, else put back (layout.kept says why). reverse.network.read reads it whole, reverse.network.edit changes it.',
   input: obj({
     name: str('The feature’s name; “Patch network n” when left out. Unique across sketches and features.', { minLength: 1 }),
+    mode: enumOf(['mechanical', 'organic'], 'mechanical (the default): the scan’s creases kept as edges. organic: no creases, an even net of four-sided patches over the whole scan, smaller where it bends; for a shape with no sharp edges.'),
+    patches: int('About how many patches an even net has; by the scan’s bends when left out, some 400 at most. Refused where no even net is made: with fallback: false or creases: false, or, mechanical, over a scan that is not of a whole part.', { minimum: 24, maximum: 1500 }),
+    fallback: bool('mechanical: where a region is left out, or the network does not close or stands off the scan, of a scan of a whole part, an even net with the creases kept is made in its place (true, the default); not with creases: false. Half the time (limit) is kept for it. false: the regions laid out by the creases alone, as a sheet.'),
     creases: bool('Take the scan’s creases as crease curves (true, the default); false lays the scan out as if it had none.'),
     strongDeg: num('The fold a crease is started on, degrees (25).', { exclusiveMinimum: 0, maximum: 180 }),
     weakDeg: num('The fold a crease is followed on along, degrees (12); under strongDeg.', { exclusiveMinimum: 0, maximum: 180 }),
@@ -960,12 +1119,37 @@ export const networkAuto: Command<AutoIn> = {
   }),
   label: ({ name }) => `lay out patch network${typeof name === 'string' ? ` “${name}”` : ''}`,
   run: async (input, ctx) => {
-    const { name, creases, strongDeg, weakDeg, fit, detail = 'brief', limit } = input
+    const { name, mode = 'mechanical', patches, fallback = true, creases, strongDeg, weakDeg, fit, detail = 'brief', limit } = input
+    if (mode === 'mechanical' && patches !== undefined && (!fallback || creases === false)) invalid(`patches is a count for an even net, and ${fallback ? 'creases' : 'fallback'}: false asks for none: leave one of the two out, or ask for mode organic.`)
+    if (mode === 'organic' && (creases !== undefined || strongDeg !== undefined || weakDeg !== undefined)) invalid('creases, strongDeg and weakDeg are of mode mechanical: an organic layout keeps no creases.')
     if (strongDeg !== undefined && weakDeg !== undefined && weakDeg > strongDeg) invalid(`weakDeg (${weakDeg}) is over strongDeg (${strongDeg}) — a crease is followed on at a fold no larger than the one it starts on.`)
     limitNow(limit, ctx?.deferred)
     requireFreeName(name)
     const s = await ready()
-    const { layout, left } = layoutWithin(s, limit, { ...(creases !== undefined ? { creases } : {}), ...(strongDeg !== undefined ? { strongDeg } : {}), ...(weakDeg !== undefined ? { weakDeg } : {}) })
+    const time = layoutTime(s, limit)
+    const laidAs = (even: EvenlyLaid['even']): EvenlyLaid => ({ even, ...(patches !== undefined ? { patches } : {}) })
+    if (mode === 'organic') {
+      const p = evenPiece(scanPaths(s), laidAs('organic'))
+      if (typeof p === 'string') invalid(`${p} Nothing was changed.`)
+      return (await evenMade(s, p as EvenPiece, input, time, bodyRows(s), null)).answer
+    }
+    /** The even net that can stand in for one by the creases: where the scan
+     *  is of a whole part. Or why none can. */
+    const standIn = ((): EvenPiece | string => {
+      if (!fallback || creases === false) return ''
+      const p = evenPiece(scanPaths(s), laidAs('mechanical'))
+      if (typeof p === 'string') return p
+      return isWhole(p) ? p : `${Math.round(100 * p.filled)} % of the closed surface is missing from the scan, too much for an even net over a whole part.`
+    })()
+    const net = typeof standIn === 'string' ? null : standIn
+    if (patches !== undefined && !net) invalid(`patches is a count for an even net, and none can be made: ${standIn} mode: organic lays one out all the same; without patches the network is laid out by the scan’s creases. Nothing was changed.`)
+    const layout = patches !== undefined ? null : layoutWithin(s, time, { ...(creases !== undefined ? { creases } : {}), ...(strongDeg !== undefined ? { strongDeg } : {}), ...(weakDeg !== undefined ? { weakDeg } : {}) }, net !== null)
+    if (net && (layout === null || layout.cells.length === 0 || layout.left.length > 0 || layout.buildRefused > 0)) {
+      const lost = layout ? layout.left.length + layout.buildRefused : 0
+      const why = patches !== undefined ? 'a count of patches was asked' : layout === null ? `by the creases it was still being laid out after ${Math.round((CREASES_SHARE * time.ms) / 1000)} s` : `by the creases ${lost} region${lost === 1 ? '' : 's'} would be left out${layout.left[0] ? `: ${layout.left[0].why}` : ''}`
+      return (await evenMade(s, net, input, time, bodyRows(s), why)).answer
+    }
+    if (!layout) throw time.over()
     if (layout.cells.length === 0) {
       const why = layout.left.slice(0, 4).map((l) => `at (${l.at.join(', ')}) ${l.why}`)
       invalid(`No region of the scan came out a cell, so there is no network to make${why.length > 0 ? ` — ${why.join('; ')}` : ''}. Nothing was changed.`)
@@ -973,12 +1157,30 @@ export const networkAuto: Command<AutoIn> = {
     let d: NetworkDraft = { ...emptyNetworkDraft(), nodes: layout.nodes, curves: layout.curves, cells: layout.cells, nextId: layout.nextId }
     if (fit) d = setNetworkFit(d, fit)
     const before = bodyRows(s)
-    // What the limit holds: the network this call makes.
-    const there = new Set(re().features.map((x) => x.id))
-    const id = await withLimit(left(), (x) => !there.has(x), () => commitNetwork(s, d, { ...(name !== undefined ? { name } : {}) }), { whole: true })
-    const f = re().features.find((x) => x.id === id) as NetworkFeature | undefined
-    const report = reportOf(id)
-    const answer = changedAnswer(s, id, {}, detail, before)
-    return { ...answer, ...(report ? { closed: report.closed } : {}), layout: layoutOut(layout), deviation: deviationOut(report), continuity: continuityOut(f, report) }
+    let made = await madeOf(s, d, null, name, time.left())
+    let kept: Json = {}
+    if (net && made.report && layout.left.length === 0) {
+      const { report } = made
+      const why = !report.closed ? 'laid out by the creases, the network did not close' : report.check ? offScan(report.check) : null
+      if (why) {
+        const even = await evenMade(s, net, input, time, before, why, made)
+        if (even.made.over) return even.answer
+        made = even.made
+        kept = even.answer
+      }
+    }
+    const { report } = made
+    const answer = changedAnswer(s, made.id, {}, detail, before)
+    const { complete, follows, warnings } = followsOut(report?.check, report?.patches.length ?? 0, false)
+    const f = re().features.find((x) => x.id === made.id) as NetworkFeature | undefined
+    return {
+      ...answer,
+      ...(report ? { closed: report.closed, ...(report.closed && complete !== undefined ? { complete } : {}) } : {}),
+      layout: { ...layoutOut(layout), ...kept },
+      ...(follows ? { follows } : {}),
+      deviation: deviationOut(report),
+      continuity: continuityOut(f, report),
+      ...(warnings.length > 0 ? { warnings } : {}),
+    }
   },
 }

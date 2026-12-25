@@ -1041,7 +1041,7 @@ function largestPiece(t: Uint32Array): Uint32Array {
 /** A laid-out region read as the build reads a network drawn on the scan
  *  (network.ts readNetwork), from the layout itself: no curve is traced and
  *  no cell flooded again, so none crosses or leaks. */
-export function regionReading(m: RegionMesh, l: RegionLayout, f: Pick<NetworkFeature, 'spans' | 'fit'>): NetworkReading {
+export function regionReading(m: RegionMesh, l: Pick<RegionLayout, 'nodes' | 'curves' | 'cells'>, f: Pick<NetworkFeature, 'spans' | 'fit'>, even?: { mostSpans: number }): NetworkReading {
   const t0 = performance.now()
   const curves = l.curves.map((c) => {
     const n = c.points.length
@@ -1057,6 +1057,6 @@ export function regionReading(m: RegionMesh, l: RegionLayout, f: Pick<NetworkFea
   const t1 = performance.now()
   const outcomes: CellOutcome[] = l.cells.map((c, i) => ({ seed: c.seed, sides: 4, patch: i, patches: [i] }))
   const patches: PatchInput[] = l.cells.map((c) => ({ sides: c.sides.map(([curve, forward]) => ({ edges: [{ curve, forward }] })), corners: c.corners, xyz: c.xyz, uv: c.uv, seed: c.seed, bends: true }))
-  const fit = fitNetwork({ patches, curves, nodes: l.nodes, spans: f.spans, smoothness: f.fit.smoothness, robust: f.fit.robust, tolerance: f.fit.tolerance, ...(f.fit.continuity === 'g2' ? { g2: true } : {}), spacing: m.edge, bodySides: [] })
+  const fit = fitNetwork({ patches, curves, nodes: l.nodes, spans: f.spans, smoothness: f.fit.smoothness, robust: f.fit.robust, tolerance: f.fit.tolerance, ...(f.fit.continuity === 'g2' ? { g2: true } : {}), spacing: m.edge, ...(even ? { even } : {}), bodySides: [] })
   return { traced: { nodes: l.nodes, curves, lost: [] }, cells: { faces: [], cells: [], unfilled: [] }, outcomes, fit, split: null, ms: { trace: t1 - t0, cells: 0, map: 0, fit: performance.now() - t1 } }
 }

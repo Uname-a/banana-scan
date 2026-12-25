@@ -1300,6 +1300,18 @@ export interface PatternFeature extends FeatureFlags {
   visible: boolean
 }
 
+/** An edge of a fitted surface's net: the ends of its u lines (u0, u1) and
+ *  of its v lines. */
+export type SurfaceEdge = 'u0' | 'u1' | 'v0' | 'v1'
+
+/** An edge of a fitted surface held on a body's face, or tangent to it. */
+export interface SurfaceSide {
+  edge: SurfaceEdge
+  body: number
+  face: FaceRef
+  mode: 'contact' | 'tangent'
+}
+
 /** The parameters a freeform surface is fitted with — see
  *  core/re/surfaceFit. */
 export interface SurfaceFitParams {
@@ -1320,6 +1332,12 @@ export interface SurfaceFitParams {
   /** The height direction the surface is fitted along, any length — the
    *  way the region faces. Absent: the region's own principal normal. */
   normal?: Vec3
+  /** The way the net's u lines run, any length, laid square to the height
+   *  direction. Absent: along the region's longest way. */
+  along?: Vec3
+  /** Edges of the net held to the faces beside them: the surface ends on the
+   *  face there, with no margin, and tangent to it where asked. */
+  sides?: SurfaceSide[]
 }
 
 /** The box a surface's region was read in off the scan, with what else
@@ -1575,7 +1593,7 @@ export function referencesOf(f: Feature): number[] {
       // Held by hand to a surface fitted before it; what Auto finds is not a
       // reference — with that surface gone the fit is simply free of it.
       const held = f.constrain?.mode === 'force' ? /^surface:(\d+)$/.exec(f.constrain.ref) : null
-      return held ? [Number(held[1])] : []
+      return [...new Set([...(held ? [Number(held[1])] : []), ...(f.fit.sides ?? []).map((x) => x.body)])]
     }
     case 'network': {
       // The bodies its curves run along and its patches meet.

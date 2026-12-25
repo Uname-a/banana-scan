@@ -1438,3 +1438,24 @@ describe('design intent as evidence, the audit, and projection', () => {
   })
 })
 
+describe('a bore of typed-in numbers', () => {
+  it('is a hole’s axis and size, a sketch’s radial plane and a solid, as a fitted one is', async () => {
+    type El = { element: { id: number; name: string; fit: { kind: string; radius: number } } }
+    const bore = (await run<El>('element.construct', { kind: 'cylinder', method: 'cylinder-coords', name: 'Bore', params: { d: 6.6, length: 20, nx: 0, ny: 0, nz: 1, cx: 5, cy: 4, cz: 10 } })).element
+    const cone = (await run<El>('element.construct', { kind: 'cone', method: 'cone-coords', name: 'Sink', params: { d: 9, halfAngle: 45, length: 3, nx: 0, ny: 0, nz: 1, cx: 5, cy: 4, cz: 18.5 } })).element
+    expect(bore.fit).toMatchObject({ kind: 'cylinder', radius: 3.3 })
+    expect((await refused('element.construct', { kind: 'cone', method: 'cone-coords', params: { d: 9, length: 3, nx: 0, ny: 0, nz: 1, cx: 0, cy: 0, cz: 0 } })).message).toMatch(/halfAngle/)
+    await run('reverse.feature.add', { feature: plateSketch('Plate', 0, 30) })
+    const plate = (await run<Brief>('reverse.feature.add', { feature: { kind: 'extrude', sketchId: 'Plate', extent: { kind: 'distance', from: 0, to: 20 } } })).bodies.changed![0]
+    const hole = await run<Brief>('reverse.feature.add', { feature: { kind: 'hole', body: plate.id, axis: { kind: 'element', name: 'Bore' }, depth: null } })
+    expect(hole.feature.status).toBe('ok')
+    expect(plate.volume - hole.bodies.changed![0].volume).toBeCloseTo(Math.PI * 3.3 * 3.3 * 20, 1)
+    const half = await run<Brief>('reverse.feature.add', {
+      feature: { kind: 'sketch', name: 'Half', plane: { kind: 'radial', axis: { kind: 'element', name: 'Bore' }, angleDeg: 0 }, sketch: { shapes: [{ kind: 'circle', center: [4, 0], radius: 1 }] } },
+    })
+    expect(half.feature.status).toBe('ok')
+    const sink = await run<Brief>('reverse.feature.add', { feature: { kind: 'extract', element: cone.id } })
+    const [r1, r2] = [3, 6]
+    expect(sink.bodies.changed!.at(-1)!.volume).toBeCloseTo((Math.PI * 3 * (r1 * r1 + r1 * r2 + r2 * r2)) / 3, 1)
+  })
+})
