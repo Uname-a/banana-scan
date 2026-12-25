@@ -137,6 +137,48 @@ describe('features repeated', () => {
     expect((await run<{ bodies: unknown[] }>('reverse.body.check')).bodies[0]).toMatchObject({ valid: true, closed: true, shells: [1] })
   })
 
+  it('runs a row, a grid and a turn the other way, by the sign or by back', async () => {
+    await plate()
+    await add({ kind: 'sketch', name: 'Spot', plane: at(0), sketch: { entities: [{ id: 1, kind: 'circle', c: [20, 0], r: 3, fixed: true }] } })
+    await add({ kind: 'extrude', name: 'Bore', sketchId: 'Spot', regions: 'all', extent: { kind: 'distance', from: -1, to: 11 }, op: 'cut' })
+    const bores = async () => (await run<{ bodies: { faceList: { kind: string; at: number[]; centroid: number[] }[] }[] }>('reverse.body.describe', { body: 'Plate' })).bodies[0].faceList.filter((f) => f.kind === 'cylinder').map((f) => (f.centroid ?? f.at).slice(0, 2).map((x) => Math.round(x * 1000) / 1000 || 0)).sort((a, b) => a[0] - b[0] || a[1] - b[1])
+    await add({ kind: 'pattern', name: 'Row', features: ['Bore'], mode: 'linear', axis: { kind: 'world', axis: 'x' }, count: 3, step: -15, axis2: { kind: 'world', axis: 'y' }, count2: 2, step2: -12 })
+    expect(await bores()).toEqual([[-10, -12], [-10, 0], [5, -12], [5, 0], [20, -12], [20, 0]])
+    const row = () => useReverse.getState().features.find((f) => f.name === 'Row')
+    expect(row()).toMatchObject({ step: 15, back: true, step2: 12, back2: true })
+    expect((await refused('reverse.feature.update', { feature: 'Row', set: { step: -5, back: false } })).message).toMatch(/the other way already/)
+    // Kept by a project; and back the way it was.
+    const saved = JSON.parse(JSON.stringify(collectReversePart()))
+    resetReverse()
+    applyReversePart(saved)
+    await run('reverse.build', {})
+    expect((await bores())[0]).toEqual([-10, -12])
+    await run('reverse.feature.update', { feature: 'Row', set: { back2: false } })
+    expect(await bores()).toEqual([[-10, 0], [-10, 12], [5, 0], [5, 12], [20, 0], [20, 12]])
+    await run('reverse.feature.update', { feature: 'Row', set: { mode: 'circular', axis: Z, count: 2, step: -90, axis2: null } })
+    expect(await bores()).toEqual([[0, -20], [20, 0]])
+  })
+
+  it('repeats a rib about an axis', async () => {
+    await plate()
+    // A round tray cut into the plate, 6 deep, a rib from its wall inwards.
+    await add({ kind: 'sketch', name: 'Tray', plane: at(0), sketch: { entities: [{ id: 1, kind: 'circle', c: [0, 0], r: 25, fixed: true }] } })
+    await add({ kind: 'extrude', name: 'Hollow', sketchId: 'Tray', regions: 'all', extent: { kind: 'distance', from: 4, to: 11 }, op: 'cut' })
+    const open = volume()
+    await add({ kind: 'sketch', name: 'Line', plane: { kind: 'world', axis: 'y', offset: 0 }, sketch: { entities: [{ id: 1, kind: 'line', a: [8, 10], b: [8, 20], fixed: true }] } })
+    await add({ kind: 'sketch', name: 'Post plan', plane: at(0), sketch: { entities: [{ id: 1, kind: 'circle', c: [0, 0], r: 6, fixed: true }] } })
+    await add({ kind: 'extrude', name: 'Post', sketchId: 'Post plan', regions: 'all', extent: { kind: 'distance', from: 3, to: 9 }, op: 'join' })
+    const before = volume()
+    expect(before - open).toBeCloseTo(36 * Math.PI * 5, 2)
+    await add({ kind: 'rib', name: 'Rib', body: 'Plate', sketchId: 'Line', thickness: 2 })
+    const one = volume() - before
+    // 19 long from post to wall, 2 thick, 4 high, less and more by the arcs.
+    expect(one).toBeGreaterThan(150)
+    await add({ kind: 'pattern', name: 'Ribs', features: ['Rib'], mode: 'circular', axis: Z, count: 6, step: 360 })
+    expect(volume() - before).toBeCloseTo(6 * one, 3)
+    expect(bodies()).toHaveLength(1)
+  })
+
   it('says the copies that land off the part, and refuses what cannot be repeated', async () => {
     await plate()
     await hole()

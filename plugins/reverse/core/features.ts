@@ -1273,6 +1273,14 @@ export interface PatternFeature extends FeatureFlags {
   turn?: boolean
   count: number
   /** Circular: the angle from the first copy to the last, degrees — 360
+  /** Curve only, with `turn`: the one direction the copies turn about, by
+   *  how the path's way turns seen along it. None: every way it turns. */
+  turnAbout?: AxisRef
+  /** The row runs the other way: against the axis, turned the other way
+   *  round, or back along the path. `back2`: the same of the second
+   *  direction. */
+  back?: boolean
+  back2?: boolean
    *  is a full turn, `count` copies round with none on the first (see
    *  patternPitch). Linear: the spacing, millimetres; along
    *  a curve that too, measured along it, or 0 for evenly to its end — round

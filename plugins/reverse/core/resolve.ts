@@ -723,11 +723,13 @@ export function resolveFeatures(
       const curve = f.path === undefined ? undefined : curves.get(f.path)
       const pathSketch = f.path === undefined || curve ? undefined : sketches.get(f.path)
       const chain = pathSketch ? sweepPath(pathSketch, pathSketch.frame.origin) : null
+      const about = f.turn && f.turnAbout ? resolveAxis(f.turnAbout, undefined, ctx) : undefined
       if (!curve && !pathSketch) failed(f, f.path === undefined ? 'The pattern needs a curve or a sketch for its copies to stand along.' : absent(f, f.path, 'The path this pattern runs along is gone.'))
       else if (typeof chain === 'string') failed(f, chain)
+      else if (about === null) failed(f, 'The direction the copies turn about (turnAbout) is gone.')
       else if (!(f.count >= 2)) failed(f, 'A pattern needs a count of two or more.')
       else if (repeated.wrong) failed(f, repeated.wrong)
-      else steps.push({ kind: 'pattern', id: f.id, name: f.name, body: f.body, ...(repeated.features ? { features: repeated.features } : {}), ...(f.skip?.length ? { skip: [...f.skip] } : {}), mode: 'curve', origin: [0, 0, 0], dir: [0, 0, 1], count: f.count, step: Math.max(0, f.step), along: { path: f.path!, what: (curve ?? pathSketch)!.name, ...(chain ? { pieces: chain.pieces } : {}), turn: f.turn === true } })
+      else steps.push({ kind: 'pattern', id: f.id, name: f.name, body: f.body, ...(repeated.features ? { features: repeated.features } : {}), ...(f.skip?.length ? { skip: [...f.skip] } : {}), mode: 'curve', origin: [0, 0, 0], dir: [0, 0, 1], count: f.count, step: Math.max(0, f.step), along: { path: f.path!, what: (curve ?? pathSketch)!.name, ...(chain ? { pieces: chain.pieces } : {}), turn: f.turn === true, ...(about ? { about: about.dir } : {}), ...(f.back ? { back: true } : {}) } })
       continue
     }
     if (f.kind === 'pattern') {
@@ -741,7 +743,7 @@ export function resolveFeatures(
       else if (grid && !((f.step2 ?? 0) > 0)) failed(f, 'The second direction needs a spacing.')
       else if (grid && Math.abs(dot(axis.dir, axis2!.dir)) > 1 - 1e-9) failed(f, 'The two directions of the grid run the same way.')
       else if (repeated.wrong) failed(f, repeated.wrong)
-      else steps.push({ kind: 'pattern', id: f.id, name: f.name, body: f.body, ...(repeated.features ? { features: repeated.features } : {}), ...(f.skip?.length ? { skip: [...f.skip] } : {}), mode: f.mode, origin: axis.origin, dir: axis.dir, count: f.count, step: f.step, ...(grid ? { grid: { dir: axis2!.dir, count: f.count2!, step: f.step2! } } : {}) })
+      else steps.push({ kind: 'pattern', id: f.id, name: f.name, body: f.body, ...(repeated.features ? { features: repeated.features } : {}), ...(f.skip?.length ? { skip: [...f.skip] } : {}), mode: f.mode, origin: axis.origin, dir: f.back ? scale(axis.dir, -1) : axis.dir, count: f.count, step: f.step, ...(grid ? { grid: { dir: f.back2 ? scale(axis2!.dir, -1) : axis2!.dir, count: f.count2!, step: f.step2! } } : {}) })
       continue
     }
     // An extrude pulled from a face of a body has no sketch: the builder

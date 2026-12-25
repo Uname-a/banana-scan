@@ -3909,7 +3909,7 @@ export class Builder {
     if (!step.along) return copyMotions(step)
     const pieces = step.along.pieces ?? this.curves.get(step.along.path)?.pieces
     if (!pieces) throw new Error(`${step.along.what} failed to build, so nothing stands along it.`)
-    const made = motionsAlong({ what: step.along.what, pieces, turn: step.along.turn }, step.count, step.step, middle())
+    const made = motionsAlong({ what: step.along.what, pieces, turn: step.along.turn, about: step.along.about, back: step.along.back }, step.count, step.step, middle())
     if (typeof made === 'string') throw new Error(made)
     return made.motions
   }

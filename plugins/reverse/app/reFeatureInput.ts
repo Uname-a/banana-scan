@@ -424,8 +424,23 @@ export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json
         out.exprs = withoutStep((box as { exprs?: ExprMap }).exprs)
       } else if (!editing && (!has('axis') || !has('step'))) invalid('A pattern about an axis or along one takes axis and step.')
       if (has('turn')) out.turn = input.turn
+      if (has('turnAbout')) {
+        out.turnAbout = input.turnAbout === null ? undefined : axisOf(input.turnAbout as Json)
+        if (input.turnAbout !== null) {
+          if (input.turn === false) invalid('turnAbout is the direction the copies turn about: it does not go with turn: false.')
+          if ((input.mode ?? out.mode ?? (box as { mode?: string }).mode) !== 'curve') invalid('turnAbout is for copies along a curve — about an axis they turn about that.')
+          out.turn = true
+        }
+      }
       if (has('axis2')) out.axis2 = input.axis2 === null ? null : axisOf(input.axis2 as Json)
-      for (const k of ['mode', 'count', 'step', 'count2', 'step2']) if (has(k)) out[k] = input[k]
+      for (const k of ['mode', 'count', 'step', 'count2', 'step2', 'back', 'back2']) if (has(k)) out[k] = input[k]
+      // A row the other way by its step's sign: kept as the length and the way.
+      for (const [step, back] of [['step', 'back'], ['step2', 'back2']] as const) {
+        if (!has(step) || !((input[step] as number) < 0)) continue
+        if (has(back)) invalid(`${step} below 0 runs the row the other way already: give ${back} with a ${step} above 0, or ${step} alone.`)
+        out[step] = -(input[step] as number)
+        out[back] = true
+      }
       if (has('features')) {
         const named = input.features === null ? [] : (input.features as Ref[]).map((r) => featureNamed(r))
         for (const f of named) {

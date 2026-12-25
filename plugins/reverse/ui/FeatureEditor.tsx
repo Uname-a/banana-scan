@@ -1311,6 +1311,24 @@ export function FeatureEditor() {
                 <input type="checkbox" data-test="pattern-turn" checked={d.turn === true} onChange={(e) => set({ turn: e.target.checked })} />
                 <span>Turn the copies with it</span>
               </label>
+              {d.turn && (
+                <label className="field">
+                  <span>Turn about</span>
+                  <RefPicker
+                    value={d.turnAbout ? (d.turnAbout.kind === 'element' ? `element:${d.turnAbout.id}` : d.turnAbout.kind === 'world' && !d.turnAbout.pose ? `world:${d.turnAbout.axis}` : null) : null}
+                    options={options.map((o) => ({ key: o.key, label: o.label, group: o.key.startsWith('element:') ? 'Elements' : 'Coordinate axes' }))}
+                    placeholder="Every way it turns"
+                    testId="pattern-turn-about"
+                    onChange={(key) => set({ turnAbout: options.find((o) => o.key === key)?.ref })}
+                    onHover={(key) => hintAxis(key, options, chosen)}
+                  />
+                </label>
+              )}
+              {d.turn && d.turnAbout && (
+                <button className="chip nominal" data-test="pattern-turn-about-clear" title="Turn every way the curve does" onClick={() => set({ turnAbout: undefined })}>
+                  × every way
+                </button>
+              )}
             </>
           )}
           {d.mode !== 'curve' && <label className="field">
@@ -1330,6 +1348,10 @@ export function FeatureEditor() {
           ) : (
             <Num label="Spacing" testId="pattern-step" slot="step" value={d.step} nominal="length" onCommit={(v) => set({ step: Math.abs(v) })} hint={d.mode === 'curve' ? 'The distance from one copy to the next, along the curve; 0 spreads them evenly to its end' : 'The distance from one copy to the next'} />
           )}
+          <label className="checkrow" title={d.mode === 'circular' ? 'The copies turned the other way round the axis' : 'The copies the other way from the original'}>
+            <input type="checkbox" data-test="pattern-back" checked={d.back === true} onChange={(e) => set({ back: e.target.checked })} />
+            <span>The other way</span>
+          </label>
           {d.mode === 'linear' && (
             <>
               <label className="field">
@@ -1350,6 +1372,10 @@ export function FeatureEditor() {
                   </button>
                   <Num label="Rows" unit="" testId="pattern-count2" slot="count2" value={d.count2} onCommit={(v) => set({ count2: Math.max(1, Math.round(Math.abs(v))) })} hint="Rows along the second direction, the first counted — a grid" />
                   <Num label="Row spacing" testId="pattern-step2" slot="step2" value={d.step2} nominal="length" onCommit={(v) => set({ step2: Math.abs(v) })} hint="The distance from one row to the next" />
+                  <label className="checkrow">
+                    <input type="checkbox" data-test="pattern-back2" checked={d.back2 === true} onChange={(e) => set({ back2: e.target.checked })} />
+                    <span>The rows the other way</span>
+                  </label>
                 </>
               )}
             </>

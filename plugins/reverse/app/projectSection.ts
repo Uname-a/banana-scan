@@ -105,7 +105,7 @@ const LATER_KEYS: Partial<Record<Feature['kind'], readonly string[]>> = {
   fillet: ['full', 'between'],
   sweep: ['sections', 'guides', 'stretch', 'stand', 'twistDeg'],
   loft: ['guides', 'stretch', 'start', 'end', 'closed', 'even'],
-  pattern: ['path', 'features', 'skip'],
+  pattern: ['path', 'features', 'skip', 'back', 'back2'],
   trim: ['take'],
   boolean: ['tolerance', 'solid'],
 }
@@ -133,7 +133,7 @@ export function validateFeatureJson(e: Record<string, unknown>): void {
     if (typeof x === 'object' && x !== null && (x as { pose?: unknown }).pose !== undefined && !isPose((x as { pose?: unknown }).pose)) invalid(path)
   }
   posed(e, 'feature.pose')
-  for (const key of ['plane', 'axis', 'axis2', 'neutral', 'regionBox']) posed(e[key], `feature.${key}.pose`)
+  for (const key of ['plane', 'axis', 'axis2', 'turnAbout', 'neutral', 'regionBox']) posed(e[key], `feature.${key}.pose`)
   if (typeof e.extent === 'object' && e.extent !== null) for (const key of ['plane', 'a', 'b']) posed((e.extent as Record<string, unknown>)[key], `feature.extent.${key}.pose`)
   if (e.kind === 'sketch') {
     const sketch = object(e.sketch, 'feature.sketch')

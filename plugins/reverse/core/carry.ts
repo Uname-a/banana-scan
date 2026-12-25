@@ -104,7 +104,7 @@ function framed(f: Feature, by: Rigid, carried: boolean): Feature {
     case 'revolve':
       return { ...f, axis: movedAxis(f.axis, by, carried) }
     case 'pattern':
-      return { ...f, ...(f.axis ? { axis: movedAxis(f.axis, by, carried) } : {}), ...(f.axis2 ? { axis2: movedAxis(f.axis2, by, carried) } : {}) }
+      return { ...f, ...(f.axis ? { axis: movedAxis(f.axis, by, carried) } : {}), ...(f.axis2 ? { axis2: movedAxis(f.axis2, by, carried) } : {}), ...(f.turnAbout ? { turnAbout: movedAxis(f.turnAbout, by, carried) } : {}) }
     case 'draft':
       return carried || !('frame' in f.neutral) ? { ...f, neutral: movedPlane(f.neutral, by, carried) } : f
     case 'extrude': {

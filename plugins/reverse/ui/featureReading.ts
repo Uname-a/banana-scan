@@ -223,10 +223,10 @@ export function bodyFeatureReading(f: Exclude<Feature, { kind: 'sketch' | 'extru
         const what = f.features ? `${f.features.length} feature${f.features.length === 1 ? '' : 's'}` : 'the body'
         return { text: `${n - (f.skip?.length ?? 0)} of ${n}${f.features ? ` · ${what}` : ''}`, title: `${f.features ? `${what} of ${names(f.body)}` : names(f.body)} ${f.mode === 'circular' ? 'turned about the axis' : f.mode === 'curve' ? `along ${names(f.path!)}` : 'stepped along the axis'}, ${n} in all${out}` }
       }
-      if (f.mode === 'curve') return { text: `${f.count} × ${f.step > 0 ? `every ${len(f.step)}` : 'evenly'}`, title: `${names(f.body)} along ${names(f.path!)}, ${f.count} in all, ${f.step > 0 ? `${len(f.step)} apart along it` : 'evenly to its end'}${f.turn ? ', each turned with it' : ''}` }
+      if (f.mode === 'curve') return { text: `${f.count} × ${f.step > 0 ? `every ${len(f.step)}` : 'evenly'}`, title: `${names(f.body)} along ${names(f.path!)}, ${f.count} in all, ${f.step > 0 ? `${len(f.step)} apart along it` : 'evenly to its end'}${f.back ? ', the other way along it' : ''}${f.turn ? (f.turnAbout ? ', each turned with it about one direction' : ', each turned with it') : ''}` }
       return f.mode === 'linear' && f.axis2 && (f.count2 ?? 1) > 1
         ? { text: `${f.count} × ${f.count2} · ${len(f.step)} × ${len(f.step2 ?? 0)}`, title: `${names(f.body)} in a grid: ${f.count} along its first direction every ${len(f.step)}, ${f.count2} rows every ${len(f.step2 ?? 0)}` }
-        : { text: `${f.count} × ${f.mode === 'circular' ? `over ${Math.round(f.step * 100) / 100}°` : `every ${len(f.step)}`}`, title: `${names(f.body)} ${f.mode === 'circular' ? 'turned about' : 'stepped along'} its axis, ${f.count} in all` }
+        : { text: `${f.count} × ${f.mode === 'circular' ? `over ${Math.round(f.step * 100) / 100}°` : `every ${len(f.step)}`}`, title: `${names(f.body)} ${f.mode === 'circular' ? 'turned about' : 'stepped along'} its axis${f.back ? ' the other way' : ''}, ${f.count} in all` }
     case 'offsetBody':
       return { text: `${f.distance >= 0 ? '+' : '−'}${len(Math.abs(f.distance))}${f.keep ? ' · new body' : ''}`, title: `${names(f.body)} ${f.distance >= 0 ? 'grown' : 'shrunk'} ${len(Math.abs(f.distance))} all round${f.keep ? ', the body kept as it was and the offset a body of its own' : ''}` }
     case 'fill':

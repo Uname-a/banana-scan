@@ -15,7 +15,7 @@ import type { FaceHistory, Shape } from './kernelTypes'
 
 /** The kinds a pattern can repeat on their body: those that take away from
  *  it or add to it where they stand. */
-const REPEATED = new Set<Feature['kind']>(['extrude', 'revolve', 'loft', 'sweep', 'wrap', 'gear', 'extract', 'thicken', 'hole', 'thread', 'fillet', 'chamfer', 'boolean', 'moveFace', 'deleteFace', 'draft', 'pattern'])
+const REPEATED = new Set<Feature['kind']>(['extrude', 'revolve', 'loft', 'sweep', 'wrap', 'gear', 'extract', 'thicken', 'hole', 'thread', 'rib', 'fillet', 'chamfer', 'boolean', 'moveFace', 'deleteFace', 'draft', 'pattern'])
 
 /** Why a feature cannot be repeated by a pattern, or null. */
 export function notRepeated(f: Feature): string | null {

@@ -53,6 +53,22 @@ describe('a pattern along a path', () => {
     expect(motionsAlong({ what: 'L', pieces: l, turn: false }, 5, 10, [0, 0, 0])).toMatch(/at most 4 copies/)
   })
   it('turns with the path, or not', () => {
+    // The other way: the shorter end from the original, and round a loop.
+    const on = motionsAlong({ what: 'L', pieces: l, turn: false, back: true }, 2, 5, [8, 1, 0])
+    if (typeof on === 'string') throw new Error(on)
+    expect(on.motions[1].t[0]).toBeCloseTo(-5, 9)
+    expect(motionsAlong({ what: 'L', pieces: l, turn: false, back: true }, 3, 5, [8, 1, 0])).toMatch(/8\.00 mm of it is left/)
+    // A way that wanders up and down as it turns: about z alone the copies
+    // stand upright, about every way they lean with it.
+    const rough: LoopPiece[] = [{ kind: 'line', a: [0, 0, 0], b: [10, 0, 0.4] }, { kind: 'line', a: [10, 0, 0.4], b: [17.0710678, 7.0710678, 0] }]
+    const lean = (m: { r: ArrayLike<number> }) => (Math.acos(Math.min(1, m.r[8])) * 180) / Math.PI
+    const free = motionsAlong({ what: 'R', pieces: rough, turn: true }, 3, 7, [0, 0, 0])
+    const upright = motionsAlong({ what: 'R', pieces: rough, turn: true, about: [0, 0, 1] }, 3, 7, [0, 0, 0])
+    if (typeof free === 'string' || typeof upright === 'string') throw new Error('no copies')
+    expect(lean(free.motions[2])).toBeGreaterThan(2)
+    expect(lean(upright.motions[2])).toBeLessThan(1e-4)
+    expect((Math.atan2(upright.motions[2].r[3], upright.motions[2].r[0]) * 180) / Math.PI).toBeCloseTo(45, 4)
+    expect(motionsAlong({ what: 'R', pieces: [{ kind: 'line', a: [0, 0, 0], b: [0, 0, 9] }], turn: true, about: [0, 0, 1] }, 3, 0, [0, 0, 0])).toMatch(/copy 0.*runs along the direction its copies are to turn about/)
     const turned = motionsAlong({ what: 'Q', pieces: quarter, turn: true }, 2, 0, [10, 0, 0])
     const kept = motionsAlong({ what: 'Q', pieces: quarter, turn: false }, 2, 0, [10, 0, 0])
     if (typeof turned === 'string' || typeof kept === 'string') throw new Error('refused')
