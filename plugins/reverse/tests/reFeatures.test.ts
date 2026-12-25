@@ -395,6 +395,15 @@ describe('features on a body', () => {
     expect(out.results.map((r) => r.status + (r.message ? ':' + r.message : ''))).toEqual(['ok', 'ok', 'ok'])
     expect(out.bodies.find((b) => b.id === 2)!.volume).toBeCloseTo(40 * 20 * 4 - 24 * 12 * 4, 3)
     expect(made).toBe(1)
+    // One that cannot be made fails the step that reads it, not the build.
+    builder.setScan(() => {
+      throw new Error('no memory for the scan')
+    })
+    builder.readyScan()
+    const without = await build(builder, features)
+    expect(without.results.map((r) => r.status)).toEqual(['ok', 'ok', 'failed'])
+    expect(without.results[2].message).toMatch(/no memory for the scan/)
+    expect(without.bodies.find((b) => b.id === 2)!.volume).toBeCloseTo(40 * 20 * 4, 3)
     builder.dispose()
   })
 

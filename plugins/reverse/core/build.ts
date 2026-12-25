@@ -382,9 +382,14 @@ export class Builder {
   private regions = new Map<string, { paths: ScanPaths; mesh: RegionMesh; readings: Map<string, NetworkReading> }>()
 
   /** The scan made ready for the steps that read it, ahead of them, so that
-   *  no step's own time holds the making of it. */
+   *  no step's own time holds the making of it. A scan it cannot be made of —
+   *  no memory left for it — fails the steps that read it, and no others. */
   readyScan(): void {
-    void this.scan
+    try {
+      void this.scan
+    } catch {
+      // Told by each step that asks for it.
+    }
   }
 
   setScan(surface: ScanGiven, positions: Float32Array | null = null, triangles: Uint32Array | null = null): void {
