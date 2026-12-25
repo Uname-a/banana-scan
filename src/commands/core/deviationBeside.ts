@@ -105,7 +105,8 @@ export async function measureAgainstBeside({ of = 'scan', show }: { of?: BesideO
     useBeside.getState().setPainted(of)
     await nextFrame(sceneOf())
   }
-  const read = beside().figures(of)!
+  const read = beside().figures(of)
+  if (!read) throw new CommandError('failed', 'The scan, the part or the reference beside it changed while it was read — measure again.')
   return {
     of,
     against: useBeside.getState().beside!.source.name,

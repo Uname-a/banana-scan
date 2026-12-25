@@ -26,7 +26,7 @@ import { scanMoved } from './scanEvents'
 import { surfacesMoved } from './surfaces'
 import { usePrefs } from '../state/prefsStore'
 import { boundLength, type BoundLength } from './useUnits'
-import { msg, wordsOf, type Message } from '../i18n'
+import { MessageError, msg, wordsOf, type Message } from '../i18n'
 
 /** The lengths of a note written now, in the units shown when it is. */
 const shownLength = (): BoundLength => boundLength(usePrefs.getState().units)
@@ -67,8 +67,12 @@ export function partAlignment({ clientRef, sceneRef, imports, maps, fieldDirecti
    *  deviation map on it. The reference beside the part goes along where the
    *  model does (`carry`) — but where the scan is moved onto it
    *  (`ontoBeside`), which it stands still for and the best fit is kept
-   *  through. True when it went through. */
-  const applyRigidToPart = (m: Rigid, { reset = false, on = null, carry = false, ontoBeside = false }: { reset?: boolean; on?: AppliedReferences | null; carry?: boolean; ontoBeside?: boolean } = {}) => imports.run(() => historyAsync(msg('history.alignPart'), async () => {
+   *  through. `unless` is asked once whatever was being read in has landed:
+   *  a move worked out for a scan that has gone is not made on the next.
+   *  True when it went through. */
+  const applyRigidToPart = (m: Rigid, { reset = false, on = null, carry = false, ontoBeside = false, unless }: { reset?: boolean; on?: AppliedReferences | null; carry?: boolean; ontoBeside?: boolean; unless?: () => Message | null } = {}) => imports.run(() => historyAsync(msg('history.alignPart'), async () => {
+    const stale = unless?.()
+    if (stale) throw new MessageError(stale)
     useStore.setState({ busy: true })
     try {
       clearPreview()

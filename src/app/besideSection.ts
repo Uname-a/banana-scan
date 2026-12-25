@@ -5,10 +5,11 @@
 // so that a build from before it keeps it and writes it back
 // (projectSections.ts); a project without one opens with none.
 
-import { rigidFromJson, rigidToJson, memberName, type RigidJson } from '../core/project/manifest'
+import { rigidFromJson, rigidToJson, memberName, type RigidJson, type ScanPart } from '../core/project/manifest'
 import { isMemberName } from '../core/project/validation'
 import { meshUnitsOf, type MeshUnits } from '../core/meshUnits'
 import { useBeside, type BesideFit, type BesideReference } from '../state/besideStore'
+import { useStore } from '../state/store'
 import type { ProjectSection } from './projectSections'
 
 const BESIDE_STEM = 'beside'
@@ -21,7 +22,15 @@ export interface BesidePart {
   /** The file's coordinates into the scan's frame. */
   pose: RigidJson
   fit?: BesideFit
+  /** Where the scan stood and how it was scaled under `fit`: a build from
+   *  before this part keeps it as it is while the scan moves on. */
+  fittedAt?: ScanAt
   shown: boolean
+}
+
+interface ScanAt {
+  alignment: RigidJson | null
+  scale: number
 }
 
 const malformed = (what: string): never => {
@@ -44,6 +53,15 @@ function checked(value: unknown, members: ReadonlyMap<string, Uint8Array>): Besi
   return p
 }
 
+const scanAt = (): ScanAt => {
+  const { appliedAlignment, scanScale } = useStore.getState()
+  return { alignment: appliedAlignment ? rigidToJson(appliedAlignment) : null, scale: scanScale?.factor ?? 1 }
+}
+
+/** Whether the project's scan is where it was fitted. */
+const fitStands = (at: ScanAt | undefined, scan: ScanPart | null): boolean =>
+  !at || (scan !== null && JSON.stringify(at.alignment) === JSON.stringify(scan.appliedAlignment) && at.scale === (scan.scaled?.factor ?? 1))
+
 /** The section, put in place through `open` — the file read again, standing
  *  as it was saved — and `clear`, for a project without one. */
 export function besideSection({ open, clear }: {
@@ -62,7 +80,7 @@ export function besideSection({ open, clear }: {
         member,
         ...(beside.source.units && beside.source.units !== 'mm' ? { units: beside.source.units } : {}),
         pose: rigidToJson(beside.pose),
-        ...(beside.fit ? { fit: beside.fit } : {}),
+        ...(beside.fit ? { fit: beside.fit, fittedAt: scanAt() } : {}),
         shown,
       }
     },
@@ -71,9 +89,9 @@ export function besideSection({ open, clear }: {
       if (value !== undefined) checked(value, members)
       return clear
     },
-    restore: async (value, { members }) => {
+    restore: async (value, { manifest, members }) => {
       const file = new File([members.get(value.member) as BlobPart], value.fileName)
-      await open(file, meshUnitsOf(value.units) ?? 'mm', { pose: rigidFromJson(value.pose), fit: value.fit ?? null, shown: value.shown })
+      await open(file, meshUnitsOf(value.units) ?? 'mm', { pose: rigidFromJson(value.pose), fit: value.fit && fitStands(value.fittedAt, manifest.scan) ? value.fit : null, shown: value.shown })
     },
     watch: (changed) => useBeside.subscribe((s, was) => {
       if (s.beside !== was.beside || s.shown !== was.shown) changed()

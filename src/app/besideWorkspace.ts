@@ -9,7 +9,7 @@
 
 import type { RefObject } from 'react'
 import { deviationScale, type DeviationStats } from '../core/deviation/deviation'
-import type { PointPair } from '../core/deviation/align'
+import type { AlignResult, PointPair } from '../core/deviation/align'
 import { referenceCoverage, wantedSpacing, type ReferenceCoverage, type ReferenceSamples } from '../core/deviation/onReference'
 import { rigidCompose, rigidInvert, type Rigid } from '../core/deviation/rigid'
 import { colormapById, paintField, paintKey, type FieldScale } from '../core/field/colormap'
@@ -32,7 +32,7 @@ import { besideSection } from './besideSection'
 import { prepareNominal, runImport, type PreparedNominal } from './imports'
 import type { ImportQueue } from './importQueue'
 import type { partAlignment } from './partAlignment'
-import { onPartMesh, partMesh } from './partMesh'
+import { onPartMesh, partMesh, partVersion } from './partMesh'
 import { registerProjectSection } from './projectSections'
 import { onScan } from './scanEvents'
 import { boundLength } from './useUnits'
@@ -131,12 +131,17 @@ export function besideWorkspace({ clientRef, sceneRef, imports, alignment }: {
 
   // ---- the file ----------------------------------------------------------------
 
+  /** The file the worker has, by the source the store has it under: not
+   *  always the store's, while a step of the history is made or taken back. */
+  let standing: BesideReference['source'] | null = null
+
   /** Put a file in the worker and on the stage — or none. The store is the
    *  caller's to set: a step of the history puts its own back. */
   const load = async (source: BesideReference['source'] | null): Promise<PreparedNominal | null> => {
     const client = clientRef.current!
     if (!source) {
       await client.commitImport({ beside: null })
+      standing = null
       geometry = null
       dropReadings()
       return null
@@ -148,6 +153,7 @@ export function besideWorkspace({ clientRef, sceneRef, imports, alignment }: {
     } finally {
       await client.discardImport([prepared.id])
     }
+    standing = prepared.source
     geometry = prepared.mesh
     dropReadings()
     return prepared
@@ -164,7 +170,8 @@ export function besideWorkspace({ clientRef, sceneRef, imports, alignment }: {
         const { mesh, source } = (await load({ name: file.name, file, units: read }))!
         useBeside.setState({ shown: true })
         useBeside.getState().put(besideAt({ source, vertices: mesh.vertexCount, triangles: mesh.triangleCount, step: mesh.step ?? null }))
-        sceneRef.current?.frameAll()
+        // Wherever its own coordinates put it, which may be far off the scan.
+        sceneRef.current?.fitToView()
         const store = useStore.getState()
         store.setStatus(msg('beside.status.opened', { name: file.name, n: mesh.triangleCount }))
         if (mesh.step?.warning) {
@@ -187,7 +194,8 @@ export function besideWorkspace({ clientRef, sceneRef, imports, alignment }: {
 
   /** Let go of with the session: no step, the history starts afresh. */
   const clear = () => {
-    if (useBeside.getState().beside) void clientRef.current?.commitImport({ beside: null }).catch(() => {})
+    if (standing) void clientRef.current?.commitImport({ beside: null }).catch(() => {})
+    standing = null
     geometry = null
     dropReadings()
     useBeside.setState({ beside: null, shown: true, painted: null })
@@ -207,23 +215,22 @@ export function besideWorkspace({ clientRef, sceneRef, imports, alignment }: {
     if (!beside) throw new MessageError(msg('beside.error.none'))
     const { scanVersion, besideVersion } = client
     const store = useStore.getState()
+    const { appliedAlignment, statusText } = store
+    const moved = () => scanVersion !== client.scanVersion || besideVersion !== client.besideVersion || appliedAlignment !== useStore.getState().appliedAlignment || useBeside.getState().beside?.pose !== beside.pose
     useStore.setState({ busy: true, statusText: msg('beside.status.fitting', { name: beside.source.name }) })
-    let fit
+    let fit: AlignResult | null = null
     try {
       fit = mode === 'local'
         ? await client.alignLocal(vertices ?? new Uint32Array(0), rigidInvert(beside.pose), searchDistance, 'beside')
         : await client.align(mode === 'points' ? (pairs ?? []) : null, null, 'beside')
-    } catch (e) {
-      store.setStatus('')
-      throw e
     } finally {
       useStore.setState({ busy: false })
+      if (!fit) store.setStatus(statusText)
     }
     if (!fit) throw new MessageError(msg('deviation.status.stopped'))
-    if (scanVersion !== client.scanVersion || besideVersion !== client.besideVersion) throw new MessageError(msg('beside.error.changed'))
     // The fit takes the scan into the file's coordinates; it stands posed.
     const move = rigidCompose(beside.pose, fit.transform)
-    if (!(await alignment.applyRigidToPart(move, { carry, ontoBeside: true }))) throw new Error(english(useStore.getState().errorText ?? ''))
+    if (!(await alignment.applyRigidToPart(move, { carry, ontoBeside: true, unless: () => (moved() ? msg('beside.error.changed') : null) }))) throw new Error(english(useStore.getState().errorText ?? ''))
     const { source, rms, matched, sampled, iterations, ambiguous, underconstrained } = fit
     useBeside.getState().put({ ...beside, fit: { source, rms, matched, sampled, iterations, ...(ambiguous ? { ambiguous } : {}), ...(underconstrained ? { underconstrained } : {}) } })
     if (!useDeviation.getState().align) sceneRef.current?.frameAll()
@@ -239,13 +246,15 @@ export function besideWorkspace({ clientRef, sceneRef, imports, alignment }: {
     const client = clientRef.current!
     const { beside } = useBeside.getState()
     if (!beside) throw new MessageError(msg('beside.error.none'))
-    const mesh = of === 'part' ? await partMesh() : null
-    if (of === 'part' && !mesh) throw new MessageError(msg('beside.error.noPart'))
-    const d = useDeviation.getState()
+    // Taken before the part is meshed, which is in the frame the scan has now.
     const { scanVersion, besideVersion } = client
     const placed = useStore.getState().appliedAlignment
+    const mesh = of === 'part' ? await partMesh() : null
+    if (of === 'part' && !mesh) throw new MessageError(msg('beside.error.noPart'))
+    const part = partVersion()
+    const d = useDeviation.getState()
     const got = await client.deviateBeside(rigidInvert(beside.pose), d.mapFacingDeg, mesh ? { ...mesh, spacing: wantedSpacing(d.tolerance) } : undefined)
-    const same = scanVersion === client.scanVersion && besideVersion === client.besideVersion && placed === useStore.getState().appliedAlignment && useBeside.getState().beside?.pose === beside.pose
+    const same = scanVersion === client.scanVersion && besideVersion === client.besideVersion && placed === useStore.getState().appliedAlignment && useBeside.getState().beside?.pose === beside.pose && (of === 'scan' || part === partVersion())
     if (!same) return null
     const map: BesideMap = { values: got.values, samples: got.samples ?? null, suggestedRange: got.suggestedRange, suggestedMaxDistance: got.suggestedMaxDistance, search: got.search ?? null, version: ++versions }
     readings[of] = map
@@ -305,6 +314,9 @@ export function besideWorkspace({ clientRef, sceneRef, imports, alignment }: {
     const stops = [
       useBeside.subscribe(draw),
       useDeviation.subscribe((s, was) => {
+        // The main comparison made anew, or against an element: that is what
+        // is asked for now, and its map is shown.
+        if ((s.align !== was.align || s.source !== was.source) && useBeside.getState().painted) useBeside.getState().setPainted(null)
         if (s.range !== was.range || s.rangeLow !== was.rangeLow || s.rangeAuto !== was.rangeAuto || s.maxDistance !== was.maxDistance || s.maxDistanceAuto !== was.maxDistanceAuto || s.bands !== was.bands) draw()
       }),
       usePrefs.subscribe((s, was) => {
@@ -344,7 +356,9 @@ export function besideWorkspace({ clientRef, sceneRef, imports, alignment }: {
         // before the stores say so.
         beforeRestore: async (patch) => {
           const to = patch.beside as BesideKept | undefined
-          if (to && to.beside?.source !== useBeside.getState().beside?.source) await load(to.beside?.source ?? null)
+          if (!to || (to.beside?.source ?? null) === standing) return
+          await load(to.beside?.source ?? null)
+          standing = to.beside?.source ?? null
         },
       }),
       registerProjectSection(besideSection({

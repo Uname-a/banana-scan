@@ -31,6 +31,7 @@ export function keepComparison(m: Rigid, maps: ScanMaps, fieldDirections: WeakMa
       align,
       globalAlign: d.globalAlign === d.align ? align : d.globalAlign && fit(d.globalAlign),
       pairs: d.pairs.map((p) => ({ ...p, scan: at(p.scan) })),
+      pendingScan: d.pendingScan && at(d.pendingScan),
       probes: d.probes.map((p) => ({ ...p, point: at(p.point) })),
     }
   })
