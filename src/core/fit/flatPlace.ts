@@ -11,7 +11,9 @@
 // wider than the search's own limit against a cylinder far out of scale — and
 // a quadric height field through it, the rounded edges the surface runs out
 // into left out. It is a flat when that bends to no radius near one the part
-// could hold and leaves little over, and the seeds lie on it.
+// could hold and leaves little over, and the seeds lie on it, clear of what
+// was left out: beside a rounded edge the search has the edge in its reach,
+// and finds its radius.
 
 import type { MeshGraph, Vec3 } from '../types'
 import { acquireStamps } from '../geometry/scratch'
@@ -24,6 +26,9 @@ const FLOOD_DEG = 50
 /** The field is first laid through the points whose normals are within this
  *  of the way the place faces: the edges would bend it to themselves. */
 const FACING_DEG = 12
+/** A seed whose own normal is further off than this lies on the rim, where a
+ *  round may begin as well. */
+const RIM_DEG = 30
 /** Vertices the height field is fitted through, at most. */
 const SAMPLE = 20_000
 /** What the height field may leave, rms, as a share of the face's width: a
@@ -40,6 +45,11 @@ const LEAST_SCATTER = 1e-4
  *  edges two thirds, a round only a strip. */
 const ROUNDS = 8
 const STAYS = 0.6
+/** The points nearest the seeds, as many as the search's smallest patch
+ *  (regionGrow.ts), and the share of them that may lie off the field: more,
+ *  and the round beside the flat is within the search's reach. */
+const ABOUT = 1500
+const STRAY = 0.01
 
 /** Whether the surface about `seeds` is flat as far as `radius` goes: bent, if
  *  at all, to a larger one. `near` is some of it, for the way it faces. */
@@ -57,6 +67,12 @@ export function flatAbout(g: MeshGraph, seeds: ArrayLike<number>, near: ArrayLik
   const len = Math.hypot(d[0], d[1], d[2])
   if (!(len > 0)) return false
   for (let k = 0; k < 3; k++) d[k] /= len
+
+  const rim = Math.cos((RIM_DEG * Math.PI) / 180)
+  for (let i = 0; i < seeds.length; i++) {
+    const j = seeds[i] * 3
+    if (Math.abs(n[j] * d[0] + n[j + 1] * d[1] + n[j + 2] * d[2]) < rim) return false
+  }
 
   const cos = Math.cos((FLOOD_DEG * Math.PI) / 180)
   const { stamp, gen } = acquireStamps(g, g.vertexCount)
@@ -156,6 +172,16 @@ export function flatAbout(g: MeshGraph, seeds: ArrayLike<number>, near: ArrayLik
     const x = p[j] - p[s], y = p[j + 1] - p[s + 1], z = p[j + 2] - p[s + 2]
     if (off(x * u[0] + y * u[1] + z * u[2], x * w[0] + y * w[1] + z * w[2], x * d[0] + y * d[1] + z * d[2]) > most) return false
   }
+  // The surface was walked outward from the seeds: its first points are those
+  // about them.
+  const about = Math.min(ABOUT, reached.length)
+  let stray = 0
+  for (let i = 0; i < about; i++) {
+    const j = reached[i] * 3
+    const x = p[j] - p[s], y = p[j + 1] - p[s + 1], z = p[j + 2] - p[s + 2]
+    if (off(x * u[0] + y * u[1] + z * u[2], x * w[0] + y * w[1] + z * w[2], x * d[0] + y * d[1] + z * d[2]) > most) stray++
+  }
+  if (stray > STRAY * about) return false
   // The strongest bend: the larger eigenvalue of the second derivatives.
   const bend = Math.abs(q[3] + q[5]) + Math.hypot(q[3] - q[5], q[4])
   // The width: that of an even strip with the scatter found across the face.

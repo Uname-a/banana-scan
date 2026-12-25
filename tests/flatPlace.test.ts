@@ -65,6 +65,17 @@ describe('a place that is flat', () => {
     const g = sheet(82, 60, 0.4, edge, 0.004)
     expect(flat(g, 10, 5)).toBe(true)
     expect(flat(g, 37 + 3 * Math.sin(0.6), 5)).toBe(false)
+    // Nor so near one that the search has it in reach and finds its radius.
+    expect(flat(g, 34, 5)).toBe(false)
+  })
+
+  it('is not one where the click is on its rim', () => {
+    // A face of 60 mm and the wall that goes down from its sharp edge.
+    const g = sheet(100, 60, 0.4, (x) => (x < 10 ? [x, 0] : [10, 10 - x]))
+    const s = nearest(g, 10, 0)
+    const top = nearest(g, 0, 0)
+    expect(flatAbout(g, [top], [top], 4 * 0.8 * g.bboxDiag)).toBe(true)
+    expect(flatAbout(g, [s], [top], 4 * 0.8 * g.bboxDiag)).toBe(false)
   })
 
   it('is not one when it bends to a round the part could hold, or in waves', () => {
