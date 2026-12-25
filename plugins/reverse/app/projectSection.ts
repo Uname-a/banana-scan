@@ -138,6 +138,7 @@ export function validateFeatureJson(e: Record<string, unknown>): void {
     for (const p of array(route.points, 'sweep.route.points')) vector(p, 3, 'sweep.route.points')
     fields(route, 'bendRadius', 'number', 'sweep.route')
   }
+  if (e.kind === 'split' && typeof e.keep === 'object') for (const p of array(object(e.keep, 'split.keep').at, 'split.keep.at')) vector(p, 3, 'split.keep.at')
   if (e.kind === 'import') {
     const file = object(e.file, 'import.file')
     fields(file, 'key name', 'string', 'import.file')

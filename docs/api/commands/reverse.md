@@ -420,6 +420,7 @@ Add a feature at the end of the list (at the rollback bar), as the panel’s box
 | `detail` | "none" \| "brief" \| "full" |  | none: id, status, the bar, failed and what was read by number (fitted, picked, rounds, accept, moved); brief (the default): the row, regions, the bodies changed, made and picked; full: the feature as stored, every body, made. |
 | `after` | number \| string |  | A feature, by id or by name. |
 | `limit` | number |  | Seconds the build may spend on a step of the features added — for a round or a chamfer that may not finish: one in play longer is stopped as reverse.build.stop stops it, the feature suppressed (picks and numbers kept) and the part built without it, and this call fails saying so, with the earlier rounds its edges run into. The steps of other features keep the session's limit (300 s); a failed round's diagnosis counts against it. Not in a batch run deferred, whose build comes at its end. (*> 0*) |
+| `preview` | boolean \| "brief" |  | For a split alone: nothing is added; the answer is the pieces it would cut, the largest first (100 at most) — each with a point on it (at, to keep it by: keep { at }), its volume (a sheet’s: area), box, faces, whether it would be kept, its openEdges ({ length, line }, a sheet’s rim) and triangles ({ count, positions, indices }, flat). "brief": the lines and triangles counted only. refused says why the split as asked would keep none. |
 
 Names new things at `feature.name`, `features[].name`, unique among sketches and features.
 

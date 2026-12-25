@@ -55,6 +55,7 @@ import { sameSurface } from './kernelMath'
 import type { RawFace } from './kernelTypes'
 import { sharedSolid } from './overlapMesh'
 import { volumeRefusal, type GuardAsk } from './booleanGuard'
+import { piecesAt, readPieces, type SplitPiece, type SplitPieces, words } from './splitPieces'
 import { type PieceSaid, planeWords, sideOfBox, SPLIT_TIE, splitWords, takesAllWords } from './splitWords'
 import { FUZZY_COARSE_MM, FUZZY_MM, isTrap, KernelError, KernelTrap } from './kernelOps'
 import { edgesAsked, type RoundsAround, type TrapEdges } from './trapEdges'
@@ -2739,6 +2740,7 @@ export class Builder {
             }
           }
           if (fragments.length < 2) throw new Error('The sheet does not cut the body into parts — it has to cross the body from side to side.')
+          this.cutSeen?.(fragments)
           if (between) {
             wall ??= this.betweenFragments(fragments, against)
             if (wall.crossed) throw new Error(crossedWords)
@@ -2763,6 +2765,7 @@ export class Builder {
                 : 'No fragment to keep.',
           )
         }
+        this.cutSeen?.(fragments, kept)
         const acc = fuseAll(this.kernel, [...kept, ...(within?.outer ?? [])])
         for (const f of fragments) if (!kept.includes(f)) k.release(f)
         // The kernel tracks no history for a split: each face of the kept
@@ -3088,14 +3091,57 @@ export class Builder {
     }
   }
 
-  /** The fragments of a split to keep: those on the scan, or the largest
-   *  or the smallest by volume. A fragment is on the scan when the share
+  /** Told of a split's pieces before one is kept, and of those it keeps —
+   *  set while splitPieces reads them. */
+  private cutSeen: ((pieces: readonly Shape[], kept?: readonly Shape[]) => void) | null = null
+
+  /**
+   * The pieces a split would cut its body into, on the bodies as the last
+   * build left them: cut as the build would cut it, read (splitPieces.ts)
+   * and let go. Nothing is kept: the bodies and what the next build takes
+   * up from stay as they are. A split that cuts, but keeps none of its
+   * pieces as asked, answers them with why.
+   */
+  splitPieces(step: BuildStep): SplitPieces {
+    const k = this.kernel
+    if (step.kind === 'failed') throw new Error(step.message)
+    if (step.kind !== 'split') throw new Error('Only a split has pieces to look at before one is kept.')
+    const body = this.bodyFor(step)
+    const chord = meshDeflection(diagonalOf(k, body.shape))
+    let shapes: readonly Shape[] = []
+    let pieces: SplitPiece[] = []
+    let refused: string | undefined
+    this.cutSeen = (cut, kept) => {
+      if (kept) kept.forEach((s) => (pieces[shapes.indexOf(s)].kept = true))
+      else [shapes, pieces] = [[...cut], readPieces(k, cut, body.surface === true, chord)]
+    }
+    try {
+      k.release(this.applyToBody(step).shape)
+    } catch (e) {
+      if (pieces.length === 0 || isTrap(e) || k.trapped !== null) throw e
+      refused = withoutCallName(e instanceof Error ? e.message : String(e))
+    } finally {
+      this.cutSeen = null
+      this.stepWarnings = []
+      this.edgesInPlay = null
+    }
+    return { surface: body.surface === true, pieces: pieces.sort((a, b) => b.size - a.size), ...(refused !== undefined ? { refused } : {}) }
+  }
+
+  /** The fragments of a split to keep: those points name, those on the
+   *  scan, or the largest or the smallest by volume. A fragment is on the scan when the share
    *  of its faces' sample points within the tolerance of the scan is at
    *  least the overlap — the fragment of a pocket has the pocket's roof
    *  where the scan has its floor, and falls out. */
   private keepFragments(fragments: readonly Shape[], step: Extract<BuildStep, { kind: 'split' }>, sheet = false, leaveOut?: (p: Vec3) => boolean): Shape[] {
     const k = this.kernel
     const scan = this.scan
+    if (typeof step.keep === 'object') {
+      return piecesAt(k, fragments, step.keep.at, step.tolerance, (at, off) => {
+        // units-ok: build message, also the agent's answer
+        this.stepWarnings.push(`The point (${words(at)}) that names a piece to keep lies ${off.toFixed(2)} mm off the nearest one, which was kept — look that it is the one meant.`)
+      })
+    }
     if (step.keep === 'scan' && scan) {
       const kept: Shape[] = []
       for (const f of fragments) {
@@ -3281,6 +3327,7 @@ export class Builder {
         }
       }
       if (pieces.length < 2) throw new Error(`The tools do not cut ${body.name} into pieces — a tool has to cross the sheet from edge to edge.`)
+      this.cutSeen?.(pieces)
       kept = this.keepFragments(pieces, step, true)
     } catch (e) {
       for (const p of pieces) k.release(p)
@@ -3292,6 +3339,7 @@ export class Builder {
       for (const p of pieces) k.release(p)
       throw new Error(step.keep === 'scan' ? `No piece of ${body.name} lies on the scan within the tolerance — widen it, or keep the largest.` : 'No piece to keep.')
     }
+    this.cutSeen?.(pieces, kept)
     let sewn: { shape: Shape; pieces: number }
     try {
       sewn = kept.length === 1 ? { shape: kept[0], pieces: 1 } : k.sewSheet(kept, SHEET_SEW_MM)

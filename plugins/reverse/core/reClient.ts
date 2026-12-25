@@ -21,6 +21,7 @@ import type { ScanSide, SparseField } from './liveMap'
 import { isKernelEvent, type ReWorkerEvent } from './reEvents'
 import type { ReWorkerRequest, ReWorkerResponse } from './reService'
 import type { Sketch } from './sketch'
+import type { SplitPieces } from './splitPieces'
 import type { TrapEdges } from './trapEdges'
 
 export interface BuildAnswer {
@@ -347,6 +348,13 @@ export class ReClient {
     const requestId = this.nextId++
     const res = await this.request<Extract<ReWorkerResponse, { type: 'fillet-try-ok' }>>({ type: 'fillet-try', requestId, stepId, sizes }, [], HEAVY_MS)
     return res.tried
+  }
+
+  /** The pieces a split would cut, none kept — see Builder.splitPieces. */
+  async splitPieces(step: BuildStep): Promise<SplitPieces> {
+    const requestId = this.nextId++
+    const res = await this.request<Extract<ReWorkerResponse, { type: 'split-pieces-ok' }>>({ type: 'split-pieces', requestId, step }, [], HEAVY_MS)
+    return res.cut
   }
 
   /** The given solid bodies of the last build, meshed to a chord — with

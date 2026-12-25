@@ -137,7 +137,7 @@ function threadSize(standard: ThreadStandard, input: Json): { diameter: number; 
 /** The fields of a feature's box from what was handed in — all of them for
  *  a new feature, those given for an edit; `box` is the box as it stands,
  *  `editing` whether it was opened on a feature. */
-function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json, box: FeatureDraft, editing: boolean): Json {
+export function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json, box: FeatureDraft, editing: boolean): Json {
   const has = (k: string) => input[k] !== undefined
   const out: Json = {}
   const d = editing ? box : null
@@ -465,7 +465,7 @@ function boxFields(s: ReverseSession, kind: FeatureDraftKind, input: Json, box: 
 }
 
 /** Why a feature's box will not make its feature. */
-function notReady(d: FeatureDraft): string {
+export function notReady(d: FeatureDraft): string {
   if (d.kind === 'thread') return threadProblem(d) ?? (d.face === null ? 'Pick the round face to thread.' : 'The thread needs a length, starting on the face.')
   if ('body' in d && d.body === null) return 'Name the body it works on.'
   if (d.kind === 'import') return 'An import takes its file through reverse.import.step.'

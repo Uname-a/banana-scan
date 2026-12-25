@@ -819,7 +819,13 @@ export interface SheetFeature extends FeatureFlags {
  *  part), simply the largest or the smallest, or those lying between the
  *  sheets — a fragment with a face on every one of the tools: the wall
  *  between a part's outer and inner skin, each fitted to the scan. */
-export type SplitKeep = 'scan' | 'largest' | 'smallest' | 'between'
+export type SplitKeep = 'scan' | 'largest' | 'smallest' | 'between' | SplitKeepAt
+
+/** The fragments kept named by points on them, in the scan's frame: at every
+ *  build the piece nearest each point (splitPieces.ts piecesAt). */
+export interface SplitKeepAt {
+  at: Vec3[]
+}
 
 /** Which way a sheet is thickened: along its normal (out), against it
  *  (in), or half the thickness each way (both). */

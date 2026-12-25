@@ -96,7 +96,7 @@ export function featureDraftReady(d: FeatureDraft): boolean {
     case 'sheet':
       return d.sketchId !== null && Math.abs(d.to - d.from) > 1e-9
     case 'split':
-      return d.body !== null && d.tools.length > (d.keep === 'between' ? 1 : 0) && !d.tools.includes(d.body) && d.tolerance > 0 && d.overlap > 0 && d.overlap <= 1
+      return d.body !== null && (typeof d.keep !== 'object' || d.keep.at.length > 0) && d.tools.length > (d.keep === 'between' ? 1 : 0) && !d.tools.includes(d.body) && d.tolerance > 0 && d.overlap > 0 && d.overlap <= 1
     case 'thicken':
       return d.sheet !== null && d.thickness > 0
     case 'wrap':

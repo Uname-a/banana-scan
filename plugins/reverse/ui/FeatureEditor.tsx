@@ -828,7 +828,8 @@ export function FeatureEditor() {
           </div>
           <label className="field">
             <span>Keep</span>
-            <select data-test="split-keep" value={d.keep} onChange={(e) => set({ keep: e.target.value as SplitKeep })}>
+            <select data-test="split-keep" value={typeof d.keep === 'object' ? 'at' : d.keep} onChange={(e) => e.target.value !== 'at' && set({ keep: e.target.value as SplitKeep })}>
+              {typeof d.keep === 'object' && <option value="at">The {d.keep.at.length === 1 ? `${piece} at a point` : `${piece}s at ${d.keep.at.length} points`}</option>}
               <option value="scan">The {piece}s on the scan</option>
               <option value="largest">The largest {piece}{ofSheet ? ', by area' : ''}</option>
               <option value="smallest">The smallest {piece}{ofSheet ? ', by area' : ''}</option>

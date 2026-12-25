@@ -443,6 +443,7 @@ export function resolveFeatures(
     if (f.kind === 'split') {
       if (f.tools.length === 0) failed(f, 'Pick a sheet or a body to split with.')
       else if (f.tools.includes(f.body)) failed(f, 'A body cannot split itself.')
+      else if (typeof f.keep === 'object' && f.keep.at.length === 0) failed(f, 'Give a point on each piece to keep.')
       else if (f.keep === 'between' && f.tools.length < 2) failed(f, 'Keeping what lies between the sheets takes two sheets or more — the skins the wall lies between.')
       else steps.push({ kind: 'split', id: f.id, name: f.name, body: f.body, tools: f.tools, keep: f.keep, tolerance: f.tolerance, overlap: f.overlap, ...(f.within !== undefined ? { within: f.within } : {}) })
       continue

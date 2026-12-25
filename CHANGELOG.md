@@ -10,6 +10,15 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **The pieces of a cut, seen before one is kept** (Reverse engineer,
+  2026-12-24). A split can now keep the pieces named by points on them: at
+  every rebuild the piece nearest each point stays, whichever is largest or
+  lies on the scan. A project with such a split does not open right in an
+  earlier version. For an agent: `preview: true` on `reverse.feature.add`
+  with a feature of kind `split` adds nothing and answers every piece — a
+  point on it, its volume or area, its rim and its triangles — and
+  `keep: { at: [[x, y, z], …] }` keeps those.
+
 - **Extend: a sheet carried on past its edges** (Reverse engineer,
   2026-12-24). A fitted surface, a sheet or a patch network's skin goes on
   past the edges you click, or all of them, by a distance: **straight**, along
