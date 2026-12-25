@@ -392,7 +392,7 @@ The bodies as one STEP file of solids, for CAD — the visible ones by default, 
 **Export the bodies as a mesh** · read-only · returns a file · long (runs as a job) · runs headless  
 MCP tool `reverse_export_stl` — adds `path`, `wait`
 
-The bodies as one binary STL in millimetres — or, format 3mf, a 3MF with each body an object of its own — for printing or for a mesh tool — the visible solid ones by default, meshed as the panel’s Export mesh resolution says: draft (chord 0.1 mm, 15°), normal (the default: 0.02 mm, 5.7°), fine (0.005 mm, 2.5°) or finest (0.001 mm, 1°) — the chord how far a triangle may stand off a curved face, the angle how far round a curve one may turn, which is what holds a small part; chord and angleDeg set either alone. Finer is larger. A sheet or a fitted surface is left out. Returns the file’s bytes, the name the panel would save it under, how many triangles it holds, and a note when the part is under 2 mm across — a scan in metres read as millimetres.
+The bodies as one binary STL in millimetres — or, format 3mf, a 3MF with each body an object of its own — for printing or for a mesh tool — the visible solid ones by default, meshed as the panel’s Export mesh resolution says: draft (chord 0.1 mm, 15°), normal (the default: 0.02 mm, 5.7°), fine (0.005 mm, 2.5°) or finest (0.001 mm, 1°) — the chord how far a triangle may stand off a curved face, the angle how far round a curve one may turn, which is what holds a small part; chord and angleDeg set either alone. Finer is larger. A sheet or a fitted surface is left out, unless surfaces is true: to draw it, not to print it. Returns the file’s bytes, the name the panel would save it under, how many triangles it holds, and a note when the part is under 2 mm across — a scan in metres read as millimetres.
 
 | Field | Type | Req. | Description |
 |---|---|:-:|---|
@@ -401,6 +401,7 @@ The bodies as one binary STL in millimetres — or, format 3mf, a 3MF with each 
 | `chord` | number |  | mm, over the resolution’s. (*> 0*, *≤ 1*) |
 | `angleDeg` | number |  | Degrees, over the resolution’s. (*> 0*, *≤ 45*) |
 | `format` | "stl" \| "3mf" |  | stl (the default) or 3mf. |
+| `surfaces` | boolean |  | Take surface bodies too — sheets, fitted surfaces, open networks — named in bodies, or every visible one: their triangles as they are, one face thick (off by default). |
 
 <a id="reverse_feature_add"></a>
 ### `reverse.feature.add`
@@ -605,7 +606,7 @@ Make a Patch network laid out by itself over the whole scan, one undo step: the 
 | `name` | string |  | The feature’s name; “Patch network n” when left out. Unique across sketches and features. |
 | `mode` | "mechanical" \| "organic" |  | mechanical (the default): the scan’s creases kept as edges. organic: no creases, an even net of four-sided patches over the whole scan, smaller where it bends; for a shape with no sharp edges. |
 | `patches` | integer |  | About how many patches an even net has; by the scan’s bends when left out, some 400 at most. (*≥ 24*, *≤ 1500*) |
-| `fallback` | boolean |  | mechanical: where a region is left out, or the network does not close, of a scan of a whole part, an even net with the creases kept is made in its place (true, the default). false: the regions laid out by the creases alone, as a sheet. |
+| `fallback` | boolean |  | mechanical: where a region is left out, or the network does not close or stands off the scan, of a scan of a whole part, an even net with the creases kept is made in its place (true, the default). false: the regions laid out by the creases alone, as a sheet. |
 | `creases` | boolean |  | Take the scan’s creases as crease curves (true, the default); false lays the scan out as if it had none. |
 | `strongDeg` | number |  | The fold a crease is started on, degrees (25). (*> 0*, *≤ 180*) |
 | `weakDeg` | number |  | The fold a crease is followed on along, degrees (12); under strongDeg. (*> 0*, *≤ 180*) |

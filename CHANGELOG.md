@@ -21,6 +21,11 @@ the same number as `appVersion`. How a release is cut is in
   a net `closed`, `valid` and `follows`, how the body lies on the scan. A
   project that holds one does not open in an earlier version.
 
+- **A sheet’s triangles, for an agent** (Reverse engineer, 2026-12-24).
+  `surfaces: true` of `reverse.export.stl` takes the surface bodies too —
+  sheets, fitted surfaces, open networks — so that another program can draw
+  them.
+
 - **A round tube goes on past its ends** (Reverse engineer, 2026-12-24). A
   sheet closed on itself had its seam taken for an open edge, so **Extend**
   by all its open edges was refused.

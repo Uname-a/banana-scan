@@ -971,17 +971,18 @@ export class Builder {
     }
   }
 
-  /** The bodies meshed: to `chord` and `angle` when given — `fresh` for a
+  /** The bodies meshed: to `chord` and `angle` when given, the solids or —
+   *  `sheets` — the surface bodies too — `fresh` for a
    *  file, at that resolution whatever the viewport holds (meshFresh) — or
    *  as the viewport has them. */
-  meshes(ids: readonly number[], chord?: number, angle = 0.1, fresh = false): KernelMesh[] {
+  meshes(ids: readonly number[], chord?: number, angle = 0.1, fresh = false, sheets = false): KernelMesh[] {
     const k = this.kernel
     const out: KernelMesh[] = []
     for (const id of ids) {
       const b = this.bodyById(id)
       if (!b) continue
       if (chord !== undefined) {
-        if (!b.surface) out.push(fresh ? this.meshFresh(b.shape, chord, angle) : k.mesh(b.shape, chord, angle))
+        if (!b.surface || sheets) out.push(fresh ? this.meshFresh(b.shape, chord, angle) : k.mesh(b.shape, chord, angle))
         continue
       }
       const bounds = k.extent(b.shape)

@@ -115,6 +115,16 @@ describe('a sheet carried on through the commands', () => {
     expect(await areaOf('Tube')).toBeCloseTo(2 * Math.PI * 8 * 16, 4)
   })
 
+  it('gives a sheet’s triangles when surfaces are asked for', async () => {
+    await wall('Side', [0, 2], [0, 20])
+    expect((await refused('reverse.export.stl', { bodies: ['Side'] })).message).toMatch(/is a surface/)
+    expect((await refused('reverse.export.stl', {})).message).toMatch(/no visible solid body/)
+    const { triangles, file } = await run<{ triangles: number; file: { bytes: Uint8Array } }>('reverse.export.stl', { bodies: ['Side'], surfaces: true })
+    expect(triangles).toBeGreaterThanOrEqual(2)
+    expect(file.bytes.byteLength).toBe(84 + 50 * triangles)
+    expect((await run<{ triangles: number }>('reverse.export.stl', { surfaces: true })).triangles).toBe(triangles)
+  })
+
   it('refuses a solid, an edge between two faces, and what is no edge of the sheet', async () => {
     await add({ kind: 'sketch', name: 'Plan', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { shapes: [{ kind: 'rectangle', id: 1, center: [0, 0], size: [20, 20], fixed: true }] } })
     await add({ kind: 'extrude', name: 'Raw', sketchId: 'Plan', regions: 'all', extent: { kind: 'distance', from: 0, to: 10 }, op: 'new' })

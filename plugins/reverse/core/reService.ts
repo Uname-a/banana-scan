@@ -391,7 +391,7 @@ export function createReService(loadKernel: () => Promise<ReKernel>, loadManifol
       if (msg.type === 'reference') {
         // A sheet is meshed as a solid is when it is asked for: meshes()
         // leaves sheets out of a reference, which has an inside.
-        const meshes = msg.sheets ? msg.bodyIds.flatMap((id) => b.meshById(id, msg.chord, msg.angle)?.mesh ?? []) : b.meshes(msg.bodyIds, msg.chord, msg.angle, msg.fresh)
+        const meshes = msg.sheets && !msg.fresh ? msg.bodyIds.flatMap((id) => b.meshById(id, msg.chord, msg.angle)?.mesh ?? []) : b.meshes(msg.bodyIds, msg.chord, msg.angle, msg.fresh, msg.sheets)
         const transfer: Transferable[] = []
         for (const m of meshes) {
           transfer.push(m.positions.buffer, m.normals.buffer, m.indices.buffer)
