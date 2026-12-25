@@ -92,6 +92,10 @@ const NOISE_OVER = 1.5
  *  so many of the scan's edges — four of them round a pin of four edges
  *  across, then of three — while that finds more of it (LOST_LIMITS). */
 const FINER_EDGES = [3, 2]
+/** And how fast a patch's length grows away from such a place: at GRADE each
+ *  has some 25 small ones round it, and a bolt's thread, a little lost at
+ *  sixteen places, 400 more in all; at this, a third of them. */
+const FINER_GRADE = 1
 /** All such places have no more patches than about this between them. */
 const FINER_PATCHES = 300
 /** How fast a patch's length may grow along the scan. */
@@ -646,13 +650,13 @@ function patchSizes({ mesh: c, normals, most }: Middle, m: RegionMesh, lines: Fo
   // rest of the part keeps its own.
   if (most.some((x) => x < Infinity)) {
     for (let v = 0; v < n; v++) h[v] = Math.min(h[v], most[v])
-    graded(c, h)
+    graded(c, h, FINER_GRADE)
   }
   return h
 }
 
-/** No size more than GRADE times the way to a smaller one over it. */
-function graded(c: CoarseMesh, h: Float64Array): void {
+/** No size more than `grade` times the way to a smaller one over it. */
+function graded(c: CoarseMesh, h: Float64Array, grade = GRADE): void {
   const heap = new MinHeap()
   for (let v = 0; v < h.length; v++) heap.push(v, h[v])
   const ring: number[] = []
@@ -661,7 +665,7 @@ function graded(c: CoarseMesh, h: Float64Array): void {
     if (d > h[v]) continue
     if (c.out[v] < 0) continue
     for (const x of c.ring(v, ring)) {
-      const to = d + GRADE * c.length(x)
+      const to = d + grade * c.length(x)
       const b = c.to(x)
       if (to < h[b]) {
         h[b] = to

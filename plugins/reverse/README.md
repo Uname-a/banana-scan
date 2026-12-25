@@ -1135,21 +1135,29 @@ body stands off the scan at worst, and the whole time:
 
 | Scan | Triangles | Patches | Within 0.1 mm | Body off at worst | Time |
 | --- | --- | --- | --- | --- | --- |
-| flange | 171,032 | 463 | 99.5 % | 0.27 mm | 75 s |
-| plate | 135,084 | 422 | 99.4 % | 0.48 mm | 90 s |
+| flange | 171,032 | 471 | 99.9 % | 0.27 mm | 66 s |
+| plate | 135,084 | 398 | 99.5 % | 0.37 mm | 64 s |
 | bracket | 122,274 | 449 | 99.7 % | 0.31 mm | 90 s |
 | link | 61,330 | 384 | 99.6 % | 0.38 mm | 73 s |
 | block | 113,479 | 403 | 99.2 % | 0.90 mm | 84 s |
-| wedge | 105,925 | 343 | 99.5 % | 0.37 mm | 65 s |
+| wedge | 105,925 | 320 | 99.7 % | 0.39 mm | 46 s |
 | corner | 137,124 | 420 | 99.9 % | 0.65 mm | 77 s |
-| bolt | 109,064 | 764 | 98.9 % | 0.86 mm | 149 s |
+| bolt | 109,064 | 715 | 99.3 % | 0.69 mm | 194 s |
 | housing, 900 asked | 298,148 | 959 | 98.4 % | 0.79 mm | 193 s |
 | fridge bracket | 288,582 | 680 | 98.8 % | 0.86 mm | 141 s |
-| screw (organic) | 89,018 | 376 | 99.9 % | 0.20 mm | 71 s |
-| fulcrum (organic) | 3,662 | 389 | 94.1 % | 1.19 mm | 52 s |
+| screw (organic) | 89,018 | 376 | 99.9 % | 0.22 mm | 45 s |
+| fulcrum (organic) | 3,662 | 411 | 96.2 % | 1.20 mm | 154 s |
 | a face scanned whole (organic) | 199,730 | 600 | 95.7 % | 0.71 mm | 164 s |
 | moulded cap, two skins | 1,365,427 | 1,399 | 94.8 % | 2.95 mm | 619 s |
 | spur gear | 500,000 | 1,730 | 91.0 % | 3.50 mm | 501 s |
+
+The bolt and the fulcrum are laid out three times, for places the first net
+goes past, and take twice as long for it: the bolt lacked 16 places, 0.55 mm
+deep at most, and lacks 5, 0.31 mm; the fulcrum 17, 1.27 mm, and 14, 0.65 mm.
+Those rows and the flange's, the plate's, the wedge's and the screw's were
+measured since, on a busy machine; the others are from before. The flange, the
+plate and the wedge were scanned from one side: 30 to 37 % of their bodies
+closes over what the scan does not show, and is said to.
 
 The cap in mode organic, 400 patches, holds 81 %. Two of them, the gear and
 the cap, take over five minutes.
