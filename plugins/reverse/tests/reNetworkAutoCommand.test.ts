@@ -153,6 +153,30 @@ describe('reverse.network.auto', () => {
     expect(instead).toMatchObject({ closed: true, layout: { even: 'mechanical', instead: 'a count of patches was asked' } })
   })
 
+  it('lays an even net that does not sew closed out again in another count', async () => {
+    const ring = await scanOf(loop, 0.45, NOISE)
+    await open(ring, 'ring.stl')
+    const steps = undoLabels().length
+    const look = session.checkBody
+    let looks = 0
+    const spied = vi.spyOn(session, 'checkBody').mockImplementation(async (...a) => {
+      const c = await look(...a)
+      return c && looks++ === 0 ? { ...c, closed: false } : c
+    })
+    try {
+      const made = await run<Even & { layout: { again?: string } }>('reverse.network.auto', { mode: 'organic', patches: 60 })
+      expect(looks).toBe(2)
+      expect(made).toMatchObject({ closed: true, valid: true, layout: { patchesAsked: 60 } })
+      expect(made.layout.again).toMatch(/the net of \d+ patches did not sew closed/)
+      expect(made.layout.patches).toBeGreaterThan(Number(/\d+/.exec(made.layout.again!)![0]))
+    } finally {
+      spied.mockRestore()
+    }
+    // One net and one step, however often it was laid out.
+    expect(useReverse.getState().features).toHaveLength(1)
+    expect(undoLabels().length).toBe(steps + 1)
+  })
+
   it('gives the build what the layout leaves of the limit, and no more', async () => {
     await open(can, 'can.stl')
     const settled = session.settled

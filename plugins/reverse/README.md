@@ -1082,7 +1082,9 @@ both ways are answered, `follows.max` and `follows.bodyToScan`. A side gets
 round past a million on a flange), and a patch whose fit runs further from its
 points than the one without tangency is put back as that (`takenBack`).
 Where the kernel sews no solid — two corners on one spot, at a slit of no
-width — the command lays the net out again in 1.4 and 0.7 times as many.
+width — the command lays the net out again in 1.4 and 0.7 times as many. It takes the
+even net too where the creases' own closes and is another shape: over 5 % of
+the scan further than 0.25 mm off it (the wedge, six patches, 27 mm out).
 
 Held against real scans, every one closed, valid and closed again when read
 back from STEP; the share of the scan within 0.1 mm of the body, how far the

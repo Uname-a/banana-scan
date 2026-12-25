@@ -24,6 +24,21 @@ const BANDS = [0.05, 0.1, 0.25]
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4
 const pct = (v: number) => Math.round(v * 1e4) / 1e2
 
+/** A closed network that leaves more of the scan than this further off than
+ *  FOLLOWS_MM is another shape: one round of six patches came of a wedge
+ *  with a pocket, closed, 27 mm out. */
+const FOLLOWS_LEAST = 0.95
+const FOLLOWS_MM = 0.25
+
+/** Why a closed network made by the creases is not the part, or null. */
+export function offScan(s: ReverseSession, id: number, p: EvenPiece): string | null {
+  const mesh = s.meshes.get(id)
+  if (!mesh) return null
+  const { share } = regionDeviation(p.mesh, [], mesh, [FOLLOWS_MM]).within[0]
+  // units-ok: an agent's answer, in mm as every one of them
+  return share < FOLLOWS_LEAST ? `laid out by the creases, the network closed with ${pct(1 - share)} % of the scan over ${FOLLOWS_MM} mm off it` : null
+}
+
 /** The draft that makes the network. */
 export function evenDraft(p: EvenPiece, fit: Partial<NetworkFitParams> | undefined) {
   return { ...emptyNetworkDraft(), fit: { ...DEFAULT_NETWORK_FIT, ...fit }, region: p.region }

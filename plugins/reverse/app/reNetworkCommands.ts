@@ -33,7 +33,7 @@ import { addCurve, addSeeds, cloneData, emptyNetworkDraft, insertGrip, moveGrip,
 import type { NetworkDraft } from '../state/reTypes'
 import { networkStatus } from '../ui/NetworkEditor'
 import { barOut, bodiesChanged, bodyRows, failures } from './reCommandAnswers'
-import { evenDraft, evenOut } from './reEvenNetwork'
+import { evenDraft, evenOut, offScan } from './reEvenNetwork'
 import { bodyNamed, change, edgePicked, type EdgePickIn, facePicked, type FacePickIn, facePickIn, featureNamed, type Json, re, ready, type Ref, session, withLimit } from './reCommandCore'
 import { limitNow, requireFreeName } from './reFeatureCommands'
 import { featureBrief, resultOut } from './reReadout'
@@ -1015,7 +1015,7 @@ export const networkAuto: Command<AutoIn> = {
     name: str('The feature’s name; “Patch network n” when left out. Unique across sketches and features.', { minLength: 1 }),
     mode: enumOf(['mechanical', 'organic'], 'mechanical (the default): the scan’s creases kept as edges. organic: no creases, an even net of four-sided patches over the whole scan, smaller where it bends; for a shape with no sharp edges.'),
     patches: int('About how many patches an even net has; by the scan’s bends when left out, some 400 at most.', { minimum: 24, maximum: 1500 }),
-    fallback: bool('mechanical: where a region is left out, or the network does not close, of a scan of a whole part, an even net with the creases kept is made in its place (true, the default). false: the regions laid out by the creases alone, as a sheet.'),
+    fallback: bool('mechanical: where a region is left out, or the network does not close or stands off the scan, of a scan of a whole part, an even net with the creases kept is made in its place (true, the default). false: the regions laid out by the creases alone, as a sheet.'),
     creases: bool('Take the scan’s creases as crease curves (true, the default); false lays the scan out as if it had none.'),
     strongDeg: num('The fold a crease is started on, degrees (25).', { exclusiveMinimum: 0, maximum: 180 }),
     weakDeg: num('The fold a crease is followed on along, degrees (12); under strongDeg.', { exclusiveMinimum: 0, maximum: 180 }),
@@ -1063,12 +1063,13 @@ export const networkAuto: Command<AutoIn> = {
     const id = await withLimit(time.left(), (x) => !there.has(x), () => commitNetwork(s, d, { ...(name !== undefined ? { name } : {}) }), { whole: true })
     const f = re().features.find((x) => x.id === id) as NetworkFeature | undefined
     const report = reportOf(id)
-    if (report && !report.closed && layout.left.length === 0) {
+    if (report && layout.left.length === 0) {
       const p = standIn()
-      if (p && !time.spent()) {
+      const why = !p ? null : report.closed ? offScan(s, id, p) : 'laid out by the creases, the network did not close'
+      if (p && why && !time.spent()) {
         // In its place, one step of the undo history as asked.
         await change(() => re().undoFeatures())
-        return evenMade(s, p, input, time, before, 'laid out by the creases, the network did not close')
+        return evenMade(s, p, input, time, before, why)
       }
     }
     const answer = changedAnswer(s, id, {}, detail, before)

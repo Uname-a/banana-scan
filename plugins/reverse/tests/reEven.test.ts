@@ -9,11 +9,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import { NominalSurface } from '../../../src/core/deviation/surface'
 import { ScanPaths } from '../../../src/core/geometry/scanPath'
-
+import { offScan } from '../app/reEvenNetwork'
+import type { ReverseSession } from '../app/reSession'
 import { Builder } from '../core/build'
 import { evenlyLaid } from '../core/evenFolds'
 import type { EvenLayout } from '../core/evenLayout'
-import { evenPiece, isWhole } from '../core/evenPiece'
+import { type EvenPiece, evenPiece, isWhole } from '../core/evenPiece'
 import type { NetworkFeature } from '../core/features'
 import { ReKernel } from '../core/kernel'
 import { regionDeviation } from '../core/regionCheck'
@@ -111,6 +112,14 @@ describe('an even network over a whole scan', () => {
     expect(follows.within[1].share).toBeGreaterThan(0.95)
     // Nothing of it stands out where the scan shows nothing.
     expect(follows.back.max).toBeLessThan(0.6)
+  })
+
+  it('tells a closed body that is another shape than the scan from one that lies on it', async () => {
+    const scan = await scanOf(loop, 0.45, NOISE)
+    const p = evenPiece(new ScanPaths(scan.positions, scan.indices), { even: 'mechanical' }) as EvenPiece
+    const as = (scale: number) => ({ meshes: new Map([[1, { positions: scan.positions.map((v) => v * scale), indices: scan.indices }]]) }) as unknown as ReverseSession
+    expect(offScan(as(1), 1, p)).toBeNull()
+    expect(offScan(as(1.1), 1, p)).toMatch(/closed with [\d.]+ % of the scan over 0\.25 mm off it/)
   })
 
   it('does not take a face scanned alone for a whole part', async () => {
