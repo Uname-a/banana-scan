@@ -66,6 +66,14 @@ the same number as `appVersion`. How a release is cut is in
   over, 75 mm off: such a mesh is sampled over its triangles. And a fit says
   what there is to doubt in it: the scan free to slide or turn, most of it
   off the reference, or an RMS large for a small part; for an agent, `doubts`.
+  The local fine fit takes a scan wound inside-out, as the others did.
+
+- **A plate's symmetry plane lies where it should** (2026-12-25). What says
+  where along a plate its mirror lies is the rim, a few in a hundred of its
+  points: with too few of them among those fitted, the plane came to rest
+  0.1 to 1 mm off. Half of the points are now dealt evenly over the ways the
+  surface faces. Over 54 made-up scans of four parts the ones over 0.05 mm
+  off went from 13 to 5.
 
 - **A file cut short says so** (2026-12-25). A binary STL broken off on its
   way opened as the few triangles that were whole, without a word. It now

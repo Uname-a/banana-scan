@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { describe, expect, it } from 'vitest'
+import Module from 'manifold-3d'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { rigidApply, rigidFromAxisAngle } from '../src/core/deviation/rigid'
 import { NominalSurface } from '../src/core/deviation/surface'
+import { mulberry32 } from '../src/core/fit/ransac'
 import { buildMeshGraph } from '../src/core/geometry/buildGraph'
 import { trianglesWithin } from '../src/core/geometry/region'
 import { BASE_PLANE_SEEDS, baseSeedPlane, findSymmetryPlane } from '../src/core/symmetry'
@@ -102,6 +105,45 @@ describe('symmetry plane', () => {
     expect(Math.abs(r.point[0] * r.normal[0] + r.point[1] * r.normal[1] + r.point[2] * r.normal[2])).toBeLessThan(0.02)
     expect(r.sampled).toBeLessThanOrEqual(vertices.length)
   })
+})
+
+describe('a plate with four holes, its rim a few in a hundred of its points', () => {
+  // All that says where along the plate the mirror lies is the rim. With as
+  // few of it among the samples as chance brings, the holes held the plane
+  // just well enough for the rim to be cut away as strays, and it came to
+  // rest 0.1 to 0.3 mm off.
+  let cut: MeshGraph
+  beforeAll(async () => {
+    const wasm = await Module()
+    wasm.setup()
+    const { Manifold } = wasm
+    let m = Manifold.cube([90, 60, 4])
+    for (const [x, y] of [[10, 10], [80, 10], [10, 50], [80, 50]]) m = m.subtract(Manifold.cylinder(9, 3, 3, 96).translate([x, y, -2]))
+    const mesh = m.refineToLength(Math.sqrt(m.surfaceArea() / 30_000) * 1.55).getMesh()
+    cut = buildMeshGraph({ kind: 'soup', positions: Float32Array.from(Array.from(mesh.triVerts).flatMap((v) => [0, 1, 2].map((k) => mesh.vertProperties[v * mesh.numProp + k]))) })
+  })
+
+  for (const seed of [1, 2, 3]) {
+    it(`has its mirror where it lies, scan ${seed}`, () => {
+      const rand = mulberry32(seed * 7919 + 13)
+      const some = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand())
+      const read = cut.positions.map((v) => v + 0.02 * some())
+      const pose = rigidFromAxisAngle([some(), some(), some()], (rand() - 0.5) * 2 * Math.PI)
+      pose.t.set([12, -7, 4])
+      const at = (x: number, y: number, z: number): Vec3 => { const p = new Float64Array(3); rigidApply(pose, x, y, z, p); return [p[0], p[1], p[2]] }
+      const g = buildMeshGraph({ kind: 'soup', positions: Float32Array.from(Array.from(cut.indices).flatMap((v) => at(read[v * 3], read[v * 3 + 1], read[v * 3 + 2]))) })
+      // The plane as a hand would set it: a millimetre off at the plate's ends.
+      const hand = mulberry32(seed * 17)
+      const by = (most: number) => (hand() - 0.5) * 2 * most
+      const [o, x, mid] = [at(0, 0, 0), at(1, 0, 0), at(45, 0, 0)]
+      const normal: Vec3 = [x[0] - o[0] + by(0.02), x[1] - o[1] + by(0.02), x[2] - o[2] + by(0.02)]
+      const r = findSymmetryPlane(new NominalSurface(g.positions, g.indices), g.positions, g.normals, { normal, point: [mid[0] + by(0.4), mid[1] + by(0.4), mid[2] + by(0.4)] })
+      let far = 0
+      for (const y of [0, 60]) for (const z of [0, 4]) far = Math.max(far, Math.abs(at(45, y, z).reduce((sum, c, k) => sum + (c - r.point[k]) * r.normal[k], 0)))
+      expect(far).toBeLessThan(0.02)
+      expect(r.matched / r.sampled).toBeGreaterThan(0.92)
+    }, 120_000)
+  }
 })
 
 describe('a coordinate plane as the seed', () => {
