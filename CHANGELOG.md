@@ -10,6 +10,55 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **Large scans wait less** (2026-12-25). For scans of millions of triangles:
+  - **Saving a project** packs the scan once. It is kept packed while it
+    stays the same, and taken over from the file of a project just opened, so
+    saving a change to the part takes about what the change takes; the first
+    pack is the browser's own compressor, about three times as quick. The
+    file is the same plain zip, read by every earlier version. The MCP server
+    writes a file beside the one it replaces and then renames it: a full disk
+    or a crash midway leaves the earlier save whole. A file another program
+    holds open is written over in place, as before.
+  - **The first solid** after opening a scan no longer waits for the scan to
+    be prepared for the CAD kernel: that is done when a step first reads the
+    scan — a split or a trim kept by it, a curve or a surface on it — and once.
+  - **Comparing a body with the scan** gathers only what is asked for: no
+    worst places, patches or features when none is to be named, and no list
+    of millions put in order for a percentile or a few places. The nearest
+    face is found and the patches are joined quicker too; every figure is the
+    one it was.
+  - **Opening a project or a scan** is over when the scan is on the screen: it
+    waited on for the tree its places are picked by, which is built behind it.
+    The triangles of a binary PLY are read straight off, and the sharp edges
+    are parted quicker.
+  - **A cylinder asked for on a flat** is refused at once: when a fit comes
+    out of scale with the part, the place itself is looked at, and on a flat
+    the search ends there instead of growing over the whole face three times.
+
+- **The axis a surface is turned about, the way it is pulled, and a plane
+  drawn across the view** (2026-12-25). Two new ways of making a **Line** read
+  the scan under the elements you choose, under a surface you mark, or both:
+  the axis of any turned shape, whatever its profile, from a third of a turn;
+  and the direction a moulded or extruded shape is pulled along, with the
+  angle its walls lean. Each says how much of the surface agrees and how
+  closely, how well the line is told, and when it is only a guess; a flat wall
+  alone, a ball, or walls that only face each other are refused with the
+  reason. An answer that no part of the surface bears out, two bores a little
+  aside of each other or walls that do not lean alike, is called a guess too,
+  and a feature made on a guess says so. They are found again when a surface
+  is fitted anew, go with an alignment, and what stands on them follows. A new
+  way of making a **Plane** takes a line dragged across the view and stands on
+  it edge on, laid along an axis within 1.5° of one; off the middle of a
+  perspective view it says how far it leans. A project with one of these does
+  not open in an earlier version. For an agent: `line-turned-axis`,
+  `line-pull-direction` and `plane-view-line` on `element.construct`, and
+  `source.found`.
+
+- **A body is built again when an element it stands on is measured anew**
+  (Reverse engineer, 2026-12-25). Only an extracted body was; a revolve about
+  a cylinder's axis, a cut at a plane or a hole on a line waited for the next
+  change of the model. A sketch stays on the plane it was drawn on.
+
 - **A STEP body moved onto the scan, and a face taken without its edges**
   (Reverse engineer, 2026-12-25). A new feature, **Refit body**, makes a body
   that was brought in the part that was scanned: its planes, cylinders, cones

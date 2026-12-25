@@ -197,6 +197,32 @@ function indexOfAscii(bytes: Uint8Array, needle: string, limit: number): number 
   return -1
 }
 
+const isFloat32 = (type: string): boolean => type === 'float' || type === 'float32'
+
+/** A triangle as nearly every scanner writes its faces: a byte that says
+ *  three, and three 32-bit indices. */
+const PLAIN_TRIANGLE_BYTES = 13
+
+/** The faces of a body that holds nothing but such triangles, read straight
+ *  off; null for any other — one polygon among them is enough — which is
+ *  read a property at a time. */
+function plainTriangles(dv: DataView, start: number, el: PlyElement, little: boolean): Uint32Array<ArrayBuffer> | null {
+  const [list] = el.props
+  if (el.props.length !== 1 || !list.list || (list.name !== 'vertex_indices' && list.name !== 'vertex_index')) return null
+  if (list.countType !== 'uchar' && list.countType !== 'uint8') return null
+  if (!['int', 'int32', 'uint', 'uint32'].includes(list.itemType!)) return null
+  if (start + el.count * PLAIN_TRIANGLE_BYTES > dv.byteLength) return null
+  const out = new Uint32Array(el.count * 3)
+  for (let i = 0; i < el.count; i++) {
+    const at = start + i * PLAIN_TRIANGLE_BYTES
+    if (dv.getUint8(at) !== 3) return null
+    out[i * 3] = dv.getUint32(at + 1, little)
+    out[i * 3 + 1] = dv.getUint32(at + 5, little)
+    out[i * 3 + 2] = dv.getUint32(at + 9, little)
+  }
+  return out
+}
+
 function parseBinaryBody(
   buffer: ArrayBuffer,
   bodyStart: number,
@@ -230,11 +256,21 @@ function parseBinaryBody(
           offsets.push(stride)
           stride += TYPE_SIZE[p.type]
         }
+        const [xo, yo, zo] = [xi, yi, zi].map((p) => offsets[p])
+        // Nearly every file has its coordinates as floats: read without
+        // asking the type of each, a scan of millions in a third of the time.
+        const floats = [xi, yi, zi].every((p) => isFloat32(el.props[p].type))
         for (let i = 0; i < el.count; i++) {
           const base = off + i * stride
-          positions[i * 3] = readScalar(dv, base + offsets[xi], el.props[xi].type, little)
-          positions[i * 3 + 1] = readScalar(dv, base + offsets[yi], el.props[yi].type, little)
-          positions[i * 3 + 2] = readScalar(dv, base + offsets[zi], el.props[zi].type, little)
+          if (floats) {
+            positions[i * 3] = dv.getFloat32(base + xo, little)
+            positions[i * 3 + 1] = dv.getFloat32(base + yo, little)
+            positions[i * 3 + 2] = dv.getFloat32(base + zo, little)
+          } else {
+            positions[i * 3] = readScalar(dv, base + offsets[xi], el.props[xi].type, little)
+            positions[i * 3 + 1] = readScalar(dv, base + offsets[yi], el.props[yi].type, little)
+            positions[i * 3 + 2] = readScalar(dv, base + offsets[zi], el.props[zi].type, little)
+          }
           if (rgb) {
             for (let c = 0; c < 3; c++) {
               const type = el.props[rgb[c]].type
@@ -271,6 +307,12 @@ function parseBinaryBody(
       // memory. The sizing pass only touches each face's list count, and
       // finds how many faces are whole in a file cut short.
       const faceStart = off
+      const plain = plainTriangles(dv, off, el, little)
+      if (plain) {
+        indices = plain
+        off += el.count * PLAIN_TRIANGLE_BYTES
+        continue
+      }
       let triTotal = 0
       let came = 0
       sizing: for (; came < el.count; came++) {

@@ -23,6 +23,7 @@ import { cutWarning, type CutFile } from '../core/parsers/cut'
 import { fitDoubts, type DoubtedFit } from '../core/deviation/fitDoubts'
 import { isWorldAxis, worldPlaneName } from '../core/section/frame'
 import { cutoffLabel } from '../core/summary'
+import { foundOf, foundWords } from '../core/elements/found'
 import { useBeside } from '../state/besideStore'
 import { useDeviation } from '../state/deviationStore'
 import { usePrefs } from '../state/prefsStore'
@@ -109,6 +110,15 @@ export const rigidJson = (m: Rigid | null) => {
   return { rotation: [...m.r], translation: [...m.t], rotationDeg, distanceMm: translation }
 }
 
+/** How well a line read off a region of the scan is told; nothing for any
+ *  other construction. */
+function foundOut(method: string, params: readonly number[]) {
+  const f = foundOf(method, params)
+  if (!f || 'why' in f) return {}
+  const { at: _at, dir: _dir, length: _length, ...told } = f
+  return { found: { ...told, note: english(foundWords(method, params, 'mm')!) } } // units-ok: the commands' own unit
+}
+
 /** An element as the list shows it, with everything it was built from. */
 export function describeElement(el: Element) {
   const src = el.source
@@ -138,6 +148,7 @@ export function describeElement(el: Element) {
               refs: [...src.refs],
               params: [...src.params],
               ...(src.selection ? { markedPoints: src.selection.length } : {}),
+              ...foundOut(src.method, src.params),
             },
     ...(el.assumed !== undefined ? { assumed: el.assumed } : {}),
     ...(el.orient ? { orient: el.orient } : {}),

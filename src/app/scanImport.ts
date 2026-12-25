@@ -151,10 +151,12 @@ export function scanImport({ clientRef, sceneRef, sources, imports, maps, clearP
       const client = clientRef.current!
       const crease = creaseSetting(useStore.getState())
       const prepared = await prepareScan(client, sceneRef.current, file, crease, undefined, read)
+      let staged = true
       try {
         refuseCut(prepared.mesh.cut)
         // A reference made from the session's work goes with the scan.
         await client.commitImport({ scan: prepared.id, ...(useDeviation.getState().nominalFromSession ? { nominal: null } : {}) })
+        staged = false
         commitScan(prepared)
         const mesh = prepared.mesh
         // A photogrammetry scan has no true size: said at once, since
@@ -177,7 +179,9 @@ export function scanImport({ clientRef, sceneRef, sources, imports, maps, clearP
         ]))
       } finally {
         prepared.view.dispose()
-        await client.discardImport([prepared.id])
+        // Once committed nothing is staged, and the worker is busy with the
+        // part's tree by now: asking would hold the opening up by seconds.
+        if (staged) await client.discardImport([prepared.id])
       }
     }, shouldStart)
   }

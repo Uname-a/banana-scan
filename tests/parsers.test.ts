@@ -296,6 +296,71 @@ describe('vertex colours', () => {
   })
 })
 
+describe('a PLY of plain triangles, read straight off', () => {
+  const corners = [0, 0, 0, 1.5, 0, 0, 0, 1.25, 0, 0, 0, -3.75, 2, 2, 2]
+  const tris = [[0, 1, 2], [2, 1, 3], [4, 0, 3], [1, 1, 4]]
+  /** The faces with the types given, `quad` one more of four corners. */
+  function body(little: boolean, count: 'uchar' | 'ushort', faces: number[][], xyz: 'float' | 'double' = 'float'): ArrayBuffer {
+    const head = new TextEncoder().encode(['ply', `format binary_${little ? 'little' : 'big'}_endian 1.0`, `element vertex ${corners.length / 3}`,
+      ...['x', 'y', 'z'].map((a) => `property ${xyz} ${a}`), `element face ${faces.length}`, `property list ${count} int vertex_indices`, 'end_header', ''].join('\n'))
+    const out = new DataView(new ArrayBuffer(head.length + corners.length * 8 + faces.reduce((s, f) => s + 2 + f.length * 4, 0)))
+    new Uint8Array(out.buffer).set(head)
+    let at = head.length
+    for (const c of corners) {
+      if (xyz === 'float') out.setFloat32(at, c, little)
+      else out.setFloat64(at, c, little)
+      at += xyz === 'float' ? 4 : 8
+    }
+    for (const f of faces) {
+      if (count === 'uchar') out.setUint8(at, f.length)
+      else out.setUint16(at, f.length, little)
+      at += count === 'uchar' ? 1 : 2
+      for (const v of f) {
+        out.setInt32(at, v, little)
+        at += 4
+      }
+    }
+    return out.buffer.slice(0, at)
+  }
+
+  it('gives what reading a property at a time gives, either way round', () => {
+    for (const little of [true, false]) {
+      const straight = parsePLY(body(little, 'uchar', tris))
+      // A count of two bytes, or coordinates of eight, are not the plain file.
+      expect(straight).toEqual(parsePLY(body(little, 'ushort', tris, 'double')))
+      expect(Array.from(straight.positions)).toEqual(corners)
+      expect(Array.from(straight.indices!).slice(0, 9)).toEqual(tris.slice(0, 3).flat())
+    }
+  })
+
+  it('one polygon among the triangles is still cut into its own', () => {
+    const faces = [...tris, [0, 1, 4, 3], [2, 3, 4]]
+    const mesh = parsePLY(body(true, 'uchar', faces))
+    expect(mesh).toEqual(parsePLY(body(true, 'ushort', faces)))
+    expect(mesh.indices!.length).toBe(7 * 3)
+  })
+
+  it('refuses a corner the file does not have in the same words, and a body cut short says so read either way', () => {
+    const said = (b: ArrayBuffer) => {
+      try {
+        parsePLY(b)
+        return 'read'
+      } catch (e) {
+        return (e as Error).message
+      }
+    }
+    for (const bad of [[0, 1, 9], [0, 1, -1]]) {
+      expect(said(body(true, 'uchar', [...tris, bad]))).toBe(said(body(true, 'ushort', [...tris, bad])))
+    }
+    for (const type of ['uchar', 'ushort'] as const) {
+      const cut = body(true, type, tris)
+      const mesh = parsePLY(cut.slice(0, cut.byteLength - 5))
+      expect(mesh.cut).toEqual({ file: 'ply', promised: tris.length, came: tris.length - 1 })
+      expect(Array.from(mesh.indices!)).toEqual(tris.slice(0, -1).flat())
+    }
+  })
+})
+
 describe('PLY header counts', () => {
   // Three little-endian float vertices of one right triangle.
   const TRI = [0, 0, 0, 0, 0, 0, 128, 63, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 63,

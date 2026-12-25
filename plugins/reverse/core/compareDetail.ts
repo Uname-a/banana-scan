@@ -163,6 +163,20 @@ function surfaceOfBodies(bodies: readonly { id: number; mesh: KernelMesh; sheet?
   return { surface, bodyOf, faceOf, sheetOf }
 }
 
+/** The faces numbered from 0, by triangle: two triangles of one face of one
+ *  body have one number. */
+function facesNumbered(bodyOf: Float64Array, faceOf: Int32Array): Int32Array {
+  const numbers = new Map<string, number>()
+  const out = new Int32Array(faceOf.length)
+  for (let t = 0; t < out.length; t++) {
+    const key = `${bodyOf[t]}:${faceOf[t]}`
+    let n = numbers.get(key)
+    if (n === undefined) numbers.set(key, (n = numbers.size))
+    out[t] = n
+  }
+  return out
+}
+
 /**
  * The scan against the bodies, in detail: the field of signed distances
  * for the vertices within `reach`, each vertex's nearest face, and the
@@ -225,16 +239,17 @@ export function compareBodies(
     w++
   }
   // By face: every vertex counted to the face its nearest triangle lies on.
-  const rows = new Map<string, FaceReading>()
+  // The faces are numbered once, by triangle: a body and a hash made into a
+  // key for every vertex of a scan costs more than the reading of it.
+  const rowOf = facesNumbered(bodyOf, faceOf)
+  const rowAt: (FaceReading | undefined)[] = []
+  const rows: FaceReading[] = []
   for (let i = 0; i < w; i++) {
     const t = faces[i]
-    const body = bodyOf[t]
-    const faceHash = faceOf[t]
-    const key = `${body}:${faceHash}`
-    let row = rows.get(key)
+    let row = rowAt[rowOf[t]]
     if (!row) {
-      row = { body, faceHash, read: 0, within: 0, sum: 0, sumSq: 0, outside: 0, inside: 0 }
-      rows.set(key, row)
+      row = rowAt[rowOf[t]] = { body: bodyOf[t], faceHash: faceOf[t], read: 0, within: 0, sum: 0, sumSq: 0, outside: 0, inside: 0 }
+      rows.push(row)
     }
     const d = values[i]
     row.read++
@@ -246,26 +261,36 @@ export function compareBodies(
   }
   // The faces the spots and the patches are kept to, if any.
   const kept = patches?.faces ? new Set(patches.faces.flatMap((f) => f.hashes.map((h) => `${f.body}:${h}`))) : null
-  const onKept = kept ? (i: number) => kept.has(`${bodyOf[faces[i]]}:${faceOf[faces[i]]}`) : null
+  const keptTriangle = kept ? Uint8Array.from(faceOf, (hash, t) => (kept.has(`${bodyOf[t]}:${hash}`) ? 1 : 0)) : null
+  const onKept = keptTriangle ? (i: number) => keptTriangle[faces[i]] === 1 : null
   // The worst spots: farthest first, each at least `apart` from the ones
   // before it, so that one bad patch is one spot and not every one of them.
-  const order = Array.from({ length: w }, (_, i) => i).sort((a, b) => Math.abs(values[b]) - Math.abs(values[a]))
+  // Each is one look through the reading for the farthest not yet taken nor
+  // too near one that is — the first of two alike — which a few spots of
+  // millions are had by without the rest being put in order.
   const spots: WorstSpot[] = []
   const apart2 = apart * apart
-  for (const i of order) {
-    if (spots.length >= spotCount) break
-    if (onKept && !onKept(i)) continue
-    const x = spotAt[i * 3], y = spotAt[i * 3 + 1], z = spotAt[i * 3 + 2]
-    let crowded = false
-    for (const s of spots) {
-      const dx = s.at[0] - x, dy = s.at[1] - y, dz = s.at[2] - z
-      if (dx * dx + dy * dy + dz * dz < apart2) {
-        crowded = true
-        break
+  const taken = spotCount > 0 ? new Uint8Array(w) : null
+  if (taken && onKept) for (let i = 0; i < w; i++) if (!onKept(i)) taken[i] = 1
+  while (taken && spots.length < spotCount) {
+    let best = -1
+    let far = -1
+    for (let i = 0; i < w; i++) {
+      if (taken[i]) continue
+      const d = Math.abs(values[i])
+      if (d > far) {
+        far = d
+        best = i
       }
     }
-    if (crowded) continue
-    spots.push({ vertex: subset[i], at: [x, y, z], value: values[i], body: bodyOf[faces[i]], faceHash: faceOf[faces[i]] })
+    if (best < 0) break
+    const x = spotAt[best * 3], y = spotAt[best * 3 + 1], z = spotAt[best * 3 + 2]
+    taken[best] = 1
+    for (let i = 0; i < w; i++) {
+      const dx = x - spotAt[i * 3], dy = y - spotAt[i * 3 + 1], dz = z - spotAt[i * 3 + 2]
+      if (dx * dx + dy * dy + dz * dz < apart2) taken[i] = 1
+    }
+    spots.push({ vertex: subset[best], at: [x, y, z], value: values[best], body: bodyOf[faces[best]], faceHash: faceOf[faces[best]] })
   }
   // The patches over tolerance, each on one face: the face is part of the
   // key that joins vertices, so a patch never runs round a corner. Counted
@@ -277,15 +302,7 @@ export function compareBodies(
   let spacing = 0
   let features = { count: 0, shareOfExcess: 0 }
   if (patches) {
-    const keys = new Map<string, number>()
-    const keyOf = (i: number) => {
-      const t = faces[i]
-      const k = `${bodyOf[t]}:${faceOf[t]}`
-      let n = keys.get(k)
-      if (n === undefined) keys.set(k, (n = keys.size))
-      return n
-    }
-    const report = hotspots(spotAt.subarray(0, w * 3), values.subarray(0, w), patches.tolerance, { limit: Math.max(0, patches.count), grain: patches.grain, group: keyOf, ...(onKept ? { only: onKept } : {}) })
+    const report = hotspots(spotAt.subarray(0, w * 3), values.subarray(0, w), patches.tolerance, { limit: Math.max(0, patches.count), grain: patches.grain, group: (i) => rowOf[faces[i]], ...(onKept ? { only: onKept } : {}) })
     patchesFound = report.found
     over = report.over
     spacing = report.spacing
@@ -354,5 +371,5 @@ export function compareBodies(
     }
     farReading = { reach: far, count: f, inside: side(true), outside: side(false) }
   }
-  return { field: { subset: subset.slice(0, w), values: values.slice(0, w) }, faces: [...rows.values()], spots, patches: found, patchesFound, over, spacing, features, ...(farReading ? { far: farReading } : {}), ...(side ? { side: reader.counts } : {}) }
+  return { field: { subset: subset.slice(0, w), values: values.slice(0, w) }, faces: rows, spots, patches: found, patchesFound, over, spacing, features, ...(farReading ? { far: farReading } : {}), ...(side ? { side: reader.counts } : {}) }
 }

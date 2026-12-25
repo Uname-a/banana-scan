@@ -22,6 +22,8 @@ import type { RayGrid, RimCircle, ScanRim, Tessellation } from './geometry/scanQ
 import type { SheetReading } from './geometry/sheet'
 import type { MeshCentroid } from './geometry/centroid'
 import type { Furthest } from './geometry/furthest'
+import type { FindingKind, FoundLine } from './fit/regionLine'
+import type { NoFinding } from './fit/turnedRegion'
 import type { CreaseReport, CreaseSetting } from './geometry/crease'
 import type { SeedPlane, SymmetryPlane } from './symmetry'
 import type { AutoAlignResult } from './autoAlign'
@@ -182,6 +184,10 @@ export type WorkerRequest =
   /** The furthest the scan reaches along a direction, and the other way —
    *  see geometry/furthest. With `vertices`, over those alone. */
   | { type: 'furthest'; requestId: number; dir: Vec3; vertices?: Uint32Array }
+  /** The axis a region is turned about, or the way it is pulled — see
+   *  fit/regionLine. `starts`: directions worth trying first; `like`: the
+   *  way a line found before pointed. */
+  | { type: 'region-line'; requestId: number; kind: FindingKind; vertices: Uint32Array; starts: Vec3[]; like: Vec3 | null }
   /** The mirror plane the scan matches itself across, refined from a seed
    *  plane or, without one, from the scan's principal planes — see
    *  core/symmetry. With `vertices`, only the marked surface is sampled and
@@ -311,7 +317,8 @@ export type WorkerRequest =
   | { type: 'plugin'; requestId: number; plugin: string; op: string; payload: unknown }
 
 export type WorkerResponse =
-  | { type: 'import-ok'; requestId: number }
+  /** With the box round the scan, when one was put in place. */
+  | { type: 'import-ok'; requestId: number; bounds?: { min: Vec3; max: Vec3 } }
   /** What a request is doing, and — from one that can tell — how far it
    *  has got, 0 to 1. */
   | { type: 'progress'; requestId?: number; text: Words; fraction?: number }
@@ -431,6 +438,7 @@ export type WorkerResponse =
   | { type: 'section-ok'; requestId: number; points: Float32Array; offsets: Uint32Array; normals?: Float32Array; shadow?: ShadowShape }
   | { type: 'centroid-ok'; requestId: number; result: MeshCentroid }
   | { type: 'furthest-ok'; requestId: number; result: Furthest }
+  | { type: 'region-line-ok'; requestId: number; result: FoundLine | { why: NoFinding } }
   | { type: 'symmetry-ok'; requestId: number; result: SymmetryPlane }
   | { type: 'flood-ok'; requestId: number; vertices: Uint32Array }
   | { type: 'plane-region-ok'; requestId: number; result: PlaneRegionReport }

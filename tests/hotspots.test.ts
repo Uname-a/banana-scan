@@ -151,4 +151,55 @@ describe('hotspots', () => {
     expect(hotspots(nan.points, nan.values, 0.1)).toMatchObject({ patches: [], found: 0, over: 0 })
     expect(hotspots(new Float32Array(0), new Float32Array(0), 0.1).patches).toEqual([])
   })
+
+  // The patches are joined through cells, a cell's own points without a look
+  // at each pair: held here against every pair looked at.
+  it('joins exactly what a look at every pair joins, on scattered points, by side and by group, whatever the grain', () => {
+    let seed = 7
+    const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
+    const n = 900
+    const points = Float32Array.from({ length: n * 3 }, () => (rnd() - 0.5) * 12)
+    // Some of them doubled, and some on the lattice the cells are cut at.
+    for (let i = 0; i < 60; i++) points[i] = points[i + 60]
+    for (let i = 600; i < 900; i++) points[i] = Math.round(points[i])
+    const values = Float32Array.from({ length: n }, () => (rnd() - 0.4) * 2)
+    values[17] = NaN
+    const group = (i: number) => i % 2
+    const only = (i: number) => i % 7 !== 0
+    // Up to 1.4 most stand alone; from 1.8 on ever more of them are one
+    // patch with others beside it, looked for from outside it.
+    for (const grain of [0.4, 0.9, 1, 1.4, 1.8, 2, 2.3, 5]) {
+      for (const options of [{}, { group }, { only }, { group, only }] as { group?: (i: number) => number; only?: (i: number) => boolean }[]) {
+        const over = Array.from({ length: n }, (_, i) => i).filter((i) => Math.abs(values[i]) > 0.3 && (!options.only || only(i)))
+        const part = new Map(over.map((i) => [i, i]))
+        const near = (a: number, b: number) => {
+          let d = 0
+          for (let c = 0; c < 3; c++) d += (points[a * 3 + c] - points[b * 3 + c]) ** 2
+          return d <= grain * grain && values[a] > 0 === values[b] > 0 && (!options.group || group(a) === group(b))
+        }
+        for (let moved = true; moved; ) {
+          moved = false
+          for (const a of over)
+            for (const b of over)
+              if (part.get(a)! < part.get(b)! && near(a, b)) {
+                part.set(b, part.get(a)!)
+                moved = true
+              }
+        }
+        const lists = new Map<number, number[]>()
+        for (const i of over) lists.set(part.get(i)!, [...(lists.get(part.get(i)!) ?? []), i])
+        const want = [...lists.values()].filter((l) => l.length >= 3).map((l) => l.join()).sort()
+        const r = hotspots(points, values, 0.3, { grain, limit: n, ...options })
+        expect(r.over).toBe(over.length)
+        expect(r.found).toBe(want.length)
+        expect(r.patches.map((p) => [...p.members].join()).sort()).toEqual(want)
+        for (const p of r.patches) {
+          const abs = [...p.members].map((i) => Math.abs(values[i])).sort((a, b) => a - b)
+          const half = abs.length >> 1
+          expect(p.depth).toBe(abs.length % 2 ? abs[half] : (abs[half - 1] + abs[half]) / 2)
+          expect(Math.abs(p.extreme)).toBe(abs[abs.length - 1])
+        }
+      }
+    }
+  })
 })

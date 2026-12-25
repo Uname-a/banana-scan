@@ -139,9 +139,11 @@ export function deviationWorkspace({
     async () => {
       const client = clientRef.current!
       const prepared = await prepareNominal(client, sceneRef.current, file, read)
+      let staged = true
       try {
         refuseCut(prepared.mesh.cut)
         await client.commitImport({ nominal: prepared.id })
+        staged = false
         commitNominal(prepared, options)
         sceneRef.current?.frameAll()
         const mesh = prepared.mesh
@@ -169,7 +171,8 @@ export function deviationWorkspace({
         if (mesh.cut) useStore.getState().setError(cutWarning(mesh.cut))
       } finally {
         prepared.view.dispose()
-        await client.discardImport([prepared.id])
+        // See scanImport.ts: nothing is staged once it is committed.
+        if (staged) await client.discardImport([prepared.id])
       }
     }, shouldStart)
   }

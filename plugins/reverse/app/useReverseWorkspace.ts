@@ -1262,13 +1262,13 @@ export function useReverseWorkspace({
   useEffect(() => {
     useReverse.getState().setElementRefs(measured.map((e) => ({ id: e.id, name: e.name, fit: e.fit })))
   }, [measured])
-  // An extracted body follows its element or its shadow: extended, refitted
-  // or taken again in Measure, it is built again — on the way back in, not
-  // at every move of a grip.
+  // A body follows the elements its features stand on, and an extracted one
+  // its shadow: extended, refitted or taken again in Measure, it is built
+  // again — on the way back in, not at every move of a grip.
   const sectionsNow = useStore((s) => s.sections)
   useEffect(() => {
     if (!onReverse || useReverse.getState().features.length === 0) return
-    if (session.extractsChanged()) useReverse.setState((s) => ({ buildVersion: s.buildVersion + 1 }))
+    if (session.measuredChanged()) useReverse.setState((s) => ({ buildVersion: s.buildVersion + 1 }))
     // Runs on the listed dependencies only, not on everything it reads.
   }, [measured, sectionsNow, onReverse])
 

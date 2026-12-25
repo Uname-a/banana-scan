@@ -51,6 +51,7 @@ import { sliceMesh } from './section/slice'
 import { shadowMesh } from './section/shadow'
 import { meshCentroid } from './geometry/centroid'
 import { furthestAlong } from './geometry/furthest'
+import { regionLine } from './fit/regionLine'
 import { trianglesWithin } from './geometry/region'
 import { floodByNormal } from './fit/regionGrow'
 import { planeRegionReport, segmentPlanes } from './fit/segment'
@@ -382,7 +383,10 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       beside = nextBeside ?? null
       if (typeof msg.beside === 'number') stagedNominals.delete(msg.beside)
     }
-    post({ type: 'import-ok', requestId: msg.requestId })
+    // The box goes with the answer: it is the first thing asked of a scan
+    // just opened, and by then the part's tree is being built here.
+    const box = msg.scan !== undefined && graph ? boundsOf(graph.positions, graph.vertexCount) : null
+    post({ type: 'import-ok', requestId: msg.requestId, ...(box ? { bounds: { min: box.min, max: box.max } } : {}) })
     return
   }
 
@@ -905,6 +909,20 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       const result = furthestAlong(graph.positions, msg.vertices ?? graph.indices, msg.dir)
       if (!result) throw new Error('There is nothing of the scan to look along that direction.')
       post({ type: 'furthest-ok', requestId: msg.requestId, result })
+    } catch (e) {
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
+    }
+    return
+  }
+
+  if (msg.type === 'region-line') {
+    if (!graph) {
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
+      return
+    }
+    try {
+      checkVertices(msg.vertices, graph.vertexCount)
+      post({ type: 'region-line-ok', requestId: msg.requestId, result: regionLine(msg.kind, graph, msg.vertices, msg.starts, msg.like) })
     } catch (e) {
       post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
