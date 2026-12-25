@@ -3495,9 +3495,6 @@ export class Builder {
     }
   }
 
-  /** The openings of a sheet filled, and the solid it bounds where that
-   *  leaves nothing open — refused where it is no valid one, or does not
-   *  come back from its STEP file. */
   /** Faces taken off a solid, the faces round the gap run on over it, each
    *  on its own surface: found again there, each stays what it was. */
   private withoutFaces(from: Shape, hashes: readonly number[]): Tracked {
@@ -3646,6 +3643,9 @@ export class Builder {
     }
   }
 
+  /** The openings of a sheet filled, and the solid it bounds where that
+   *  leaves nothing open — refused where it is no valid one, or does not
+   *  come back from its STEP file. */
   private fillOf(step: Extract<BodyStep, { kind: 'fill' }>, body: Body) {
     const k = this.kernel
     if (!body.surface) throw new Error(`${body.name} is a solid, with no opening to fill — Fill closes the open edges of a sheet.`)
