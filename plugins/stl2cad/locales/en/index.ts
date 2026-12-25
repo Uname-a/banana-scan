@@ -9,6 +9,7 @@ export default {
   'stl2cad.busy.find': 'Finding the faces…',
   'stl2cad.busy.build': 'Building the solid…',
   'stl2cad.busy.step': 'Writing the STEP file…',
+  'stl2cad.busy.compare': 'Comparing the mesh with the solid…',
   'stl2cad.busy.edit': 'Changing the faces…',
   'stl2cad.progress.find': 'Finding the faces',
   'stl2cad.progress.kernel': 'Loading the CAD kernel',
@@ -17,6 +18,7 @@ export default {
   'stl2cad.progress.sort': { one: 'Sorting {n} piece into inside and outside', other: 'Sorting {n} pieces into inside and outside' },
   'stl2cad.progress.join': { one: 'Joining {n} piece into the solid', other: 'Joining {n} pieces into the solid' },
   'stl2cad.progress.step': 'Writing the STEP file and reading it back',
+  'stl2cad.progress.compare': 'Measuring how far mesh and solid lie apart',
 
   // ---- The start pane ---------------------------------------------------------------
   'stl2cad.start.title': 'Open an STL exported from CAD',
@@ -145,6 +147,7 @@ export default {
   'stl2cad.solid.why.sew': 'The faces would not sew together into a closed solid.',
   'stl2cad.solid.why.many': 'The surfaces cut the space round the part into {cells} pieces, more than the {most} allowed.',
   'stl2cad.solid.why.outside': 'No piece of the cut space lies inside the mesh: is it closed and wound outward?',
+  'stl2cad.solid.why.volume': 'The solid put together holds {percent} % of the mesh’s volume: the faces’ surfaces did not cut the part out. A smaller tolerance finds truer faces.',
   'stl2cad.solid.why.kernel': 'The CAD kernel could not build the solid: {reason}',
   'stl2cad.saved': 'Saved {name}.',
   'stl2cad.step.good': 'STEP file read back: closed, valid, {faces}, its volume within {percent} %.',
@@ -156,6 +159,35 @@ export default {
   'stl2cad.step.why.invalid': 'Read back, its solid is not valid.',
   'stl2cad.step.why.open': 'Read back, its solid is not closed.',
   'stl2cad.step.why.volume': 'Read back, its volume is {percent} % off the solid’s.',
+
+  // ---- The deviation between mesh and solid ---------------------------------------------------------
+  'stl2cad.map.title': 'Deviation',
+  'stl2cad.map.info.title': 'Mesh against solid',
+  'stl2cad.map.info.sides':
+    'How far the mesh and the solid lie apart, as colours. <b>On the mesh</b> measures every vertex of the mesh to the solid: a face put on its right surface reads next to nothing. <b>On the solid</b> measures the solid’s own surface to the mesh: a round stands off the flats the export cut it into, by as much as the export allowed, and that is no fault of the solid.',
+  'stl2cad.map.info.sign': 'Positive is the mesh outside the solid, negative the mesh inside it, on both. The colours and the scale are the Deviation workspace’s; click a figure at either end of the scale to set it.',
+  'stl2cad.map.on': 'Painted on',
+  'stl2cad.map.on.mesh': 'On the mesh',
+  'stl2cad.map.on.mesh.title': 'Measure every vertex of the mesh to the solid',
+  'stl2cad.map.on.solid': 'On the solid',
+  'stl2cad.map.on.solid.title': 'Measure the solid’s surface to the mesh',
+  'stl2cad.map.tolerance': 'Within',
+  'stl2cad.map.summary.mesh': {
+    one: '{percent} % of the mesh’s {n} vertex lies within {tolerance} of the solid · RMS {rms} · farthest {max}',
+    other: '{percent} % of the mesh’s {n} vertices lie within {tolerance} of the solid · RMS {rms} · farthest {max}',
+  },
+  'stl2cad.map.summary.solid': {
+    one: '{percent} % of {n} point on the solid lies within {tolerance} of the mesh · RMS {rms} · farthest {max}',
+    other: '{percent} % of {n} points on the solid lie within {tolerance} of the mesh · RMS {rms} · farthest {max}',
+  },
+  'stl2cad.map.within': 'The solid is read as triangles no more than {within} off it.',
+  'stl2cad.map.places': 'Places past it, the worst first',
+  'stl2cad.map.farthest': 'The farthest place',
+  'stl2cad.map.go': 'Go and look at it',
+  'stl2cad.map.points': { one: '{n} point', other: '{n} points' },
+  'stl2cad.map.looked': '{value} at {at}',
+  'stl2cad.map.end.high': 'mesh outside the solid',
+  'stl2cad.map.end.low': 'mesh inside the solid',
 
   // ---- What is shown ------------------------------------------------------------------------------
   'stl2cad.show.title': 'Show',

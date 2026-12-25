@@ -10,6 +10,15 @@ the same number as `appVersion`. How a release is cut is in
 
 ## Unreleased
 
+- **STL to CAD: how far mesh and solid lie apart** (2026-12-25, beta). The
+  deviation between the mesh and the solid built from it, painted on either of
+  them in the Deviation workspace's colours and scale, with the share within a
+  tolerance, the RMS, the farthest, and the worst places to click and go to.
+  For an agent: `stl2cad.deviation`. And a wrong solid is no longer called
+  good: where the faces' surfaces did not cut the part out of the space round
+  it, the block left over was closed and valid and was offered; a solid more
+  than a quarter off the mesh's volume is now refused.
+
 - **STL to CAD: the STEP file read back** (2026-12-25, beta). Once the solid is
   built its STEP file is written and opened again by the CAD kernel, and the
   tab says in a line what came back: closed, valid, the same faces of every

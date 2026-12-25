@@ -127,6 +127,27 @@ await run('view.set', { view: 'iso' })
 await sleep(1200)
 await shot('stl2cad-solid.png')
 
+// The deviation, on the mesh and on the solid, by clicks.
+await click(page, '[data-test=stl2cad-map-mesh]')
+await idle()
+const onMesh = (await run('session.state')).result.plugins.stl2cad.deviation
+check(onMesh?.on === 'mesh' && onMesh.within === 1 && Math.abs(onMesh.farthest) < 0.005, `every vertex of the mesh lies on the solid (${JSON.stringify(onMesh)})`)
+await click(page, '[data-test=stl2cad-map-solid]')
+await idle()
+const onSolid = (await run('session.state')).result.plugins.stl2cad.deviation
+// The mesh was cut to within 0.02 of the rod.
+check(onSolid?.on === 'solid' && onSolid.farthest < -0.005 && onSolid.farthest > -0.03, `the solid stands off the mesh by its chords (${onSolid?.farthest})`)
+check(/^\d+\.\d % of .* points on the solid lie within/.test((await text('[data-test=stl2cad-map-summary]')) ?? ''), 'the card sums it up')
+check((await page.$('[data-test=stl2cad-map-legend]')) !== null, 'the scale stands beside the map')
+const before = await page.evaluate(() => window.__bananascan.scene().viewport.camera.position.toArray())
+await click(page, '[data-test=stl2cad-map-place]')
+await sleep(1000)
+const after = await page.evaluate(() => window.__bananascan.scene().viewport.camera.position.toArray())
+check(before.some((x, i) => Math.abs(x - after[i]) > 0.1) && /mm at/.test((await text('[data-test=stl2cad-map-looked]')) ?? ''), 'a click on the worst place goes to it')
+await shot('stl2cad-deviation.png')
+const answer = await run('stl2cad.deviation', { on: 'solid', tolerance: 0.05 })
+check(answer.ok && answer.result.within === 1 && answer.result.tolerance === 0.05 && answer.result.places.length === 1, 'the command answers the same, at its own tolerance')
+
 const step = await run('stl2cad.export_step')
 check(step.ok && /B_SPLINE_SURFACE/.test(step.result.text) && /CYLINDRICAL_SURFACE/.test(step.result.text), `the STEP file has them as spline surfaces ${step.error ?? ''}`)
 const back = k.importStep(step.result.text)

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // What the STL to CAD workspace draws in the viewport: the mesh's faces, each
 // in its kind's colour with the borders between faces in black, or the solid
-// built from them with its edges. Either stands in the scan's place — the
+// built from them with its edges, or how far the two lie apart as colours on
+// one of them (core/deviationMap.ts). Each stands in the scan's place — the
 // layer rides the part group, so an alignment moves it with the scan — and a
 // click on a triangle is handed on, to select by.
 
 import * as THREE from 'three'
 import type { SceneLayer, SceneLayerHost } from '../../../src/viewer/sceneLayers'
+import { colormapById, paintField, type FieldScale } from '../../../src/core/field/colormap'
 import type { SolidMesh } from '../worker/stlCadWorker'
 import type { SurfaceKind } from '../core/surfaces'
 
@@ -40,12 +42,30 @@ export interface FacesPicture {
   kindOf: (face: number) => SurfaceKind
 }
 
+/** The deviation on one side's surface. */
+export interface MapPicture {
+  positions: Float32Array
+  indices: Uint32Array
+  /** One for each vertex, as the value is; null for flat triangles. */
+  normals: Float32Array | null
+  /** One for each vertex. */
+  values: Float32Array
+}
+
+/** Colours across the scale, its caps at both ends included. */
+const RAMP = 1024
+
 export class StlCadLayer implements SceneLayer {
   readonly order = 40
   private group = new THREE.Group()
   private faces: { mesh: THREE.Mesh; lines: THREE.LineSegments; picture: FacesPicture } | null = null
   private solid: THREE.Group | null = null
+  private map: { mesh: THREE.Mesh; ramp: THREE.DataTexture; low: number; span: number } | null = null
+  private marker: THREE.Points | null = null
+  private shown: 'faces' | 'solid' | 'map' | null = null
   private selected = new Uint32Array(0)
+  /** A click on the map: the place, and the value there. */
+  onRead: ((at: [number, number, number], value: number) => void) | null = null
   /** A click on a triangle of the faces. */
   onPick: ((triangle: number, additive: boolean) => void) | null = null
   /** A click beside the part. */
@@ -125,8 +145,92 @@ export class StlCadLayer implements SceneLayer {
     this.host.invalidate()
   }
 
-  /** Which of the two is on screen: 'faces', 'solid', or neither. */
-  setShown(which: 'faces' | 'solid' | null): void {
+  /**
+   * The map of a deviation; null takes it away. The value rides each corner
+   * as a texture coordinate and the colour is looked up in the ramp pixel by
+   * pixel: a CAD mesh's triangles are long, and colours blended between
+   * their corners would show ones the scale has not got.
+   */
+  setMap(picture: MapPicture | null): void {
+    if (this.map) {
+      this.group.remove(this.map.mesh)
+      this.map.mesh.geometry.dispose()
+      ;(this.map.mesh.material as THREE.Material).dispose()
+      this.map.ramp.dispose()
+      this.map = null
+    }
+    if (picture) {
+      const { positions, indices, normals, values } = picture
+      const pos = new Float32Array(indices.length * 3)
+      const uv = new Float32Array(indices.length * 2)
+      const nor = normals && new Float32Array(indices.length * 3)
+      for (let i = 0; i < indices.length; i++) {
+        const v = indices[i]
+        pos.set(positions.subarray(3 * v, 3 * v + 3), 3 * i)
+        uv[2 * i] = values[v]
+        if (nor) nor.set(normals.subarray(3 * v, 3 * v + 3), 3 * i)
+      }
+      const geometry = new THREE.BufferGeometry()
+      geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+      geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
+      if (nor) geometry.setAttribute('normal', new THREE.BufferAttribute(nor, 3))
+      else geometry.computeVertexNormals()
+      const ramp = new THREE.DataTexture(new Uint8Array(4 * RAMP), RAMP, 1)
+      ramp.colorSpace = THREE.SRGBColorSpace
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map: ramp, roughness: 0.8, metalness: 0, side: THREE.DoubleSide, clippingPlanes: this.host.clipPlanes() }))
+      mesh.name = 'stl2cad-map'
+      mesh.visible = this.shown === 'map'
+      this.map = { mesh, ramp, low: 0, span: 1 }
+      this.group.add(mesh)
+    }
+    this.host.invalidate()
+  }
+
+  /** The colours the map is read in — the app's own ramps and rules. */
+  setMapScale(scale: FieldScale, colormap: string): void {
+    if (!this.map) return
+    const { ramp } = this.map
+    // A step past each end of the scale, so that the caps are in it and the
+    // clamping beyond them carries on in the caps' colours.
+    const past = (scale.high - scale.low) / 64
+    const low = scale.low - past, span = scale.high - scale.low + 2 * past
+    const values = Float32Array.from({ length: RAMP }, (_, i) => low + ((i + 0.5) / RAMP) * span)
+    const rgb = new Uint8Array(3 * RAMP)
+    paintField(values, scale, colormapById(colormap), rgb)
+    const data = ramp.image.data as Uint8Array
+    for (let i = 0; i < RAMP; i++) {
+      data.set(rgb.subarray(3 * i, 3 * i + 3), 4 * i)
+      data[4 * i + 3] = 255
+    }
+    ramp.repeat.set(1 / span, 1)
+    ramp.offset.set(-low / span, 0)
+    ramp.needsUpdate = true
+    this.host.invalidate()
+  }
+
+  /** A place on the map marked, seen through the part. */
+  setMarker(at: readonly number[] | null): void {
+    if (this.marker) {
+      this.group.remove(this.marker)
+      disposeTree(this.marker)
+      this.marker = null
+    }
+    if (at) {
+      const geometry = new THREE.BufferGeometry()
+      geometry.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(at), 3))
+      this.marker = new THREE.Points(geometry, new THREE.PointsMaterial({ map: ringTexture(), size: 34, sizeAttenuation: false, transparent: true, depthTest: false }))
+      this.marker.renderOrder = 50
+      this.marker.visible = this.shown === 'map'
+      this.group.add(this.marker)
+    }
+    this.host.invalidate()
+  }
+
+  /** Which of them is on screen: 'faces', 'solid', 'map', or none. */
+  setShown(which: 'faces' | 'solid' | 'map' | null): void {
+    this.shown = which
+    if (this.map) this.map.mesh.visible = which === 'map'
+    if (this.marker) this.marker.visible = which === 'map'
     if (this.faces) {
       this.faces.mesh.visible = which === 'faces'
       this.faces.lines.visible = which === 'faces'
@@ -176,6 +280,14 @@ export class StlCadLayer implements SceneLayer {
 
   // An arrow, not a method: the viewport calls it detached from the layer.
   click = (clientX: number, clientY: number, additive: boolean): boolean => {
+    if (this.map?.mesh.visible) {
+      this.host.setPickRay(clientX, clientY)
+      const hit = this.host.raycaster.intersectObject(this.map.mesh, false)[0]
+      if (!hit?.uv) return false
+      const at = this.group.worldToLocal(hit.point.clone())
+      this.onRead?.([at.x, at.y, at.z], hit.uv.x)
+      return true
+    }
     if (!this.faces || !this.faces.mesh.visible) return false
     this.host.setPickRay(clientX, clientY)
     const hit = this.host.raycaster.intersectObject(this.faces.mesh, false)[0]
@@ -202,10 +314,12 @@ export class StlCadLayer implements SceneLayer {
   scanReplaced(): void {
     this.setFaces(null)
     this.setSolid(null)
+    this.setMap(null)
+    this.setMarker(null)
   }
 
   frameBox(): THREE.Box3 | null {
-    const shown = this.solid?.visible ? this.solid : this.faces?.mesh.visible ? this.faces.mesh : null
+    const shown = this.solid?.visible ? this.solid : this.map?.mesh.visible ? this.map.mesh : this.faces?.mesh.visible ? this.faces.mesh : null
     return shown ? new THREE.Box3().setFromObject(shown) : null
   }
 
@@ -222,6 +336,8 @@ export class StlCadLayer implements SceneLayer {
   dispose(): void {
     this.clearFaces()
     this.setSolid(null)
+    this.setMap(null)
+    this.setMarker(null)
     this.host.partGroup.remove(this.group)
   }
 }
@@ -256,6 +372,28 @@ export function bordersOf(positions: Float32Array, indices: Uint32Array, faceOf:
     out.push(positions[3 * e.a], positions[3 * e.a + 1], positions[3 * e.a + 2], positions[3 * e.b], positions[3 * e.b + 1], positions[3 * e.b + 2])
   }
   return new Float32Array(out)
+}
+
+/** A ring to mark a place with: dark round light, to stand on any colour. */
+function ringTexture(): THREE.DataTexture {
+  const n = 68
+  const data = new Uint8Array(4 * n * n)
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const r = Math.hypot(x - (n - 1) / 2, y - (n - 1) / 2)
+      const ring = 1 - Math.min(1, Math.max(0, Math.abs(r - 26) - 6))
+      const light = 1 - Math.min(1, Math.max(0, Math.abs(r - 26) - 2.5))
+      const i = 4 * (y * n + x)
+      data.fill(Math.round(255 * light), i, i + 3)
+      data[i + 3] = Math.round(255 * ring)
+    }
+  }
+  const texture = new THREE.DataTexture(data, n, n)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.magFilter = THREE.LinearFilter
+  texture.minFilter = THREE.LinearFilter
+  texture.needsUpdate = true
+  return texture
 }
 
 function disposeTree(o: THREE.Object3D): void {

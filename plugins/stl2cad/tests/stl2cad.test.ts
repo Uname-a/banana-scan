@@ -54,6 +54,18 @@ describe('STL to CAD', () => {
     k.release(built.shape!)
   })
 
+  it('refuses a solid that is not the mesh’s size', () => {
+    const mesh = stlOf(k.makeBoxFromCorners({ x: 0, y: 0, z: 0 }, { x: 40, y: 30, z: 20 }))
+    const found = findFaces(mesh.positions, mesh.indices)
+    // Its top on a plane that lies clear of it: the cut takes in the space between.
+    const top = found.faces.find((f) => f.surface.kind === 'plane' && Math.abs(f.surface.plane.nz * f.surface.plane.d - 20) < 1e-3)!
+    top.surface = { kind: 'plane', plane: { nx: 0, ny: 0, nz: 1, d: 28 } }
+    const built = buildSolid(k, mesh.positions, mesh.indices, found, { route: 'cut' })
+    expect(built.report.ok).toBe(false)
+    expect(built.report.why).toMatchObject({ key: 'stl2cad.solid.why.volume' })
+    expect(built.shape).toBeNull()
+  })
+
   it('builds the box by cutting the space round it, too', () => {
     const box = k.makeBoxFromCorners({ x: 0, y: 0, z: 0 }, { x: 40, y: 30, z: 20 })
     const mesh = stlOf(box)

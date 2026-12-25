@@ -9,6 +9,7 @@ import { reply } from '../../../src/core/workerRpc'
 import { MessageError, type Message } from '../../../src/i18n'
 import { msg as words } from '../words'
 import { editFaces, editMesh, grownOverSmooth, reachOf, type EditFault, type EditMesh, type EditNote, type FaceEdit, type PickUnit } from '../core/edit'
+import { deviationOn, solidFacets, solidPoints, type MapSide, type SolidFacets } from '../core/deviationMap'
 import { findFaces, type FaceFinding, type FindFacesOptions } from '../core/faces'
 import { buildSolid, type SolidReport } from '../core/solid'
 import { checkedStep, type StepCheck, type StepKernel } from '../core/stepBack'
@@ -32,6 +33,8 @@ export type StlCadRequest =
   | { requestId: number; type: 'reach'; from: { triangle: number; unit: PickUnit } | { triangles: Uint32Array; smoothDeg: number } }
   | { requestId: number; type: 'build' }
   | { requestId: number; type: 'step' }
+  /** How far mesh and solid lie apart, at the points of one of them. */
+  | { requestId: number; type: 'deviation'; side: MapSide }
   | { requestId: number; type: 'forget' }
 
 export interface SolidMesh {
@@ -52,6 +55,8 @@ export type StlCadResponse =
   | { type: 'reached'; requestId: number; triangles: Uint32Array }
   | { type: 'built'; requestId: number; report: SolidReport; step: StepCheck | null; mesh: SolidMesh | null }
   | { type: 'step'; requestId: number; text: string | null }
+  /** `solid`: its triangles, for the map painted on it; the mesh's the app has. */
+  | { type: 'deviation'; requestId: number; values: Float32Array; solid: { positions: Float32Array; indices: Uint32Array; normals: Float32Array } | null; within: number; size: number }
   | { type: 'forgot'; requestId: number }
   | { type: 'error'; requestId: number; message: string; words?: Message }
 
@@ -73,6 +78,10 @@ const summaries = (f: FaceFinding): FaceSummary[] => f.faces.map((x) => ({ id: x
 let solid: number | null = null
 /** The solid's STEP file, once read back as the same solid. */
 let stepText: string | null = null
+/** How many triangles the solid's picture has, and its finer ones for the
+ *  deviation, made with the first map. */
+let drawnTriangles = 0
+let facets: SolidFacets | null = null
 let kernel: Promise<Kernel> | null = null
 
 function loadKernel(): Promise<Kernel> {
@@ -85,6 +94,7 @@ function loadKernel(): Promise<Kernel> {
 
 async function dropSolid(): Promise<void> {
   stepText = null
+  facets = null
   if (solid === null || !kernel) return
   const k = await kernel
   k.release(solid)
@@ -189,6 +199,7 @@ self.onmessage = async (ev: MessageEvent<StlCadRequest>) => {
         const built = buildSolid(k, mesh.positions, mesh.indices, finding, { maxCells: 20000, onStep: progress })
         solid = built.shape
         const m = solid === null ? null : solidMesh(k, solid, sizeOf(mesh))
+        drawnTriangles = m ? m.faceOf.length : 0
         let step: StepCheck | null = null
         if (solid !== null) {
           progress(words('stl2cad.progress.step'))
@@ -202,6 +213,18 @@ self.onmessage = async (ev: MessageEvent<StlCadRequest>) => {
       }
       case 'step': {
         reply({ type: 'step', requestId: msg.requestId, text: stepText } satisfies StlCadResponse)
+        return
+      }
+      case 'deviation': {
+        if (solid === null || !kernel || !mesh) throw new MessageError(words('stl2cad.error.solidGone'))
+        progress(words('stl2cad.progress.compare'))
+        const size = sizeOf(mesh)
+        facets ??= solidFacets(await kernel, solid, size, drawnTriangles)
+        const cut = msg.side === 'solid' ? solidPoints(facets, size) : null
+        const on = cut && { positions: cut.positions, indices: cut.indices, normals: cut.normals }
+        const values = on ? deviationOn('solid', on, mesh) : deviationOn('mesh', mesh, facets)
+        const out: StlCadResponse = { type: 'deviation', requestId: msg.requestId, values, solid: on, within: facets.within, size }
+        reply(out, on ? [values.buffer, on.positions.buffer, on.indices.buffer, on.normals.buffer] : [values.buffer])
         return
       }
       case 'forget': {

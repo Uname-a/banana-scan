@@ -10,7 +10,11 @@ import { useShell } from '../../../src/state/shellStore'
 import { useStore } from '../../../src/state/store'
 import { StlCadPanel } from '../ui/StlCadPanel'
 import { StlCadLayer } from '../viewer/stlCadLayer'
+import { mapOf, readingOf, useCompare } from '../state/compareStore'
 import { STL_CAD_WORKSPACE, useStlCad } from '../state/stlCadStore'
+import { CompareLegend } from '../ui/Compare'
+import { usePrefs } from '../../../src/state/prefsStore'
+import { compare, goTo } from './compare'
 import { useT } from '../useT'
 import { clickTriangle, editFaces, growSelection } from './faceEdit'
 import { buildSolid, findFaces, meshGone, saveStep } from './stlCadActions'
@@ -24,6 +28,9 @@ export function useStlCadPlugin(host: PluginHost): PluginRuntime {
   const show = useStlCad((s) => s.show)
   const selected = useStlCad((s) => s.selected)
   const adding = useStlCad((s) => s.adding)
+  const map = mapOf(useCompare(), solid)
+  const { tolerance, range, bands, looked } = useCompare()
+  const colormap = usePrefs((s) => s.colormap)
   const t = useT()
   const layer = useRef<StlCadLayer | null>(null)
   const scene = host.sceneRef.current
@@ -37,6 +44,7 @@ export function useStlCadPlugin(host: PluginHost): PluginRuntime {
       const st = useStlCad.getState()
       if (!st.adding && st.selected.length > 0) st.setSelected(new Uint32Array(0))
     }
+    l.onRead = (at, value) => useCompare.getState().setLooked({ at, value })
     const remove = scene.addLayer(l)
     layer.current = l
     return () => {
@@ -83,10 +91,20 @@ export function useStlCadPlugin(host: PluginHost): PluginRuntime {
   useEffect(() => {
     layer.current?.setSelected(selected)
   }, [selected])
-  const drawn = open && show !== 'mesh' && (show === 'faces' ? found !== null : solid?.mesh != null) ? show : null
+  useEffect(() => {
+    layer.current?.setMap(map)
+  }, [map])
+  useEffect(() => {
+    if (map) layer.current?.setMapScale(readingOf(map, { tolerance, range, bands }, 0).scale, colormap)
+  }, [map, tolerance, range, bands, colormap])
+  useEffect(() => {
+    layer.current?.setMarker(looked?.at ?? null)
+  }, [looked])
+  const there = { faces: found !== null, solid: solid?.mesh != null, map: map !== null, mesh: false }
+  const drawn = open && show !== 'mesh' && there[show] ? show : null
   useEffect(() => {
     layer.current?.setShown(drawn)
-  }, [drawn, found, solid])
+  }, [drawn, found, solid, map])
 
   // Whether the mesh reads as a scan, worked out once per mesh.
   const looksScanned = useMemo(() => {
@@ -108,9 +126,12 @@ export function useStlCadPlugin(host: PluginHost): PluginRuntime {
         onGrow={() => void growSelection(host.sceneRef.current)}
         onBuild={() => void buildSolid(host.sceneRef.current)}
         onSaveStep={() => void saveStep()}
+        onCompare={(side) => void compare(host.sceneRef.current, side)}
+        onGo={(place, size) => goTo(host.sceneRef.current, place, size)}
         looksScanned={looksScanned}
       />
     ),
+    overlay: <CompareLegend />,
     hideScan: drawn !== null,
     canSave: false,
   }

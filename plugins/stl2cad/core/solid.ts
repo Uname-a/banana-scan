@@ -118,6 +118,11 @@ export interface SolidResult {
   shape: number | null
 }
 
+/** The most the volume of a solid put together from pieces may differ from
+ *  the mesh's, as a share. The mesh of a round is its chords: a ball of the
+ *  coarsest facets still read as smooth holds a fifth less than the ball. */
+const CUT_VOLUME_SHARE = 0.25
+
 /** The volume a closed mesh holds, by the divergence theorem. */
 export function meshVolume(positions: Float32Array, indices: Uint32Array): number {
   let v = 0
@@ -717,6 +722,12 @@ export function buildSolid(k: SolidKernel, positions: Float32Array, indices: Uin
     if (inside.length > 1) own.push(solid)
     solid = k.unifySameDomain(solid)
     own.push(solid)
+    // Surfaces that did not cut the space leave the box round the part, a
+    // closed and valid solid that is not the part.
+    report.volume = Math.abs(k.getVolume(solid))
+    if (!(Math.abs(report.volume / report.meshVolume - 1) < CUT_VOLUME_SHARE)) {
+      return done(msg('stl2cad.solid.why.volume', { percent: Math.round((100 * report.volume) / report.meshVolume) }), null)
+    }
     return finish(solid, 'cut')
   } catch (e) {
     return done(msg('stl2cad.solid.why.kernel', { reason: e instanceof Error ? e.message : String(e) }), null)

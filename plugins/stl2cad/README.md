@@ -40,7 +40,15 @@ on that edge. The **STL to CAD** workspace reads the model back from them.
   valid, the same faces per kind, the volume within a hundred-thousandth.
   **Save STEP…** saves that file; one that did not read back as the same
   solid is not offered, and the line says why.
-- **Show.** The faces found, the solid, or the mesh as loaded.
+- **Deviation.** How far the mesh and the solid lie apart, in colours: on
+  the mesh, every vertex of it to the solid; on the solid, points spread over
+  it to the mesh, where a round stands off the flats the export cut it into.
+  Positive is the mesh outside the solid on both. The card says the share
+  within a tolerance, the RMS and the farthest, and lists the worst places: a
+  click on one turns the view to it and marks it, a click on the map reads it
+  there. The distances, the figures, the colours and the scale are the
+  Deviation workspace's.
+- **Show.** The faces found, the solid, the deviation, or the mesh as loaded.
 
 ### How
 
@@ -63,7 +71,8 @@ on that edge. The **STL to CAD** workspace reads the model back from them.
    shut, the space round the part is cut up by the surfaces instead and the
    pieces inside the mesh, by its winding number, put together. A strip that
    winds round a cylinder for more than a turn, as a thread's crest does, is
-   trimmed in pieces of under a turn.
+   trimmed in pieces of under a turn. A solid put together from pieces whose
+   volume is more than a quarter off the mesh's is refused.
 
 The fits are the workspace's own (`core/surfaces.ts`): an algebraic circle
 fit for a cylinder seen down its axis; the point nearest every facet's plane
@@ -85,8 +94,7 @@ several on the same surface.
 <!-- rebrand:off: ScanRuler's own site, named as theirs -->
 ScanRuler's own STL to CAD (on scanruler.com, not in its open-source
 repository) does more, which this does not have yet: freeform faces built as
-B-splines or kept as triangles, closing holes, and the deviation views
-between mesh and solid.
+B-splines or kept as triangles, and closing holes.
 <!-- rebrand:on -->
 
 Of its own: the faces, found or edited, are not saved in a project — save the
@@ -98,5 +106,5 @@ freeform.
 
 `stl2cad.find_faces`, `stl2cad.faces`, `stl2cad.make_face`,
 `stl2cad.add_to_face`, `stl2cad.remove_from_face`, `stl2cad.absorb_loose`,
-`stl2cad.build_solid` and `stl2cad.export_step`, and the guide
-`stl-to-cad`.
+`stl2cad.build_solid`, `stl2cad.deviation` and `stl2cad.export_step`, and
+the guide `stl-to-cad`.

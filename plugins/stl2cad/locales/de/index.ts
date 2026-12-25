@@ -9,6 +9,7 @@ export default {
   'stl2cad.busy.find': 'Die Flächen werden gesucht…',
   'stl2cad.busy.build': 'Der Volumenkörper wird gebaut…',
   'stl2cad.busy.step': 'Die STEP-Datei wird geschrieben…',
+  'stl2cad.busy.compare': 'Netz und Körper werden verglichen…',
   'stl2cad.busy.edit': 'Die Flächen werden geändert…',
   'stl2cad.progress.find': 'Die Flächen werden gesucht',
   'stl2cad.progress.kernel': 'Der CAD-Kern wird geladen',
@@ -17,6 +18,7 @@ export default {
   'stl2cad.progress.sort': { one: '{n} Stück wird nach innen und außen sortiert', other: '{n} Stücke werden nach innen und außen sortiert' },
   'stl2cad.progress.join': { one: '{n} Stück wird zum Volumenkörper', other: '{n} Stücke werden zum Volumenkörper verbunden' },
   'stl2cad.progress.step': 'Die STEP-Datei wird geschrieben und zurückgelesen',
+  'stl2cad.progress.compare': 'Der Abstand zwischen Netz und Körper wird gemessen',
 
   // ---- Die Startseite -----------------------------------------------------------------
   'stl2cad.start.title': 'Ein aus CAD exportiertes STL öffnen',
@@ -145,6 +147,7 @@ export default {
   'stl2cad.solid.why.sew': 'Die Flächen ließen sich nicht zu einem geschlossenen Volumenkörper vernähen.',
   'stl2cad.solid.why.many': 'Die Formen zerschneiden den Raum um das Teil in {cells} Stücke, mehr als die erlaubten {most}.',
   'stl2cad.solid.why.outside': 'Kein Stück des zerschnittenen Raums liegt im Netz: Ist es geschlossen, mit den Außenseiten nach außen?',
+  'stl2cad.solid.why.volume': 'Der zusammengesetzte Volumenkörper hat {percent} % des Volumens des Netzes: Die Formen der Flächen haben das Teil nicht herausgeschnitten. Eine kleinere Toleranz findet genauere Flächen.',
   'stl2cad.solid.why.kernel': 'Der CAD-Kern konnte den Volumenkörper nicht bauen: {reason}',
   'stl2cad.saved': '{name} gespeichert.',
   'stl2cad.step.good': 'STEP-Datei zurückgelesen: geschlossen, gültig, {faces}, Volumen auf {percent} % gleich.',
@@ -156,6 +159,35 @@ export default {
   'stl2cad.step.why.invalid': 'Zurückgelesen ist ihr Körper nicht gültig.',
   'stl2cad.step.why.open': 'Zurückgelesen ist ihr Körper nicht geschlossen.',
   'stl2cad.step.why.volume': 'Zurückgelesen weicht ihr Volumen um {percent} % von dem des Körpers ab.',
+
+  // ---- Die Abweichung zwischen Netz und Körper ------------------------------------------------------
+  'stl2cad.map.title': 'Abweichung',
+  'stl2cad.map.info.title': 'Netz gegen Körper',
+  'stl2cad.map.info.sides':
+    'Wie weit Netz und Körper auseinanderliegen, als Farben. <b>Auf dem Netz</b> misst jeden Punkt des Netzes zum Körper: Eine Fläche auf ihrer richtigen Form zeigt fast nichts. <b>Auf dem Körper</b> misst die Oberfläche des Körpers zum Netz: Eine Rundung steht von den ebenen Stücken ab, in die der Export sie geteilt hat, um so viel, wie der Export zuließ, und das ist kein Fehler des Körpers.',
+  'stl2cad.map.info.sign': 'Positiv heißt Netz außerhalb des Körpers, negativ Netz innerhalb, bei beiden. Farben und Skala sind die des Arbeitsbereichs Abweichung; ein Klick auf die Zahl an einem Ende der Skala stellt sie ein.',
+  'stl2cad.map.on': 'Gemalt auf',
+  'stl2cad.map.on.mesh': 'Auf dem Netz',
+  'stl2cad.map.on.mesh.title': 'Jeden Punkt des Netzes zum Körper messen',
+  'stl2cad.map.on.solid': 'Auf dem Körper',
+  'stl2cad.map.on.solid.title': 'Die Oberfläche des Körpers zum Netz messen',
+  'stl2cad.map.tolerance': 'Innerhalb',
+  'stl2cad.map.summary.mesh': {
+    one: '{percent} % von {n} Punkt des Netzes liegt innerhalb {tolerance} vom Körper · RMS {rms} · am weitesten {max}',
+    other: '{percent} % von {n} Punkten des Netzes liegen innerhalb {tolerance} vom Körper · RMS {rms} · am weitesten {max}',
+  },
+  'stl2cad.map.summary.solid': {
+    one: '{percent} % von {n} Punkt auf dem Körper liegt innerhalb {tolerance} vom Netz · RMS {rms} · am weitesten {max}',
+    other: '{percent} % von {n} Punkten auf dem Körper liegen innerhalb {tolerance} vom Netz · RMS {rms} · am weitesten {max}',
+  },
+  'stl2cad.map.within': 'Der Körper wird als Dreiecke gelesen, die höchstens {within} von ihm abweichen.',
+  'stl2cad.map.places': 'Stellen darüber, die schlimmsten zuerst',
+  'stl2cad.map.farthest': 'Die am weitesten entfernte Stelle',
+  'stl2cad.map.go': 'Dorthin gehen',
+  'stl2cad.map.points': { one: '{n} Punkt', other: '{n} Punkte' },
+  'stl2cad.map.looked': '{value} bei {at}',
+  'stl2cad.map.end.high': 'Netz außerhalb des Körpers',
+  'stl2cad.map.end.low': 'Netz innerhalb des Körpers',
 
   // ---- Was gezeigt wird ---------------------------------------------------------------------------------
   'stl2cad.show.title': 'Zeigen',

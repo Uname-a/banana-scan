@@ -16,6 +16,9 @@ import { SURFACE_KINDS, type SurfaceKind } from '../core/surfaces'
 import { useStlCad, type StlCadShow } from '../state/stlCadStore'
 import { useT } from '../useT'
 import { KIND_COLORS, LOOSE_COLOR, kernelKind } from '../viewer/stlCadLayer'
+import { mapOf, useCompare } from '../state/compareStore'
+import type { MapPlace, MapSide } from '../core/deviationMap'
+import { Compare } from './Compare'
 import { FaceEdit } from './FaceEdit'
 
 export interface StlCadPanelProps {
@@ -25,12 +28,14 @@ export interface StlCadPanelProps {
   onGrow(): void
   onBuild(): void
   onSaveStep(): void
+  onCompare(side: MapSide): void
+  onGo(place: MapPlace, size: number): void
   /** Whether the mesh reads as a scan rather than a CAD export, or null
    *  while there is no mesh. */
   looksScanned: boolean | null
 }
 
-export function StlCadPanel({ onOpenModel, onFind, onEdit, onGrow, onBuild, onSaveStep, looksScanned }: StlCadPanelProps) {
+export function StlCadPanel({ onOpenModel, onFind, onEdit, onGrow, onBuild, onSaveStep, onCompare, onGo, looksScanned }: StlCadPanelProps) {
   const t = useT()
   const len = useLength()
   const name = useStore((s) => s.fileName)
@@ -44,6 +49,7 @@ export function StlCadPanel({ onOpenModel, onFind, onEdit, onGrow, onBuild, onSa
   const smoothDeg = useStlCad((s) => s.smoothDeg)
   const tolerance = useStlCad((s) => s.tolerance)
   const selected = useStlCad((s) => s.selected)
+  const mapped = mapOf(useCompare(), solid) !== null
   const busy = scanBusy || running !== null
   const hasMesh = triangles > 0
   const picked = wholeFace(found, selected)
@@ -65,6 +71,7 @@ export function StlCadPanel({ onOpenModel, onFind, onEdit, onGrow, onBuild, onSa
   const shows: { id: StlCadShow; label: string; enabled: boolean }[] = [
     { id: 'faces', label: t('stl2cad.show.faces'), enabled: found !== null },
     { id: 'solid', label: t('stl2cad.solid.title'), enabled: solid?.mesh != null },
+    { id: 'map', label: t('stl2cad.map.title'), enabled: mapped },
     { id: 'mesh', label: t('stl2cad.show.mesh'), enabled: hasMesh },
   ]
 
@@ -188,6 +195,8 @@ export function StlCadPanel({ onOpenModel, onFind, onEdit, onGrow, onBuild, onSa
           </div>
         )}
       </div>
+
+      {solid?.report.ok && <Compare busy={busy} onCompare={onCompare} onGo={onGo} />}
 
       <div className="group">
         <div className="sec-head">{t('stl2cad.show.title')}</div>

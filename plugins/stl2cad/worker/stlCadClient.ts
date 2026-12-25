@@ -3,6 +3,7 @@
 
 import { WorkerRpc } from '../../../src/core/workerRpc'
 import type { FaceEdit, PickUnit } from '../core/edit'
+import type { MapSide } from '../core/deviationMap'
 import type { FindFacesOptions } from '../core/faces'
 import type { FaceSummary, StlCadRequest, StlCadResponse } from './stlCadWorker'
 
@@ -70,6 +71,10 @@ export class StlCadClient {
 
   step(): Promise<Answer<'step'>> {
     return this.ask<'step'>({ type: 'step' })
+  }
+
+  deviation(side: MapSide): Promise<Answer<'deviation'>> {
+    return this.ask<'deviation'>({ type: 'deviation', side })
   }
 
   forget(): Promise<Answer<'forgot'>> {

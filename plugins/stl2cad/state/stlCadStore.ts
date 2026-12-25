@@ -17,8 +17,8 @@ import { msg } from '../words'
 
 export const STL_CAD_WORKSPACE = 'stl2cad'
 
-export type StlCadShow = 'faces' | 'solid' | 'mesh'
-export type StlCadRunning = 'find' | 'edit' | 'build' | 'step' | null
+export type StlCadShow = 'faces' | 'solid' | 'map' | 'mesh'
+export type StlCadRunning = 'find' | 'edit' | 'build' | 'step' | 'compare' | null
 
 export interface FoundFaces {
   /** Each triangle's face, −1 for none. */
@@ -129,7 +129,7 @@ export const useStlCad = create<StlCadState>()((set) => ({
 /** What the workspace is busy with, for the commands' guard. */
 export function stlCadBusy(): string | null {
   const r = useStlCad.getState().running
-  return r === null ? null : { find: 'finding the faces', edit: 'changing the faces', build: 'building the solid', step: 'writing the STEP file' }[r] // i18n-ok: an agent's
+  return r === null ? null : { find: 'finding the faces', edit: 'changing the faces', build: 'building the solid', step: 'writing the STEP file', compare: 'comparing the mesh with the solid' }[r] // i18n-ok: an agent's
 }
 
 /** The busy card's words. */
@@ -138,4 +138,5 @@ export const RUNNING_WORDS = {
   edit: msg('stl2cad.busy.edit'),
   build: msg('stl2cad.busy.build'),
   step: msg('stl2cad.busy.step'),
+  compare: msg('stl2cad.busy.compare'),
 }

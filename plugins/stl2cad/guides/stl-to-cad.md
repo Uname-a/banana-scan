@@ -23,7 +23,14 @@ exactly. Model a scan in the Reverse engineer instead.
    cut the rounds' chords) is the part. `step.readBack` says the STEP file,
    written and opened again by the kernel, holds the same solid; when false,
    `step.why` says what came back instead.
-5. `stl2cad.export_step` gives the STEP file (AP214, millimetres). It refuses
+5. `stl2cad.deviation` measures how far mesh and solid lie apart and paints
+   it. `on: mesh` holds every vertex of the mesh to the solid: with every
+   face right, `within` is 1 and `farthest` a few micrometres at the most.
+   `on: solid` holds the solid's surface to the mesh, and reads the chord
+   height the export cut its rounds with; more than that, at a place of
+   `places`, is a face on the wrong surface there. Positive is the mesh
+   outside the solid.
+6. `stl2cad.export_step` gives the STEP file (AP214, millimetres). It refuses
    one that did not read back.
 
 ## Judging the faces
