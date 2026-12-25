@@ -126,6 +126,15 @@ export class BesideLayer implements SceneLayer {
     return box.isEmpty() ? null : box
   }
 
+  /** It stands where its own coordinates say, past the scan or far off it:
+   *  the clip range takes it in, or it is cut away. */
+  reach(): THREE.Sphere | null {
+    const box = this.frameBox()
+    if (!box) return null
+    this.host.partGroup.updateWorldMatrix(true, false)
+    return box.applyMatrix4(this.host.partGroup.matrixWorld).getBoundingSphere(new THREE.Sphere())
+  }
+
   dispose(): void {
     this.drop(this.ghost)
     this.drop(this.map)

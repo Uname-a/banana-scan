@@ -20,6 +20,7 @@ import { MAX_PREDEFORM_SCALE, MIN_PREDEFORM_SCALE, suggestPreDeformEdge } from '
 import { REFERENCE_ACCEPT } from '../core/formats'
 import { BesideSlot } from './BesideSlot'
 import { mapHeld, useDeviation, type DeviationSource } from '../state/deviationStore'
+import { useBeside } from '../state/besideStore'
 import { useMark } from '../state/markStore'
 import { useStore } from '../state/store'
 import { usePreDeformPreview } from '../state/preDeformPreviewStore'
@@ -197,6 +198,7 @@ export function DeviationPanel({
 }) {
   const t = useT()
   const scanName = useStore((s) => s.fileName)
+  const besideOpen = useBeside((s) => s.beside !== null)
   const scanTriangles = useStore((s) => s.triangleCount)
   const scanBusy = useStore((s) => s.busy)
   // Only the slice this panel actually reads: the store is also written on
@@ -399,7 +401,7 @@ export function DeviationPanel({
             onOpen={onOpenNominal}
           />
         )}
-        {!onElement && (d.nominalName || scanName) && <BesideSlot busy={busy} onOpen={onOpenBeside} onRemove={onRemoveBeside} />}
+        {!onElement && (d.nominalName || scanName || besideOpen) && <BesideSlot busy={busy} onOpen={onOpenBeside} onRemove={onRemoveBeside} />}
         {/* The coordinate planes and axes, shown or put away here as in
             the other workspaces' lists. */}
         {scanName && <OriginGroup />}

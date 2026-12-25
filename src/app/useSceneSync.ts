@@ -925,10 +925,13 @@ export function useSceneSync({
    *  deviation from a reference part and a deviation from an element are the
    *  same signed millimetres read the same way. */
   const shownField = () => {
-    if (workspace === 'deviation' && besidePainted) {
-      const map = besidePainted === 'scan' ? beside.readings.scan : null
-      return map && { values: map.values, rgb: beside.scanRgb, scale: beside.readBy(map).scale, version: map.version }
-    }
+    if (workspace !== 'deviation' || !besidePainted) return ownField()
+    const map = besidePainted === 'scan' ? beside.readings.scan : null
+    return map && { values: map.values, rgb: beside.scanRgb, scale: beside.readBy(map).scale, version: map.version }
+  }
+  /** The workspace's own map, whether or not the colours of a reading
+   *  against the reference beside the part stand in its place. */
+  const ownField = () => {
     if (workspace === 'deviation' && source === 'reference' && mapOn === 'reference') {
       const values = referenceMap.current?.values
       if (!values) return null
@@ -1042,10 +1045,9 @@ export function useSceneSync({
   const toleranceRead = workspace === 'deviation' ? tolerance : null
   const thickLimitRead = workspace === 'thickness' ? thickLimit : null
   useEffect(() => {
-    // The figures here are the main map's: they stand while another is shown.
-    if (workspace === 'deviation' && besidePainted) return
+    // The main map's, whatever is shown in its place: the report reads them.
     // A plugin's map brings its own figures; nothing here adds to them.
-    const showing = workspace === 'deviation' || workspace === 'thickness' ? shownField() : null
+    const showing = workspace === 'deviation' || workspace === 'thickness' ? ownField() : null
     if (!showing) return
     const { values, scale, version } = showing
     const histogram = cachedHistogram(values, version, scale.low, scale.high, scale.validMin, scale.validMax)
@@ -1078,7 +1080,6 @@ export function useSceneSync({
     thickVersion,
     thickScaleShown,
     thickLimitRead,
-    besidePainted,
   ])
 
   const showNominal = useDeviation((s) => s.showNominal)

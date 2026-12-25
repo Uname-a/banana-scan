@@ -12,7 +12,7 @@
 //   node plugins/reverse/scripts/e2e-reverse-beside.mjs
 // Env: APP_URL, CHROME, OUT_DIR.
 import { writeFileSync } from 'node:fs'
-import { check, click, fail, finish, launchAgent, launchApp, OUT_DIR, shotPath, sleep } from '../../../scripts/e2e-lib.mjs'
+import { canvasRect, check, click, fail, finish, launchAgent, launchApp, OUT_DIR, pixelDiff, shotPath, sleep } from '../../../scripts/e2e-lib.mjs'
 import { startAgent } from '../../../mcp/tests/client.js'
 
 // ---- the bracket: an L in plan, 60 by 40, 12 high -------------------------------
@@ -73,6 +73,8 @@ const SCAN = shotPath('beside-scan.stl')
 const FILE = shotPath('beside-as-built.stl')
 writeFileSync(SCAN, bracket({ step: 1, noise: 0.02 }))
 writeFileSync(FILE, bracket({ step: 60, pose: AWAY }))
+const BEHIND = shotPath('beside-behind.stl')
+writeFileSync(BEHIND, bracket({ step: 60, pose: { r: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 400, 14] } }))
 
 // ---- the page and the agent --------------------------------------------------------
 const { agent } = await launchAgent(startAgent)
@@ -148,6 +150,19 @@ try {
   check((await state()).beside.painted === null, 'the panel’s key brings the main map back')
   await shot('beside-6-main-map.png')
 
+  // ---- the main map's own figures under the other's colours ----
+  await ok('deviation_measure', { against: 'beside', show: true })
+  await ok('deviation_settings', { tolerance: 0.02 })
+  await sleep(500)
+  const told002 = (await agent.call('report_get', { workspace: 'deviation', format: 'text' })).text
+  check(/within ±0\.02 mm/.test(told002), 'the report counts within the tolerance set while the colours are the other’s')
+  await ok('deviation_settings', { tolerance: before.tolerance })
+  await click(page, '[data-test=source-element]')
+  await sleep(500)
+  check((await page.$('[data-test=beside-title]')) === null, 'measuring against an element takes its colours off')
+  await click(page, '[data-test=source-reference]')
+  await sleep(500)
+
   // ---- saved and opened ----
   const kept = await state()
   const saved = await ok('project_save', { path: OUT_DIR })
@@ -184,6 +199,21 @@ try {
   await ok('history_redo', {})
   await ok('history_redo', {})
   check((await state()).beside?.fit?.rms > 0, 'redo opens and aligns it again')
+
+  // ---- far behind the scan, the view fitted to the scan alone ----
+  await ok('align_clear', {})
+  await ok('deviation_open_reference', { path: BEHIND, units: 'mm', beside: true })
+  await click(page, '[data-test=beside-eye]')
+  await ok('view_set', { view: 'front', fit: true })
+  const stage = async () => {
+    await sleep(600)
+    const { x, y, w, h } = await canvasRect(page)
+    return page.screenshot({ encoding: 'base64', clip: { x, y, width: w, height: h } })
+  }
+  const without = await stage()
+  await click(page, '[data-test=beside-eye]')
+  const seen = await pixelDiff(page, without, await stage())
+  check(seen > 1, `a file 400 mm behind the scan is not cut away: ${seen.toFixed(1)} % of the view`)
 } catch (e) {
   fail(e.stack ?? String(e))
 }
