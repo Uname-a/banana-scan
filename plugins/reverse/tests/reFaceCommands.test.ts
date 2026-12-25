@@ -199,6 +199,22 @@ describe('a face split', () => {
     expect(body().volume).toBeCloseTo(was - 2 * 300, 3)
   })
 
+  it('answers a point on each piece of a round wall and of a wall split round a hole', async () => {
+    // A drum with a hole through its wall, cut across the hole's middle.
+    await add({ kind: 'sketch', name: 'Plan', plane: Z(0), sketch: { entities: [{ id: 1, kind: 'circle', c: [0, 0], r: 15, fixed: true }] } })
+    await add({ kind: 'extrude', name: 'Housing', sketchId: 'Plan', regions: 'all', extent: { kind: 'distance', from: 0, to: 20 }, op: 'new' })
+    await add({ kind: 'sketch', name: 'Port', plane: X(0), sketch: { entities: [{ id: 1, kind: 'circle', c: [0, 10], r: 4, fixed: true }] } })
+    await add({ kind: 'extrude', name: 'Bore', sketchId: 'Port', regions: 'all', extent: { kind: 'distance', from: 0, to: 20 }, op: 'cut' })
+    const r = await add({ kind: 'splitFace', name: 'Round', body: 'Housing', faces: [{ kind: 'cylinder', minArea: 1000 }], plane: Z(10) })
+    expect(r.parted!.pieces.length).toBeGreaterThanOrEqual(2)
+    for (const piece of r.parted!.pieces) {
+      expect(Math.hypot(piece.at[0], piece.at[1])).toBeCloseTo(15, 3)
+      const { bodies: [found] } = await run<{ bodies: { matched: { faces: number }; faceList: Face[] }[] }>('reverse.body.describe', { body: 'Housing', where: { through: { at: piece.at } } })
+      expect(found.matched.faces).toBe(1)
+      expect(found.faceList[0].area).toBeCloseTo(piece.area, 2)
+    }
+  })
+
   it('leans from the line up', async () => {
     await housing()
     await add({ kind: 'splitFace', name: 'Parting', body: 'Housing', faces: WALL, plane: Z(12) })
@@ -214,8 +230,30 @@ describe('a face split', () => {
     const pad = await add({ kind: 'splitFace', name: 'Pad', body: 'Housing', faces: WALL, sketchId: 'Outline' })
     expect(pad.parted!.length).toBeCloseTo(10 * Math.PI, 3)
     expect(pad.parted!.pieces.map((p) => p.area)).toEqual([expect.closeTo(600 - 25 * Math.PI, 2), expect.closeTo(25 * Math.PI, 2)])
-    await add({ kind: 'moveFace', name: 'Raised', body: 'Housing', faces: [{ near: { at: [20, 0, 10], radius: 1 }, maxArea: 100 }], offset: 3 })
+    // A disc and the wall round it have one middle: each has a point of its
+    // own, on it and well off the other, which picks it alone.
+    const [wall, disc] = pad.parted!.pieces
+    expect(wall.at[0]).toBeCloseTo(20, 6)
+    expect(Math.hypot(wall.at[1], wall.at[2] - 10)).toBeGreaterThan(6)
+    expect(Math.hypot(disc.at[1], disc.at[2] - 10)).toBeLessThan(4)
+    for (const piece of [wall, disc]) {
+      const { bodies: [found] } = await run<{ bodies: { matched: { faces: number }; faceList: Face[] }[] }>('reverse.body.describe', { body: 'Housing', where: { through: { at: piece.at } } })
+      expect(found.matched.faces).toBe(1)
+      expect(found.faceList[0].area).toBeCloseTo(piece.area, 3)
+    }
+    // Two faces meet in a point on the line between them.
+    const between = await run<{ bodies: { matched: { faces: number } }[] }>('reverse.body.describe', { body: 'Housing', where: { through: { at: [20, 5, 10] } } })
+    expect(between.bodies[0].matched.faces).toBe(2)
+    await add({ kind: 'moveFace', name: 'Raised', body: 'Housing', faces: [{ through: { at: disc.at } }], offset: 3 })
     expect(body().volume).toBeCloseTo(24000 + 75 * Math.PI, 2)
+    // And finds it again in the build, the wall grown.
+    await run('reverse.feature.update', { feature: 'Housing', set: { extent: { kind: 'distance', from: 0, to: 24 } } })
+    expect(useReverse.getState().results[useReverse.getState().features.at(-1)!.id]).toMatchObject({ status: 'ok' })
+    expect(useReverse.getState().results[useReverse.getState().features.at(-1)!.id].warning).toBeUndefined()
+    expect(body().volume).toBeCloseTo(28800 + 75 * Math.PI, 2)
+    await run('reverse.feature.update', { feature: 'Housing', set: { extent: { kind: 'distance', from: 0, to: 20 } } })
+    expect((await refused('reverse.body.describe', { body: 'Housing', where: { through: { at: 'here' } } })).code).toBe('invalid_input')
+    expect((await refused('reverse.feature.add', { feature: { kind: 'moveFace', body: 'Housing', faces: [{ through: { at: [0, 0, 10] } }], offset: 1 } })).message).toMatch(/^No face of .* answers/)
     await arch(18, 45)
     const over = await add({ kind: 'splitFace', name: 'Curve', body: 'Housing', faces: [{ near: { at: [0, 15, 10], radius: 1 } }], sheet: 'Dome' })
     expect(over.parted!.length).toBeCloseTo(2 * R * Math.asin(20 / R), 3)

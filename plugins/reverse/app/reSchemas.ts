@@ -77,7 +77,7 @@ export const whereIn: JsonSchema = {
     {
       box: obj({ min: vec3('The lowest corner, mm.'), max: vec3('The highest corner, mm.') }, ['min', 'max'], 'A face by its centroid, an edge by its middle, inside a box.'),
       near: obj({ at: vec3('A point, mm.'), radius: num('How far from it, mm.', { exclusiveMinimum: 0 }) }, ['at', 'radius'], 'A face by its centroid, an edge by its middle, within a radius of a point.'),
-      through: obj({ at: vec3('A point on the edge, mm.'), within: num('How far the edge may pass from it, mm; 0.01 by default.', { exclusiveMinimum: 0 }) }, ['at'], 'An edge passing through a point, anywhere along it. Edges only.'),
+      through: obj({ at: vec3('A point on the edge or the face, mm.'), within: num('How far from it that may lie, mm; 0.01 by default.', { exclusiveMinimum: 0 }) }, ['at'], 'An edge passing through a point, anywhere along it; the face a point lies on, wherever its centroid is.'),
       kind: str('A face’s kind — plane, cylinder, cone, sphere, torus — or an edge’s: line, circle, other.', { minLength: 1 }),
       between: arr(vec3('An outward normal, any length.'), 'Outward normals of the faces either side of an edge (one or two), or a face’s own normal, within withinDeg.', { minItems: 1, maxItems: 2 }),
       withinDeg: num('How far a normal may lean off those given, degrees; 10 by default.', { exclusiveMinimum: 0, maximum: 90 }),
@@ -190,6 +190,7 @@ const radialPlane = obj(
     ),
     angleDeg: num('Degrees about the axis: 0 is the coordinate axis next round (X about Z, Y about X, Z about Y), turning by the right hand — about Z, from +X towards +Y.'),
     offset: planeOffsetIn,
+    system: systemOn,
     pose: poseIn,
   },
   ['kind', 'axis', 'angleDeg'],
@@ -1124,7 +1125,7 @@ export const FEATURE_IN: Record<string, JsonSchema> = {
       plane: { ...planeIn, description: 'Along where a plane crosses them.' },
     },
     ['kind', 'body', 'faces'],
-    'Split faces of a body along a line — one of sketchId, sheet and plane — each piece a face of its own to draft, move or pick; the body stays the solid it was. The line has to run from edge to edge of the face, or close on it. From then on the body’s faces that lie on one surface are kept apart where another feature would make them one.',
+    'Split faces of a body along a line — one of sketchId, sheet and plane — each piece a face of its own to draft, move or pick, by the point on it in parted.pieces (faces: [{ through: { at } }]); the body stays the solid it was. The line has to run from edge to edge of the face, or close on it. From then on the body’s faces that lie on one surface are kept apart where another feature would make them one.',
   ),
   deleteFace: obj(
     {

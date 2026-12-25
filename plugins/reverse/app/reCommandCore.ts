@@ -33,6 +33,7 @@ import { signedArea2 } from '../../../src/core/flat/vec2'
 import { upU } from '../core/resolve'
 import { TimeUp, withinTime } from '../core/timeLimit'
 import { type EdgeFingerprint, type FaceFingerprint, matchEdge, matchFace, matchTolerance, splitEdges, tangentChain } from '../core/topo'
+import { facesOnMesh } from '../core/faceAt'
 import { isWhere, SHARP_DEG, type StoredPick, storedWhere, unwrapped, type Where, type WhereAsk, whereIndices as coreWhereIndices } from '../core/where'
 import { type BodyInfo, useReverse } from '../state/reStore'
 import { regionsOut } from './reReadout'
@@ -813,8 +814,14 @@ export function planeOf(s: ReverseSession, given: Json | string): PlaneRef {
         if (!e.fit || !RADIAL_AXIS_KINDS.includes(e.kind)) invalid(`${e.name} is a ${e.kind}, with no axis to lay a plane through — a line, cylinder, cone or circle has one.`)
         axis = { kind: 'element', id: e.id }
       }
+      // The axes it is told on, whole, on the plane or on its axis.
+      const told = (key: 'pose' | 'system') => {
+        const [own, its] = [p[key], a[key]]
+        if (own !== undefined && its !== undefined && JSON.stringify(own) !== JSON.stringify(its)) invalid(`${key}: the plane is told on one set of axes and its axis on others — give it once.`)
+        return own ?? its
+      }
       if (!Number.isFinite(p.angleDeg)) invalid('angleDeg: give the angle about the axis in degrees.')
-      return { kind: 'radial', axis, angleDeg: p.angleDeg as number, ...offset, ...onSystem({ ...(a.system ? { system: a.system } : {}), ...(p.pose !== undefined ? { pose: p.pose } : {}) }) }
+      return { kind: 'radial', axis, angleDeg: p.angleDeg as number, ...offset, ...onSystem({ pose: told('pose'), system: told('system') }) }
     }
     case 'bodyFace': {
       const body = bodyNamed(p.body as Ref)
@@ -976,14 +983,20 @@ export function whereIndices(given: Where, t: Topology, body: { name: string }, 
   return coreWhereIndices(given, t, body, what, pageAsk(t))
 }
 
-/** What a query asks of the page: the feature a madeBy names, and how the
- *  faces meet along each edge, off the mesh. */
+/** What a query asks of the page: the feature a madeBy names, and off the
+ *  mesh how the faces meet along each edge and which a point lies on. */
 function pageAsk(t: Topology): WhereAsk {
   return {
     featureId: (ref) => featureNamed(ref).id,
     sharp: (deg) => {
       const joins = joinsOf(t, deg)
       return joins ? (i) => joins.get(t.edges[i].hash) === 'sharp' : null
+    },
+    on: (at, within) => {
+      const mesh = meshOf(t)
+      if (!mesh?.faceHash) return null
+      const there = facesOnMesh({ ...mesh, faceHash: mesh.faceHash }, meshDiagonal(mesh), t.faces, at, within)
+      return (i) => there.has(i)
     },
   }
 }

@@ -254,6 +254,42 @@ describe('coordinate systems', () => {
     expect(middle(bodies()[0])).toEqual([17, 3, 5])
   })
 
+  it('stay with an axis a plane is laid through and with a plane stacked at offsets, the system taken away', async () => {
+    await run('align.system.add', { name: 'Jig', origin: { point: [4, 3, 2] }, z: { direction: [1, 0, 0] }, x: { direction: [0, 1, 0.5] } })
+    type Frame = Record<'origin' | 'normal' | 'basisU' | 'basisV', Vec3>
+    const frame = async (plane: unknown): Promise<number[]> => {
+      const { frame: f, ...o } = await run<{ frame?: Frame } & Frame>('reverse.plane.describe', { plane })
+      const g = f ?? o
+      return [g.origin, g.normal, g.basisU, g.basisV].flat().map((v) => +v.toFixed(6) + 0)
+    }
+    const stack = async (plane: unknown) => JSON.stringify(await run('reverse.section.stack', { plane, offsets: [-2, 0, 3] }))
+    const radial = { kind: 'radial', axis: { ...world('x'), system: 'Jig' }, angleDeg: 30 }
+    const flat = { ...world('z'), system: 'Jig' }
+    const [through, stacked, upright] = [await frame(radial), await stack(flat), await stack({ ...flat, up: 'x' })]
+    expect(through.slice(0, 3)).toEqual([4, 3, 2])
+    expect(stacked).not.toBe(await stack(world('z')))
+    expect(upright).not.toBe(stacked)
+    await add({ kind: 'sketch', name: 'Half', plane: radial, sketch: { shapes: [{ kind: 'rectangle', id: 1, from: [1, 0], to: [5, 8], fixed: true }] } })
+    await add({ kind: 'extrude', name: 'Block', sketchId: 'Half', regions: 'all', extent: { kind: 'distance', from: 0, to: 2 }, op: 'new' })
+    await add({ kind: 'pattern', name: 'Row', body: 'Block', mode: 'linear', axis: radial.axis, count: 2, step: 20 })
+    await run('align.system.remove', { name: 'Jig' })
+
+    // The axis as the pattern has it, and the planes as the sketch has them.
+    const [half, , row] = useReverse.getState().features as unknown as [{ plane: { pose: number[] } }, unknown, { axis: Record<string, unknown> }]
+    expect(row.axis.pose).toHaveLength(12)
+    expect(await frame({ ...radial, axis: row.axis })).toEqual(through)
+    expect(await frame(half.plane)).toEqual(through)
+    const { system: _name, ...unnamed } = row.axis
+    void _name
+    expect(await frame({ ...radial, axis: unnamed })).toEqual(through)
+    const carried = { ...flat, pose: row.axis.pose }
+    expect(await stack(carried)).toBe(stacked)
+    expect(await stack({ ...carried, up: 'x' })).toBe(upright)
+    // Told on two sets of axes at once, it is on neither.
+    const other = [1, 0, 0, 9, 0, 1, 0, 0, 0, 0, 1, 0]
+    expect((await refused('reverse.plane.describe', { plane: { ...radial, axis: row.axis, pose: other } })).message).toContain('its axis on others')
+  })
+
   it('are read with the scan, and undone', async () => {
     await run('align.system.add', { name: 'Assembly', origin: { point: [1, 2, 3] } })
     expect((await run<{ scan: { systems: unknown[] } }>('session.state')).scan.systems).toEqual([{ name: 'Assembly', origin: [1, 2, 3], x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }])

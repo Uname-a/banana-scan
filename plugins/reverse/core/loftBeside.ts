@@ -29,7 +29,7 @@ export function facesBeside(k: ReKernel, bodies: readonly { shape: Shape }[], no
     const normals: Vec3[] = []
     let flat = false
     for (const b of bodies)
-      for (const f of k.facesAt(b.shape, p, ON_MM)) {
+      for (const f of k.normalsAt(b.shape, p, ON_MM)) {
         if (Math.abs(dot(f.normal, normal)) > SAME_COS) flat = true
         else if (!normals.some((n) => Math.abs(dot(n, f.normal)) > SAME_COS)) normals.push(f.normal)
       }

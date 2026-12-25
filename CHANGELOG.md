@@ -90,7 +90,9 @@ the same number as `appVersion`. How a release is cut is in
   sketch, a sheet or a plane, so that one part of it can be drafted, moved or
   picked alone; the body stays the solid it was. A project with one does not
   open right in an earlier version. For an agent: a feature of kind
-  `splitFace`, and `parted` in its result, with a point on each piece.
+  `splitFace`, and `parted` in its result, with a point on each piece;
+  `through` in a face's query, before for edges alone, picks the face a point
+  lies on.
 
 - **An alignment that takes the model along** (3D Measure, Reverse engineer,
   2026-12-24). A part modelled on its scan can be aligned anew without a

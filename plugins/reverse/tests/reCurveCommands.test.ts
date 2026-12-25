@@ -210,6 +210,30 @@ describe('curves on a block', () => {
     expect(area).toBeCloseTo(Math.abs(under), 0)
   })
 
+  it('repeats features along itself, and refuses a copy that would stand off the part', async () => {
+    await add({ kind: 'sketch', name: 'Rect', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { shapes: [{ kind: 'rectangle', from: [0, 0], to: [L, W] }] } })
+    await add({ kind: 'extrude', name: 'Block', sketchId: 'Rect', extent: { kind: 'distance', from: 0, to: H }, op: 'new' })
+    // A line on the top, half of it past the block's end.
+    await add({ kind: 'sketch', name: 'Way', plane: { kind: 'world', axis: 'z', offset: H }, sketch: { entities: [{ id: 1, kind: 'line', a: [10, 20], b: [90, 20], fixed: true }] } })
+    await add({ kind: 'sketch', name: 'Spot', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { entities: [{ id: 1, kind: 'circle', c: [10, 20], r: 2 }] } })
+    await add({ kind: 'extrude', name: 'Bore', sketchId: 'Spot', extent: { kind: 'distance', from: -1, to: H + 1 }, op: 'cut' })
+    const volume = async () => (await run<A>('reverse.body.check')).bodies.reduce((n: number, b: A) => n + b.volume, 0)
+    const bores = await add({ kind: 'pattern', name: 'Bores', features: ['Bore'], mode: 'curve', path: 'Way', count: 4, step: 13 })
+    expect(bores.status, bores.message).toBe('ok')
+    expect(bores.copied).toEqual({ made: [1, 2, 3] })
+    expect(await volume()).toBeCloseTo(L * W * H - 4 * Math.PI * 4 * H, 3)
+    // Boss rows: on the part they join it, past its end they are refused.
+    await add({ kind: 'sketch', name: 'Foot', plane: { kind: 'world', axis: 'z', offset: H }, sketch: { shapes: [{ kind: 'rectangle', from: [9, 4], to: [11, 6] }] } })
+    await add({ kind: 'extrude', name: 'Boss', sketchId: 'Foot', extent: { kind: 'distance', from: 0, to: 3 }, op: 'join' })
+    const off = await tried({ kind: 'pattern', name: 'Row', features: ['Boss'], mode: 'curve', path: 'Way', count: 4, step: 20 })
+    expect(off.status).toBe('failed')
+    expect(off.message).toMatch(/^Copy 3 of Boss would stand apart from the body\. Leave it out — skip: \[3\]/)
+    const on = (await run<A>('reverse.feature.update', { feature: 'Row', set: { skip: [3] } })).result
+    expect(on.status, on.message).toBe('ok')
+    expect(on.copied).toEqual({ made: [1, 2], skipped: [3] })
+    expect(await volume()).toBeCloseTo(L * W * H - 4 * Math.PI * 4 * H + 3 * 12, 3)
+  })
+
   it('splits a face of a body along itself', async () => {
     await block()
     await add({ kind: 'sketch', name: 'Rect', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { shapes: [{ kind: 'rectangle', from: [0, 0], to: [L, W] }] } })

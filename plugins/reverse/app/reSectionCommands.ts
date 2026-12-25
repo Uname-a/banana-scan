@@ -532,9 +532,7 @@ function stackBox(w: { min?: Vec3; max?: Vec3; world?: { min: Vec3; max: Vec3 } 
 /** A plane as given, at an offset in place of its own: a coordinate plane
  *  at that coordinate, any other moved that far along its normal. */
 export function planeAtOffset(s: ReverseSession, given: Json | string, offset: number): PlaneRef {
-  const p = planeInput(given)
-  if (p.kind === 'world') return planeOf(s, { kind: 'world', axis: p.axis, offset, ...(p.system ? { system: p.system } : {}) })
-  return planeOf(s, { ...p, offset })
+  return planeOf(s, { ...planeInput(given), offset })
 }
 
 /** A direction in words: the coordinate axis it is, or the one it mostly
