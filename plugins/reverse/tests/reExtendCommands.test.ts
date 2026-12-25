@@ -96,6 +96,84 @@ describe('a sheet carried on through the commands', () => {
     expect(await areaOf('Side')).toBeCloseTo(42 * 12, 1)
   })
 
+  it('lists a sheet’s open edges when they are asked for', async () => {
+    await wall('Side', [0, 2], [0, 20])
+    const asked = (await run<Described & { bodies: { faceList: unknown[]; facesLeftOut?: string }[] }>('reverse.body.describe', { body: 'Side', edges: true, where: { open: true } })).bodies[0]
+    expect(asked.edgeList).toHaveLength(4)
+    expect(asked.faceList).toHaveLength(0)
+    expect(asked.facesLeftOut).toMatch(/open picks edges/)
+  })
+
+  it('carries a round tube on by its open edges, its seam none of them', async () => {
+    await add({ kind: 'sketch', name: 'Ring', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { entities: [{ id: 1, kind: 'circle', c: [0, 0], r: 8, fixed: true }] } })
+    await add({ kind: 'sheet', name: 'Tube', sketchId: 'Ring', from: 0, to: 10 })
+    const seen = async (open: boolean) => (await run<Described>('reverse.body.describe', { body: 'Tube', edges: true, where: { open } })).bodies[0].edgeList.length
+    expect(await seen(true)).toBe(2)
+    expect(await seen(false)).toBe(1)
+    const on = await add({ kind: 'extend', name: 'On', body: 'Tube', edges: [{ open: true }], distance: 3 })
+    expect(on.result!.edges).toHaveLength(2)
+    expect(await areaOf('Tube')).toBeCloseTo(2 * Math.PI * 8 * 16, 4)
+  })
+
+  it('gives a sheet’s triangles when surfaces are asked for', async () => {
+    await wall('Side', [0, 2], [0, 20])
+    expect((await refused('reverse.export.stl', { bodies: ['Side'] })).message).toMatch(/is a surface/)
+    expect((await refused('reverse.export.stl', {})).message).toMatch(/no visible solid body/)
+    const { triangles, file } = await run<{ triangles: number; file: { bytes: Uint8Array } }>('reverse.export.stl', { bodies: ['Side'], surfaces: true })
+    expect(triangles).toBeGreaterThanOrEqual(2)
+    expect(file.bytes.byteLength).toBe(84 + 50 * triangles)
+    expect((await run<{ triangles: number }>('reverse.export.stl', { surfaces: true })).triangles).toBe(triangles)
+  })
+
+  it('knows a round sheet’s open edges cut, pierced and domed, and gives it with a solid beside it', async () => {
+    const circle = (name: string, r: number, axis: string, at = 0) => add({ kind: 'sketch', name, plane: { kind: 'world', axis, offset: 0 }, sketch: { entities: [{ id: 1, kind: 'circle', c: [0, at], r, fixed: true }] } })
+    const open = async (body: string, is = true) => (await run<Described>('reverse.body.describe', { body, edges: true, where: { open: is } })).bodies[0].edgeList.length
+    await circle('Ring', 8, 'z')
+    await add({ kind: 'sheet', name: 'Tube', sketchId: 'Ring', from: 0, to: 20 })
+    // A round hole through one side of it, over the seam: its rim is two open
+    // edges, and what is left of the seam none.
+    await circle('Drill', 2, 'x', 10)
+    await add({ kind: 'sheet', name: 'Punch', sketchId: 'Drill', from: 0, to: 20 })
+    await add({ kind: 'split', name: 'Pierced', body: 'Tube', tools: ['Punch'], keep: 'largest' })
+    const rims = (await run<Described>('reverse.body.describe', { body: 'Tube', edges: true, where: { open: true } })).bodies[0].edgeList.map((e) => e.length).sort((a, b) => a - b)
+    expect(rims).toHaveLength(4)
+    expect(rims[0] + rims[1]).toBeGreaterThan(4 * Math.PI)
+    expect(rims[0] + rims[1]).toBeLessThan(4.1 * Math.PI)
+    for (const rim of rims.slice(2)) expect(rim).toBeCloseTo(16 * Math.PI, 2)
+    expect(await open('Tube', false)).toBe(2)
+    // Cut along its length: the seam is no way in, and four sides are open.
+    await add({ kind: 'sketch', name: 'Across', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { entities: [{ id: 1, kind: 'line', a: [3, -20], b: [3, 20], fixed: true }] } })
+    await add({ kind: 'sheet', name: 'Knife', sketchId: 'Across', from: -5, to: 25 })
+    await add({ kind: 'split', name: 'Halved', body: 'Tube', tools: ['Knife'], keep: { at: [[-8, 0, 10]] } })
+    expect(await open('Tube')).toBe(4)
+    const area = await areaOf('Tube')
+    const angle = 2 * Math.acos(3 / 8)
+    expect(area).toBeCloseTo((2 * Math.PI - angle) * 8 * 20, 1)
+    // Its triangles alone, and with a solid, as a mesh of either format; a
+    // body out of view left out.
+    await add({ kind: 'sketch', name: 'Plan', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { shapes: [{ kind: 'rectangle', id: 1, center: [30, 0], size: [10, 10], fixed: true }] } })
+    await add({ kind: 'extrude', name: 'Block', sketchId: 'Plan', regions: 'all', extent: { kind: 'distance', from: 0, to: 10 }, op: 'new' })
+    type File = { triangles: number; file: { bytes: Uint8Array } }
+    const meshed = (bytes: Uint8Array) => {
+      const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      let sum = 0
+      for (let t = 0; t < v.getUint32(80, true); t++) {
+        const p = Array.from({ length: 9 }, (_, i) => v.getFloat32(84 + 50 * t + 12 + 4 * i, true))
+        const [a, b] = [[0, 1, 2].map((k) => p[3 + k] - p[k]), [0, 1, 2].map((k) => p[6 + k] - p[k])]
+        sum += Math.hypot(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]) / 2
+      }
+      return sum
+    }
+    const alone = await run<File>('reverse.export.stl', { bodies: ['Tube'], surfaces: true })
+    expect(Math.abs(meshed(alone.file.bytes) / area - 1)).toBeLessThan(0.005)
+    const solid = await run<File>('reverse.export.stl', {})
+    expect(meshed(solid.file.bytes)).toBeCloseTo(600, 3)
+    for (const body of ['Punch', 'Knife']) await run('reverse.body.set', { body, visible: false })
+    const all = await run<File>('reverse.export.stl', { surfaces: true })
+    expect(all.triangles).toBe(alone.triangles + solid.triangles)
+    expect((await run<File>('reverse.export.stl', { surfaces: true, format: '3mf' })).triangles).toBe(all.triangles)
+  })
+
   it('refuses a solid, an edge between two faces, and what is no edge of the sheet', async () => {
     await add({ kind: 'sketch', name: 'Plan', plane: { kind: 'world', axis: 'z', offset: 0 }, sketch: { shapes: [{ kind: 'rectangle', id: 1, center: [0, 0], size: [20, 20], fixed: true }] } })
     await add({ kind: 'extrude', name: 'Raw', sketchId: 'Plan', regions: 'all', extent: { kind: 'distance', from: 0, to: 10 }, op: 'new' })

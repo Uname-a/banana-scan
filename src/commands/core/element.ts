@@ -5,7 +5,7 @@
 // again before the command returns.
 
 import { hasDiameter } from '../../core/elements/assumed'
-import { methodsForKind, slotAt, slotRoles } from '../../core/elements/construct'
+import { holdsSurface, methodsForKind, slotAt, slotRoles } from '../../core/elements/construct'
 import { isExtendable, type ExtendSide } from '../../core/elements/extend'
 import { isOrientable, type OrientRelation } from '../../core/elements/orient'
 import { worldAxisDir, worldPlaneName, type WorldAxis } from '../../core/section/frame'
@@ -581,7 +581,7 @@ const construct: Command<{
   name: 'construct',
   title: 'Construct an element',
   description:
-    'Construct an element from others and typed-in numbers, as the panel’s creation methods do — point: point-coords, point-centroid, point-midpoint, point-line-plane, point-center (of a sphere, circle, torus or slot), point-three-planes, point-line-line (params gap: the most two measured lines may pass apart and be taken to cross, 0.1 mm by default; skew past it is refused), point-project (a point onto a plane), point-furthest (the scan’s furthest vertex along a plane’s normal or an axis; params side: 1 the way it points, −1 against it, 1 by default); line: line-two-points, line-axis (of a cylinder, cone, torus, circle or slot), line-slot-length (a slot’s centre line, along its length), line-plane-plane, line-plane-point (square to a plane through a point), line-project (a line or axis onto a plane), line-parallel-point (refs a line or axis, the point it goes through), line-coords (dx, dy, dz, px, py, pz, length); plane: plane-three-points, plane-offset, plane-offset-point (parallel through a point), plane-midplane, plane-mean (the mean of two planes or more, each within 60° of the first), plane-furthest (at point-furthest’s point, square to the direction, facing outward; refs and params as there), plane-line-point (normal to a line through a point), plane-angle (refs axis, zero-angle plane; params angle in degrees, right-handed about the axis), plane-line-plane (through a line, square to a plane), plane-two-lines (params gap as for point-line-line), plane-tangent-sphere, plane-tangent-cylinder (refs the feature, a point on the side to touch), plane-slot-middle (midway between a slot’s flat walls), plane-coords, plane-symmetry; slot: slot-coords (length, width, depth, ax, ay, az the depth’s direction, ux, uy, uz the length’s, cx, cy, cz); circle: circle-plane-cylinder, circle-plane-sphere, circle-coords. Constructions stay linked to their sources, rebuilt when one changes; element.unlink freezes one where it stands. What was found on the scan is found once: when the direction of point-furthest or plane-furthest moves, the plane turns with it about the point found, which stays. refs fill the slots in order, by id or name (a section stands in a plane’s slot as its cut plane; "XY", "YZ", "XZ" become plane elements, listed under made); params are the numbers in order or by key. point-centroid, point-furthest, plane-furthest and plane-symmetry measure the scan (vertices confines them, seed starts the symmetry search), plane-symmetry answering symmetry { rms, matched, sampled }. Returns the element. One undo step.',
+    'Construct an element from others and typed-in numbers, as the panel’s creation methods do — point: point-coords, point-centroid, point-midpoint, point-line-plane, point-center (of a sphere, circle, torus or slot), point-three-planes, point-line-line (params gap: the most two measured lines may pass apart and be taken to cross, 0.1 mm by default; skew past it is refused), point-project (a point onto a plane), point-furthest (the scan’s furthest vertex along a plane’s normal or an axis; params side: 1 the way it points, −1 against it, 1 by default); line: line-two-points, line-axis (of a cylinder, cone, torus, circle or slot), line-slot-length (a slot’s centre line, along its length), line-plane-plane, line-plane-point (square to a plane through a point), line-project (a line or axis onto a plane), line-parallel-point (refs a line or axis, the point it goes through), line-turned-axis (the axis a surface is turned about, whatever its profile; refs one element fitted to the scan or more, vertices, or both), line-pull-direction (the way walls are pulled, from how they stand and lean; refs and vertices as for line-turned-axis; its place is the walls’ middle), line-coords (dx, dy, dz, px, py, pz, length); plane: plane-three-points, plane-offset, plane-offset-point (parallel through a point), plane-midplane, plane-mean (the mean of two planes or more, each within 60° of the first), plane-furthest (at point-furthest’s point, square to the direction, facing outward; refs and params as there), plane-line-point (normal to a line through a point), plane-angle (refs axis, zero-angle plane; params angle in degrees, right-handed about the axis), plane-line-plane (through a line, square to a plane), plane-two-lines (params gap as for point-line-line), plane-tangent-sphere, plane-tangent-cylinder (refs the feature, a point on the side to touch), plane-slot-middle (midway between a slot’s flat walls), plane-view-line (seen edge on through a line drawn across a view: params x1, y1, z1, x2, y2, z2 the line’s ends, vx, vy, vz the way looked; follows nothing), plane-coords, plane-symmetry; sphere, cylinder, cone of given numbers — a bore as the drawing has it, usable wherever a fitted one is: sphere-coords (d, cx, cy, cz), cylinder-coords (d, length, nx, ny, nz the axis, cx, cy, cz its middle), cone-coords (d halfway along, halfAngle in degrees, length, nx, ny, nz the axis toward the wide end, cx, cy, cz its middle); slot: slot-coords (length, width, depth, ax, ay, az the depth’s direction, ux, uy, uz the length’s, cx, cy, cz); circle: circle-plane-cylinder, circle-plane-sphere, circle-coords. Constructions stay linked to their sources, rebuilt when one changes; element.unlink freezes one where it stands. What was found on the scan is found once: when the direction of point-furthest or plane-furthest moves, the plane turns with it about the point found, which stays. line-turned-axis and line-pull-direction are found again when a surface they were read off is fitted anew, pointing as before, and what is built on them follows; they answer source.found: spreadMm and spreadDeg (how far the points and their facings lie off the shape), share (of the surface that agrees), points, errorMm and errorDeg (how well the line itself is told: one standard error, or how far its parts stand apart where that is more), guess (true: do not lean on it), parts ("agree"; "apart": they tell lines or leans of their own and the answer lies between them, so choose one shape alone; "unchecked": walls facing three ways only cannot show whether they lean alike), turnDeg or leanDeg, note; with no one answer — a flat wall, a ball, walls that only face each other — they are refused with the reason. refs fill the slots in order, by id or name (a section stands in a plane’s slot as its cut plane; "XY", "YZ", "XZ" become plane elements, listed under made); params are the numbers in order or by key. point-centroid, point-furthest, plane-furthest, plane-symmetry, line-turned-axis and line-pull-direction measure the scan (vertices confines them, or adds to the refs of the last two, seed starts the symmetry search), plane-symmetry answering symmetry { rms, matched, sampled }. Returns the element. One undo step.',
   input: obj(
     {
       kind: enumOf(ALL_KINDS, 'What to construct.'),
@@ -590,12 +590,12 @@ const construct: Command<{
       params: oneOf(
         [
           arr(num(), 'The numbers in the method’s order.'),
-          anyObject('The numbers by key (x, y, z; offset; angle; gap; side; nx, ny, nz, px, py, pz; dx, dy, dz, length; d, cx, cy, cz; length, width, depth, ax, ay, az, ux, uy, uz).', { additionalProperties: true }),
+          anyObject('The numbers by key (x, y, z; offset; angle; gap; side; nx, ny, nz, px, py, pz; dx, dy, dz, length; d, length, halfAngle, cx, cy, cz; length, width, depth, ax, ay, az, ux, uy, uz; x1, y1, z1, x2, y2, z2, vx, vy, vz).', { additionalProperties: true }),
         ],
         'The method’s typed-in numbers, mm.',
       ),
       seed: elementRefSchema('plane-symmetry: the plane the search starts from.'),
-      vertices: arr(int(undefined, { minimum: 0 }), 'point-centroid, point-furthest, plane-furthest, plane-symmetry: only these scan vertices.', { minItems: 3 }),
+      vertices: arr(int(undefined, { minimum: 0 }), 'point-centroid, point-furthest, plane-furthest, plane-symmetry: only these scan vertices; line-turned-axis, line-pull-direction: these beside the refs, or alone.', { minItems: 3 }),
       assumed: finishing.assumed,
       orient: orientSchema,
       name: finishing.name,
@@ -613,7 +613,10 @@ const construct: Command<{
     }
     if (method.mode !== 'construct') throw new CommandError('invalid_input', `"${input.method}" works on the scan — use element.fit.`)
     const refs = input.refs ?? []
-    if (method.repeat ? refs.length < method.slots.length : refs.length !== method.slots.length) {
+    if (method.region && refs.length === 0 && !input.vertices) {
+      throw new CommandError('invalid_input', `${english(method.label)} takes refs — one fitted element or more, whose surfaces are read — or vertices, or both.`)
+    }
+    if (!method.region && (method.repeat ? refs.length < method.slots.length : refs.length !== method.slots.length)) {
       throw new CommandError('invalid_input', `${english(method.label)} takes ${method.slots.length}${method.repeat ? ' or more' : ''} source element${method.slots.length === 1 ? '' : 's'} (${method.slots.map((s) => english(s.label)).join(', ') || 'none'}), not ${refs.length}.`)
     }
     // A coordinate plane by name stands in a plane's slot: the element made of
@@ -629,7 +632,11 @@ const construct: Command<{
       // a point (its ring's centre) too.
       const plays = slotRoles(slot).some((role) => providesRole(kind, role))
       if (!plays || (slot.kinds && !slot.kinds.includes(kind))) {
-        throw new CommandError('invalid_input', `${el?.name ?? name} cannot be “${english(slot.label)}” — that takes ${slot.kinds?.join(' or ') ?? slotRoles(slot).map((r) => (r === 'axis' ? 'an axis' : `a ${r}`)).join(' or ')}.`)
+        throw new CommandError('invalid_input', `${el?.name ?? name} cannot be “${english(slot.label)}” — that takes ${slot.kinds?.join(' or ') ?? slotRoles(slot).map((r) => (r === 'axis' ? 'an axis' : r === 'surface' ? 'an element fitted to a surface of the scan' : `a ${r}`)).join(' or ')}.`)
+      }
+      const source = el && useStore.getState().elements.find((e) => e.id === el.id)
+      if (slot.role === 'surface' && !(source && holdsSurface(source))) {
+        throw new CommandError('invalid_input', `${el?.name ?? name} holds no surface of the scan — “${english(slot.label)}” takes an element fitted to one.`)
       }
       return el ? el.id : (madeCoordinatePlane(axis!) ?? axis!)
     })
@@ -684,6 +691,12 @@ const construct: Command<{
         if (d?.method === 'plane-symmetry' && d.params.length >= 9) {
           symmetry = { rms: d.params[6], matched: d.params[7], sampled: d.params[8], ...(d.note ? { note: english(d.note) } : {}) }
         }
+      } else if (method.region) {
+        // Read the moment there is a surface, and again for each one more:
+        // the last look is the one that counts.
+        if (input.seed !== undefined) throw new CommandError('invalid_input', `${english(method.label)} takes no seed.`)
+        if (input.vertices) useStore.getState().setDraftSelection(Uint32Array.from(input.vertices))
+        await waitFor(settled, 'the surface to be read')
       } else if (method.along) {
         // Looks for its place itself, as the centroid does, and again on a
         // marked surface.

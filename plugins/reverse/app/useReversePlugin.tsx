@@ -47,6 +47,7 @@ import { SketchViewer } from '../ui/SketchViewer'
 import type { FlatScene } from '../../../src/viewer/FlatScene'
 import { useNotes } from '../state/noteStore'
 import { pinNoteOnBody, useNotePins, useNotesOn } from './useNotePins'
+import { useCurveLayer } from './useCurveLayer'
 import { useNetworkLayer } from './useNetworkLayer'
 import { english } from '../../../src/i18n'
 import { readField } from '../ui/reLength'
@@ -118,6 +119,7 @@ export function useReversePlugin(host: PluginHost): PluginRuntime {
   // The notes for an agent pinned on the part, while the connection is on.
   useNotePins(sceneRef)
   useNetworkLayer(sceneRef)
+  useCurveLayer(sceneRef)
   const sketchOpen = useReverse((s) => s.sketchDraft !== null)
   const sketchModelShown = useReverse((s) => s.sketchModelShown)
   const featureCount = useReverse((s) => s.features.length + s.rolledBack.length)
@@ -353,10 +355,10 @@ export function useReversePlugin(host: PluginHost): PluginRuntime {
       // of them lie on — or, with no editor open, into the selection.
       const re = useReverse.getState()
       const d = re.featureDraft
-      if (d && (d.kind === 'fillet' || d.kind === 'chamfer' || d.kind === 'extend' || d.kind === 'fill')) {
+      if (d && (d.kind === 'fillet' || d.kind === 'chamfer' || d.kind === 'extend' || d.kind === 'fill' || (d.kind === 'untrim' && d.part && d.faces.length > 0))) {
         const took = windowEdges(d, hit.edges)
         if (took) re.addDraftEdges(took.body, took.edges)
-      } else if (d && (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace' || d.kind === 'replaceFace' || d.kind === 'splitFace')) {
+      } else if (d && (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'moveFace' || d.kind === 'deleteFace' || d.kind === 'replaceFace' || d.kind === 'splitFace' || d.kind === 'refitBody')) {
         const body = d.body ?? mostOn(hit.faces)
         if (body !== null) re.addDraftFaces(body, hit.faces.filter((f) => f.bodyId === body).map((f) => f.face))
       } else if (d?.kind === 'moveBody') {

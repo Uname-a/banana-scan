@@ -90,7 +90,7 @@
 
 import type { ScanPaths } from '../../../src/core/geometry/scanPath'
 import type { Vec3 } from '../../../src/core/types'
-import { autoSpans, type CurvePoints, fitCurve, sampleCurve } from './networkCurve'
+import { autoSpans, type CurveFit, type CurvePoints, fitCurve, sampleCurve, SPANS_MIN } from './networkCurve'
 import { checkTime } from './timeLimit'
 
 /** The hysteresis thresholds, deg: an edge whose own angle is over
@@ -158,6 +158,10 @@ const NODE_HOLD = 1e-3
  *  many mean edges, and they are never more than GRIP_SPACING mm apart. */
 const GRIP_SAG_EDGES = 0.1
 const GRIP_SPACING = 10
+/** A chain is fitted with no gap longer than this many mean edges, and this
+ *  many points a span at least (chainCurve). */
+const GAP_EDGES = 1.5
+const POINTS_A_SPAN = 2
 /** A fitted curve is sampled every SAMPLE_EDGES mean edges, at most
  *  MAX_SAMPLES times. */
 const SAMPLE_EDGES = 0.5
@@ -171,8 +175,8 @@ const ANGLE_STEP = 2
 export interface CreaseSuggestion {
   /** Nodes where suggested curves end, ends within MERGE_MM of each other merged. */
   nodes: { id: number; at: Vec3 }[]
-  /** Each suggested crease: its two nodes, a few grips along it (as NetworkCurve.via takes them — points on the scan, enough that the scan path between consecutive ones follows the crease), its length (mm) and its mean dihedral angle (deg). */
-  curves: { from: number; to: number; via: Vec3[]; length: number; angle: number; points: Float32Array }[]
+  /** Each suggested crease: its two nodes, a few grips along it (as NetworkCurve.via takes them — points on the scan, enough that the scan path between consecutive ones follows the crease), its length (mm) and its mean dihedral angle (deg); `points` the curve fitted to it, sampled, and `traced` what it was fitted to. */
+  curves: { from: number; to: number; via: Vec3[]; length: number; angle: number; points: Float32Array; traced?: Float32Array }[]
 }
 
 /** The triangles a suggestion reads, as a mesh of their own. */
@@ -1263,25 +1267,42 @@ function solve3(m: number[], b: number[]): Vec3 | null {
  *  shorter than the shortest chain: a speck, a dent or a chip or a burst
  *  of noise, however its corners cut it up — and the nodes the curves
  *  reach, numbered from 1. */
+/** A chain's curve, null for one of no length. A chain bridged or taken to
+ *  a node has gaps many edges long, and one of a few points can be given
+ *  more spans than it has points: either leaves a span no point holds, and
+ *  the curve swings off there — by up to 30 mm on a worn part's scan, its
+ *  own points all within 0.1 mm of it. So no gap is left longer than
+ *  GAP_EDGES, and each span has POINTS_A_SPAN; the same chains then keep
+ *  within 0.14 mm. */
+export function chainCurve(pts: ArrayLike<number>, edge: number): { fit: CurveFit; length: number } | null {
+  const even: number[] = [pts[0], pts[1], pts[2]]
+  for (let i = 3; i < pts.length; i += 3) {
+    const steps = Math.max(1, Math.ceil(Math.hypot(pts[i] - pts[i - 3], pts[i + 1] - pts[i - 2], pts[i + 2] - pts[i - 1]) / (GAP_EDGES * edge)))
+    for (let k = 1; k <= steps; k++) for (let c = 0; c < 3; c++) even.push(pts[i - 3 + c] + ((pts[i + c] - pts[i - 3 + c]) * k) / steps)
+  }
+  const points = Float32Array.from(even)
+  const count = points.length / 3
+  const at = new Float64Array(count)
+  for (let i = 1; i < count; i++) at[i] = at[i - 1] + Math.hypot(points[i * 3] - points[i * 3 - 3], points[i * 3 + 1] - points[i * 3 - 2], points[i * 3 + 2] - points[i * 3 - 1])
+  const trace: CurvePoints = { points, at, length: at[count - 1] }
+  if (!(trace.length > 0)) return null
+  return { fit: fitCurve(trace, Math.max(SPANS_MIN, Math.min(autoSpans(trace), Math.floor(count / POINTS_A_SPAN)))), length: trace.length }
+}
+
 function curvesOf(scan: ScanPaths, linked: Linked, weak: number, minLength: number): CreaseSuggestion {
-  type Fitted = { from: number; to: number; line: Float64Array; s: Float64Array; angle: number }
+  type Fitted = { from: number; to: number; line: Float64Array; s: Float64Array; angle: number; pts: ArrayLike<number> }
   const fitted: Fitted[] = []
   for (const c of linked.chains) {
-    const count = c.pts.length / 3
-    if (count < 2) continue
+    if (c.pts.length < 6) continue
     checkTime()
-    const points = Float32Array.from(c.pts)
-    const at = new Float64Array(count)
-    for (let i = 1; i < count; i++) at[i] = at[i - 1] + Math.hypot(points[i * 3] - points[i * 3 - 3], points[i * 3 + 1] - points[i * 3 - 2], points[i * 3 + 2] - points[i * 3 - 1])
-    const trace: CurvePoints = { points, at, length: at[count - 1] }
-    if (!(trace.length > 0)) continue
-    const fit = fitCurve(trace, autoSpans(trace))
-    const samples = Math.max(8, Math.min(MAX_SAMPLES, Math.ceil(trace.length / (SAMPLE_EDGES * scan.edge)) + 1))
-    const line = sampleCurve(fit, samples)
+    const made = chainCurve(c.pts, scan.edge)
+    if (!made) continue
+    const samples = Math.max(8, Math.min(MAX_SAMPLES, Math.ceil(made.length / (SAMPLE_EDGES * scan.edge)) + 1))
+    const line = sampleCurve(made.fit, samples)
     const s = new Float64Array(samples)
     for (let i = 1; i < samples; i++) s[i] = s[i - 1] + Math.hypot(line[i * 3] - line[i * 3 - 3], line[i * 3 + 1] - line[i * 3 - 2], line[i * 3 + 2] - line[i * 3 - 1])
     const angle = angleAlong(scan, line, s)
-    if (angle >= weak) fitted.push({ from: c.from, to: c.to, line, s, angle })
+    if (angle >= weak) fitted.push({ from: c.from, to: c.to, line, s, angle, pts: c.pts })
   }
   const group = linked.nodes.map((_, i) => i)
   const root = (i: number): number => {
@@ -1306,13 +1327,13 @@ function curvesOf(scan: ScanPaths, linked: Linked, weak: number, minLength: numb
     return id
   }
   const curves: CreaseSuggestion['curves'] = []
-  for (const { from, to, line, s, angle } of fitted) {
+  for (const { from, to, line, s, angle, pts } of fitted) {
     if (total[root(from)] < minLength) continue
     const via = gripsOf(line, s, GRIP_SAG_EDGES * scan.edge).map((i) => {
       const p: Vec3 = [line[i * 3], line[i * 3 + 1], line[i * 3 + 2]]
       return scan.closest(p)?.point ?? p
     })
-    curves.push({ from: idOf(from), to: idOf(to), via, length: s[s.length - 1], angle, points: Float32Array.from(line) })
+    curves.push({ from: idOf(from), to: idOf(to), via, length: s[s.length - 1], angle, points: Float32Array.from(line), traced: Float32Array.from(pts) })
   }
   return { nodes, curves }
 }

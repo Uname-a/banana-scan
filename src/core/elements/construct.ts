@@ -7,7 +7,7 @@
 // is carried as a parameter, so the element rebuilds, moves and saves exactly
 // like one typed in by hand.
 
-import type { CircleFit, ElementKind, FitData, LineFit, PlaneFit, PointFit, SlotFit, Vec3 } from '../types'
+import type { CircleFit, ConeFit, CylinderFit, ElementKind, FitData, LineFit, PlaneFit, PointFit, SlotFit, SphereFit, Vec3 } from '../types'
 import {
   acuteAngle,
   add,
@@ -26,6 +26,7 @@ import { fmtLen, type DisplayUnits } from '../units'
 import { msg, MessageError, type Message, type Words } from '../../i18n'
 import type { RefRole } from './refs'
 import { refAxis, refPlane, refPoint, type AxisRef } from './refs'
+import { FOUND_KEYS, foundLine, foundOf } from './found'
 
 /** A degenerate construction — the message is written for the user, and
  *  said in the language on screen where it is shown (i18n MessageError). */
@@ -52,6 +53,9 @@ export interface ParamSpec {
    *  in the params so the element rebuilds, moves and saves like any typed
    *  one — a centroid, a symmetry plane. */
   hidden?: boolean
+  /** Drawn in the view, so the box shows no field for it; a command still
+   *  gives the number. */
+  drawn?: boolean
   /** What the field holds when the method is chosen; empty without. */
   initial?: number
 }
@@ -84,6 +88,14 @@ export interface CreationMethod {
    *  only when it is chosen anew — a source that moves turns the element with
    *  it, about the point found. */
   along?: boolean
+  /** A construction read off the scan under its references and under the
+   *  surface marked for it, either or both: its slots may stay empty where
+   *  something is marked. Read again whenever one of them is fitted anew —
+   *  see app/foundLines. */
+  region?: boolean
+  /** What an element made this way is called while nothing is typed, in
+   *  place of its kind and a number. */
+  name?: Message
 }
 
 /** The roles a slot takes: its own, and the one it takes beside it. */
@@ -116,6 +128,18 @@ export function constructRefs(m: CreationMethod, refs: readonly (number | null)[
   return [...kept, ...new Array<null>(Math.max(0, m.slots.length - kept.length)).fill(null)]
 }
 
+/** The references a construction is worked out from — null while it still
+ *  wants one. */
+export function filledRefs(m: CreationMethod, d: { refs: readonly (number | null)[]; selection?: Uint32Array }): number[] | null {
+  const kept = d.refs.filter((r): r is number => r !== null)
+  if (m.region) return kept.length > 0 || (d.selection?.length ?? 0) > 0 ? kept : null
+  return kept.length === d.refs.length ? kept : null
+}
+
+/** Whether an element was fitted to a piece of the scan, which a slot for a
+ *  surface takes. */
+export const holdsSurface = (e: object): boolean => 'source' in e && (e.source as { type?: string } | undefined)?.type === 'fitted'
+
 /** How many reference slots the box shows: a repeating construction's one
  *  more once those it has are filled, where the next goes. */
 export function slotCount(m: CreationMethod, refs: readonly (number | null)[]): number {
@@ -146,12 +170,25 @@ const CENTER_XYZ: ParamSpec[] = [
   { key: 'cz', label: msg('param.centerZ'), unit: 'mm' }, // units-ok: an id
 ]
 
+const AXIS_XYZ: ParamSpec[] = [
+  { key: 'nx', label: msg('param.axisX') },
+  { key: 'ny', label: msg('param.axisY') },
+  { key: 'nz', label: msg('param.axisZ') },
+]
+
 /** What a search along a direction found: the side taken of the two, typed,
  *  then the furthest point the way the direction points and the other way. */
 const FURTHEST: ParamSpec[] = [
   { key: 'side', label: msg('param.side'), initial: 1 },
   ...POINT_XYZ.map(found),
   ...POINT_XYZ.map((p) => found({ ...p, key: `${p.key}2` })),
+]
+/** What a finder read off its region (elements/found). */
+const FOUND: ParamSpec[] = FOUND_KEYS.map((key) => found({ key, label: msg('param.found') }))
+/** A line drawn across the view, by its two ends, and the way looked. */
+const ACROSS_VIEW: ParamSpec[] = [
+  ...(['1', '2'] as const).flatMap((no) => (['X', 'Y', 'Z'] as const).map((axis): ParamSpec => ({ key: `${axis.toLowerCase()}${no}`, label: msg('param.end', { no, axis }), unit: 'mm', drawn: true }))), // units-ok: an id
+  ...(['X', 'Y', 'Z'] as const).map((axis): ParamSpec => ({ key: `v${axis.toLowerCase()}`, label: msg('param.view', { axis }), drawn: true })),
 ]
 const DIRECTION: SlotSpec = { role: 'plane', also: 'axis', label: msg('slot.direction') }
 
@@ -287,6 +324,30 @@ export const CREATION_METHODS: readonly CreationMethod[] = [
     hint: msg('method.line-axis.hint'),
     slots: [{ role: 'axis', label: msg('slot.cylinderConeTorusOrCircle') }],
     params: [],
+  },
+  {
+    id: 'line-turned-axis',
+    kind: 'line',
+    mode: 'construct',
+    label: msg('method.line-turned-axis'),
+    hint: msg('method.line-turned-axis.hint'),
+    slots: [{ role: 'surface', label: msg('slot.surfaceNo', { no: 1 }) }],
+    params: FOUND,
+    repeat: { label: (no) => msg('slot.surfaceNo', { no }) },
+    surface: true,
+    region: true,
+  },
+  {
+    id: 'line-pull-direction',
+    kind: 'line',
+    mode: 'construct',
+    label: msg('method.line-pull-direction'),
+    hint: msg('method.line-pull-direction.hint'),
+    slots: [{ role: 'surface', label: msg('slot.surfaceNo', { no: 1 }) }],
+    params: FOUND,
+    repeat: { label: (no) => msg('slot.surfaceNo', { no }) },
+    surface: true,
+    region: true,
   },
   {
     id: 'line-slot-length',
@@ -536,6 +597,16 @@ export const CREATION_METHODS: readonly CreationMethod[] = [
     ],
   },
   {
+    id: 'plane-view-line',
+    kind: 'plane',
+    mode: 'construct',
+    label: msg('method.plane-view-line'),
+    hint: msg('method.plane-view-line.hint'),
+    slots: [],
+    params: ACROSS_VIEW,
+    name: msg('draft.viewLine.name'),
+  },
+  {
     id: 'plane-symmetry',
     kind: 'plane',
     mode: 'construct',
@@ -589,6 +660,48 @@ export const CREATION_METHODS: readonly CreationMethod[] = [
     hint: msg('method.torus-fit.hint'),
     slots: [],
     params: [],
+  },
+  // ---- Sphere, cylinder and cone of typed-in numbers ---------------------------
+  {
+    id: 'sphere-coords',
+    kind: 'sphere',
+    mode: 'construct',
+    label: msg('method.sphere-coords'),
+    hint: msg('method.sphere-coords.hint'),
+    slots: [],
+    params: [
+      { key: 'd', label: msg('param.diameter'), unit: 'mm' }, // units-ok: an id
+      ...CENTER_XYZ,
+    ],
+  },
+  {
+    id: 'cylinder-coords',
+    kind: 'cylinder',
+    mode: 'construct',
+    label: msg('method.cylinder-coords'),
+    hint: msg('method.cylinder-coords.hint'),
+    slots: [],
+    params: [
+      { key: 'd', label: msg('param.diameter'), unit: 'mm' }, // units-ok: an id
+      { key: 'length', label: msg('param.length'), unit: 'mm' }, // units-ok: an id
+      ...AXIS_XYZ,
+      ...CENTER_XYZ,
+    ],
+  },
+  {
+    id: 'cone-coords',
+    kind: 'cone',
+    mode: 'construct',
+    label: msg('method.cone-coords'),
+    hint: msg('method.cone-coords.hint'),
+    slots: [],
+    params: [
+      { key: 'd', label: msg('param.diameter'), unit: 'mm' }, // units-ok: an id
+      { key: 'halfAngle', label: msg('param.halfAngle') },
+      { key: 'length', label: msg('param.length'), unit: 'mm' }, // units-ok: an id
+      ...AXIS_XYZ,
+      ...CENTER_XYZ,
+    ],
   },
   // ---- Slot ------------------------------------------------------------------
   {
@@ -925,6 +1038,50 @@ export function evaluateConstruction(
       return { kind: 'slot', center: [cx, cy, cz], axis, dir, length, width, depth, endCoverage: [180, 180], ...NO_FIT_STATS } satisfies SlotFit
     }
 
+    case 'sphere-coords': {
+      const [d, cx, cy, cz] = params
+      if (![d, cx, cy, cz].every(Number.isFinite)) throw new ConstructionError(msg('construct.error.enterSphere'))
+      if (!(d > 0)) throw new ConstructionError(msg('construct.error.diameterPositive'))
+      return { kind: 'sphere', center: [cx, cy, cz], radius: d / 2, ...NO_FIT_STATS } satisfies SphereFit
+    }
+
+    case 'cylinder-coords': {
+      const [d, length, nx, ny, nz, cx, cy, cz] = params
+      if (![d, length, nx, ny, nz, cx, cy, cz].every(Number.isFinite)) throw new ConstructionError(msg('construct.error.enterCylinder'))
+      if (!(d > 0)) throw new ConstructionError(msg('construct.error.diameterPositive'))
+      if (!(length > 0)) throw new ConstructionError(msg('construct.error.lengthPositive'))
+      const axis = normalize([nx, ny, nz])
+      if (!axis) throw new ConstructionError(msg('construct.error.zeroDirection'))
+      return { kind: 'cylinder', center: [cx, cy, cz], axis, radius: d / 2, length, coverage: 360, ...NO_FIT_STATS } satisfies CylinderFit
+    }
+
+    case 'cone-coords': {
+      const [d, halfAngle, length, nx, ny, nz, cx, cy, cz] = params
+      if (![d, halfAngle, length, nx, ny, nz, cx, cy, cz].every(Number.isFinite)) throw new ConstructionError(msg('construct.error.enterCone'))
+      if (!(d > 0)) throw new ConstructionError(msg('construct.error.diameterPositive'))
+      if (!(length > 0)) throw new ConstructionError(msg('construct.error.lengthPositive'))
+      if (!(halfAngle > 0 && halfAngle < 90)) throw new ConstructionError(msg('construct.error.halfAngle'))
+      const axis = normalize([nx, ny, nz])
+      if (!axis) throw new ConstructionError(msg('construct.error.zeroDirection'))
+      const rise = (Math.tan((halfAngle * Math.PI) / 180) * length) / 2
+      const radius = d / 2
+      // A cone drawn to its very point is a countersink; rounding of the
+      // numbers typed is let pass there, not a wall past the point.
+      if (rise > radius * (1 + 1e-6)) throw new ConstructionError(msg('construct.error.conePastTip'))
+      return {
+        kind: 'cone',
+        center: [cx, cy, cz],
+        axis,
+        halfAngle,
+        radius,
+        radius1: Math.max(0, radius - rise),
+        radius2: radius + rise,
+        length,
+        coverage: 360,
+        ...NO_FIT_STATS,
+      } satisfies ConeFit
+    }
+
     case 'line-plane-plane': {
       const pa = need(refPlane(refs[0]), 'planeA')
       const pb = need(refPlane(refs[1]), 'planeB')
@@ -1064,6 +1221,25 @@ export function evaluateConstruction(
       const dir = need(refDirection(refs[0]), 'direction')
       // Facing out of the part, as the end it stands at does.
       return { ...planeAt(furthestOf(params), params[0] < 0 ? scale(dir, -1) : dir, fallbackSize), ...NO_FIT_STATS } satisfies PlaneFit
+    }
+
+    case 'line-turned-axis':
+    case 'line-pull-direction': {
+      const f = foundOf(method, params)
+      if (!f) throw new ConstructionError(msg('construct.error.notLookedFor'))
+      if ('why' in f) throw new ConstructionError(msg(`construct.error.${method === 'line-turned-axis' ? 'turned' : 'pulled'}.${f.why}`))
+      return foundLine(f)
+    }
+
+    case 'plane-view-line': {
+      if (params.length < 9 || !params.every(Number.isFinite)) throw new ConstructionError(msg('construct.error.enterViewLine'))
+      const [a, b, view] = [0, 3, 6].map((i) => params.slice(i, i + 3) as Vec3)
+      const way = normalize(view)
+      const run = normalize(sub(b, a))
+      // Nearly end on, the line drawn says nothing of which way to turn.
+      const normal = way && run && acuteAngle(way, run) > INTERSECT_MIN_ANGLE ? normalize(cross(run, way)) : null
+      if (!normal) throw new ConstructionError(msg('construct.error.viewLineEndOn'))
+      return { ...planeAt(mid(a, b), normal, fallbackSize), ...NO_FIT_STATS } satisfies PlaneFit
     }
 
     case 'line-parallel-point': {
@@ -1320,6 +1496,19 @@ export function evaluateConstruction(
   }
 }
 
+/** The way looked, by the name of the view where it is one of the six, else
+ *  as a direction. */
+export function viewWords(v: readonly number[]): Words {
+  const l = Math.hypot(...v) || 1
+  const k = [0, 1, 2].find((i) => Math.abs(v[i]) / l > VIEW_COS)
+  if (k === undefined) return msg('construct.view.along', { dir: v.map((x) => (x / l).toFixed(3)).join(', ') })
+  // Looking up an axis is the view from its lower end.
+  const names = v[k] > 0 ? (['left', 'front', 'bottom'] as const) : (['right', 'rear', 'top'] as const)
+  return msg(`construct.view.${names[k]}`)
+}
+/** A view within half a degree of an axis is the view along it. */
+const VIEW_COS = Math.cos(Math.PI / 360)
+
 /** "Plane 1, Plane 2 and Plane 3". */
 function listed(names: readonly Words[]): Words {
   const [first, ...rest] = names
@@ -1364,6 +1553,12 @@ export function describeConstruction(
         dir: direction(params.slice(6, 9)),
         at: at(params.slice(9)),
       })
+    case 'sphere-coords':
+      return msg('construct.is.sphere-coords', { d: fmtLen(params[0], units, 3), at: at(params.slice(1)) })
+    case 'cylinder-coords':
+      return msg('construct.is.cylinder-coords', { d: fmtLen(params[0], units, 3), length: fmtLen(params[1], units, 3), axis: direction(params.slice(2, 5)), at: at(params.slice(5)) })
+    case 'cone-coords':
+      return msg('construct.is.cone-coords', { d: fmtLen(params[0], units, 3), angle: params[1], length: fmtLen(params[2], units, 3), axis: direction(params.slice(3, 6)), at: at(params.slice(6)) })
     case 'line-plane-plane':
       return msg('construct.is.line-plane-plane', { a, b })
     case 'plane-three-points':
@@ -1379,6 +1574,14 @@ export function describeConstruction(
       return params[0] < 0 ? msg('construct.is.furthest.against', { a }) : msg('construct.is.furthest', { a })
     case 'line-parallel-point':
       return msg('construct.is.line-parallel-point', { a, b })
+    case 'line-turned-axis':
+    case 'line-pull-direction': {
+      const guess = params[0] === 2 ? 'guess' : 'told'
+      const of = method === 'line-turned-axis' ? 'turned' : 'pulled'
+      return refNames.length > 0 ? msg(`construct.is.${of}.${guess}`, { names: listed(refNames) }) : msg(`construct.is.${of}.marked.${guess}`)
+    }
+    case 'plane-view-line':
+      return msg('construct.is.plane-view-line', { view: viewWords(params.slice(6, 9)) })
     case 'point-center':
       return msg('construct.is.point-center', { a })
     case 'point-three-planes':

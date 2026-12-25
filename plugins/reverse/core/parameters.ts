@@ -14,7 +14,7 @@
 
 import { datumTraces } from './datums'
 import { dimOfKind, evaluateFor, references, renameIn, RESERVED_NAMES, validName, type ParameterKind, type Scope } from './expression'
-import { dependentsOf, planeAtOffset, planeOffset, planeTakesOffset, revolveMaxDeg, withPlaneOffset, type Feature, type PlaneRef, type RegionBox, type RegionPick, type SketchFeature, type SketchInset } from './features'
+import { dependentsOf, planeAtOffset, planeOffset, planeTakesOffset, revolveMaxDeg, withPlaneOffset, type Feature, type CurveSource, type PlaneRef, type RegionBox, type RegionPick, type SketchFeature, type SketchInset } from './features'
 import type { SectionFrame } from '../../../src/core/section/frame'
 import { findRegions, matchRegion, regionByPlace, regionsByPick, splitParts, type Region } from './regions'
 import { cloneSketch, isDimension, type Constraint, type Sketch } from './sketch'
@@ -223,9 +223,12 @@ const positive = (v: number) => Math.abs(v)
 export function slotsOf<T extends Slotted>(x: T, kind: string | undefined = x.kind): Slot<T>[] {
   const f = x as unknown as Fields
   switch (kind) {
+    case 'rib':
+      return [field('thickness', 'Thickness', 'length', positive), { path: 'draftDeg', label: 'Draft', kind: 'angle', get: (y) => num(y, 'draftDeg') || 0, set: (y, v) => ({ ...y, draftDeg: Math.min(30, Math.max(0, v)) }) }]
     case 'extrude': {
       const extent = f.extent as { kind: string } & Fields
       const out: Slot<T>[] = []
+      if (f.thin) out.push({ path: 'thin.thickness', label: 'Wall', kind: 'length', get: (y) => ((y as unknown as Fields).thin as { thickness: number }).thickness, set: (y, v) => ({ ...y, thin: { ...((y as unknown as Fields).thin as object), thickness: Math.abs(v) } }) })
       const ext = (key: string, label: string, tidy: (v: number) => number = (v) => v): Slot<T> => ({
         path: `extent.${key}`,
         label,
@@ -270,8 +273,17 @@ export function slotsOf<T extends Slotted>(x: T, kind: string | undefined = x.ki
       }
       return out
     }
-    case 'shell':
-      return [field('thickness', 'Wall', 'length', positive)]
+    case 'shell': {
+      const walls = (y: Slotted) => ((y as Fields).walls as { thickness: number }[] | undefined) ?? []
+      const own = (i: number): Slot<T> => ({
+        path: `walls.${i}.thickness`,
+        label: `Wall ${i + 2}`,
+        kind: 'length',
+        get: (y) => walls(y)[i].thickness,
+        set: (y, v) => ({ ...y, walls: walls(y).map((w, j) => (j === i ? { ...w, thickness: Math.abs(v) } : w)) }),
+      })
+      return [field<T>('thickness', 'Wall', 'length', positive), ...walls(x).map((_, i) => own(i))]
+    }
     case 'fillet': {
       // The one radius, and the two of each edge rounded at a varying one.
       const varying = (y: Slotted) => ((y as Fields).variable as { radius: [number, number] }[] | undefined) ?? []
@@ -330,6 +342,14 @@ export function slotsOf<T extends Slotted>(x: T, kind: string | undefined = x.ki
       return [field('distance', 'Distance', 'length')]
     case 'extend':
       return [field('distance', 'Distance', 'length', positive)]
+    case 'untrim':
+      return typeof f.by === 'number' ? [field('by', 'Past the face', 'length', (v) => Math.abs(v))] : []
+    case 'refitBody':
+      return [
+        ...(f.tolerance !== undefined ? [field('tolerance', 'Relations within', 'length', positive) as Slot<T>] : []),
+        ...(f.toleranceDeg !== undefined ? [field('toleranceDeg', 'Relations within, angle', 'angle', positive) as Slot<T>] : []),
+        ...(typeof f.reach === 'number' ? [field('reach', 'Reach', 'length', positive) as Slot<T>] : []),
+      ]
     case 'moveBody': {
       // Each of the six numbers on its own: `translate.x`, `rotate.z`.
       const axis = (key: 'translate' | 'rotate', i: number): Slot<T> => ({
@@ -347,14 +367,31 @@ export function slotsOf<T extends Slotted>(x: T, kind: string | undefined = x.ki
     }
     case 'sheet':
       return [field('from', 'From', 'length'), field('to', 'To', 'length')]
-    case 'sweep':
-      if (!f.route) return []
-      return [{ path: 'route.bendRadius', label: 'Bend radius', kind: 'length', get: (y) => ((y as unknown as Fields).route as SweepRoute).bendRadius, set: (y, v) => ({ ...y, route: { ...((y as unknown as Fields).route as SweepRoute), bendRadius: Math.abs(v) } }) }]
+    case 'sweep': {
+      const out: Slot<T>[] = [{ ...field('twistDeg', 'Twist', 'angle'), get: (y) => ((y as unknown as Fields).twistDeg as number | undefined) ?? 0 }]
+      if (f.route) out.push({ path: 'route.bendRadius', label: 'Bend radius', kind: 'length', get: (y) => ((y as unknown as Fields).route as SweepRoute).bendRadius, set: (y, v) => ({ ...y, route: { ...((y as unknown as Fields).route as SweepRoute), bendRadius: Math.abs(v) } }) })
+      return out
+    }
+    case 'curve': {
+      const s = f.source as CurveSource
+      const inSource = (key: 'distance' | 'reach' | 'maxLength', label: string, fix = (v: number) => v): Slot<T> => ({
+        path: `source.${key}`,
+        label,
+        kind: 'length',
+        get: (y) => ((y as unknown as Fields).source as Record<string, number>)[key] ?? 0,
+        set: (y, v) => ({ ...y, source: { ...((y as unknown as Fields).source as CurveSource), [key]: fix(v) } }),
+      })
+      const out: Slot<T>[] = []
+      if (s.by === 'offset') out.push(inSource('distance', 'Distance'))
+      if (s.by === 'meet' && s.reach !== undefined) out.push(inSource('reach', 'Reach', positive))
+      if (s.by === 'tube' && s.maxLength !== undefined) out.push(inSource('maxLength', 'Longest', positive))
+      if (f.tolerance !== undefined) out.push(field('tolerance', 'Tolerance', 'length', positive))
+      return out
+    }
     case 'pattern': {
-      const out: Slot<T>[] = [
-        field('count', 'Count', 'integer', (v) => Math.max(2, Math.round(Math.abs(v)))),
-        field('step', f.mode === 'circular' ? 'Over' : 'Spacing', f.mode === 'circular' ? 'angle' : 'length', positive),
-      ]
+      const out: Slot<T>[] = [field('count', 'Count', 'integer', (v) => Math.max(2, Math.round(Math.abs(v))))]
+      // Along a curve with none, the copies spread to its end: no number to drive.
+      if (f.mode !== 'curve' || Number(f.step) > 0) out.push(field('step', f.mode === 'circular' ? 'Over' : 'Spacing', f.mode === 'circular' ? 'angle' : 'length', positive))
       if (f.mode === 'linear' && f.axis2) out.push(field('count2', 'Count 2', 'integer', (v) => Math.max(1, Math.round(Math.abs(v)))), field('step2', 'Spacing 2', 'length', positive))
       return out
     }
@@ -423,6 +460,28 @@ export function exprsFollowingEdges(exprs: ExprMap | undefined, from: readonly n
     else if (at >= 0) out[`variable.${at}.${m[2]}`] = expr
   }
   return Object.keys(out).length > 0 ? out : undefined
+}
+
+/** The expressions of a shell's box after its walls were given anew: each
+ *  wall's follows it to its place in the list now, `from` as above. */
+export function exprsFollowingWalls(exprs: ExprMap | undefined, from: readonly number[]): ExprMap | undefined {
+  if (!exprs) return undefined
+  const out: ExprMap = {}
+  for (const [path, expr] of Object.entries(exprs)) {
+    const m = /^walls\.(\d+)\.(.+)$/.exec(path)
+    const at = m ? from.indexOf(Number(m[1])) : -1
+    if (!m) out[path] = expr
+    else if (at >= 0) out[`walls.${at}.${m[2]}`] = expr
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
+/** The expressions of a pattern's box without the one behind its step: an
+ *  angle about an axis is no spacing along a line. */
+export function withoutStep(exprs: ExprMap | undefined): ExprMap | undefined {
+  const { step: _step, ...rest } = exprs ?? {}
+  void _step
+  return Object.keys(rest).length > 0 ? rest : undefined
 }
 
 /** The slot of a feature or a draft at a path, or undefined. */

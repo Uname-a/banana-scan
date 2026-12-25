@@ -381,6 +381,8 @@ async function addLoftStations(asked: Json, detail: Detail): Promise<Json> {
   const onPlanes = items.some((it) => it.sketch === undefined)
   if (onPlanes && fit?.like === undefined) invalid('fit.like names the sketch the stations are fitted like: one station fitted to the scan and closed — its run, and a line across its base drawn on.')
   if (fit && !onPlanes) invalid('fit is for sections given as planes — every section here is a sketch you have.')
+  const beside = (e: unknown) => e === 'tangent' || (e as { way?: string } | null | undefined)?.way === 'tangent'
+  if (inner !== undefined && ((asked.guides as unknown[] | undefined)?.length || beside(asked.start) || beside(asked.end))) invalid('inner makes a second loft inside the first, which no guide touches and no face lies beside: leave guides and tangent ends out, or make the inside by a shell.')
   const s = await ready()
   const name = typeof asked.name === 'string' && asked.name.trim() ? asked.name.trim() : unusedName('Loft')
   const stationName = (k: number) => `${name} station ${k + 1}`
@@ -397,7 +399,7 @@ async function addLoftStations(asked: Json, detail: Detail): Promise<Json> {
   const prepared: (PreparedFit | undefined)[] = []
   for (const it of items) prepared.push(it.sketch === undefined ? await prepareFit(s, planeOf(session(), it), fit) : undefined)
   const target = asked.target !== undefined && asked.target !== null ? targetOf(asked.target as Ref) : undefined
-  const loftOf = (sketches: number[], loftName: string, op?: unknown) => ({ kind: 'loft', name: loftName, sketches, ...(asked.ruled !== undefined ? { ruled: asked.ruled } : {}), ...(op !== undefined ? { op } : {}) })
+  const loftOf = (sketches: number[], loftName: string, op?: unknown) => ({ kind: 'loft', name: loftName, sketches, ...(asked.ruled !== undefined ? { ruled: asked.ruled } : {}), ...Object.fromEntries(['guides', 'stretch', 'start', 'end', 'closed', 'even'].filter((k) => asked[k] !== undefined).map((k) => [k, asked[k]])), ...(op !== undefined ? { op } : {}) })
   const before = bodyRows(reverseSession())
   const stations: Json[] = []
   const twins: Json[] = []
@@ -506,10 +508,10 @@ function setTarget(id: number, target: number | undefined): void {
 function besideOut(id: number): Json {
   const f = allFeatures().find((x) => x.id === id)
   const r = re().results[id]
-  if (f?.kind !== 'offsetBody' || f.keep === false || r?.status !== 'ok' || !r.bodies?.length) return {}
+  if ((f?.kind !== 'offsetBody' && f?.kind !== 'untrim') || (f.kind === 'offsetBody' && f.keep === false) || r?.status !== 'ok' || !r.bodies?.length) return {}
   const source = bodyAt(f.body)
   const made = r.bodies.map((b) => `${b} (${bodyAt(b).name})`).join(', ')
-  return { note: `new body ${made} beside ${source.name} (${source.id}); ${source.name} unchanged (keep: false replaces it)` }
+  return { note: `new body ${made} beside ${source.name} (${source.id}); ${source.name} unchanged${f.kind === 'offsetBody' ? ' (keep: false replaces it)' : ''}` }
 }
 
 /** The most characters a schema is answered whole in; past it, its fields

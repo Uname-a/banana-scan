@@ -327,9 +327,9 @@ function bodyByRef(ref: Ref, family: boolean): BodyInfo {
         // builder takes the original and every copy or piece by (build.ts
         // familyOf). The copies' own ids are the feature's, so going by
         // the maker alone took one copy.
-        // A mirror kept apart is the copy it made: the original goes by
-        // its own name.
-        if (f.kind === 'mirror' && !f.join) {
+        // A mirror kept apart is the copy it made, an untrim its sheet: the
+        // original goes by its own name.
+        if ((f.kind === 'mirror' && !f.join) || f.kind === 'untrim') {
           const copy = bodies.filter((x) => bodyMaker(x.id) === f.id)
           if (copy.length === 1) return copy[0]
         }
@@ -371,7 +371,7 @@ export function solidsNamed(ref: Ref): { feature: Feature; solids: BodyInfo[] } 
   const named = typeof ref === 'string' ? re().features.filter((f) => f.name.toLowerCase() === ref.trim().toLowerCase()) : []
   const f = named.length === 1 ? named[0] : id !== null && Number.isInteger(id) ? re().features.find((x) => x.id === id) : undefined
   if (!f) return null
-  const worked = 'body' in f && typeof f.body === 'number' && !(f.kind === 'mirror' && !f.join) ? f.body : null
+  const worked = 'body' in f && typeof f.body === 'number' && !(f.kind === 'mirror' && !f.join) && f.kind !== 'untrim' ? f.body : null
   const solids = bodies.filter((x) => bodyMaker(x.id) === f.id || (worked !== null && Math.abs(x.id - worked) < 1e-9))
   return solids.length > 1 ? { feature: f, solids } : null
 }
@@ -394,11 +394,12 @@ const OWN_BODY = ['sheet', 'surface', 'network', 'trim', 'import']
  * feature is built, or no batch holds its build — and for a sketch.
  */
 function heldBodyOf(f: Feature): BodyInfo | null {
-  if (f.kind === 'sketch' || !notBuiltYet(f)) return null
+  if (f.kind === 'sketch' || f.kind === 'curve' || !notBuiltYet(f)) return null
   const op = (f as { op?: string }).op
   const target = (f as { target?: number }).target
   let id: number | null = null
   if (f.kind === 'offsetBody') id = f.keep === false ? f.body : f.id
+  else if (f.kind === 'untrim') id = f.id
   else if ('body' in f && typeof f.body === 'number') id = f.body
   else if (target !== undefined && (op === 'join' || op === 'cut')) id = target
   else if (op === 'new' || OWN_BODY.includes(f.kind)) id = f.id
@@ -515,7 +516,7 @@ function wherePicks(w: Where, t: Topology, what: 'face' | 'edge', body: BodyInfo
 }
 
 /** What a feature does to a body's faces, as a refusal names it. */
-const REMADE_BY: Partial<Record<Feature['kind'], string>> = { split: 'the split', boolean: 'the combine', offsetBody: 'the offset', cutPlane: 'the cut', shell: 'the shell', deleteFace: 'the faces deleted', replaceFace: 'the face replaced', splitFace: 'the faces split', moveFace: 'the faces moved', draft: 'the draft' }
+const REMADE_BY: Partial<Record<Feature['kind'], string>> = { split: 'the split', boolean: 'the combine', offsetBody: 'the offset', cutPlane: 'the cut', shell: 'the shell', deleteFace: 'the faces deleted', replaceFace: 'the face replaced', splitFace: 'the faces split', refitBody: 'the refit', moveFace: 'the faces moved', draft: 'the draft' }
 
 /** For a query whose madeBy names a feature that made none of the body's
  *  faces (or edges) as it stands: the makers there are, and the later

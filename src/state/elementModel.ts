@@ -10,13 +10,14 @@ import { jawWidthFor, type CaliperDef, type CaliperDirection, type CaliperJaw, t
 import type { Rigid } from '../core/deviation/rigid'
 import type { Limit, SphereAnchor } from '../core/dimensions'
 import type { TruePosition } from '../core/tolerances'
-import { ConstructionError, constructRefs, creationMethod, evaluateConstruction, scanFreeMethods, takesSurface } from '../core/elements/construct'
+import { ConstructionError, constructRefs, creationMethod, evaluateConstruction, filledRefs, scanFreeMethods, takesSurface } from '../core/elements/construct'
 import type { Extension } from '../core/elements/extend'
+import { FOUND_DIR, FOUND_METHODS, FOUND_POINT } from '../core/elements/found'
 import { moveGuide, type FitGuide } from '../core/fit/guide'
 import { isOrientable, type Orient, OrientError, orientFit, referenceNormal } from '../core/elements/orient'
 import type { ElementKind, ElementSource, FitData, FitOutput, FitSettings, Vec3 } from '../core/types'
 import { PALETTE } from './palette'
-import { msg, type Message, type Words } from '../i18n'
+import { msg, t as inLanguage, type Message, type Words } from '../i18n'
 
 /** Colour of the nth element (1-based). Used for the element itself and, while
  *  it is still a draft, for the surfaces picked for it. */
@@ -396,6 +397,19 @@ function orientElement(el: Element, byId: ReadonlyMap<number, FitData>): Element
     : { ...el, fit, measured }
 }
 
+/** What a new element is called while nothing is typed: its kind and the
+ *  next number of it, or the name of the way it is made — numbered from the
+ *  second on, and then the kind's number is not used up (`counted`). */
+export function nextElementName(kind: ElementKind, method: string, ofKind: number, elements: readonly Pick<Element, 'name'>[]): { name: string; counted: boolean } {
+  const own = creationMethod(kind, method).name
+  if (!own) return { name: `${inLanguage(`kind.${kind}`)} ${ofKind}`, counted: true }
+  const stem = inLanguage.words(own)
+  const taken = new Set(elements.map((e) => e.name))
+  let name = stem
+  for (let no = 2; taken.has(name); no++) name = `${stem} ${no}`
+  return { name, counted: false }
+}
+
 /** Recompute a construct-mode draft's preview from the current elements —
  *  and sections, which stand in a plane's slot as the plane they were cut on
  *  and share the elements' ids (see sectionMeasureRefs). Pure math, so the
@@ -404,11 +418,12 @@ export function evalConstructDraft(draft: Draft, elements: readonly Pick<Element
   const m = creationMethod(draft.kind, draft.method)
   if (m.mode !== 'construct') return draft
   const d = m.repeat ? { ...draft, refs: constructRefs(m, draft.refs) } : draft
-  if (d.refs.some((r) => r === null) || d.params.some((p) => !Number.isFinite(p))) {
+  const refs = filledRefs(m, d)
+  if (refs === null || d.params.some((p) => !Number.isFinite(p))) {
     return { ...d, status: 'empty', fit: undefined, message: undefined }
   }
   const fits: FitData[] = []
-  for (const id of d.refs) {
+  for (const id of refs) {
     const el = elements.find((e) => e.id === id)
     if (!el?.fit) return { ...d, status: 'failed', fit: undefined, message: msg('construct.error.refUnavailable') }
     fits.push(el.fit)
@@ -534,6 +549,23 @@ export function transformSource(source: ElementSource, m: Rigid): ElementSource 
     const moved = [at.slice(0, 3), at.slice(3, 6)].flatMap((p) => [...transformFit({ kind: 'point', center: p as Vec3, sigma: 0, usedPoints: 0, regionSize: 0 }, m).center])
     return { ...source, params: [side, ...moved] }
   }
+  if (source.method in FOUND_METHODS) {
+    // The line found goes with the region it was read off; how well it was
+    // told, or why it was not, is the same in any pose.
+    const p = source.params
+    const moved = transformFit(
+      { kind: 'line', center: p.slice(FOUND_POINT, FOUND_POINT + 3) as Vec3, dir: p.slice(FOUND_DIR, FOUND_DIR + 3) as Vec3, length: 0, sigma: 0, usedPoints: 0, regionSize: 0 },
+      m,
+    )
+    if (moved.kind !== 'line') return source
+    return { ...source, params: [p[0], ...moved.center, ...moved.dir, ...p.slice(FOUND_DIR + 3)] }
+  }
+  if (source.method === 'plane-view-line') {
+    const [ends, view] = [[source.params.slice(0, 3), source.params.slice(3, 6)], source.params.slice(6, 9)]
+    const moved = ends.map((p) => transformFit({ kind: 'line', center: p as Vec3, dir: view as Vec3, length: 0, sigma: 0, usedPoints: 0, regionSize: 0 }, m))
+    if (moved[0].kind !== 'line' || moved[1].kind !== 'line') return source
+    return { ...source, params: [...moved[0].center, ...moved[1].center, ...moved[0].dir] }
+  }
   if (source.method === 'plane-coords' || source.method === 'plane-symmetry') {
     // A symmetry plane carries its search's residual and counts after the
     // six numbers of the plane; a rigid motion leaves those as they are.
@@ -554,14 +586,21 @@ export function transformSource(source: ElementSource, m: Rigid): ElementSource 
     if (moved.kind !== 'line') return source
     return { ...source, params: [...moved.dir, ...moved.center, ...rest] }
   }
-  if (source.method === 'circle-coords') {
-    const [d, nx, ny, nz, cx, cy, cz] = source.params
+  if (source.method === 'sphere-coords') {
+    const [d, cx, cy, cz] = source.params
+    const moved = transformFit({ kind: 'point', center: [cx, cy, cz], sigma: 0, usedPoints: 0, regionSize: 0 }, m)
+    return { ...source, params: [d, ...moved.center] }
+  }
+  // Sizes, then a direction, then the centre.
+  const sizes = ({ 'circle-coords': 1, 'cylinder-coords': 2, 'cone-coords': 3 } as Record<string, number | undefined>)[source.method]
+  if (sizes !== undefined) {
+    const [nx, ny, nz, cx, cy, cz] = source.params.slice(sizes)
     const moved = transformFit(
       { kind: 'line', center: [cx, cy, cz], dir: [nx, ny, nz], length: 0, sigma: 0, usedPoints: 0, regionSize: 0 },
       m,
     )
     if (moved.kind !== 'line') return source
-    return { ...source, params: [d, ...moved.dir, ...moved.center] }
+    return { ...source, params: [...source.params.slice(0, sizes), ...moved.dir, ...moved.center] }
   }
   if (source.method === 'slot-coords') {
     const [length, width, depth, ax, ay, az, ux, uy, uz, cx, cy, cz] = source.params
@@ -576,7 +615,7 @@ export function transformSource(source: ElementSource, m: Rigid): ElementSource 
 
 /** The constructions that hold coordinates of their own rather than
  *  sources: what an unlinked construction becomes. */
-export const COORDINATE_METHODS: ReadonlySet<string> = new Set(['point-coords', 'line-coords', 'plane-coords', 'circle-coords', 'slot-coords'])
+export const COORDINATE_METHODS: ReadonlySet<string> = new Set(['point-coords', 'line-coords', 'plane-coords', 'circle-coords', 'sphere-coords', 'cylinder-coords', 'cone-coords', 'slot-coords'])
 
 /**
  * A constructed element's recipe frozen where it stands: the coordinates of
@@ -588,7 +627,8 @@ export const COORDINATE_METHODS: ReadonlySet<string> = new Set(['point-coords', 
  */
 export function unlinkedSource(el: Element): ElementSource | null {
   if (el.source.type !== 'constructed' || COORDINATE_METHODS.has(el.source.method)) return null
-  if (el.source.refs.length === 0) return null
+  // Read off a marking alone, a line still goes where its region does.
+  if (el.source.refs.length === 0 && !(el.source.method in FOUND_METHODS)) return null
   const fit = el.measured ?? el.fit
   if (!fit) return null
   const params =

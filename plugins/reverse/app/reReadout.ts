@@ -9,6 +9,10 @@
 import type { Vec3 } from '../../../src/core/types'
 import type { EdgeInfo, FaceInfo, FeatureResult, SurfaceReport } from '../core/build'
 import { referencesOf, type Feature } from '../core/features'
+import type { RefitSaid } from '../core/buildRefit'
+import type { BuiltCurve } from '../core/curveBuild'
+import type { LoopPiece } from '../core/kernelTypes'
+import { curveOfPieces } from '../core/pathPlanes'
 import { describePlaneRef } from '../core/resolve'
 import type { KernelMesh } from '../core/kernel'
 import { exprsForCommand, featureExpressionErrors, fieldsReading, idleParameters, PARAMETER_KINDS, usersOf } from '../core/parameters'
@@ -136,6 +140,34 @@ function surfaceOut(s: SurfaceReport) {
     ...(s.worst?.length ? { worst: s.worst.map((w) => ({ at: w.at.map((x) => Math.round(x * 1e3) / 1e3), off: r4(w.off) })) } : {}),
     ...(s.strays?.length ? { strays: s.strays } : {}),
     ...(s.pastRegion ? { pastRegion: s.pastRegion } : {}),
+    ...(s.sides ? { sides: s.sides.map((x) => ({ edge: x.edge, mode: x.mode, gap: r4(x.gap), angle: Math.round(x.angle * 100) / 100, ...(x.beyond ? { beyondPct: Math.round(x.beyond * 1000) / 10 } : {}) })) } : {}),
+  }
+}
+
+/** A refitted body's faces and relations as an answer gives them: lengths to
+ *  a tenth of a micron, the relations' faces by their places in `faces`. */
+function refitOut(r: RefitSaid) {
+  const r4 = (x: number) => Math.round(x * 1e4) / 1e4 || 0
+  const off = (x: { rms: number; max: number }) => ({ rms: r4(x.rms), max: r4(x.max) })
+  return {
+    faces: r.faces.map((f) => ({
+      face: f.face,
+      at: f.at.map((x) => Math.round(x * 1e3) / 1e3 || 0),
+      hold: f.hold,
+      moved: f.moved,
+      ...(f.why ? { why: f.why } : {}),
+      shift: r4(f.shift),
+      turnDeg: r4(f.turn),
+      ...(f.radius ? { radius: f.radius.map(r4) } : {}),
+      ...(f.half ? { halfAngleDeg: f.half.map(r4) } : {}),
+      scannedPct: Math.round(f.coverPct),
+      points: f.points,
+      ...(f.before ? { before: off(f.before) } : {}),
+      ...(f.after ? { after: off(f.after) } : {}),
+      ...(f.unlike ? { unlike: true } : {}),
+    })),
+    coverPct: Math.round(r.coverPct),
+    relations: r.relations.map((x) => ({ kind: x.kind, of: x.of, ...(x.to ? { to: x.to } : {}), kept: x.kept, off: r4(x.off) })),
   }
 }
 
@@ -156,10 +188,37 @@ export function resultOut(r: FeatureResult | undefined) {
     ...(r.offScan?.length ? { offScan: r.offScan } : {}),
     ...(r.sewn ? { sewn: sewnOut(r.sewn) } : {}),
     ...(r.copied ? { copied: { made: r.copied.made, ...(r.copied.skipped.length > 0 ? { skipped: r.copied.skipped } : {}), ...(r.copied.idle.length > 0 ? { idle: r.copied.idle } : {}) } } : {}),
+    ...(r.curve ? { curve: curveOut(r.curve) } : {}),
     ...(r.replaced ? { replaced: { off: r.replaced.off.map(shown), area: shown(r.replaced.area), ...(r.replaced.healed > 0 ? { healed: r.replaced.healed } : {}), ...(r.replaced.carried ? { carriedOn: true } : {}) } } : {}),
+    ...(r.untrimmed ? { untrimmed: { ...r.untrimmed, area: shown(r.untrimmed.area), from: shown(r.untrimmed.from), ...(r.untrimmed.by !== undefined ? { by: shown(r.untrimmed.by) } : {}) } } : {}),
+    ...(r.refit ? { refit: refitOut(r.refit) } : {}),
     ...(r.parted ? { parted: { faces: r.parted.faces, length: shown(r.parted.length), pieces: r.parted.pieces.map((p) => ({ at: p.at.map(shown), area: shown(p.area) })) } } : {}),
     ...(r.filled ? { filled: { patches: r.filled.patches, gap: Math.round(r.filled.gap * 1e4) / 1e4, ...(r.filled.angle !== null ? { offTangentDeg: Math.round(r.filled.angle * 1e2) / 1e2 } : {}) } } : {}),
     ...(r.trim ? { trim: { faces: r.trim.faces, kept: r.trim.kept, closed: r.trim.closed, openEdges: r.trim.openEdges.length, nonManifoldEdges: r.trim.nonManifoldEdges.length } } : {}),
+  }
+}
+
+/** A curve as an answer gives it: how long it is and of what, its ends with
+ *  the way it leaves and arrives, and how near what it was read from — and
+ *  the scan — it runs. */
+export function curveOut(c: BuiltCurve): Record<string, unknown> {
+  const r = (x: number, k = 1e4) => Math.round(x * k) / k || 0
+  const v = (p: Vec3, k = 1e4) => p.map((x) => r(x, k))
+  const path = curveOfPieces(c.pieces)
+  if (typeof path === 'string') throw new Error(path)
+  const first = path.spans[0]
+  const last = path.spans[path.spans.length - 1]
+  const count = (kind: LoopPiece['kind']) => c.pieces.filter((p) => p.kind === kind).length
+  const kinds = { lines: count('line'), arcs: count('arc'), circles: count('circle'), splines: count('spline') }
+  return {
+    length: r(c.length),
+    ...(c.closed ? { closed: true } : {}),
+    pieces: Object.fromEntries(Object.entries(kinds).filter(([, n]) => n > 0)),
+    start: { at: v(first.start), way: v(first.at(0).tangent, 1e6) },
+    ...(c.closed ? {} : { end: { at: v(last.end), way: v(last.at(last.length).tangent, 1e6) } }),
+    fit: { rms: r(c.fit.rms), max: r(c.fit.max) },
+    ...(c.off ? { offScan: { rms: r(c.off.rms), max: r(c.off.max), at: v(c.off.at, 1e3) } } : {}),
+    ...(c.size !== undefined ? { tubeSize: r(c.size, 1e3) } : {}),
   }
 }
 

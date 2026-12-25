@@ -12,6 +12,8 @@ import { WorkerRpc } from './workerRpc'
 import { readSourceFile } from './sourceFile'
 import type { MeshCentroid } from './geometry/centroid'
 import type { Furthest } from './geometry/furthest'
+import type { FindingKind, FoundLine } from './fit/regionLine'
+import type { NoFinding } from './fit/turnedRegion'
 import type { CreaseSetting, CreaseReport } from './geometry/crease'
 import type { ScanSpot } from './geometry/nearest'
 import type { SeedPlane, SymmetryPlane } from './symmetry'
@@ -19,6 +21,7 @@ import type { AutoAlignResult } from './autoAlign'
 import type { AlignResult, PointPair } from './deviation/align'
 import type { Rigid } from './deviation/rigid'
 import type { VolumeDeviation } from './deviation/volume'
+import type { ReferenceSamples } from './deviation/onReference'
 import type { ElementTarget, MaterialSide } from './deviation/elementField'
 import { fileScale, type MeshUnits } from './meshUnits'
 import type { StepInfo } from './parsers/step'
@@ -141,6 +144,7 @@ export class MeshWorkerClient {
   restoreState: (() => {
     scan: { name: string; file: Blob; crease: CreaseSetting; transform: Rigid | null; units?: MeshUnits; scale?: number } | null
     nominal: { name: string; file: Blob; units?: MeshUnits } | null
+    beside?: { name: string; file: Blob; units?: MeshUnits } | null
   }) | null = null
   /** What the plugins put back after a restart, once the scan and the
    *  reference are back — see onRestore. */
@@ -149,10 +153,14 @@ export class MeshWorkerClient {
   /** Async callers must not apply a result to a different imported session. */
   scanVersion = 0
   nominalVersion = 0
+  besideVersion = 0
   /** Moves on whenever the worker's scan vertices do — another scan put in
    *  place, a datum baked in — at the moment it is asked for, so an answer
    *  about them asked before can be told from one asked after. */
   private scanToken = 0
+  /** The box round the scan as it was put in place, good while its vertices
+   *  stay where they were then (`token`) — see bounds. */
+  private boxKept: { token: number; min: Vec3; max: Vec3 } | null = null
   /** Whether the worker's scan vertices are the render thread's bit for bit:
    *  they are while the render arrays in use came from the worker and both
    *  have been moved by the same transforms since. A restart reads the scan
@@ -176,6 +184,7 @@ export class MeshWorkerClient {
   private async ready(): Promise<void> {
     if (this.recovering) return this.recovering
     if (!this.rpc.dead) return
+    this.boxKept = null
     this.recovering = (async () => {
       this.rpc.restart()
       const state = this.restoreState?.()
@@ -189,6 +198,13 @@ export class MeshWorkerClient {
         const { name, file, units } = state.nominal
         const buffer = await readSourceFile(file, name)
         await this.rpc.request({ type: 'load-nominal', requestId: this.nextId++, name, buffer, scale: fileScale(name, units ?? 'mm') } as Request, [buffer]) // units-ok: the file's own units, an id
+      }
+      if (state?.beside) {
+        const { name, file, units } = state.beside
+        const buffer = await readSourceFile(file, name)
+        const id = this.nextId++
+        await this.rpc.request({ type: 'load-nominal', requestId: id, name, buffer, staged: true, scale: fileScale(name, units ?? 'mm') } as Request, [buffer]) // units-ok: the file's own units, an id
+        await this.rpc.request({ type: 'commit-import', requestId: this.nextId++, beside: id } as Request)
       }
       const channel: RestoreChannel = {
         loadStaged: async (name, bytes, crease, transform, units) => {
@@ -214,6 +230,7 @@ export class MeshWorkerClient {
   }
 
   async load(name: string, buffer: ArrayBuffer, crease: CreaseSetting): Promise<LoadedScan> {
+    this.boxKept = null
     const requestId = this.nextId++
     return this.request<LoadedScan>({ type: 'load', requestId, name, buffer, crease }, [buffer])
   }
@@ -235,17 +252,20 @@ export class MeshWorkerClient {
     return { id, mesh }
   }
 
-  async commitImport(slots: { scan?: number | null; nominal?: number | null }): Promise<void> {
+  async commitImport(slots: { scan?: number | null; nominal?: number | null; beside?: number | null }): Promise<void> {
     // Before the commit is sent, so an answer asked ahead of it is told from
     // one asked behind it.
     if (slots.scan !== undefined) this.scanToken++
-    await this.request({ type: 'commit-import', requestId: this.nextId++, ...slots })
+    const token = this.scanToken
+    const { bounds } = await this.request<Extract<WorkerResponse, { type: 'import-ok' }>>({ type: 'commit-import', requestId: this.nextId++, ...slots })
     if (slots.scan !== undefined) {
+      this.boxKept = bounds ? { token, ...bounds } : null
       this.scanVersion++
       // In place: the render thread lays out the arrays it was posted with.
       this.renderParity = true
     }
     if (slots.nominal !== undefined) this.nominalVersion++
+    if (slots.beside !== undefined) this.besideVersion++
   }
 
   /** Ask a plugin's part of the worker — see workerPluginApi.ts. The buffers
@@ -336,15 +356,17 @@ export class MeshWorkerClient {
 
   /** The best fit. With no pairs this is the automatic search; with pairs it
    *  starts from them, and `vertices` narrows what the refinement is measured
-   *  on. Null back means the user stopped it — see abortAlign. */
+   *  on. Null back means the user stopped it — see abortAlign. `onto` fits
+   *  onto the second reference, beside the part, in the reference's place. */
   async align(
     pairs: PointPair[] | null,
     vertices?: Uint32Array | null,
+    onto?: 'beside',
   ): Promise<(AlignResult & { search?: DeviationSearch }) | null> {
     const requestId = this.nextId++
     const msg: Request = pairs
-      ? { type: 'align', requestId, mode: 'points', pairs, vertices: vertices ?? undefined }
-      : { type: 'align', requestId, mode: 'auto' }
+      ? { type: 'align', requestId, mode: 'points', pairs, vertices: vertices ?? undefined, ...(onto ? { onto } : {}) }
+      : { type: 'align', requestId, mode: 'auto', ...(onto ? { onto } : {}) }
     return this.settleAlign(msg)
   }
 
@@ -371,6 +393,7 @@ export class MeshWorkerClient {
     vertices: Uint32Array,
     start: Rigid,
     maxDistance: number,
+    onto?: 'beside',
   ): Promise<AlignResult | null> {
     const requestId = this.nextId++
     return this.settleAlign({
@@ -380,6 +403,7 @@ export class MeshWorkerClient {
       vertices,
       start,
       maxDistance,
+      ...(onto ? { onto } : {}),
     })
   }
 
@@ -389,6 +413,15 @@ export class MeshWorkerClient {
   async deviate(transform: Rigid, facingDeg: number | null): Promise<DeviationResult> {
     const requestId = this.nextId++
     return this.request<DeviationResult>({ type: 'deviate', requestId, transform, facingDeg })
+  }
+
+  /** The scan read against the second reference, beside the part —
+   *  `transform` takes the scan's frame into that reference's — or a mesh
+   *  of the part in the scan's place, cut into readings `spacing` mm apart,
+   *  which come back with it. */
+  async deviateBeside(transform: Rigid, facingDeg: number | null, mesh?: ReferenceMesh & { spacing: number }): Promise<DeviationResult & { samples?: ReferenceSamples }> {
+    const requestId = this.nextId++
+    return this.request({ type: 'deviate', requestId, transform, facingDeg, onto: 'beside', ...(mesh ? { mesh } : {}) })
   }
 
   /** The reference read against the scan under this alignment — or `mesh`,
@@ -457,8 +490,17 @@ export class MeshWorkerClient {
   async transform(transform: Rigid): Promise<void> {
     this.scanToken++
     const requestId = this.nextId++
-    await this.request({ type: 'transform', requestId, transform })
+    this.moving++
+    try {
+      await this.request({ type: 'transform', requestId, transform })
+    } finally {
+      this.moving--
+    }
   }
+
+  /** Moves asked for and not yet answered: until then the worker's scan and
+   *  the elements lie in two poses. */
+  moving = 0
 
   /** Cut the scan with a plane: the polylines where it crosses the mesh, in
    *  scan coordinates, each point with the side the material is on.
@@ -660,8 +702,12 @@ export class MeshWorkerClient {
     return { values: res.values, directions: res.directions, suggestedRange: res.suggestedRange }
   }
 
-  /** The box around the scan as it now stands, mm. */
+  /** The box around the scan as it now stands, mm. The one that came with
+   *  the scan is handed on while it has not moved: the worker is busy with a
+   *  large scan's tree for seconds after it is opened. */
   async bounds(): Promise<{ min: Vec3; max: Vec3 }> {
+    const kept = this.boxKept
+    if (kept && kept.token === this.scanToken && !this.rpc.dead) return { min: [...kept.min], max: [...kept.max] }
     const requestId = this.nextId++
     const res = await this.request<Extract<WorkerResponse, { type: 'bounds-ok' }>>({ type: 'bounds', requestId })
     return { min: res.min, max: res.max }
@@ -753,6 +799,14 @@ export class MeshWorkerClient {
   async furthest(dir: Vec3, vertices?: Uint32Array | null): Promise<Furthest> {
     const requestId = this.nextId++
     const res = await this.request<Extract<WorkerResponse, { type: 'furthest-ok' }>>({ type: 'furthest', requestId, dir, vertices: vertices ?? undefined })
+    return res.result
+  }
+
+  /** The axis the vertices are turned about, or the way they are pulled, as
+   *  the scan now stands — or why there is none. */
+  async regionLine(kind: FindingKind, vertices: Uint32Array, starts: Vec3[] = [], like: Vec3 | null = null): Promise<FoundLine | { why: NoFinding }> {
+    const requestId = this.nextId++
+    const res = await this.request<Extract<WorkerResponse, { type: 'region-line-ok' }>>({ type: 'region-line', requestId, kind, vertices, starts, like })
     return res.result
   }
 

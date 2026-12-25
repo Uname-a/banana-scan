@@ -89,7 +89,24 @@ export function ExtrudeEditor() {
               ))}
             </select>
           </label>
-          <ProfilesField picked={draft.regions.length} found={found} testPrefix="extrude" />
+          {!draft.thin && <ProfilesField picked={draft.regions.length} found={found} testPrefix="extrude" />}
+          <label className="field" title="A wall along the lines, in place of the regions they close: an open line a strip, a closed one a tube">
+            <span>Wall along the lines</span>
+            <input type="checkbox" data-test="extrude-thin" checked={Boolean(draft.thin)} onChange={(e) => set(e.target.checked ? { thin: { thickness: 2, side: 'both' } } : { thin: undefined })} />
+          </label>
+          {draft.thin && (
+            <>
+              <Num label="Wall" testId="extrude-thin-thickness" slot="thin.thickness" value={draft.thin.thickness} nominal="length" onCommit={(v) => set({ thin: { ...draft.thin!, thickness: Math.abs(v) } })} hint="The thickness of the wall" />
+              <label className="field">
+                <span>Side</span>
+                <select data-test="extrude-thin-side" value={draft.thin.side ?? 'both'} onChange={(e) => set({ thin: { ...draft.thin!, side: e.target.value as 'both' } })}>
+                  <option value="both">Half to each side</option>
+                  <option value="left">Left of the line</option>
+                  <option value="right">Right of the line</option>
+                </select>
+              </label>
+            </>
+          )}
         </>
       )}
       <PreviewLine preview={preview} testPrefix="extrude" />

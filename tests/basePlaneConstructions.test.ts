@@ -77,7 +77,8 @@ describe('a coordinate plane in a construction', () => {
 
 describe('making an element with no scan', () => {
   it('offers only what is built from elements and numbers', () => {
-    expect(scanFreeMethods('sphere')).toEqual([])
+    expect(scanFreeMethods('torus')).toEqual([])
+    expect(scanFreeMethods('cylinder').map((m) => m.id)).toEqual(['cylinder-coords'])
     const plane = scanFreeMethods('plane').map((m) => m.id)
     expect(plane).toContain('plane-offset')
     expect(plane).not.toContain('fit')

@@ -8,6 +8,8 @@ import type { SectionFrame } from '../../../src/core/section/frame'
 import type { Vec3 } from '../../../src/core/types'
 import type { FoundRelation } from './autoConstrain'
 import type { StepReads } from './buildReads'
+import type { RefitSaid, UntrimSaid } from './buildRefit'
+import type { BuiltCurve } from './curveBuild'
 import type { BuildStep, TrimPrimitive } from './features'
 import type { KernelMesh, ReadBackEdge, ReKernel, Shape, StepCheck, StepMend } from './kernel'
 import type { MeshFault } from './kernelMesh'
@@ -20,6 +22,7 @@ import type { Sketch } from './sketch'
 import type { SewReport } from './kernelSew'
 import type { StepBetween } from './stepsBetween'
 import type { Stray, SurfaceFitResult } from './surfaceFit'
+import type { HeldSide } from './surfaceSides'
 import type { TrapEdges } from './trapEdges'
 import { type EdgeFingerprint, type FaceFingerprint, matchTolerance } from './topo'
 
@@ -27,7 +30,7 @@ import { type EdgeFingerprint, type FaceFingerprint, matchTolerance } from './to
 export type SolidStep = Extract<BuildStep, { kind: 'extrude' | 'revolve' }>
 
 /** A feature step that works on a body already there. */
-export type BodyStep = Extract<BuildStep, { kind: 'shell' | 'fillet' | 'chamfer' | 'hole' | 'thread' | 'cutPlane' | 'mirror' | 'boolean' | 'split' | 'pattern' | 'draft' | 'moveFace' | 'deleteFace' | 'offsetBody' | 'extend' | 'fill' | 'replaceFace' | 'splitFace' }>
+export type BodyStep = Extract<BuildStep, { kind: 'shell' | 'fillet' | 'chamfer' | 'hole' | 'thread' | 'cutPlane' | 'mirror' | 'boolean' | 'split' | 'pattern' | 'draft' | 'moveFace' | 'deleteFace' | 'offsetBody' | 'extend' | 'fill' | 'replaceFace' | 'splitFace' | 'rib' | 'untrim' | 'refitBody' }>
 
 /** Any step that can be previewed: everything but a failure and the
  *  placing of a sketch, which makes nothing to see. */
@@ -50,6 +53,8 @@ export interface PreviewResult {
   surface?: SurfaceReport
   trim?: TrimReport
   network?: NetworkReport
+  /** A curve, which has no mesh: the curve itself. */
+  curve?: BuiltCurve
   /** A round, a chamfer or a shell whose preview left no closed solid:
    *  where it went wrong, for the box and the part. */
   failure?: Diagnosis
@@ -110,6 +115,8 @@ export interface FeatureResult {
   /** A pattern's that leaves copies out or repeats features: the copies
    *  made, by number, and those that took nothing from the body. */
   copied?: { made: number[]; skipped: number[]; idle: number[] }
+  /** A curve's: what the build made of it (curveBuild.ts). */
+  curve?: BuiltCurve
   /** A fill's: how many patches, the widest one stands off an edge it
    *  meets, mm, and the most one leans off the sheet along an edge it is
    *  held tangent to, degrees — null where none is. */
@@ -118,6 +125,11 @@ export interface FeatureResult {
    *  outward normal, least and most, mm; its area; how many faces were
    *  healed over first; whether the surface was carried on to reach. */
   replaced?: { off: [number, number]; area: number; healed: number; carried: boolean }
+  /** An untrim's: what the surface is (kernelUntrim.ts). */
+  untrimmed?: UntrimSaid
+  /** A refitted body's: each face's shift, cover and fit, and the relations
+   *  kept and let go (refitBody.ts). */
+  refit?: RefitSaid
   /** A split face's: the pieces the faces came to, the largest first, each
    *  by a point on it and well off the others — what a query's `through`
    *  picks it by — and how long the lines are together, mm. */
@@ -307,6 +319,8 @@ export interface SurfaceReport {
    *  off the scan under it past its region, the most, and where
    *  (surfaceRegion.ts pastRegion) — absent with no scan under it. */
   pastRegion?: { off: number; at: Vec3 }
+  /** How the edges held to faces beside them came out (surfaceSides.ts). */
+  sides?: HeldSide[]
 }
 
 /** How much of a split's cut face lies off the scan past a fitted tool's
@@ -341,6 +355,9 @@ export interface EdgeInfo {
   /** The faces on either side, by hash — what says which edges bound a
    *  face, for a sketch that starts from the face's outline. */
   faces: number[]
+  /** An edge of a sheet with one face, and that on both its sides: where a
+   *  round one closes on itself, or a pole. No end of the sheet. */
+  seam?: true
   /** The two ends and the unit tangent at each — what a tangent chain is
    *  walked by (topo.ts tangentChain), here so the viewport can light the
    *  chain a fillet will run along before the kernel is asked. */
@@ -467,6 +484,8 @@ export interface Snapshot {
   fitted: Map<number, TrimPrimitive>
   placed: Map<number, PlacedSketch>
   looks: Map<number, Look>
+  /** The curves made so far, by their features. */
+  curves: Map<number, BuiltCurve>
 }
 
 /** A node of the builder's tree of steps (Builder.build): a step by its
@@ -527,10 +546,13 @@ function sketchesRead(step: BuildStep): number[] {
     case 'revolve':
     case 'sheet':
       return [step.sketchId]
+    case 'curve':
+      return step.source.by === 'project' ? [step.source.sketchId] : []
     case 'splitFace':
       return 'sketchId' in step.by ? [step.by.sketchId] : []
     case 'loft':
     case 'sweep':
+      return [...step.sketches, ...(step.skin?.guides ?? []).filter((g) => g.pieces).map((g) => g.id)]
     case 'wrap':
       return step.sketches
     default:

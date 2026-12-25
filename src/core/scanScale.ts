@@ -17,6 +17,7 @@
 
 import type { Rigid } from './deviation/rigid'
 import type { Extension } from './elements/extend'
+import { FOUND_LENGTHS } from './elements/found'
 import { scaleGuide } from './fit/guide'
 import type { SectionFrame } from './section/frame'
 import type { ElementSource, FitData, Vec3 } from './types'
@@ -161,6 +162,12 @@ export function scaleSource(source: ElementSource, s: number): ElementSource {
     case 'plane-furthest':
       // The side, then the two points found.
       return { ...source, params: times(1, 7) }
+    case 'line-turned-axis':
+    case 'line-pull-direction':
+      return { ...source, params: p.map((v, i) => (FOUND_LENGTHS.includes(i) ? v * s : v)) }
+    case 'plane-view-line':
+      // The two ends, then the way looked.
+      return { ...source, params: times(0, 6) }
     case 'plane-coords':
       return { ...source, params: times(3, 6) }
     case 'plane-symmetry':
@@ -169,6 +176,15 @@ export function scaleSource(source: ElementSource, s: number): ElementSource {
     case 'circle-coords':
       // The diameter, the normal, the centre.
       return { ...source, params: p.map((v, i) => (i === 0 || i >= 4 ? v * s : v)) }
+    case 'sphere-coords':
+      // The diameter, the centre.
+      return { ...source, params: times(0, 4) }
+    case 'cylinder-coords':
+      // The diameter and the length, the axis, the centre.
+      return { ...source, params: p.map((v, i) => (i < 2 || i >= 5 ? v * s : v)) }
+    case 'cone-coords':
+      // The diameter, the half angle, the length, the axis, the centre.
+      return { ...source, params: p.map((v, i) => (i === 0 || i === 2 || i >= 6 ? v * s : v)) }
     case 'slot-coords':
       // Length, width and depth, the two directions, the centre.
       return { ...source, params: p.map((v, i) => (i < 3 || i >= 9 ? v * s : v)) }

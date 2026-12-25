@@ -23,6 +23,10 @@ export interface CollectContext {
   scanSaved: boolean
   /** Put a file of the section's own into the archive. */
   addMember(name: string, bytes: Uint8Array): void
+  /** The same for a file kept as it was opened, read only as the archive is
+   *  written. The app always gives it; a context without one takes no such
+   *  file. */
+  addFile?(name: string, file: Blob): void
 }
 
 export interface RestoreContext {
@@ -36,6 +40,10 @@ export interface ProjectSection<J = unknown> {
   key: string
   /** The part as the file is to hold it — plain JSON — or undefined for none. */
   collect(ctx: CollectContext): J | undefined
+  /** The least schema (PROJECT_SCHEMA) that reads a part as collected
+   *  rightly, where an older build would read it wrongly without noticing;
+   *  left out, the plain one. */
+  schema?(value: J): number
   /** The archive's files a part as read from a file names, which the section
    *  reads itself. */
   members?(value: J): string[]
@@ -99,7 +107,9 @@ const CORE_KEYS = new Set(['app', 'schemaVersion', 'appVersion', 'name', 'worksp
 
 // ---- Parts no section here owns -------------------------------------------------
 
-let kept: { parts: Record<string, unknown>; members: ArchiveMember[] } = { parts: {}, members: [] }
+/** With the schema of the project they came in: what this build does not
+ *  know may be what asked for it. */
+let kept: { parts: Record<string, unknown>; members: ArchiveMember[]; schema: number } = { parts: {}, members: [], schema: 0 }
 
 /** Keep what of a project just opened no section in this build owns: its
  *  parts, and the archive's files neither the app's parts nor a section in
@@ -119,6 +129,7 @@ export function keepUnownedParts(manifest: ProjectManifest, members: ReadonlyMap
   const keys = Object.keys(parts)
   kept = {
     parts,
+    schema: keys.length === 0 ? 0 : manifest.schemaVersion,
     // Only a project that holds a part of someone else's has files of theirs.
     members: keys.length === 0 ? [] : [...members].filter(([name]) => name !== 'project.json' && !named.has(name)).map(([name, bytes]) => ({ name, bytes })),
   }
@@ -130,7 +141,7 @@ export const keptParts = (): Readonly<typeof kept> => kept
 
 /** Let the kept parts go. */
 export function forgetKeptParts(): void {
-  kept = { parts: {}, members: [] }
+  kept = { parts: {}, members: [], schema: 0 }
 }
 
 // Another scan is another part: what was kept was made on the one before.

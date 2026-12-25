@@ -15,7 +15,7 @@ import type { FeatureResult, Snapshot } from './buildTypes'
 export type StateName = Exclude<keyof Snapshot, 'results'>
 
 /** Every one of them, in one order. */
-export const STATE_NAMES: readonly StateName[] = ['bodies', 'aliases', 'issued', 'pieces', 'stages', 'fitted', 'placed', 'looks']
+export const STATE_NAMES: readonly StateName[] = ['bodies', 'aliases', 'issued', 'pieces', 'stages', 'fitted', 'placed', 'looks', 'curves']
 
 /** What a step read, map by map: the keys it looked up, or `all` where it
  *  went through the whole map. A map it never looked at is not there. */
@@ -121,6 +121,7 @@ export const NOTHING: Snapshot = {
   fitted: new Map(),
   placed: new Map(),
   looks: new Map(),
+  curves: new Map(),
 }
 
 type Lookup = ReadonlyMap<unknown, unknown> | ReadonlySet<unknown>

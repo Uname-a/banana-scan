@@ -151,11 +151,12 @@ export function curveOfPieces(pieces: readonly LoopPiece[]): PathCurve | string 
   for (let k = 0; k < spans.length; k++) {
     let span = spans[k]
     if (out.length === 0) {
-      // The first runs towards the second.
+      // The first runs towards the second; as it was given where both its
+      // ends lie on it, as two pieces closing on one another do.
       const next = spans[1]
       if (next) {
         const near = (p: Vec3) => Math.min(len(sub(p, next.start)), len(sub(p, next.end)))
-        if (near(span.start) < near(span.end)) span = reversed(span)
+        if (near(span.end) > JOIN_MM && near(span.start) < near(span.end)) span = reversed(span)
       }
     } else {
       const end = out[out.length - 1].end
@@ -166,7 +167,7 @@ export function curveOfPieces(pieces: readonly LoopPiece[]): PathCurve | string 
     }
     out.push(span)
   }
-  const closed = (out.length > 1 && len(sub(out[out.length - 1].end, out[0].start)) <= JOIN_MM) || pieces.every((p) => p.kind === 'circle')
+  const closed = ((out.length > 1 || pieces[0].kind === 'spline') && len(sub(out[out.length - 1].end, out[0].start)) <= JOIN_MM) || pieces.every((p) => p.kind === 'circle')
   return { spans: out, closed, smooth: false }
 }
 

@@ -50,6 +50,7 @@ import { sliceMesh } from './section/slice'
 import { shadowMesh } from './section/shadow'
 import { meshCentroid } from './geometry/centroid'
 import { furthestAlong } from './geometry/furthest'
+import { regionLine } from './fit/regionLine'
 import { trianglesWithin } from './geometry/region'
 import { floodByNormal } from './fit/regionGrow'
 import { planeRegionReport, segmentPlanes } from './fit/segment'
@@ -87,6 +88,12 @@ const PREPARE_SHARE = 0.3
  *  across requests so an alignment and the deviation map that follows it do
  *  not each pay for the tree. */
 let nominal: NominalSurface | null = null
+/** The second reference, beside the part (app/besideWorkspace), prepared the
+ *  same way: the reference above and what is read against it are none of
+ *  its business. */
+let beside: NominalSurface | null = null
+/** The reference a request is about. */
+const referenceOf = (msg: { onto?: 'beside' }): NominalSurface | null => (msg.onto === 'beside' ? beside : nominal)
 /** The reference cut to the last edge length asked for, for the pre-deformed
  *  export (deviation/preDeform.ts); it goes when the reference does, since it
  *  is keyed by it. */
@@ -351,9 +358,11 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
   if (msg.type === 'commit-import') {
     const nextScan = typeof msg.scan === 'number' ? stagedScans.get(msg.scan) : null
     const nextNominal = typeof msg.nominal === 'number' ? stagedNominals.get(msg.nominal) : null
+    const nextBeside = typeof msg.beside === 'number' ? stagedNominals.get(msg.beside) : null
     if (
       (typeof msg.scan === 'number' && !nextScan) ||
-      (typeof msg.nominal === 'number' && !nextNominal)
+      (typeof msg.nominal === 'number' && !nextNominal) ||
+      (typeof msg.beside === 'number' && !nextBeside)
     ) {
       post({ type: 'error', requestId: msg.requestId, ...said(words('worker.importGone')) })
       return
@@ -367,7 +376,14 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       nominal = nextNominal ?? null
       if (typeof msg.nominal === 'number') stagedNominals.delete(msg.nominal)
     }
-    post({ type: 'import-ok', requestId: msg.requestId })
+    if (msg.beside !== undefined) {
+      beside = nextBeside ?? null
+      if (typeof msg.beside === 'number') stagedNominals.delete(msg.beside)
+    }
+    // The box goes with the answer: it is the first thing asked of a scan
+    // just opened, and by then the part's tree is being built here.
+    const box = msg.scan !== undefined && graph ? boundsOf(graph.positions, graph.vertexCount) : null
+    post({ type: 'import-ok', requestId: msg.requestId, ...(box ? { bounds: { min: box.min, max: box.max } } : {}) })
     return
   }
 
@@ -489,7 +505,8 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
   }
 
   if (msg.type === 'align') {
-    if (!graph || !nominal) {
+    const onto = referenceOf(msg)
+    if (!graph || !onto) {
       post({
         type: 'error',
         requestId: msg.requestId,
@@ -504,27 +521,30 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         // One small message per refinement pass — a pass costs tens of
         // milliseconds of closest-point queries, so the post is noise beside it
         // and the viewport gets to show the part settling into place.
-        onTransform: (transform: Rigid, iteration: number, meanDistance: number) =>
+        // The scan is moved by this fit and measured in its frame, so it is
+        // the settled pose that is wanted. The reference's own fit answers
+        // as it always has, and with it the maps saved under it.
+        ...(msg.onto === 'beside' ? { settle: true } : { onTransform: (transform: Rigid, iteration: number, meanDistance: number) =>
           post({
             type: 'align-progress',
             requestId: msg.requestId,
             transform: { r: transform.r.slice(), t: transform.t.slice() },
             iteration,
             meanDistance,
-          }),
+          }) }),
       }
       let steps
       if (msg.mode === 'auto') {
         // The closest-point passes on the graphics card where there is one;
         // else on helpers, started now so they build their copy of the
         // reference while the first passes run here.
-        pool = icpCardPool(nominal, icpPoolFor(nominal, graph.vertexCount))
-        steps = autoAlignSteps(nominal, graph.positions, graph.normals, { ...options, pool })
+        pool = icpCardPool(onto, icpPoolFor(onto, graph.vertexCount))
+        steps = autoAlignSteps(onto, graph.positions, graph.normals, { ...options, pool })
       } else if (msg.mode === 'points') {
         checkVertices(msg.vertices, graph.vertexCount)
-        pool = icpCardPool(nominal, null)
+        pool = icpCardPool(onto, null)
         steps = alignFromPairsSteps(
-          nominal,
+          onto,
           graph.positions,
           graph.normals,
           msg.pairs,
@@ -533,7 +553,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         )
       } else {
         checkVertices(msg.vertices, graph.vertexCount)
-        steps = alignLocalSteps(nominal, graph.positions, graph.normals, msg.vertices, msg.start, {
+        steps = alignLocalSteps(onto, graph.positions, graph.normals, msg.vertices, msg.start, {
           ...options,
           maxDistance: msg.maxDistance,
         })
@@ -893,6 +913,20 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     return
   }
 
+  if (msg.type === 'region-line') {
+    if (!graph) {
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
+      return
+    }
+    try {
+      checkVertices(msg.vertices, graph.vertexCount)
+      post({ type: 'region-line-ok', requestId: msg.requestId, result: regionLine(msg.kind, graph, msg.vertices, msg.starts, msg.like) })
+    } catch (e) {
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
+    }
+    return
+  }
+
   if (msg.type === 'symmetry') {
     if (!graph) {
       post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
@@ -1200,7 +1234,8 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
   }
 
   if (msg.type === 'deviate') {
-    if (!graph || !nominal) {
+    const onto = referenceOf(msg)
+    if ((!graph && !msg.mesh) || !onto) {
       post({
         type: 'error',
         requestId: msg.requestId,
@@ -1208,7 +1243,19 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       })
       return
     }
-    const scan = graph, reference = nominal, transform = msg.transform, requestId = msg.requestId
+    const reference = onto, transform = msg.transform, requestId = msg.requestId
+    let samples: ReferenceSamples | undefined
+    if (msg.mesh) {
+      try {
+        const { positions, indices, spacing } = msg.mesh
+        samples = subdivideForMap(positions, indices, null, sampleSpacing(meshArea(positions, indices), spacing, meshLongEdges(positions, indices)))
+      } catch (e) {
+        post({ type: 'error', requestId, ...errorOf(e) })
+        return
+      }
+    }
+    // What is read: the scan's vertices, or the part's readings.
+    const scan = samples ? { positions: samples.positions, normals: samples.normals, bboxDiag: reference.bboxDiagonal } : graph!
     let lastPercent = -1
     const report = (f: number) => {
       const percent = Math.round(f * 100)
@@ -1245,8 +1292,9 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
             suggestedRange: suggestRange(values, suggestedMaxDistance),
             suggestedMaxDistance,
             search: { ...search, seconds: Math.round(performance.now() - began) / 1000 },
+            ...(samples ? { samples } : {}),
           },
-          [values.buffer, directions.buffer],
+          [values.buffer, directions.buffer, ...(samples ? [samples.positions.buffer, samples.normals.buffer, samples.indices.buffer, samples.parent.buffer] : [])],
         )
       }
       const fail = (e: unknown) => post({ type: 'error', requestId, ...errorOf(e) })

@@ -42,6 +42,11 @@ describe('command input schemas', () => {
     expect(validate(schema, { kind: 'plane', at: undefined })).toEqual([])
   })
 
+  it('holds a value to the branch it names by its word', () => {
+    const by = (word: string, field: string) => obj({ by: enumOf([word]), [field]: num() }, ['by', field])
+    expect(validate(oneOf([by('near', 'at'), by('all', 'count')]), { by: 'all', most: 3 })).toEqual(['input.count: required', 'input.most: not a known field — the fields here: by, count'])
+  })
+
   it('takes exactly one branch of a oneOf, and says which were on offer', () => {
     const at = oneOf([obj({ vertex: int() }, ['vertex']), obj({ point: vec3('p') }, ['point'])])
     expect(validate(at, { vertex: 4 })).toEqual([])

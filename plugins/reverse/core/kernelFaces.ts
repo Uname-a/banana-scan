@@ -165,7 +165,7 @@ function outOfMaterial(occt: OcctLike, handle: number, offset: number): number {
  *  went along is read off it: a point on it before lies on its surface
  *  after if it stayed, run on or cut back, and the move's distance off it
  *  if it was carried along. */
-function kernelMove(occt: OcctLike, kernel: ReKernel, solid: Shape, picked: readonly number[], offset: number): Tracked | { dragged: number[] } {
+export function kernelMove(occt: OcctLike, kernel: ReKernel, solid: Shape, picked: readonly number[], offset: number): Tracked | { dragged: number[] } {
   const all = kernel.faceHashes(solid)
   const ev = withSubShapes(occt, solid, 'face', all, (handles) => {
     const byHash = new Map(all.map((h, i) => [h, handles[i]]))

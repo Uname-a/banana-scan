@@ -18,6 +18,7 @@
 // along a shared curve is named, with the gap the faces left there.
 
 import type { Vec3 } from '../../../src/core/types'
+import type { BodyCheck } from './bodyCheck'
 import type { Shape, ReKernel } from './kernel'
 import type { KernelMesh } from './kernelTypes'
 import type { CellOutcome, NetworkReading } from './network'
@@ -31,6 +32,8 @@ const GRID_PER_SPAN = 3
  *  three samples a span — 25 across a sixth of a sphere — meshed it 0.1 %
  *  short of the solid made of the same patches. */
 const GHOST_SIDE = 48
+/** And its steps a side where only its distance from the scan is read. */
+const THIN_SIDE = 12
 /** The sewing tolerance, mm: faces either side of a curve share its poles,
  *  and a T-junction's side, fitted to its curves, lies within microns of
  *  them; more where the gaps read more. */
@@ -53,8 +56,8 @@ export interface NetworkReport {
   /** Each shared curve: the gap between the two faces along it (mm, as
    *  the kernel's faces lie — on the ghost, which makes none, as the
    *  patches do), and the largest angle between the patches' normals
-   *  along it (deg). */
-  curves: { curve: number; gap: number; angle: number; crease: boolean; curvature?: { jump: number; share: number; g2: boolean } }[]
+   *  along it (deg), and where. */
+  curves: { curve: number; gap: number; angle: number; at?: Vec3; crease: boolean; curvature?: { jump: number; share: number; g2: boolean } }[]
   corners: { node: number; at: Vec3; patches: number; angle: number }[]
   strips: { spans: number; auto: boolean; curves: number[] }[]
   /** Curves left out: a node gone, a trace empty. */
@@ -67,6 +70,10 @@ export interface NetworkReport {
    *  (deg) and the curve's stand-off from the body's edge (mm). */
   bodies: { curve: number; patch: number; mode: 'contact' | 'tangent'; angle: number; gap: number }[]
   closed: boolean
+  /** How the body and the scan it was laid out over lie to each other
+   *  (bodyCheck.ts): of a network laid out evenly over a whole scan, and of
+   *  any other that closes. */
+  check?: BodyCheck
   /** Shared curves the patches did not sew along, the body left open
    *  there, and the gap between their faces, mm. */
   unsewn?: { curve: number; gap: number }[]
@@ -82,7 +89,7 @@ export interface NetworkReport {
 export function emptyReport(reading: NetworkReading): NetworkReport {
   const fit = reading.fit
   if (!fit) return { patches: [], cells: reading.outcomes, unfilled: reading.cells.unfilled, curves: [], corners: [], strips: [], lost: reading.traced.lost, ...splitOf(reading), bodies: [], closed: false, worstAngle: 0, worstGap: 0, ms: { ...reading.ms, faces: 0 } }
-  const curves = fit.shared.map((s) => ({ curve: s.curve, gap: s.gap, angle: s.angle, crease: s.crease, ...(s.curvature ? { curvature: s.curvature } : {}) }))
+  const curves = fit.shared.map((s) => ({ curve: s.curve, gap: s.gap, angle: s.angle, ...(s.at ? { at: s.at } : {}), crease: s.crease, ...(s.curvature ? { curvature: s.curvature } : {}) }))
   return {
     patches: fit.patches.map((p) => ({ seed: p.seed, rms: p.rms, max: p.max, misfit: p.misfit, net: { u: p.net.nu, v: p.net.nv }, points: p.points, worst: p.worst, ...(p.dropped !== undefined ? { dropped: p.dropped } : {}), sides: p.sides.map((s) => s.edges.map((h) => h.curve)), corners: p.corners, grid: sampled(p) })),
     cells: reading.outcomes,
@@ -228,7 +235,7 @@ export function networkBody(k: ReKernel, reading: NetworkReading): { shape: Shap
         curvePoint(f.poles, f.spans, (i + 0.5) / GAP_SAMPLES, q)
         gap = Math.max(gap, k.distanceToPoint(faceOfPatch(s.patches[0]), q) + k.distanceToPoint(faceOfPatch(s.patches[1]), q))
       }
-      return { curve: s.curve, gap: Math.max(gap, s.gap), angle: s.angle, crease: s.crease, ...(s.curvature ? { curvature: s.curvature } : {}) }
+      return { curve: s.curve, gap: Math.max(gap, s.gap), angle: s.angle, ...(s.at ? { at: s.at } : {}), crease: s.crease, ...(s.curvature ? { curvature: s.curvature } : {}) }
     })
     const worstGap = shared.reduce((m, s) => Math.max(m, s.gap), 0)
     const closed = networkCloses(fit) && failed.size === 0
@@ -359,6 +366,29 @@ export function networkGhost(reading: NetworkReading): { mesh: KernelMesh; repor
     report: { ...report, closed, ms: { ...report.ms, faces: performance.now() - began } },
     volume: Math.abs(volume),
   }
+}
+
+/** The ghost's patches with as few triangles as tell how far they lie off
+ *  the scan: hundreds of patches at GHOST_SIDE are millions. */
+export function thinGhost(reading: NetworkReading): { positions: Float32Array; indices: Uint32Array } {
+  const positions: number[] = []
+  const indices: number[] = []
+  const q: Vec3 = [0, 0, 0]
+  for (const { net } of (reading.fit as NetworkFitResult).patches) {
+    const base = positions.length / 3
+    const rows = Math.max(THIN_SIDE, GRID_PER_SPAN * net.nu)
+    const cols = Math.max(THIN_SIDE, GRID_PER_SPAN * net.nv)
+    for (let i = 0; i <= rows; i++) for (let j = 0; j <= cols; j++) {
+      patchPoint(net, i / rows, j / cols, q)
+      positions.push(q[0], q[1], q[2])
+    }
+    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) {
+      const a = base + i * (cols + 1) + j
+      const b = a + cols + 1
+      indices.push(a, b, b + 1, a, b + 1, a + 1)
+    }
+  }
+  return { positions: Float32Array.from(positions), indices: Uint32Array.from(indices) }
 }
 
 /** A patch sampled PATCH_GRID × PATCH_GRID, row-major along u. */

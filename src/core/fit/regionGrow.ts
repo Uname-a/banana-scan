@@ -191,6 +191,9 @@ interface GrowSpec<T> {
     idx: Uint32Array,
     m: T,
   ) => { model: T; sigma: number } | null
+  /** Whether a round's fit already says that nothing will come of it: the
+   *  growing ends there, with nothing. */
+  hopeless?: (m: T, region: Uint32Array) => boolean
 }
 
 export interface GrowResult<T> {
@@ -355,7 +358,7 @@ function growRegion<T>(
       for (let i = 0; i < FIT_SUBSAMPLE; i++) fitIdx[i] = region[Math.floor(i * stride)]
     }
     const fit = spec.refit(positions, fitIdx, model)
-    if (!fit) return null
+    if (!fit || spec.hopeless?.(fit.model, region)) return null
 
     const growth = Math.abs(region.length - prev)
     model = fit.model
@@ -414,7 +417,8 @@ export function growSphereRegion(
 
 /** Grow the cylindrical surface around the seed. The region is free to run
  *  the full length of the cylinder — it is the radial band and the radial
- *  normal check that stop it at the end faces. */
+ *  normal check that stop it at the end faces. `hopeless` is asked after each
+ *  round, and ends the growing. */
 export function growCylinderRegion(
   g: MeshGraph,
   seeds: ArrayLike<number>,
@@ -422,6 +426,7 @@ export function growCylinderRegion(
   initSigma: number,
   initCount: number,
   guide?: FitGuide,
+  hopeless?: (c: Cylinder, region: Uint32Array) => boolean,
 ): GrowResult<Cylinder> | null {
   const radial = (c: Cylinder, x: number, y: number, z: number, nx: number, ny: number, nz: number) => {
     const qx = x - c.px, qy = y - c.py, qz = z - c.pz
@@ -441,6 +446,7 @@ export function growCylinderRegion(
       const fit = fitCylinderClipped(positions, idx, c, 3)
       return fit && { model: fit.cylinder, sigma: fit.sigma }
     },
+    hopeless,
   }, guide)
 }
 

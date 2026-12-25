@@ -43,8 +43,12 @@ import { type Thickened, thickenSheet, type ThickenWay } from './kernelThicken'
 import { type Extended, extendSheet } from './kernelExtend'
 import { offsetSheet } from './kernelOffsetSheet'
 import { type Filled, fillOpenings } from './kernelFill'
+import { shellWalls, WallOver, WallsApart } from './kernelShellWalls'
 import { facesAt, pointsOn } from './kernelFaceAt'
 import { type Cutters, type FaceReplaced, type FacesSplit, replaceFace, splitFaces } from './kernelReplace'
+import { refitBody, type RefitAsk, type RefitMade } from './refitBody'
+import { RefitBroke } from './kernelRefit'
+import { type Untrimmed, untrimFace } from './kernelUntrim'
 import { type LoftFold, loftFold, type LoftFoldOptions } from './loftFold'
 export { arcPiece, loopMiddle, piecePoints, rectangleLoop } from './loops'
 export { composeHistory } from './kernelMath'
@@ -637,6 +641,17 @@ export class ReKernel {
     })
   }
 
+  /** A face over a B-spline surface given by its poles, `poles[i][j]` the
+   *  i-th along u and the j-th along v, each direction of its own degree,
+   *  its knots with how often each stands (skin.ts). */
+  nurbsFace(s: { degreeU: number; degreeV: number; poles: Vec3[][]; knotsU: number[]; knotsV: number[]; multsU: number[]; multsV: number[] }): Shape {
+    return run('Making the surface', () => {
+      const face = this.occt.nurbsSurface({ degreeU: s.degreeU, degreeV: s.degreeV, poles: s.poles.map((row) => row.map(xyz)), knotsU: s.knotsU, knotsV: s.knotsV, multiplicitiesU: s.multsU, multiplicitiesV: s.multsV })
+      if (this.occt.isNull(face)) throw new KernelError('the surface could not be made of its poles.')
+      return face as Shape
+    })
+  }
+
   /** A profile swept along a path of pieces end to end: the outer loop and
    *  each hole swept as wires, the section held square to the path and
    *  turned as little as it can, the holes cut out — as a coil's are. */
@@ -789,6 +804,28 @@ export class ReKernel {
       const solids = this.occt.getSubShapes(compound, 'solid') as Shape[]
       this.occt.release(compound)
       return solids
+    })
+  }
+
+  /** The normals, outward, of the faces that come within a distance of a
+   *  point, each read there. */
+  normalsAt(shape: Shape, point: Vec3, within: number): { normal: Vec3 }[] {
+    return run('Reading the faces at a point', () => {
+      const o = this.occt
+      const v = o.makeVertex(point[0], point[1], point[2])
+      const faces = o.getSubShapes(shape, 'face')
+      try {
+        return faces
+          .filter((f) => o.distanceBetween(v, f) <= within)
+          .flatMap((f) => {
+            const at = o.uvFromPoint(f, xyz(point))
+            const normal = normalize(vec(o.surfaceNormal(f, at.u, at.v)))
+            return normal ? [{ normal }] : []
+          })
+      } finally {
+        o.release(v)
+        for (const f of faces) o.release(f)
+      }
     })
   }
 
@@ -1437,6 +1474,23 @@ export class ReKernel {
     })
   }
 
+  /** A solid hollowed with walls of their own under some faces — see
+   *  kernelShellWalls.ts. Throws WallsApart where one does not meet the
+   *  walls beside it. */
+  shellWallsTracked(solid: Shape, open: readonly number[], thickness: number, walls: readonly { faces: readonly number[]; thickness: number }[]): Tracked {
+    const done = run('Shelling', (): Tracked | WallsApart | WallOver => {
+      try {
+        return shellWalls(this.occt, this, solid, open, thickness, walls)
+      } catch (e) {
+        // Handed out past the wrapping, which would make plain words of it.
+        if (e instanceof WallsApart || e instanceof WallOver) return e
+        throw e
+      }
+    })
+    if (done instanceof WallsApart || done instanceof WallOver) throw done
+    return done
+  }
+
   /** The outside rounds of a solid that an inward offset of `distance`
    *  shrinks to nothing, by hash — the faces a shell of that wall fails
    *  on, for a failed shell to point at. */
@@ -1527,6 +1581,34 @@ export class ReKernel {
     })
     if (made === null) throw dragged!
     return made
+  }
+
+  /** The faces of a solid moved onto the scan and the solid made again on
+   *  them, its rounds healed over first and put back at their radius: what
+   *  each face was moved by and how the scan lies on it, before and after.
+   *  One that comes out no valid closed solid is refused with the faces it
+   *  broke at (RefitBroke). */
+  refitTracked(solid: Shape, ask: RefitAsk): RefitMade {
+    let broke: RefitBroke | null = null
+    const made = run('Refitting the body', () => {
+      try {
+        return refitBody(this.occt, this, solid, ask)
+      } catch (e) {
+        if (!(e instanceof RefitBroke)) throw e
+        broke = e
+        return null
+      }
+    })
+    if (made === null) throw broke!
+    return made
+  }
+
+  /** A face of a body as a sheet of its own without its edges: the whole of
+   *  its surface — one with no end carried `by` past the face, a tenth of
+   *  its longest side where null — or, with `drop`, the face without the
+   *  boundaries those edges are of. The body stays as it is. */
+  untrimFace(body: Shape, faceHash: number, drop: readonly number[], by: number | null): Untrimmed {
+    return run('Untrimming the face', () => untrimFace(this.occt, this, body, faceHash, drop, by))
   }
 
   /** A sheet offset along its faces' normals by `distance`, against them by
@@ -1671,6 +1753,36 @@ export class ReKernel {
         points.map((p) => {
           const { u, v } = this.occt.uvFromPoint(f, xyz(p))
           return normalize(vec(this.occt.surfaceNormal(f, u, v))) ?? ([0, 0, 1] as Vec3)
+        }),
+      ),
+    )
+  }
+
+  /** The points of a face's surface nearest `points`, by the face's hash, and
+   *  its unit normals there. */
+  onFace(shape: Shape, faceHash: number, points: readonly Vec3[]): { at: Vec3; normal: Vec3 }[] {
+    return run('Reading the face', () =>
+      withSubShapes(this.occt, shape, 'face', [faceHash], ([f]) =>
+        points.map((p) => {
+          const { u, v } = this.occt.uvFromPoint(f, xyz(p))
+          return { at: vec(this.occt.pointOnSurface(f, u, v)), normal: normalize(vec(this.occt.surfaceNormal(f, u, v))) ?? ([0, 0, 1] as Vec3) }
+        }),
+      ),
+    )
+  }
+
+  /** How far each point lies off a face as it is trimmed, by its hash:
+   *  onFace's points are on its surface, which goes on past its edges. */
+  offFace(shape: Shape, faceHash: number, points: readonly Vec3[]): number[] {
+    return run('Reading the face', () =>
+      withSubShapes(this.occt, shape, 'face', [faceHash], ([f]) =>
+        points.map((p) => {
+          const v = this.occt.makeVertex(p[0], p[1], p[2])
+          try {
+            return this.occt.distanceBetween(v, f)
+          } finally {
+            this.occt.release(v)
+          }
         }),
       ),
     )

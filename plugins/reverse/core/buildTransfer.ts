@@ -49,6 +49,7 @@ export interface PartState {
   fitted: [number, number][]
   placed: [number, number][]
   looks: [number, number][]
+  curves: [number, number][]
 }
 
 export interface PartExport {
@@ -64,7 +65,7 @@ export interface PartExport {
 }
 
 /** The maps whose values are objects, each written out as a token. */
-const BY_TOKEN = ['bodies', 'pieces', 'stages', 'fitted', 'placed', 'looks'] as const
+const BY_TOKEN = ['bodies', 'pieces', 'stages', 'fitted', 'placed', 'looks', 'curves'] as const
 
 /** A kept build written out; `have`: the tokens the kernel it goes to
  *  holds already. */

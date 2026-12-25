@@ -92,6 +92,35 @@ export interface ReversePart {
   stepFiles?: string
 }
 
+/** The project schema that knows of the features and of the ways of them
+ *  below (PROJECT_SCHEMA): an older build would pass them over and build
+ *  another part. */
+const LATER_SCHEMA = 3
+/** The features only the later schema knows. */
+const LATER_KINDS: ReadonlySet<string> = new Set<Feature['kind']>(['extend', 'fill', 'replaceFace', 'splitFace', 'curve', 'rib', 'refitBody', 'untrim'])
+/** What the features there were before have learnt since. */
+const LATER_KEYS: Partial<Record<Feature['kind'], readonly string[]>> = {
+  extrude: ['thin'],
+  shell: ['walls'],
+  fillet: ['full', 'between'],
+  sweep: ['sections', 'guides', 'stretch', 'stand', 'twistDeg'],
+  loft: ['guides', 'stretch', 'start', 'end', 'closed', 'even'],
+  pattern: ['path', 'features', 'skip'],
+  trim: ['take'],
+  boolean: ['tolerance', 'solid'],
+}
+const isLater = (f: FeatureJson): boolean =>
+  LATER_KINDS.has(f.kind) ||
+  // Carried with the scan: numbers told on axes that are not the part's.
+  JSON.stringify(f).includes('"pose":') ||
+  (f.kind === 'split' && typeof f.keep === 'object') ||
+  (LATER_KEYS[f.kind] ?? []).some((key) => key in f && (f as unknown as Record<string, unknown>)[key] !== undefined) ||
+  (f.kind === 'surface' && Boolean(f.fit?.along || f.fit?.sides?.length)) ||
+  (f.kind === 'network' && f.region?.laid !== undefined && 'even' in f.region.laid)
+function schemaOf(part: ReversePart): number {
+  return part.features.some(isLater) ? LATER_SCHEMA : 0
+}
+
 /** The member the imported STEP files travel in. */
 export const STEP_MEMBER = 'reverse-steps.json'
 
@@ -113,7 +142,22 @@ export function validateFeatureJson(e: Record<string, unknown>): void {
     object(e.plane, 'sketch.plane')
     object(e.frame, 'sketch.frame')
   }
-  if (e.kind === 'surface') indices(e.region, 'surface.region')
+  if (e.kind === 'surface') {
+    indices(e.region, 'surface.region')
+    const along = (e.fit as { along?: unknown } | undefined)?.along
+    if (along !== undefined) {
+      const v = array(along, 'surface.fit.along')
+      if (v.length !== 3 || v.some((x) => typeof x !== 'number' || !Number.isFinite(x))) throw new Error('surface.fit.along must be three numbers.')
+    }
+    const sides = (e.fit as { sides?: unknown } | undefined)?.sides
+    if (sides !== undefined) for (const item of array(sides, 'surface.fit.sides')) {
+      const side = object(item, 'surface.fit.side')
+      fields(side, 'body', 'number', 'surface.fit.side')
+      object(side.face, 'surface.fit.side.face')
+      if (!['u0', 'u1', 'v0', 'v1'].includes(side.edge as string)) invalid('surface.fit.side.edge')
+      if (side.mode !== 'contact' && side.mode !== 'tangent') invalid('surface.fit.side.mode')
+    }
+  }
   if (e.kind === 'gear') {
     fields(e, 'teeth module pressureDeg helixDeg shift tipDiameter rootDiameter from to phaseDeg', 'number', 'gear')
     if (e.rootFillet !== undefined && (typeof e.rootFillet !== 'number' || !Number.isFinite(e.rootFillet))) throw new Error('gear.rootFillet must be a number.')
@@ -145,6 +189,43 @@ export function validateFeatureJson(e: Record<string, unknown>): void {
     const route = object(e.route, 'sweep.route')
     for (const p of array(route.points, 'sweep.route.points')) vector(p, 3, 'sweep.route.points')
     fields(route, 'bendRadius', 'number', 'sweep.route')
+  }
+  if (e.kind === 'extrude' && e.thin !== undefined) fields(object(e.thin, 'extrude.thin'), 'thickness', 'number', 'extrude.thin')
+  if (e.kind === 'fillet' && e.full !== undefined) array(e.full, 'fillet.full')
+  if (e.kind === 'fillet' && e.between !== undefined) for (const x of array(e.between, 'fillet.between')) array(x, 'fillet.between')
+  if (e.kind === 'rib') for (const k of ['sketchId', 'thickness']) fields(e, k, 'number', 'rib')
+  if (e.kind === 'shell' && e.walls !== undefined)
+    for (const item of array(e.walls, 'shell.walls')) {
+      const w = object(item, 'shell.wall')
+      array(w.faces, 'shell.wall.faces')
+      fields(w, 'thickness', 'number', 'shell.wall')
+    }
+  if (e.kind === 'sweep' || e.kind === 'loft') {
+    for (const key of ['sections', 'guides']) if (e[key] !== undefined) for (const id of array(e[key], `${e.kind}.${key}`)) if (typeof id !== 'number') invalid(`${e.kind}.${key}`)
+    if (typeof e.stand === 'object') vector(object(e.stand, 'sweep.stand').up, 3, 'sweep.stand.up')
+    if (e.twistDeg !== undefined) fields(e, 'twistDeg', 'number', 'sweep')
+    for (const key of ['start', 'end']) if (e[key] !== undefined && !['square', 'tangent'].includes(object(e[key], `loft.${key}`).way as string)) invalid(`loft.${key}.way`)
+  }
+  if (e.kind === 'curve') {
+    const s = object(e.source, 'curve.source')
+    const known = ['points', 'crease', 'rim', 'meet', 'project', 'tube', 'offset']
+    if (!known.includes(s.by as string)) invalid('curve.source.by')
+    if (s.by === 'points' || s.by === 'crease') for (const p of array(s.points, 'curve.source.points')) vector(p, 3, 'curve.source.points')
+    if (s.by === 'rim') vector(s.at, 3, 'curve.source.at')
+    if (s.by === 'tube') for (const k of ['start', 'dir']) vector(s[k], 3, `curve.source.${k}`)
+    if (s.by === 'project') fields(s, 'sketchId', 'number', 'curve.source')
+    if (s.by === 'offset') fields(s, 'curve distance', 'number', 'curve.source')
+    if (s.by === 'meet') {
+      const sides = array(s.sides, 'curve.source.sides')
+      if (sides.length !== 2) invalid('curve.source.sides')
+      for (const item of sides) {
+        const x = object(item, 'curve.source.side')
+        if (x.at !== undefined) vector(x.at, 3, 'curve.source.side.at')
+        else if (x.plane !== undefined) posed(object(x.plane, 'curve.source.side.plane'), 'curve.source.side.plane.pose')
+        else fields(x, 'body', 'number', 'curve.source.side')
+      }
+    }
+    if (s.near !== undefined) vector(s.near, 3, 'curve.source.near')
   }
   if (e.kind === 'split' && typeof e.keep === 'object') for (const p of array(object(e.keep, 'split.keep').at, 'split.keep.at')) vector(p, 3, 'split.keep.at')
   if (e.kind === 'import') {
@@ -181,8 +262,13 @@ export function validateFeatureJson(e: Record<string, unknown>): void {
       fields(r, 'sink', 'number', 'network.region')
       if (r.laid !== undefined) {
         const laid = object(r.laid, 'network.region.laid')
-        fields(laid, 'density', 'number', 'network.region.laid')
-        if (laid.lines !== 4 && laid.lines !== 8) invalid('network.region.laid.lines')
+        if (laid.even !== undefined) {
+          if (laid.even !== 'mechanical' && laid.even !== 'organic') invalid('network.region.laid.even')
+          if (laid.patches !== undefined) fields(laid, 'patches', 'number', 'network.region.laid')
+        } else {
+          fields(laid, 'density', 'number', 'network.region.laid')
+          if (laid.lines !== 4 && laid.lines !== 8) invalid('network.region.laid.lines')
+        }
       }
       for (const item of array(r.planes, 'network.region.planes')) {
         const q = object(item, 'network.region.plane')
@@ -415,6 +501,7 @@ const DRAFTS = ['sketchDraft', 'extrudeDraft', 'revolveDraft', 'featureDraft'] a
 export const reverseSection: ProjectSection<ReversePart> = {
   key: 'reverse',
   collect: (ctx) => collectReversePart(ctx),
+  schema: schemaOf,
   members: (value) => (value.stepFiles !== undefined ? [value.stepFiles] : []),
   prepare(value, ctx) {
     const part = value === undefined ? undefined : validateReversePart(value)

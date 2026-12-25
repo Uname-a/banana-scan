@@ -35,7 +35,6 @@
  */
 
 import type { MeshGraph } from '../types'
-import { computeVertexNormals } from './normals'
 import { wireSlots } from './wireSlots'
 import { findRoot } from './unionFind'
 
@@ -151,6 +150,35 @@ function vertexTriangles(
   return { offsets, list }
 }
 
+/** Vertex `v`'s normal in `out`: the sum over its triangles, at length one. */
+function sumFan(out: Float32Array, v: number, fn: Float64Array, list: Uint32Array, begin: number, end: number): void {
+  let x = 0, y = 0, z = 0
+  for (let k = begin; k < end; k++) {
+    const t = list[k] * 3
+    x = Math.fround(x + fn[t])
+    y = Math.fround(y + fn[t + 1])
+    z = Math.fround(z + fn[t + 2])
+  }
+  out[v * 3] = x
+  out[v * 3 + 1] = y
+  out[v * 3 + 2] = z
+  toUnit(out, v)
+}
+
+/** A normal brought to length one, straight up when it has none — as
+ *  computeVertexNormals leaves it. */
+function toUnit(normals: Float32Array, v: number): void {
+  const i = v * 3
+  const len = Math.sqrt(normals[i] ** 2 + normals[i + 1] ** 2 + normals[i + 2] ** 2)
+  if (len > 1e-20) {
+    normals[i] /= len
+    normals[i + 1] /= len
+    normals[i + 2] /= len
+  } else {
+    normals[i + 2] = 1
+  }
+}
+
 /** The cosine of the angle between two face normals, or 1 when either face
  *  is a degenerate sliver with no direction — a sliver joins whatever it
  *  touches rather than cutting a crease through a flat. */
@@ -256,13 +284,24 @@ export function splitCreases(
   const stamp = new Uint32Array(vertexCount)
   const first = new Uint32Array(vertexCount)
   const groupOfCorner = new Uint32Array(indices.length)
+  // The vertices with more than one side — a few hundred of a scan's
+  // millions, and the only ones pass two has to look at again.
+  const sided: number[] = []
+  // The normals of the others are had on the way, while their triangles are
+  // at hand: the same sums computeVertexNormals makes, in the same order and
+  // rounded as often, without going over the whole mesh once more.
+  const own = new Float32Array(vertexCount * 3)
   for (let v = 0; v < vertexCount; v++) {
     const begin = offsets[v], end = offsets[v + 1]
     const k = end - begin
-    if (k < 2) continue
+    if (k < 2) {
+      sumFan(own, v, fn, list, begin, end)
+      continue
+    }
     if (parent.length < k) parent = new Uint32Array(k * 2)
     for (let i = 0; i < k; i++) parent[i] = i
     const mark = v + 1
+    let groups = k
     for (let i = 0; i < k; i++) {
       const t = list[begin + i] * 3
       for (let c = 0; c < 3; c++) {
@@ -270,9 +309,12 @@ export function splitCreases(
         if (w === v) continue
         if (stamp[w] === mark) {
           const j = first[w]
-          if (cosBetween(fn, list[begin + i], list[begin + j]) >= smooth) {
+          if (groups > 1 && cosBetween(fn, list[begin + i], list[begin + j]) >= smooth) {
             const ri = find(i), rj = find(j)
-            if (ri !== rj) parent[ri] = rj
+            if (ri !== rj) {
+              parent[ri] = rj
+              groups--
+            }
           }
         } else {
           stamp[w] = mark
@@ -280,6 +322,11 @@ export function splitCreases(
         }
       }
     }
+    if (groups === 1) {
+      sumFan(own, v, fn, list, begin, end)
+      continue
+    }
+    sided.push(v)
     for (let i = 0; i < k; i++) {
       const t = list[begin + i] * 3
       const c = indices[t] === v ? 0 : indices[t + 1] === v ? 1 : 2
@@ -293,10 +340,9 @@ export function splitCreases(
   const copies: number[] = []
   const newIndices = indices.slice()
   let slots = new Int32Array(64)
-  for (let v = 0; v < vertexCount; v++) {
-    const begin = offsets[v], end = offsets[v + 1]
-    const k = end - begin
-    if (k < 2) continue
+  for (const v of sided) {
+    const begin = offsets[v]
+    const k = offsets[v + 1] - begin
     if (slots.length < k) slots = new Int32Array(k * 2)
     slots.fill(-1, 0, k)
     let keep = -1
@@ -332,7 +378,20 @@ export function splitCreases(
   // With the sides parted, the plain per-vertex sum is each side's own
   // normal — and the mesh's winding was put outward when it was built, so
   // the sums point the right way.
-  const normals = computeVertexNormals(newPositions, newIndices)
+  const normals = new Float32Array((vertexCount + added) * 3)
+  normals.set(own)
+  for (const v of sided) {
+    for (let k = offsets[v]; k < offsets[v + 1]; k++) {
+      const t = list[k] * 3
+      const c = indices[t] === v ? 0 : indices[t + 1] === v ? 1 : 2
+      const d = newIndices[t + c] * 3
+      normals[d] += fn[t]
+      normals[d + 1] += fn[t + 1]
+      normals[d + 2] += fn[t + 2]
+    }
+  }
+  for (const v of sided) toUnit(normals, v)
+  for (let k = 0; k < added; k++) toUnit(normals, vertexCount + k)
   return { positions: newPositions, normals, indices: newIndices, wireSlots: newSlots, copyOf }
 }
 

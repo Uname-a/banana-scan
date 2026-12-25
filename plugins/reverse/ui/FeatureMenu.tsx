@@ -30,6 +30,8 @@ const KIND_WORDS: Partial<Record<Feature['kind'], string>> = {
   deleteFace: 'delete face',
   replaceFace: 'replace face',
   splitFace: 'split face',
+  untrim: 'untrim',
+  rib: 'rib',
   pattern: 'pattern',
   shell: 'shell',
   mirror: 'mirror',

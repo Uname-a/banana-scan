@@ -8,6 +8,7 @@ import { len, sub } from '../../../src/core/vec'
 import type { Vec3 } from '../../../src/core/types'
 import { partialRound, type SketchFeature, toolsOf, type TrimTool, withKeptQueries } from '../core/features'
 import { exprsFollowingEdges } from '../core/parameters'
+import { REFIT_COVER_PCT, REFIT_TOLERANCE } from '../core/refitBody'
 import { findRegions } from '../core/regions'
 import { DEFAULT_SURFACE_FIT } from '../core/surfaceFit'
 import { emptyNetworkDraft, networkDraftOf } from './reNetworkDraft'
@@ -15,7 +16,9 @@ import { DEFAULT_DRAFT_DEG, DEFAULT_EXTEND_MM, DEFAULT_FILLET_MM, DEFAULT_SPLIT_
 import { CLOSE_OTHERS, hideElement, hideSection, hideSketches, KIND_LABELS, lastSolid, leanAfterSnap, nameFor, remember, sketchesTakenOn, sketchesUsedBy, withExprs } from './reFeatureHelpers'
 import { unplacedEdge } from './reSketchDraft'
 import type { ReState } from './reStore'
-import { DEFAULT_FLOOD_DEG, type DraftEdge, type FeatureDraft } from './reTypes'
+import { loftSkinFields, sweepSkinFields } from './skinFields'
+import { hasWall, wallLeft, wallsCleared } from './shellDraft'
+import { DEFAULT_FLOOD_DEG, type DraftEdge, type DraftFace, type FeatureDraft } from './reTypes'
 
 /** A surface's box let go, with the expressions on its numbers: the region
  *  painted by hand is not the box's any more. */
@@ -65,6 +68,12 @@ function withVaryingExprs(before: FeatureDraft, after: FeatureDraft): FeatureDra
   const kept = exprsFollowingEdges(exprs, from)
   return kept ? { ...rest, exprs: kept } : rest
 }
+
+/** An edge picked in the box of a full round, or of one between two sets of
+ *  faces, makes it a round of that edge: a round is told by its edges or by
+ *  its faces, and the edge picked last would else be left out without a
+ *  word. The box says so beforehand. */
+const EDGES_NOT_FACES = { full: undefined, between: undefined }
 
 type StoreSet = StoreApi<ReState>['setState']
 type StoreGet = StoreApi<ReState>['getState']
@@ -124,6 +133,9 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
         case 'split':
           draft = { kind, body, tools: [], keep: 'scan', tolerance: DEFAULT_SPLIT_TOLERANCE_MM, overlap: DEFAULT_SPLIT_OVERLAP }
           break
+        case 'curve':
+          draft = { kind, source: { by: 'points', points: [], on: 'scan' } }
+          break
         case 'loft':
           draft = { kind, sketches: [], ruled: true, op: 'join' }
           break
@@ -132,6 +144,13 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
           // the other the path — the box swaps them if that guessed wrong.
           const [a, b] = s.features.filter((f): f is SketchFeature => f.kind === 'sketch').slice(-2)
           const closes = (f: SketchFeature | undefined) => f !== undefined && findRegions(f.sketch).length > 0
+          // With one sketch, a curve drawn since the last, or two profiles and
+          // no sketch to follow, the curve is it.
+          const curve = [...s.features].reverse().find((f) => f.kind === 'curve')
+          if (curve && (!b || curve.id > b.id || (closes(a) && closes(b)))) {
+            draft = { kind, profile: (closes(b) || !closes(a) ? (b ?? a) : a)?.id ?? null, path: curve.id, op: 'join' }
+            break
+          }
           const [profile, path] = closes(b) && !closes(a) ? [b, a] : [a, b]
           draft = { kind, profile: profile?.id ?? null, path: path?.id ?? null, op: 'join' }
           break
@@ -166,6 +185,17 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
         case 'replaceFace':
           draft = { kind, body: [...s.bodies].reverse().find((b) => !b.surface)?.id ?? null, faces: [], sheet: [...s.bodies].reverse().find((b) => b.surface)?.id ?? null, keep: false }
           break
+        case 'untrim':
+          draft = { kind, body, faces: [], part: false, edges: [], by: null }
+          break
+        case 'refitBody':
+          draft = { kind, body: solid, hold: 'tight', faces: [], facesHold: 'left', others: [], tolerance: REFIT_TOLERANCE.mm, toleranceDeg: REFIT_TOLERANCE.deg, reach: null, minCover: REFIT_COVER_PCT }
+          break
+        case 'rib': {
+          const last = [...s.features].reverse().find((f) => f.kind === 'sketch')
+          draft = { kind, body, sketchId: last?.id ?? null, thickness: DEFAULT_WALL_MM, side: 'both', draftDeg: 0 }
+          break
+        }
         case 'splitFace':
           draft = { kind, body, faces: [], sketchId: null, sheet: null, plane: null }
           break
@@ -223,11 +253,11 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
       let draft: FeatureDraft
       switch (f.kind) {
         case 'shell':
-          draft = { kind: 'shell', ...head, body: f.body, faces: f.faces.map((fp) => ({ hash: -1, fingerprint: fp })), thickness: f.thickness, thicknessFrom: 'typed' }
+          draft = { kind: 'shell', ...head, body: f.body, faces: f.faces.map((fp) => ({ hash: -1, fingerprint: fp })), thickness: f.thickness, thicknessFrom: 'typed', ...(f.walls ? { walls: f.walls.map((w) => ({ faces: w.faces.map((fp) => ({ hash: -1, fingerprint: fp })), thickness: w.thickness })) } : {}) }
           break
         case 'fillet':
           // Opened on the varying edges when it has nothing else.
-          draft = { kind: 'fillet', ...head, body: f.body, edges: f.edges.map((fp) => unplacedEdge(fp)), radius: f.radius, chain: f.chain, ...(f.skipFailing ? { skipFailing: true } : {}), radiusTyped: true, estimate: { status: 'idle' }, ...(f.variable ? { variable: f.variable.map((v) => ({ edge: unplacedEdge(v.edge), radius: [v.radius[0], v.radius[1]] as [number, number] })) } : {}), mode: f.edges.length === 0 && (f.variable?.length ?? 0) > 0 ? 'variable' : 'constant' }
+          draft = { kind: 'fillet', ...head, body: f.body, edges: f.edges.map((fp) => unplacedEdge(fp)), radius: f.radius, chain: f.chain, ...(f.full ? { full: f.full.map((fp) => ({ hash: -1, fingerprint: fp })) } : {}), ...(f.between ? { between: f.between.map((x) => x.map((fp) => ({ hash: -1, fingerprint: fp }))) as [DraftFace[], DraftFace[]] } : {}), ...(f.skipFailing ? { skipFailing: true } : {}), radiusTyped: true, estimate: { status: 'idle' }, ...(f.variable ? { variable: f.variable.map((v) => ({ edge: unplacedEdge(v.edge), radius: [v.radius[0], v.radius[1]] as [number, number] })) } : {}), mode: f.edges.length === 0 && (f.variable?.length ?? 0) > 0 ? 'variable' : 'constant' }
           break
         case 'chamfer':
           draft = { kind: 'chamfer', ...head, body: f.body, edges: f.edges.map((fp) => unplacedEdge(fp)), distance: f.distance, chain: f.chain, ...(f.skipFailing ? { skipFailing: true } : {}), mode: f.mode ?? 'equal', distance2: f.distance2 ?? f.distance, angleDeg: f.angleDeg ?? 45, flip: f.flip ?? false }
@@ -280,10 +310,13 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
           draft = { kind: 'split', ...head, body: f.body, tools: [...f.tools], keep: f.keep, tolerance: f.tolerance, overlap: f.overlap, ...(f.within !== undefined ? { within: f.within } : {}) }
           break
         case 'loft':
-          draft = { kind: 'loft', ...head, sketches: [...f.sketches], ruled: f.ruled, op: f.op }
+          draft = { kind: 'loft', ...head, sketches: [...f.sketches], ruled: f.ruled, op: f.op, ...loftSkinFields(f) }
+          break
+        case 'curve':
+          draft = { kind: 'curve', ...head, source: structuredClone(f.source), ...(f.tolerance !== undefined ? { tolerance: f.tolerance } : {}), ...(f.smooth ? { smooth: true } : {}) }
           break
         case 'sweep':
-          draft = { kind: 'sweep', ...head, profile: f.profile, path: f.path ?? null, ...(f.route ? { route: f.route } : {}), op: f.op }
+          draft = { kind: 'sweep', ...head, profile: f.profile, path: f.path ?? null, ...(f.route ? { route: f.route } : {}), op: f.op, ...sweepSkinFields(f) }
           break
         case 'thicken':
           draft = { kind: 'thicken', ...head, sheet: f.sheet, thickness: f.thickness, side: f.side, op: f.op }
@@ -292,7 +325,7 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
           draft = { kind: 'wrap', ...head, sketchId: f.sketchId, regions: [...f.regions], ...(f.regionPick ? { regionPick: f.regionPick } : {}), surface: f.region ? null : f.surface, ...(f.region ? { region: f.region } : {}), ...(f.maxStretchPct !== undefined ? { maxStretchPct: f.maxStretchPct } : {}), depth: f.depth, flip: Boolean(f.flip), op: f.op, ...(f.exprs ? { exprs: f.exprs } : {}) }
           break
         case 'pattern':
-          draft = { kind: 'pattern', ...head, body: f.body, mode: f.mode, axis: f.axis, count: f.count, step: f.step, axis2: f.axis2 ?? null, count2: f.count2 ?? 2, step2: f.step2 ?? 10, ...(f.features ? { features: [...f.features] } : {}), ...(f.skip ? { skip: [...f.skip] } : {}) }
+          draft = { kind: 'pattern', ...head, body: f.body, mode: f.mode, axis: f.axis ?? null, ...(f.path !== undefined ? { path: f.path } : {}), ...(f.turn ? { turn: true } : {}), count: f.count, step: f.step, axis2: f.axis2 ?? null, count2: f.count2 ?? 2, step2: f.step2 ?? 10, ...(f.features ? { features: [...f.features] } : {}), ...(f.skip ? { skip: [...f.skip] } : {}) }
           break
         case 'draft':
           draft = { kind: 'draft', ...head, body: f.body, neutral: f.neutral, faces: f.faces.map((fp) => ({ hash: -1, fingerprint: fp })), angleDeg: f.angleDeg, ...(f.groups?.length ? { groups: f.groups.map((g) => ({ faces: g.faces.map((fp) => ({ hash: -1, fingerprint: fp })), angleDeg: g.angleDeg })) } : {}) }
@@ -303,6 +336,9 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
         case 'replaceFace':
           draft = { kind: 'replaceFace', ...head, body: f.body, faces: f.faces.map((fp) => ({ hash: -1, fingerprint: fp })), sheet: f.sheet, keep: f.keep ?? false }
           break
+        case 'rib':
+          draft = { kind: 'rib', ...head, body: f.body, sketchId: f.sketchId, thickness: f.thickness, side: f.side ?? 'both', draftDeg: f.draftDeg ?? 0, ...(f.reverse !== undefined ? { reverse: f.reverse } : {}) }
+          break
         case 'splitFace':
           draft = { kind: 'splitFace', ...head, body: f.body, faces: f.faces.map((fp) => ({ hash: -1, fingerprint: fp })), sketchId: f.sketchId ?? null, sheet: f.sheet ?? null, plane: f.plane ?? null }
           break
@@ -312,6 +348,14 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
         case 'offsetBody':
           draft = { kind: 'offsetBody', ...head, body: f.body, distance: f.distance, keep: f.keep }
           break
+        case 'untrim':
+          draft = { kind: 'untrim', ...head, body: f.body, faces: f.faces.map((fp) => ({ hash: -1, fingerprint: fp })), part: (f.edges?.length ?? 0) > 0, edges: (f.edges ?? []).map((fp) => unplacedEdge(fp)), by: f.by ?? null }
+          break
+        case 'refitBody': {
+          const [first, ...others] = (f.holds ?? []).map((h) => ({ faces: h.faces.map((fp) => ({ hash: -1, fingerprint: fp })), hold: h.hold }))
+          draft = { kind: 'refitBody', ...head, body: f.body, hold: f.hold, faces: first?.faces ?? [], facesHold: first?.hold ?? (f.hold === 'left' ? 'tight' : 'left'), others, tolerance: f.tolerance ?? REFIT_TOLERANCE.mm, toleranceDeg: f.toleranceDeg ?? REFIT_TOLERANCE.deg, reach: f.reach ?? null, minCover: f.minCover ?? REFIT_COVER_PCT }
+          break
+        }
         case 'fill':
           draft = { kind: 'fill', ...head, body: f.body, edges: f.edges.map((fp) => unplacedEdge(fp)), hold: f.hold, ...(f.except ? { except: f.except.map((fp) => unplacedEdge(fp)) } : {}) }
           break
@@ -455,10 +499,29 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
         const out = new Set(all.map((f) => f.hash))
         return { featureDraft: { ...d, body: bodyId, faces: has ? faces.filter((f) => !out.has(f.hash)) : [...faces, ...all.filter((f) => !faces.some((x) => x.hash === f.hash))] } }
       }
-      if (d.kind === 'shell' || d.kind === 'replaceFace' || d.kind === 'splitFace') {
+      if (d.kind === 'shell') {
+        // Another body starts over; a face with a wall of its own is let go
+        // of it, and one picked is no more to open.
+        if (d.body !== bodyId) return { featureDraft: { ...wallsCleared(d), body: bodyId, faces: [face] } }
+        if (hasWall(d, face.hash)) return { featureDraft: wallLeft(d, face.hash) }
+        return { featureDraft: { ...d, faces: d.faces.some((f) => f.hash === face.hash) ? d.faces.filter((f) => f.hash !== face.hash) : [...d.faces, face] } }
+      }
+      if (d.kind === 'replaceFace' || d.kind === 'splitFace') {
         const faces = d.body === bodyId ? d.faces : []
         const has = faces.some((f) => f.hash === face.hash)
         return { featureDraft: { ...d, body: bodyId, faces: has ? faces.filter((f) => f.hash !== face.hash) : [...faces, face] } }
+      }
+      if (d.kind === 'untrim') {
+        // One face, and the boundaries picked are that one's.
+        const has = d.body === bodyId && d.faces.some((f) => f.hash === face.hash)
+        return { featureDraft: { ...d, body: bodyId, faces: has ? [] : [face], edges: [] } }
+      }
+      if (d.kind === 'refitBody') {
+        const faces = d.body === bodyId ? d.faces : []
+        const has = faces.some((f) => f.hash === face.hash)
+        // A face held one way is let go of the other.
+        const others = d.body === bodyId ? d.others.map((g) => ({ ...g, faces: g.faces.filter((f) => f.hash !== face.hash) })).filter((g) => g.faces.length > 0) : []
+        return { featureDraft: { ...d, body: bodyId, others, faces: has ? faces.filter((f) => f.hash !== face.hash) : [...faces, face] } }
       }
       if (d.kind === 'hole') {
         // A flat face is drilled into at its centre — a boss's top, a pad;
@@ -500,30 +563,33 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
   addDraftEdges: (bodyId, added) =>
     set((s) => {
       const d = s.featureDraft
-      if (!d || (d.kind !== 'fillet' && d.kind !== 'chamfer' && d.kind !== 'extend' && d.kind !== 'fill') || added.length === 0) return {}
+      if (!d || (d.kind !== 'fillet' && d.kind !== 'chamfer' && d.kind !== 'extend' && d.kind !== 'fill' && d.kind !== 'untrim') || added.length === 0) return {}
       const edges = d.body === bodyId ? d.edges : []
       const varying = d.kind === 'fillet' && d.body === bodyId ? (d.variable ?? []) : []
       const fresh = added.filter((e) => !edges.some((x) => x.hash === e.hash) && !varying.some((v) => v.edge.hash === e.hash))
       if (fresh.length === 0) return {}
-      if (d.kind === 'fillet' && d.mode === 'variable') return { featureDraft: withVaryingExprs(d, { ...d, body: bodyId, edges, variable: withVarying(d, varying, fresh) }) }
+      if (d.kind === 'fillet' && d.mode === 'variable') return { featureDraft: withVaryingExprs(d, { ...d, ...EDGES_NOT_FACES, body: bodyId, edges, variable: withVarying(d, varying, fresh) }) }
       const next = [...edges, ...fresh]
-      if (d.kind === 'fillet') return { featureDraft: withVaryingExprs(d, { ...d, body: bodyId, edges: next, variable: varying.length > 0 ? varying : undefined, estimate: d.edges.length === 0 ? { status: 'idle' } : d.estimate }) }
+      if (d.kind === 'fillet') return { featureDraft: withVaryingExprs(d, { ...d, ...EDGES_NOT_FACES, body: bodyId, edges: next, variable: varying.length > 0 ? varying : undefined, estimate: d.edges.length === 0 ? { status: 'idle' } : d.estimate }) }
       return { featureDraft: { ...d, body: bodyId, edges: next } }
     }),
   addDraftFaces: (bodyId, added) =>
     set((s) => {
       const d = s.featureDraft
-      if (!d || (d.kind !== 'shell' && d.kind !== 'draft' && d.kind !== 'moveFace' && d.kind !== 'deleteFace' && d.kind !== 'replaceFace' && d.kind !== 'splitFace') || added.length === 0) return {}
+      if (!d || (d.kind !== 'shell' && d.kind !== 'draft' && d.kind !== 'moveFace' && d.kind !== 'deleteFace' && d.kind !== 'replaceFace' && d.kind !== 'splitFace' && d.kind !== 'refitBody') || added.length === 0) return {}
       const faces = d.body === bodyId ? d.faces : []
-      const fresh = added.filter((f) => !faces.some((x) => x.hash === f.hash))
+      const fresh = added.filter((f) => !faces.some((x) => x.hash === f.hash) && !(d.kind === 'shell' && d.body === bodyId && hasWall(d, f.hash)) && !(d.kind === 'refitBody' && d.body === bodyId && d.others.some((g) => g.faces.some((x) => x.hash === f.hash))))
       if (fresh.length === 0) return {}
+      if (d.kind === 'shell' && d.body !== bodyId) return { featureDraft: { ...wallsCleared(d), body: bodyId, faces: fresh } }
       if (d.kind === 'moveFace') return { featureDraft: { ...d, body: bodyId, faces: [...faces, ...fresh], snap: false, reading: null, lean: false, error: null } }
       return { featureDraft: { ...d, body: bodyId, faces: [...faces, ...fresh] } }
     }),
   toggleDraftEdge: (bodyId, edge) =>
     set((s) => {
       const d = s.featureDraft
-      if (!d || (d.kind !== 'fillet' && d.kind !== 'chamfer' && d.kind !== 'extend' && d.kind !== 'fill')) return {}
+      if (!d || (d.kind !== 'fillet' && d.kind !== 'chamfer' && d.kind !== 'extend' && d.kind !== 'fill' && d.kind !== 'untrim')) return {}
+      // A boundary taken off is one of the face picked.
+      if (d.kind === 'untrim' && d.body !== bodyId) return {}
       const edges = d.body === bodyId ? d.edges : []
       const has = edges.some((e) => e.hash === edge.hash)
       if (d.kind === 'fillet') {
@@ -533,8 +599,8 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
         const varies = varying.some((v) => v.edge.hash === edge.hash)
         const rest = varying.filter((v) => v.edge.hash !== edge.hash)
         if (has || varies) return { featureDraft: withVaryingExprs(d, { ...d, body: bodyId, edges: edges.filter((e) => e.hash !== edge.hash), variable: rest.length > 0 ? rest : undefined }) }
-        if (d.mode === 'variable') return { featureDraft: withVaryingExprs(d, { ...d, body: bodyId, edges, variable: withVarying(d, varying, [edge]) }) }
-        return { featureDraft: withVaryingExprs(d, { ...d, body: bodyId, edges: [...edges, edge], variable: varying.length > 0 ? varying : undefined, estimate: { status: 'idle' } }) }
+        if (d.mode === 'variable') return { featureDraft: withVaryingExprs(d, { ...d, ...EDGES_NOT_FACES, body: bodyId, edges, variable: withVarying(d, varying, [edge]) }) }
+        return { featureDraft: withVaryingExprs(d, { ...d, ...EDGES_NOT_FACES, body: bodyId, edges: [...edges, edge], variable: varying.length > 0 ? varying : undefined, estimate: { status: 'idle' } }) }
       }
       const next = has ? edges.filter((e) => e.hash !== edge.hash) : [...edges, edge]
       return { featureDraft: { ...d, body: bodyId, edges: next } }
@@ -544,8 +610,8 @@ export const featureSlice = (set: StoreSet, get: StoreGet): Pick<ReState, 'featu
       const d = s.featureDraft
       if (!d) return {}
       if (d.kind === 'fillet') return { featureDraft: d.mode === 'variable' ? withVaryingExprs(d, { ...d, variable: undefined }) : { ...d, edges: [], estimate: { status: 'idle' } } }
-      if (d.kind === 'chamfer' || d.kind === 'extend' || d.kind === 'fill') return { featureDraft: { ...d, edges: [] } }
-      if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'deleteFace' || d.kind === 'replaceFace' || d.kind === 'splitFace') return { featureDraft: { ...d, faces: [] } }
+      if (d.kind === 'chamfer' || d.kind === 'extend' || d.kind === 'fill' || (d.kind === 'untrim' && d.edges.length > 0)) return { featureDraft: { ...d, edges: [] } }
+      if (d.kind === 'shell' || d.kind === 'draft' || d.kind === 'deleteFace' || d.kind === 'replaceFace' || d.kind === 'splitFace' || d.kind === 'untrim' || d.kind === 'refitBody') return { featureDraft: { ...d, faces: [] } }
       if (d.kind === 'thread') return { featureDraft: { ...d, face: null, internal: null } }
       if (d.kind === 'moveFace') return { featureDraft: { ...d, faces: [], snap: false, reading: null, lean: false, error: null } }
       if (d.kind === 'moveBody') return { featureDraft: withMoveBodies(d, [], s.bodies) }

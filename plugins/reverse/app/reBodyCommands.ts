@@ -10,6 +10,7 @@ import { MESH_FORMATS, MESH_FORMAT_LABEL, type MeshFormat } from '../../../src/c
 import { describeDeviation, referenceFigures, referenceSpacing } from '../../../src/commands/state'
 import { errorMessage } from '../../../src/commands/types'
 import { describeSystem, systemIn, systemNamed } from '../../../src/commands/systems'
+import { kthSmallest } from '../../../src/core/fit/linalg'
 import { intoSystem } from '../../../src/core/systems'
 import { round3 } from '../../../src/core/round'
 import type { Vec3 } from '../../../src/core/types'
@@ -113,7 +114,7 @@ export const describe: Command<{ body?: Ref; edges?: boolean; before?: Ref; wher
 }
 
 /** The terms of a query that only edges answer. */
-const EDGE_ONLY = ['sides', 'loop'] as const
+const EDGE_ONLY = ['sides', 'loop', 'open'] as const
 
 export const bodySet: Command<{ body: Ref; name?: string | null; color?: string | null; visible?: boolean }> = {
   name: 'set',
@@ -273,8 +274,11 @@ export async function compareBodies(s: ReverseSession, { bodies, range, spots = 
     if (d < inside) inside = d
     if (Math.abs(d) <= within) withinCount++
   }
-  const abs = Float32Array.from(v, Math.abs).sort()
-  const pct = (p: number) => (n ? abs[Math.min(n - 1, Math.floor(p * n))] : null)
+  // The percentiles picked out, the millions of readings beside them left
+  // unsorted.
+  const abs = new Float64Array(n)
+  for (let i = 0; i < n; i++) abs[i] = Math.abs(v[i])
+  const pct = (p: number) => (n ? kthSmallest(abs, Math.min(n - 1, Math.floor(p * n))) : null)
   const { bodyName: name, faceOf } = faceLookup(s)
   const rows = detail.faces.map((r) => ({ body: { id: r.body, name: name(r.body) }, face: faceOf(r.body, r.faceHash), read: r.read, within: r.within, mean: round3(r.sum / r.read), rms: round3(Math.sqrt(r.sumSq / r.read)), outside: round3(r.outside), inside: round3(r.inside), sum: r.sum, sumSq: r.sumSq }))
   rows.sort((a, b) => Math.max(b.outside, -b.inside) - Math.max(a.outside, -a.inside))
@@ -1067,31 +1071,32 @@ function noteOnSize(bodies: readonly { box?: { min: Vec3; max: Vec3 } }[]): { no
   return note ? { note } : {}
 }
 
-export const stl: Command<{ bodies?: Ref[]; resolution?: MeshResolution['id']; chord?: number; angleDeg?: number; format?: MeshFormat }> = {
+export const stl: Command<{ bodies?: Ref[]; resolution?: MeshResolution['id']; chord?: number; angleDeg?: number; format?: MeshFormat; surfaces?: boolean }> = {
   name: 'stl',
   title: 'Export the bodies as a mesh',
   description:
-    'The bodies as one binary STL in millimetres — or, format 3mf, a 3MF with each body an object of its own — for printing or for a mesh tool — the visible solid ones by default, meshed as the panel’s Export mesh resolution says: draft (chord 0.1 mm, 15°), normal (the default: 0.02 mm, 5.7°), fine (0.005 mm, 2.5°) or finest (0.001 mm, 1°) — the chord how far a triangle may stand off a curved face, the angle how far round a curve one may turn, which is what holds a small part; chord and angleDeg set either alone. Finer is larger. A sheet or a fitted surface is left out. Returns the file’s bytes, the name the panel would save it under, how many triangles it holds, and a note when the part is under 2 mm across — a scan in metres read as millimetres.',
+    'The bodies as one binary STL in millimetres — or, format 3mf, a 3MF with each body an object of its own — for printing or for a mesh tool — the visible solid ones by default, meshed as the panel’s Export mesh resolution says: draft (chord 0.1 mm, 15°), normal (the default: 0.02 mm, 5.7°), fine (0.005 mm, 2.5°) or finest (0.001 mm, 1°) — the chord how far a triangle may stand off a curved face, the angle how far round a curve one may turn, which is what holds a small part; chord and angleDeg set either alone. Finer is larger. A sheet or a fitted surface is left out, unless surfaces is true: to draw it, not to print it. Returns the file’s bytes, the name the panel would save it under, how many triangles it holds, and a note when the part is under 2 mm across — a scan in metres read as millimetres.',
   input: obj({
     bodies: arr(bodyRef, 'The bodies; the visible solid ones by default.', { minItems: 1 }),
     resolution: enumOf(MESH_RESOLUTIONS.map((r) => r.id), 'draft, normal (the default), fine or finest.'),
     chord: num('mm, over the resolution’s.', { exclusiveMinimum: 0, maximum: 1 }),
     angleDeg: num('Degrees, over the resolution’s.', { exclusiveMinimum: 0, maximum: 45 }),
     format: enumOf([...MESH_FORMATS], 'stl (the default) or 3mf.'),
+    surfaces: bool('Take surface bodies too — sheets, fitted surfaces, open networks — named in bodies, or every visible one: their triangles as they are, one face thick (off by default).'),
   }),
   readOnly: true,
   long: true,
   returnsFile: true,
   timeoutMs: 600_000,
-  run: async ({ bodies, resolution, chord: chordIn, angleDeg: angleIn, format = 'stl' }) => {
+  run: async ({ bodies, resolution, chord: chordIn, angleDeg: angleIn, format = 'stl', surfaces = false }) => {
     const step = meshResolution(resolution)
     const chord = chordIn ?? step.chord
     const angleDeg = angleIn ?? step.angleDeg
     const s = await ready()
-    const picked = bodies ? bodies.map(bodyNamed) : re().bodies.filter((b) => b.visible && !b.surface)
-    const sheet = picked.find((b) => b.surface)
-    if (sheet) invalid(`${sheet.name} is a surface — a mesh export is of solids.`)
-    if (picked.length === 0) throw new CommandError('invalid_state', 'There is no visible solid body to export — build one first.')
+    const picked = bodies ? bodies.map(bodyNamed) : re().bodies.filter((b) => b.visible && (surfaces || !b.surface))
+    const sheet = surfaces ? undefined : picked.find((b) => b.surface)
+    if (sheet) invalid(`${sheet.name} is a surface — a mesh export is of solids, unless surfaces is true.`)
+    if (picked.length === 0) throw new CommandError('invalid_state', `There is no visible ${surfaces ? '' : 'solid '}body to export — build one first.`)
     const f = await s.meshFile(picked, chord, format, angleDeg).catch((e) => {
       throw new CommandError('failed', `Mesh export failed: ${errorMessage(e)}`)
     })
