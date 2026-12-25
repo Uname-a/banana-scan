@@ -2,7 +2,7 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # `mesh.*` commands
 
-47 commands, from the [`mesh-tools`](../../../plugins/mesh-tools/) plugin, Banana Scan 0.15.11. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
+47 commands, from the [`mesh-tools`](../../../plugins/mesh-tools/) plugin, Banana Scan 0.16.0. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
 
 - [`mesh.apply_reduced`](#mesh_apply_reduced) — Apply the reduced mesh
 - [`mesh.apply_wrap`](#mesh_apply_wrap) — Apply the wrap

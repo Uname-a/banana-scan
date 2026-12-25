@@ -2,7 +2,7 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # `dimension.*` commands
 
-6 commands, from the app, Banana Scan 0.15.11. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
+6 commands, from the app, Banana Scan 0.16.0. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
 
 - [`dimension.add`](#dimension_add) — Add a dimension
 - [`dimension.caliper`](#dimension_caliper) — Put a caliper on the scan

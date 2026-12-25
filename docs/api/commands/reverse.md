@@ -2,7 +2,7 @@
 <!-- Generated from the command registry by tests/apiDoc.test.ts: do not edit by hand. UPDATE_API_DOC=1 npx vitest run tests/apiDoc.test.ts -->
 # `reverse.*` commands
 
-55 commands, from the [`reverse`](../../../plugins/reverse/) plugin, Banana Scan 0.15.11. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
+55 commands, from the [`reverse`](../../../plugins/reverse/) plugin, Banana Scan 0.16.0. How to call them, and what every answer and refusal looks like: [the API overview](../README.md). All commands: [index](README.md).
 
 - [`reverse.body.check`](#reverse_body_check) — Check a body
 - [`reverse.body.clearance`](#reverse_body_clearance) — How bodies stand to each other

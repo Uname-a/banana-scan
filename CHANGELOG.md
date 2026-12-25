@@ -8,7 +8,7 @@ in About is the entry it belongs to; the `.bananascan` projects it saves carry
 the same number as `appVersion`. How a release is cut is in
 `docs/development.md` under "Releases".
 
-## Unreleased
+## 0.16.0 — 2026-12-25
 
 - **A body refit is not refused over a sliver** (Reverse engineer,
   2026-12-25). Where it breaks at a face under 0.1 mm² or 0.05 mm wide, the
