@@ -36,6 +36,6 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
-    "ws": "8.23.3"
+    "ws": "8.23.4"
   }
 }
